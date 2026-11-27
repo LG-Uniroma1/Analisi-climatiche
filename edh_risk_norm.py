@@ -116,6 +116,7 @@ def compute_risk_abs(zones, res, hazard="caldo_sole", hazard_cfg=None, ev_spec=N
         out[f"R_{sc}"] = E.risk_index(out[f"H_{sc}"], out["E"], out["V"], method)
         out[f"classe_{sc}"] = pd.cut(out[f"R_{sc}"], [-1e-9, .2, .4, .6, .8, 1 + 1e-9], labels=E.RISK_CLASSES)
     out["dR"] = out["R_futuro"] - out["R_storico"]
+    out["hazard"] = hazard
     out["ombra_frac"] = s.reindex(out.index).values
     res_gdf = gpd.GeoDataFrame(attrs[["geometry"]].join(out).reset_index(), geometry="geometry", crs=zones.crs)
     res_gdf.attrs.update(tables=tables, hazard_used={k: round(v[0] / tw, 4) for k, v in hz_p.items()},
