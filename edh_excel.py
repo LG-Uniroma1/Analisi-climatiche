@@ -1,9 +1,11 @@
 """Esportazione in Excel (.xlsx) dei dati estratti e calcolati: statistiche (minimo, massimo, mediana, media) per periodo di riferimento.
 
 Fogli: LEGGIMI, Zone, Stat_indicatori (per periodo e zona/area/sito), Delta_indicatori (futuro - storico), Indicatori_annuali,
-Stat_orarie (per periodo, mese e stagione), Serie_orarie_* (serie oraria ridotta ad area/sito) e, se richiesto, Celle_orarie_* (valori per cella).
+Stat_orarie (per periodo, mese e stagione), Stat_Tmin_Tmax (estremi assoluti orari e medie/mediane di Tmin e Tmax giornaliere),
+Serie_orarie_* (serie oraria ridotta ad area/sito) e, se richiesto, Celle_orarie_* (valori per cella).
 Excel ha un limite di 1.048.576 righe per foglio: le serie piu lunghe vengono divise in piu fogli; i dati per cella vengono scritti solo se
 rientrano nel limite (altrimenti usare i file NetCDF salvati da save_outputs). Unita e semantica temporale sono ATTESE, non verificate su dati reali.
+La variazione percentuale non e calcolata per indicatori in degC o in %: per le temperature in gradi Celsius la percentuale non ha significato fisico.
 """
 import warnings
 from datetime import datetime, timezone
@@ -16,6 +18,7 @@ STATS = ("minimo", "massimo", "mediana", "media")
 HOURLY_VARS = ("t2m_c", "rh", "wind10", "pr_mm_h")
 HOURLY_UNITS = {"t2m_c": "degC", "d2m_c": "degC", "rh": "%", "wind10": "m s-1", "wdir": "deg", "pr_mm_h": "mm h-1"}
 SEASONS = {12: "DJF", 1: "DJF", 2: "DJF", 3: "MAM", 4: "MAM", 5: "MAM", 6: "JJA", 7: "JJA", 8: "JJA", 9: "SON", 10: "SON", 11: "SON"}
+NO_PCT_UNITS = ("degC", "%")
 
 
 def indicator_unit(name):
@@ -82,7 +85,8 @@ def indicator_stats(long_df):
 
 
 def delta_table(stats, hist_label, fut_label):
-    """Differenza futuro - storico di media e mediana (e variazione % della media) per unita spaziale e indicatore."""
+    """Differenza futuro - storico di media e mediana. La variazione % della media e calcolata solo se la base e diversa da zero
+    e l'unita non e degC o % (percentuali su temperature in Celsius o su percentuali non hanno significato fisico)."""
     h = stats[stats["periodo"] == hist_label].set_index(["tipo", "unita_spaziale", "indicatore"])
     f = stats[stats["periodo"] == fut_label].set_index(["tipo", "unita_spaziale", "indicatore"])
     idx = h.index.intersection(f.index)
@@ -90,7 +94,8 @@ def delta_table(stats, hist_label, fut_label):
     d["unita"] = h.loc[idx, "unita"]
     d["media_storico"], d["media_futuro"] = h.loc[idx, "media"], f.loc[idx, "media"]
     d["delta_media"] = d["media_futuro"] - d["media_storico"]
-    d["delta_media_pct"] = np.where(d["media_storico"].abs() > 1e-12, 100 * d["delta_media"] / d["media_storico"], np.nan)
+    ok = (d["media_storico"].abs() > 1e-12) & (~d["unita"].isin(NO_PCT_UNITS))
+    d["delta_media_pct"] = np.where(ok, 100 * d["delta_media"] / d["media_storico"], np.nan)
     d["mediana_storico"], d["mediana_futuro"] = h.loc[idx, "mediana"], f.loc[idx, "mediana"]
     d["delta_mediana"] = d["mediana_futuro"] - d["mediana_storico"]
     return d.reset_index()
@@ -129,6 +134,26 @@ def hourly_stats(series_df, label):
     return pd.DataFrame(parts)
 
 
+def tmin_tmax_stats(series_df, label):
+    """Per ogni serie di temperatura (t2m_c): estremi assoluti orari e minimo, massimo, mediana, media di Tmin e Tmax giornaliere.
+    Le medie di Tmin/Tmax giornaliere sono la definizione usata nel notebook CMCC (alternativa agli estremi orari)."""
+    parts = []
+    for col in series_df.columns:
+        v, _, site = col.partition("__")
+        if v != "t2m_c":
+            continue
+        s = series_df[col].dropna()
+        if s.empty:
+            continue
+        r = s.resample("D")
+        mn, mx = r.min().dropna(), r.max().dropna()
+        parts.append(dict(periodo=label, unita_spaziale=site or "area estratta", unita="degC", n_ore=int(s.size), n_giorni=int(mn.size),
+                          tmedia=float(s.mean()), tmin_assoluta_oraria=float(s.min()), tmax_assoluta_oraria=float(s.max()),
+                          tmin_giorn_minimo=float(mn.min()), tmin_giorn_massimo=float(mn.max()), tmin_giorn_mediana=float(mn.median()), tmin_giorn_media=float(mn.mean()),
+                          tmax_giorn_minimo=float(mx.min()), tmax_giorn_massimo=float(mx.max()), tmax_giorn_mediana=float(mx.median()), tmax_giorn_media=float(mx.mean())))
+    return pd.DataFrame(parts)
+
+
 def _chunks(df, n=MAX_ROWS):
     return [df.iloc[i:i + n] for i in range(0, max(len(df), 1), n)]
 
@@ -151,6 +176,8 @@ def _readme(meta):
             ("Fonte", "Earth Data Hub / DestinE Climate DT (IFS-NEMO, storico e SSP3-7.0); eventuale ERA5 separato"),
             ("Statistiche degli indicatori", "minimo, massimo, mediana, media e dev. std. TRA GLI ANNI del periodo, per zona/area/sito"),
             ("Statistiche orarie", "minimo, massimo, mediana, media dei valori ORARI (media d'area pesata cos(lat) o per sito) per periodo, mese, stagione"),
+            ("Tmin/Tmax", "foglio Stat_Tmin_Tmax: estremi assoluti orari e statistiche di Tmin e Tmax giornaliere (definizione del notebook CMCC). La media d'area attenua i picchi rispetto a un punto"),
+            ("Variazione percentuale", "non calcolata per indicatori in degC o %: usare la differenza assoluta"),
             ("Zone", "media pesata per area delle celle del modello intersecate; 'area estratta' = media sull'intera estrazione"),
             ("Tempo", "UTC; semantica del timestamp (fine intervallo) ASSUNTA e non verificata"),
             ("Unita", "attese dai nomi degli indicatori e dalle variabili: non verificate sui dati reali"),
@@ -185,14 +212,16 @@ def export_excel(out, path, include_annual=True, include_hourly=True, include_ce
         sheets["Rischio"] = pd.DataFrame(risk["risk"].drop(columns="geometry", errors="ignore")).astype({c: str for c in risk["risk"].columns if str(risk["risk"][c].dtype) == "category"})
         if risk.get("sensitivity") is not None:
             sheets["Rischio_sensibilita"] = risk["sensitivity"].reset_index()
-    hourly_parts = []
+    hourly_parts, tmm_parts = [], []
     for raw, lab in ((clim.get("raw_h"), hl), (clim.get("raw_f"), fl)):
         if raw is None:
             continue
-        ser = _hourly_series(raw, mask, variables)
-        hourly_parts.append(hourly_stats(ser, lab))
+        ser = _hourly_series(raw, mask, tuple(dict.fromkeys(("t2m_c",) + tuple(variables))))
+        hourly_parts.append(hourly_stats(ser[[c for c in ser.columns if c.partition("__")[0] in variables]], lab))
+        tmm_parts.append(tmin_tmax_stats(ser, lab))
         if include_hourly:
-            for i, ch in enumerate(_chunks(ser.reset_index().rename(columns={"time": "time_utc"}))):
+            ser_out = ser[[c for c in ser.columns if c.partition("__")[0] in variables]]
+            for i, ch in enumerate(_chunks(ser_out.reset_index().rename(columns={"time": "time_utc"}))):
                 key = f"Serie_orarie_{'storico' if lab == hl else 'futuro'}" + (f"_{i + 1}" if len(ser) > MAX_ROWS else "")
                 sheets[key] = ch
         if include_cells:
@@ -203,6 +232,9 @@ def export_excel(out, path, include_annual=True, include_hourly=True, include_ce
                 warnings.warn("Dati per cella troppo grandi per Excel (o senza griglia): usare i file NetCDF di save_outputs")
     if hourly_parts:
         sheets["Stat_orarie"] = pd.concat(hourly_parts, ignore_index=True)
+    tmm = [t for t in tmm_parts if len(t)]
+    if tmm:
+        sheets["Stat_Tmin_Tmax"] = pd.concat(tmm, ignore_index=True)
     engine = "xlsxwriter"
     try:
         import xlsxwriter  # noqa: F401

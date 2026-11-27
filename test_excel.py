@@ -47,15 +47,39 @@ def test_statistiche_orarie(out):
     assert len(st[st.suddivisione == "mese"]) == 12 and len(st[st.suddivisione == "stagione"]) == 4
 
 
+def test_tmin_tmax_giornaliere(out):
+    ser = X._hourly_series(out["climate"]["raw_h"], None, ("t2m_c",))
+    t = X.tmin_tmax_stats(ser, "storico").iloc[0]
+    assert t["n_giorni"] == 730
+    assert t["tmin_assoluta_oraria"] <= t["tmin_giorn_media"] <= t["tmax_giorn_media"] <= t["tmax_assoluta_oraria"]
+    assert t["tmin_giorn_minimo"] <= t["tmin_giorn_mediana"] <= t["tmin_giorn_massimo"]
+    assert t["tmax_giorn_minimo"] <= t["tmax_giorn_mediana"] <= t["tmax_giorn_massimo"]
+    assert t["tmin_assoluta_oraria"] == pytest.approx(ser["t2m_c"].min())
+
+
+def test_nessuna_percentuale_per_gradi_celsius(out):
+    c = out["climate"]
+    st = X.indicator_stats(pd.concat([X.indicators_long(c["ind_h"], (2013, 2014), "h", out["zones"], None),
+                                      X.indicators_long(c["ind_f"], (2030, 2031), "f", out["zones"], None)]))
+    d = X.delta_table(st, "h", "f")
+    gradi = d[d["unita"].isin(["degC", "%"])]
+    assert len(gradi) > 0 and gradi["delta_media_pct"].isna().all()
+    giorni = d[(d["unita"] == "giorni/anno") & (d["media_storico"].abs() > 1e-12)]
+    assert len(giorni) > 0 and giorni["delta_media_pct"].notna().all()
+
+
 def test_export_excel_fogli_e_delta(out, tmp_path):
     p = X.export_excel(out, tmp_path / "dati.xlsx")
     x = pd.read_excel(p, sheet_name=None)
-    assert {"LEGGIMI", "Zone", "Stat_indicatori", "Delta_indicatori", "Indicatori_annuali", "Stat_orarie",
+    assert {"LEGGIMI", "Zone", "Stat_indicatori", "Delta_indicatori", "Indicatori_annuali", "Stat_orarie", "Stat_Tmin_Tmax",
             "Serie_orarie_storico", "Serie_orarie_futuro"} <= set(x)
     d = x["Delta_indicatori"]
     r = d[(d.tipo == "area") & (d.indicatore == "tmean")].iloc[0]
     assert r["delta_media"] == pytest.approx(r["media_futuro"] - r["media_storico"]) and r["delta_media"] > 1.0
-    assert len(x["Serie_orarie_storico"]) == 2 * 8760 + 0 or len(x["Serie_orarie_storico"]) == 17520
+    assert pd.isna(r["delta_media_pct"])
+    assert len(x["Serie_orarie_storico"]) == 17520
+    assert list(x["Serie_orarie_storico"].columns) == ["time_utc", "t2m_c", "rh", "wind10", "pr_mm_h"]
+    assert len(x["Stat_Tmin_Tmax"]) == 2
 
 
 def test_celle_orarie_solo_se_nel_limite(out, tmp_path):
