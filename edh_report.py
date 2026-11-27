@@ -1,0 +1,274 @@
+"""Report integrato in formato Word (.docx): sintesi esecutiva con highlight calcolati da regole, valori principali, clima storico e futuro,
+mappe delle variazioni, schede per variabile (tabella, mappa, grafico), grafici, rischio per zona (se presente), limiti e allegati.
+Riusa le immagini gia prodotte dall'elaborazione (cartella images_dir di export_images e PNG CMCC passati in figures) senza rigenerarle;
+genera solo quelle mancanti. Testi generati con regole fisse sui dati (nessun modello linguistico). Variazioni % non riportate per indicatori in degC o %.
+Una variazione minore della deviazione standard interannua storica e segnalata come 'entro la variabilita interannua'.
+Risultati non validati con dati Earth Data Hub reali; scenario unico, nessuna stima di incertezza tra modelli.
+"""
+from datetime import datetime
+from pathlib import Path
+import numpy as np
+import pandas as pd
+import matplotlib
+import matplotlib.pyplot as plt
+from docx import Document
+from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.oxml import OxmlElement
+from docx.oxml.ns import qn
+from docx.shared import Cm, Pt, RGBColor
+import edh_climate as E
+import edh_excel as X
+
+KEY = ("tmean", "TXx", "TNn", "summer_days", "hot_days", "very_hot_days", "tropical_nights", "frost_days", "heatwave_days", "HDD", "CDD", "prcptot", "rx1day")
+HIGHLIGHT = ("tropical_nights", "very_hot_days", "heatwave_days", "TXx", "tmean", "frost_days", "prcptot", "rx1day")
+LABELS = {"tmean": "Temperatura media", "TXx": "Massima assoluta giornaliera (TXx)", "TNn": "Minima assoluta giornaliera (TNn)", "summer_days": "Giorni estivi (Tmax > 25 °C)",
+          "hot_days": "Giorni caldi (Tmax > 30 °C)", "very_hot_days": "Giorni molto caldi (Tmax > 35 °C)", "tropical_nights": "Notti tropicali (Tmin > 20 °C)",
+          "frost_days": "Giorni di gelo (Tmin < 0 °C)", "heatwave_days": "Giorni in ondata di calore", "HDD": "Gradi-giorno di riscaldamento", "CDD": "Gradi-giorno di raffrescamento",
+          "prcptot": "Precipitazione totale annua", "rx1day": "Massima precipitazione giornaliera", "rx5day": "Massima precipitazione su 5 giorni"}
+FIG_SECTIONS = [("Temperature e stagionalità", ("radar_T_", "Anomalia_T_", "soglie_temperatura_")),
+                ("Stress termico", ("heat_index_", "humidex_", "temperatura_apparente")),
+                ("Vento e precipitazioni", ("rosa_venti_", "precipitazioni_medie_", "intensita_precipitazioni_"))]
+
+
+def label(v):
+    return LABELS.get(v, v)
+
+
+def ud(u):
+    return {"degC": "°C", "degC giorno": "°C giorno"}.get(u, u or "")
+
+
+def pct_txt(x):
+    return "0%" if abs(x) < 0.5 else f"{x:+.0f}%"
+
+
+def fnum(x, nd=1):
+    return "n.d." if x is None or not np.isfinite(x) else f"{x:,.{nd}f}".replace(",", " ").replace(".", ",")
+
+
+def area_years(ind, window, mask=None):
+    sel = ind.sel(year=slice(*window))
+    am = E.area_mean(sel, mask) if "latitude" in sel.dims else sel
+    if "site" in am.dims:
+        am = am.isel(site=0)
+    return pd.DataFrame({v: am[v].values.astype(float) for v in am.data_vars if am[v].dims == ("year",)}, index=sel["year"].values)
+
+
+def indicator_table(clim):
+    """Per ogni indicatore: statistiche tra gli anni (min, max, mediana, media, dev. std.) storico e futuro, differenza, % e segnalazione di rumore."""
+    (h0, h1), (f0, f1) = clim["windows"]
+    mask = clim.get("mask")
+    yh, yf = area_years(clim["ind_h"], (h0, h1), mask), area_years(clim["ind_f"], (f0, f1), mask)
+    rows = []
+    for v in yh.columns:
+        if v not in yf.columns:
+            continue
+        a, b, u = yh[v], yf[v], X.indicator_unit(v)
+        d = float(b.mean() - a.mean())
+        pct = 100 * d / a.mean() if u not in X.NO_PCT_UNITS and abs(a.mean()) > 1e-12 else np.nan
+        sd = float(a.std()) if len(a) > 1 else np.nan
+        rows.append(dict(indicatore=v, unita=u, h_min=float(a.min()), h_max=float(a.max()), h_med=float(a.median()), h_mean=float(a.mean()), h_std=sd,
+                         f_min=float(b.min()), f_max=float(b.max()), f_med=float(b.median()), f_mean=float(b.mean()), f_std=float(b.std()) if len(b) > 1 else np.nan,
+                         delta=d, delta_pct=pct, rumore=bool(np.isfinite(sd) and abs(d) < sd)))
+    return pd.DataFrame(rows).set_index("indicatore")
+
+
+def highlights(tab, risk=None, windows=None):
+    """Elenco di frasi (italiano) generate con regole fisse dai valori."""
+    out = []
+    for v in HIGHLIGHT:
+        if v not in tab.index:
+            continue
+        r = tab.loc[v]
+        if abs(r.h_mean) < 0.05 and abs(r.f_mean) < 0.05:
+            continue
+        s = f"{label(v)}: {fnum(r.h_mean)} → {fnum(r.f_mean)} {ud(r['unita'])} (variazione {r.delta:+.1f}".replace(".", ",")
+        s += f", {pct_txt(r.delta_pct)})" if np.isfinite(r.delta_pct) else ")"
+        if r.rumore:
+            s += ". Variazione entro la variabilità interannua storica: da interpretare con cautela"
+        out.append(s + ".")
+    if risk is not None and len(risk) and "R_futuro" in risk:
+        top = risk.sort_values("R_futuro", ascending=False).iloc[0]
+        out.append(f"Zona con rischio futuro più alto: {top['zone_id']} (indice {fnum(top['R_futuro'], 2)}, classe {top.get('classe_futuro', 'n.d.')}).")
+        if "dR" in risk:
+            g = risk.sort_values("dR", ascending=False).iloc[0]
+            out.append((f"Maggiore aumento di rischio: zona {g['zone_id']} ({g['dR']:+.2f})").replace(".", ",") + ".")
+        if {"classe_storico", "classe_futuro"} <= set(risk.columns):
+            ch = risk[risk["classe_storico"].astype(str) != risk["classe_futuro"].astype(str)]
+            out.append(f"Zone che cambiano classe di rischio: {len(ch)} su {len(risk)}.")
+    out.append("I risultati derivano da un solo modello e scenario (SSP3-7.0) e non sono stati validati con dati Earth Data Hub reali.")
+    return out
+
+
+def _shade(cell, color):
+    tcPr = cell._tc.get_or_add_tcPr(); shd = OxmlElement("w:shd")
+    shd.set(qn("w:val"), "clear"); shd.set(qn("w:color"), "auto"); shd.set(qn("w:fill"), color); tcPr.append(shd)
+
+
+def _field(par, code):
+    run = par.add_run()
+    for t, txt in (("begin", None), (None, code), ("separate", None), ("text", "Aggiorna il campo (F9) per vedere l'indice"), ("end", None)):
+        if t in ("begin", "separate", "end"):
+            el = OxmlElement("w:fldChar"); el.set(qn("w:fldCharType"), t); run._r.append(el)
+        elif t is None:
+            el = OxmlElement("w:instrText"); el.set(qn("xml:space"), "preserve"); el.text = txt; run._r.append(el)
+        else:
+            el = OxmlElement("w:t"); el.text = txt; run._r.append(el)
+
+
+def _table(doc, df, widths=None, size=8, header_fill="DDEBF7"):
+    t = doc.add_table(rows=1, cols=len(df.columns)); t.style = "Table Grid"
+    for j, c in enumerate(df.columns):
+        cell = t.rows[0].cells[j]; cell.text = ""; r = cell.paragraphs[0].add_run(str(c)); r.bold = True; r.font.size = Pt(size); _shade(cell, header_fill)
+    for _, row in df.iterrows():
+        cells = t.add_row().cells
+        for j, v in enumerate(row):
+            cells[j].text = ""; r = cells[j].paragraphs[0].add_run(str(v)); r.font.size = Pt(size)
+            if j > 0:
+                cells[j].paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.RIGHT
+    if widths:
+        for row in t.rows:
+            for j, w in enumerate(widths):
+                row.cells[j].width = Cm(w)
+    return t
+
+
+def _caption(doc, state, text):
+    state["fig"] += 1
+    p = doc.add_paragraph(); r = p.add_run(f"Figura {state['fig']}. {text}"); r.italic = True; r.font.size = Pt(9); p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+
+
+def delta_map_png(clim, var, path, zones=None):
+    """Mappa statica di riserva della variazione futuro - storico (usata solo se manca il PNG dell'elaborazione)."""
+    (h0, h1), (f0, f1) = clim["windows"]
+    d = (clim["ind_f"].sel(year=slice(f0, f1)).mean("year") - clim["ind_h"].sel(year=slice(h0, h1)).mean("year"))[var].transpose("latitude", "longitude")
+    lat, lon = d["latitude"].values, d["longitude"].values
+    dl = float(np.abs(np.diff(lat)).mean()) if len(lat) > 1 else 0.05; dn = float(np.abs(np.diff(lon)).mean()) if len(lon) > 1 else 0.05
+    fig, ax = plt.subplots(figsize=(6.5, 5))
+    m = ax.pcolormesh(np.r_[lon - dn / 2, lon[-1] + dn / 2], np.r_[lat - dl / 2, lat[-1] + dl / 2], d.values, cmap="YlOrRd", edgecolors="k", linewidth=0.3)
+    if zones is not None:
+        zones.to_crs(4326).boundary.plot(ax=ax, color="blue", linewidth=1.8)
+    cb = fig.colorbar(m, ax=ax); cb.set_label(f"{label(var)} [{ud(X.indicator_unit(var))}]: futuro - storico")
+    ax.set_xlabel("Longitudine"); ax.set_ylabel("Latitudine"); ax.set_aspect(1 / np.cos(np.deg2rad(float(lat.mean()))))
+    fig.tight_layout(); Path(path).parent.mkdir(parents=True, exist_ok=True); fig.savefig(path, dpi=200); plt.close(fig)
+    return Path(path)
+
+
+def _have(images_dir, name):
+    p = Path(images_dir) / name if images_dir else None
+    return p if p is not None and p.exists() and p.stat().st_size > 0 else None
+
+
+def build_report(out, path, location="Area di studio", figures=None, title="Analisi climatica e rischio da caldo", template=None,
+                 map_vars=("tmean", "tropical_nights"), key_indicators=KEY, author=None, images_dir=None, reuse=True,
+                 per_variable=True, variables=None, screens=None, basemap=True, basemap_source="Esri.WorldImagery", png_dir=None, png_dpi=170):
+    """Crea il report .docx da out di run_pipeline.
+    figures: PNG gia prodotti (es. edh_cmcc.run_cmcc), inseriti senza rigenerarli. images_dir: cartella 'immagini' di edh_export.export_images
+    (delta_<var>.png, serie_<var>.png, rischio_*.png): riusata se reuse=True; default = <cartella del report>/immagini.
+    screens: {variabile: percorso di uno screenshot GIS} che sostituisce la mappa. Le immagini mancanti sono generate in png_dir
+    con sfondo basemap_source (default satellite Esri; serve internet). per_variable/variables: schede per variabile."""
+    clim, zones, risk = out["climate"], out.get("zones"), (out.get("risk") or {}).get("risk") if out.get("risk") else None
+    sens = (out.get("risk") or {}).get("sensitivity") if out.get("risk") else None
+    (h0, h1), (f0, f1) = clim["windows"]
+    images_dir = Path(images_dir) if images_dir else Path(path).parent / "immagini"
+    tab = indicator_table(clim)
+    doc = Document(template) if template else Document()
+    st = doc.styles["Normal"]; st.font.name = "Calibri"; st.font.size = Pt(10.5)
+    sec = doc.sections[0]; sec.left_margin = sec.right_margin = Cm(2.2)
+    fp = sec.footer.paragraphs[0]; fp.alignment = WD_ALIGN_PARAGRAPH.CENTER; fp.add_run("Pagina "); _field(fp, "PAGE")
+    state = {"fig": 0}
+    tmp = Path(path).parent / "report_figure"; tmp.mkdir(parents=True, exist_ok=True)
+
+    doc.add_heading(title, 0)
+    doc.add_paragraph(f"{location}").runs[0].font.size = Pt(14)
+    meta = pd.DataFrame([("Periodo storico", f"{h0}-{h1}"), ("Periodo futuro", f"{f0}-{f1}"), ("Scenario", "SSP3-7.0"), ("Dati", "Earth Data Hub / DestinE Climate DT"),
+                         ("Data", datetime.now().strftime("%d/%m/%Y")), ("Autore", author or "")], columns=["Voce", "Valore"])
+    _table(doc, meta, widths=[4, 10], size=9)
+    box = doc.add_table(rows=1, cols=1); box.style = "Table Grid"; c = box.rows[0].cells[0]; _shade(c, "FFF2CC")
+    c.text = "Stato di validazione: risultati calcolati su un solo modello e scenario, non ancora validati con dati Earth Data Hub reali; unità e convenzioni temporali da verificare. Usare per confronto e screening, non come previsione puntuale."
+    c.paragraphs[0].runs[0].font.size = Pt(9)
+    doc.add_paragraph(); _field(doc.add_paragraph(), 'TOC \\o "1-2" \\h \\z \\u'); doc.add_page_break()
+
+    doc.add_heading("1. Sintesi esecutiva", 1)
+    for s in highlights(tab, risk):
+        doc.add_paragraph(s, style="List Bullet")
+
+    doc.add_heading("2. Area, dati e metodo", 1)
+    doc.add_paragraph(f"Le variabili orarie del modello climatico (temperatura, umidità, vento, precipitazione) sono estratte sulla griglia che copre l'area di studio. "
+                      f"Gli indicatori annuali sono calcolati per ogni anno e riassunti con minimo, massimo, mediana e media tra gli anni dei periodi {h0}-{h1} e {f0}-{f1}. "
+                      "Le serie d'area usano la media pesata con il coseno della latitudine. La differenza è futuro meno storico.")
+    if zones is not None:
+        doc.add_paragraph(f"Zone analizzate: {len(zones)}.")
+    for v in [v for v in map_vars if v in tab.index and "latitude" in clim["ind_h"].dims]:
+        p = (screens or {}).get(v) or (_have(images_dir, f"delta_{v}.png") if reuse else None) or delta_map_png(clim, v, tmp / f"mappa_{v}.png", zones)
+        doc.add_picture(str(p), width=Cm(11)); doc.paragraphs[-1].alignment = WD_ALIGN_PARAGRAPH.CENTER
+        _caption(doc, state, f"Variazione futuro - storico di {label(v)} per cella della griglia climatica (contorni blu: zone).")
+
+    doc.add_heading("3. Valori principali", 1)
+    ks = [k for k in key_indicators if k in tab.index]
+    t1 = pd.DataFrame([{"Indicatore": label(k), "Unità": ud(tab.loc[k, "unita"]),
+                        f"Storico {h0}-{h1}: media (min-max)": f"{fnum(tab.loc[k, 'h_mean'])} ({fnum(tab.loc[k, 'h_min'])}-{fnum(tab.loc[k, 'h_max'])})",
+                        f"Futuro {f0}-{f1}: media (min-max)": f"{fnum(tab.loc[k, 'f_mean'])} ({fnum(tab.loc[k, 'f_min'])}-{fnum(tab.loc[k, 'f_max'])})",
+                        "Differenza": f"{tab.loc[k, 'delta']:+.1f}".replace(".", ","), "Var. %": fnum(tab.loc[k, "delta_pct"], 0) if np.isfinite(tab.loc[k, "delta_pct"]) else "-",
+                        "Nota": "entro variabilità" if tab.loc[k, "rumore"] else ""} for k in ks])
+    _table(doc, t1, widths=[4.2, 1.6, 3.4, 3.4, 1.5, 1.2, 2.2], size=8)
+    doc.add_paragraph("Min, max e media sono calcolati tra gli anni di ciascun periodo sulla media d'area. Elenco completo, mediane e statistiche orarie nel file Excel.").runs[0].font.size = Pt(9)
+
+    figs = [Path(f) for f in (figures or []) if str(f).lower().endswith(".png")]
+    n = 3
+    for name, stems in FIG_SECTIONS:
+        sel = [f for f in figs if f.name.startswith(stems)]
+        if not sel:
+            continue
+        n += 1
+        doc.add_heading(f"{n}. {name}", 1)
+        for f in sel:
+            doc.add_picture(str(f), width=Cm(13 if f.name.startswith(("radar_T_", "rosa_venti")) else 15)); doc.paragraphs[-1].alignment = WD_ALIGN_PARAGRAPH.CENTER
+            _caption(doc, state, f.stem.replace("_", " "))
+
+    if per_variable:
+        import edh_report_vars as V
+        n += 1
+        doc.add_heading(f"{n}. Analisi per variabile", 1)
+        doc.add_paragraph("Per ogni variabile dell'area: tabella con minimo, massimo, mediana, media e deviazione standard per periodo, mappa futuro - storico per cella con i contorni delle zone e grafico di andamento. "
+                          "Le immagini già prodotte dall'elaborazione sono riusate senza rigenerarle; la didascalia indica se una figura è riusata, fornita o generata.")
+        cards = V.variable_cards(clim, zones, variables=variables, outdir=png_dir or Path(path).parent / "report_png", images_dir=images_dir, reuse=reuse,
+                                 basemap=basemap, basemap_source=basemap_source, screens=screens, dpi=png_dpi)
+        V.add_cards(doc, cards, state, n)
+
+    if risk is not None and len(risk):
+        n += 1
+        doc.add_heading(f"{n}. Rischio per zona", 1)
+        doc.add_paragraph("Il rischio combina pericolo climatico (H), esposizione (E) e vulnerabilità (V) con media geometrica; i punteggi servono a confrontare le zone, non sono misure assolute: pesi, intervalli e attributi sono ipotesi da verificare.")
+        r = risk.sort_values("R_futuro", ascending=False)
+        t2 = pd.DataFrame({"Zona": r["zone_id"], "R storico": r["R_storico"].map(lambda x: fnum(x, 2)), "R futuro": r["R_futuro"].map(lambda x: fnum(x, 2)),
+                           "Variazione": r["dR"].map(lambda x: f"{x:+.2f}".replace(".", ",")), "Classe futura": r["classe_futuro"].astype(str)})
+        if sens is not None and "R_p5" in sens.columns:
+            s2 = sens.reindex(r["zone_id"].values)
+            t2["Intervallo 5-95% (pesi)"] = [f"{fnum(a, 2)}-{fnum(b, 2)}" for a, b in zip(s2["R_p5"], s2["R_p95"])]
+        _table(doc, t2.head(15), size=8)
+        if len(t2) > 15:
+            doc.add_paragraph(f"Prime 15 zone su {len(t2)}; elenco completo nel file Excel.").runs[0].font.size = Pt(9)
+        for nm, cap in (("rischio_R_futuro.png", "Mappa del rischio futuro per zona"), ("rischio_dR.png", "Variazione del rischio per zona"), ("classifica_rischio.png", "Classifica del rischio")):
+            p = _have(images_dir, nm) if reuse else None
+            if p is not None:
+                doc.add_picture(str(p), width=Cm(11)); doc.paragraphs[-1].alignment = WD_ALIGN_PARAGRAPH.CENTER
+                _caption(doc, state, f"{cap} (immagine riusata dall'elaborazione).")
+
+    n += 1
+    doc.add_heading(f"{n}. Limiti e incertezze", 1)
+    for s in ["Un solo modello climatico e un solo scenario (SSP3-7.0): la variabilità tra modelli non è stimata.",
+              "Risoluzione di circa 5 km: i valori non descrivono il microclima stradale né l'effetto di edifici e alberi.",
+              "Le medie d'area attenuano i valori estremi rispetto a un punto singolo.",
+              "Finestre di 20 anni: una variazione minore della deviazione standard interannua non è distinguibile dalla variabilità naturale.",
+              "Temperatura apparente e WBGT sono approssimazioni; unità e convenzione temporale dei dati (UTC, fine intervallo) non verificate.",
+              "Indici di rischio: pesi, soglie e attributi di esposizione/vulnerabilità sono ipotesi, i punteggi sono relativi."]:
+        doc.add_paragraph(s, style="List Bullet")
+
+    n += 1
+    doc.add_heading(f"{n}. Allegati", 1)
+    doc.add_paragraph("Soglie degli indicatori: giorni estivi Tmax > 25 °C, caldi > 30 °C, molto caldi > 35 °C; notti tropicali Tmin > 20 °C; gelo Tmin < 0 °C; ondata di calore: almeno 3 giorni consecutivi con Tmax > 35 °C; HDD base 18 °C, CDD base 24 °C.")
+    doc.add_paragraph(f"Generato il {datetime.now().strftime('%d/%m/%Y %H:%M')}. File collegati: dati_climatici.xlsx (statistiche), mappa_statistiche_per_cella.html (selettore per cella), cartelle immagini, cmcc e report_png (PNG).")
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    doc.save(path)
+    return Path(path)

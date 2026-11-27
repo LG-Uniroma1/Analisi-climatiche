@@ -1,7 +1,8 @@
 """Salvataggio di mappe e grafici come immagini (PNG/SVG/PDF) e HTML interattivo.
 
 Le mappe statiche usano matplotlib + geopandas (nessun browser necessario). Lo sfondo cartografico (contextily) e opzionale
-e richiede internet: se manca o fallisce, la mappa viene salvata senza sfondo con un avviso.
+e richiede internet: se manca o fallisce, la mappa viene salvata senza sfondo con un avviso. Per lo sfondo satellitare/ortofoto usare
+basemap_source="Esri.WorldImagery".
 """
 import warnings
 from pathlib import Path
@@ -99,9 +100,11 @@ def _try_html(build, path):
         return None
 
 
-def export_images(out, outdir, indicators=None, fmt="png", dpi=200, basemap=False, html=True, max_indicators=12):
+def export_images(out, outdir, indicators=None, fmt="png", dpi=200, basemap=False, html=True, max_indicators=12,
+                  basemap_source="OpenStreetMap.Mapnik", n_series=3):
     """Salva immagini (e HTML) dai risultati di run_pipeline: mappe delta (futuro - storico), mappe di rischio,
-    classifica del rischio e serie annuali. Ritorna l'elenco dei file creati."""
+    classifica del rischio e serie annuali. max_indicators e n_series: None = tutti. basemap_source: es. "Esri.WorldImagery" (satellite).
+    Ritorna l'elenco dei file creati."""
     outdir = Path(outdir) / "immagini"
     outdir.mkdir(parents=True, exist_ok=True)
     clim, zones = out["climate"], out.get("zones")
@@ -117,13 +120,13 @@ def export_images(out, outdir, indicators=None, fmt="png", dpi=200, basemap=Fals
             fig, _ = static_map(delta[v], zones, title=f"{v}: futuro - storico", cmap="RdBu_r",
                                 vmin=-float(np.nanmax(np.abs(delta[v].values))) or None,
                                 vmax=float(np.nanmax(np.abs(delta[v].values))) or None,
-                                basemap=basemap, path=p, dpi=dpi, label=v)
+                                basemap=basemap, path=p, dpi=dpi, label=v, basemap_source=basemap_source)
             plt.close(fig); created.append(p)
             if html:
                 f = _try_html(lambda: E.make_map(delta[v], zones, title=v, cmap="RdBu_r"), outdir / f"delta_{v}.html")
                 if f:
                     created.append(f)
-        for v in names[:3]:
+        for v in names[:n_series]:
             if v in clim["ind_h"].data_vars and v in clim["ind_f"].data_vars:
                 ax = E.plot_annual(clim["ind_h"], clim["ind_f"], v, mask=clim.get("mask"))
                 p = save_figure(ax, outdir / f"serie_{v}.{fmt}", dpi)
@@ -138,7 +141,7 @@ def export_images(out, outdir, indicators=None, fmt="png", dpi=200, basemap=Fals
                 if col == "dR":
                     lo[col] = (lo[col] + 1) / 2
                 fig, _ = static_risk_map(lo, col, title=f"Rischio ({col}" + (", scala 0.5 = nessuna variazione)" if col == "dR" else ")"),
-                                         basemap=basemap, path=p, dpi=dpi)
+                                         basemap=basemap, path=p, dpi=dpi, basemap_source=basemap_source)
                 plt.close(fig); created.append(p)
         ax = E.plot_risk_ranking(rg, sens=sens)
         p = save_figure(ax, outdir / f"classifica_rischio.{fmt}", dpi)
