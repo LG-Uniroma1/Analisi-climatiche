@@ -1,8 +1,8 @@
 # Manuale tecnico
 
-Ultimo aggiornamento: 28/11/2026 (branch `main`, commit `f10cbf0`). Repository `LG-Uniroma1/Analisi-climatiche`.
+Ultimo aggiornamento: 28/11/2026 (branch `main`; codice al commit `16f0b23`). Repository `LG-Uniroma1/Analisi-climatiche`.
 
-**Livello di verifica.** Tutti i moduli `edh_*.py` e `era5_compare.py` sono stati riletti dal branch `main`. Non sono stati riletti i file `test_*.py`, i notebook diversi da `pipeline_unica_edh.ipynb` e i `LEGGIMI_*.md`. Nessuna esecuzione su dati Earth Data Hub reali: unita, nomi delle variabili e convenzione temporale dei dati restano da verificare. Le procedure di calcolo di ogni indicatore sono nella cartella `indicatori/` (un file per indicatore, indice in `indicatori/INDICE.md`).
+**Livello di verifica.** Tutti i moduli `edh_*.py` e `era5_compare.py` sono stati riletti dal branch `main`. Non sono stati riletti i file `test_*.py`, i notebook diversi da `pipeline_unica_edh.ipynb` e i `LEGGIMI_*.md`. Nessuna esecuzione su dati Earth Data Hub reali: unita, nomi delle variabili e convenzione temporale dei dati restano da verificare. Le procedure di calcolo di ogni indicatore sono nella cartella `indicatori/` (un file per indicatore, indice in `indicatori/INDICE.md`). La verifica scientifica delle formule e in `docs/VERIFICA_SCIENTIFICA.md`; le sezioni "Verifica scientifica" e "Limiti dell'approccio" si aggiungono alle schede con `tools/aggiungi_verifica_schede.py`.
 
 **Avvertenza sulle versioni.** La versione di `edh_climate.py` del branch `main` (SHA `5e239f8`) include le correzioni di `edh_radiation.apply_fixes` (griglia `maps` a 0.044, `plan_request` con `maps_min_cells`, `open_edh` con dataset `standard`). Le verifiche eseguite in precedenza su una copia locale piu vecchia (SHA diverso) vanno ritenute superate: in particolare, nella versione di `main` gli indicatori UTCI di `edh_climate` si chiamano `h_utci_shade_ge*`, non `h_utci_ge*`.
 
@@ -55,7 +55,7 @@ EDH (zarr) -> edh_climate.extract -> raw orario
 | `enrich_zones_socio(...)` | demografia, raster, funzioni sensibili |
 | `calibrate_hazard(table, ahp_matrix, names, weights, lo_q, hi_q, overrides, min_n, sat_flag, red_thr)` | `edh_risk_calibration` |
 | `_attach_radiation(res, bbox, windows, ..., with_utci, offset_min, svf_shade)` | dal `f10cbf0`: `R.extract_standard` + `S.compute_sun_indicators` (anno per anno, errore se i dati validi sono < 99%) + `S.merge_sun` (join esatto). Ricalcola `delta` e `table` |
-| `run_climate(zones, hist_window, fut_window, variables, mode, token, cache_dir, with_utci, with_radiation, offset_min, svf_shade, thr, land_only, max_gb, pad_cells=1, ds_hist, ds_fut, ds_std_hist, ds_std_fut, today)` | **stato attuale:** solleva `ValueError` se `with_utci=True` senza `with_radiation=True` e passa `with_utci=False` a `E.run_analysis`. **Correzione pendente (vedi STATO_AVANZAMENTO):** il vincolo nasce da una diagnosi errata |
+| `run_climate(zones, hist_window, fut_window, variables, mode, token, cache_dir, with_utci, with_radiation, offset_min, svf_shade, thr, land_only, max_gb, pad_cells=1, ds_hist, ds_fut, ds_std_hist, ds_std_fut, today)` | dal `16f0b23`: con `with_utci=True` senza radiazione `edh_climate` calcola l'UTCI all'ombra (Tmr = T: `h_utci_shade_ge*`, `utci_h_<classe>`); con `with_radiation=True` passa `with_utci=False` a `edh_climate` e l'UTCI e calcolato solo con la Tmr da radiazione (`h_utci_sun_*`, `h_utci_shade_tmr_*`), per non calcolarlo due volte |
 | `run_risk(zones, res, hazard="caldo_sole", ...)` | `edh_risk_norm.compute_risk_abs` + `sensitivity_abs` |
 | `run_era5_validation(...)` | `era5_compare.run_era5_comparison` |
 | `run_epw(raw_site, rad_site, site, outdir, selection="typical"\|"extreme", ...)` | EPW + JSON QA + `.sources.csv` |
@@ -91,7 +91,7 @@ EDH (zarr) -> edh_climate.extract -> raw orario
 | Colonne di rischio e sensibilita (`zone_id`, `R_storico`, `R_futuro`, `dR`, `classe_*`, `R_p5`, `R_p95`) | Coerenti con report, export, `E.plot_risk_ranking` |
 | Prefissi dei PNG di `edh_cmcc` e chiavi di `build_series` | Coerenti |
 | Chiamate della pipeline verso `edh_radiation`, `era5_compare`, `edh_socio`, `edh_risk_calibration`, `edh_weather_years` | Firme coerenti |
-| Indicatori UTCI di `edh_climate` (`h_utci_shade_ge*`) e COMBINED_KEYS (`h_utci_ge*`) | **Nessun conflitto** nella versione di `main`. La diagnosi precedente di un conflitto era basata su una copia locale obsoleta |
+| Indicatori UTCI di `edh_climate` (`h_utci_shade_ge*`) e COMBINED_KEYS (`h_utci_ge*`) | **Nessun conflitto** nella versione di `main`. La diagnosi precedente di un conflitto era basata su una copia locale obsoleta; il vincolo introdotto in `f10cbf0` e stato rimosso in `16f0b23` |
 | `rad_h`/`rad_f` rimossi da `res` (commit `f10cbf0`) | Nessun uso trovato nei moduli letti; il notebook non li usa. Altri notebook non riletti |
 | Sezione 10 del notebook con `extraction_bbox` | Corretta nel notebook rigenerato (da caricare) |
 | Due implementazioni del rischio | `compute_risk` (relativa) e `compute_risk_abs` (assoluta, usata dalla pipeline): non intercambiabili |
@@ -104,7 +104,8 @@ Ogni indicatore e descritto in `indicatori/<nome>.md` con definizione, procedura
 - `prcptot` somma tutti i giorni, non solo i giorni umidi come l'ETCCDI.
 - `heatwave_*` usa la soglia fissa Tmax > 35 degC per almeno 3 giorni; `heatwave_maxlen` include anche sequenze piu corte di 3 giorni.
 - I conteggi giornalieri usano giorni UTC e le sequenze non attraversano il 31 dicembre.
-- Con `with_utci=True` su `edh_climate` si ottengono `h_utci_shade_ge32/38/46` e `utci_h_<classe>` (Tmr = T, senza sole). Gli indicatori con il sole usano la Tmr da radiazione.
+- Con `with_utci=True` senza radiazione `edh_climate` produce `h_utci_shade_ge32/38/46` e `utci_h_<classe>` (Tmr = T, senza sole). Con la radiazione gli indicatori UTCI sono solo quelli con la Tmr da radiazione.
+- Esito della verifica scientifica di ogni formula e limiti: `docs/VERIFICA_SCIENTIFICA.md`.
 
 ## 9. Limiti noti
 
@@ -113,4 +114,5 @@ Ogni indicatore e descritto in `indicatori/<nome>.md` con definizione, procedura
 - Pesi, soglie e range del rischio sono segnaposto da tarare.
 - WBGT e UTCI al sole sono approssimazioni; l'ombra e un fattore di vista del cielo uniforme (`svf_shade=0.5`), con `refl` e `lu` non ridotti all'ombra (probabile sovrastima di Tmr all'ombra, non quantificata).
 - Non esiste un controllo delle ore fuori dal dominio UTCI (Tmr - T tra -30 e +70 K): `pythermalcomfort` e chiamato con `limit_inputs=False`.
+- Massimi e minimi giornalieri da valori orari istantanei e giorni UTC: bias non quantificato sui conteggi sopra soglia.
 - Sfondo satellitare, pulsante PNG, mappa con selettore e apertura del Word non provati.
