@@ -1,0 +1,42 @@
+test,esito
+zone id da name,OK
+zone id duplicati,OK
+zone valide,OK
+zone senza zone id,OK
+zone crs errato,OK
+zone punti rifiutati,OK
+zone ev in intervallo,OK
+zone ev percentuale oltre 100,OK
+zone ev densita negativa e colonna assente,OK
+zone ev nan ammessi,OK
+bbox copre zone con margine,OK
+estrazione copre,OK
+estrazione per punti rifiutata,OK
+estrazione non copre,OK
+indicatori validi con finestra,OK
+indicatori anni mancanti,OK
+indicatori anni fuori finestra,OK
+indicatori chiave derivata vietata,OK
+indicatori ore oltre anno,OK
+indicatori giorni negativi,OK
+indicatori senza year,OK
+indicatori latitudine decrescente,OK
+res valido,OK
+res chiavi mancanti,OK
+res finestre non intere,OK
+res finestre sovrapposte,OK
+res griglie diverse,OK
+res site in uno solo,OK
+pressione atmosfera standard,OK
+weather frame colonne unita e stamp,OK
+weather frame pressione data,OK
+weather frame senza pressione,OK
+weather frame variabile mancante,OK
+weather frame area rifiutata,OK
+weather frame serie con buco,OK
+weather frame un sito con dimensione site,OK
+verifica moduli valori letti nei file,OK
+verifica moduli colonne meteo diverse,OK
+verifica moduli periodi diversi,OK
+verifica moduli chiavi derivate diverse,OK
+manifest serializzabile,OK
