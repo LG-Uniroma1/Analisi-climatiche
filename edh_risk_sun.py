@@ -41,6 +41,61 @@ def needed_indicators(hazard_cfg):
     return list(dict.fromkeys(need))
 
 
+def _check_valid(f, d_t, year, min_frac=0.99):
+    for name, arr in (("ghi", f["ghi"]), ("ld", f["ld"]), ("tmr_sun", d_t)):
+        frac = float(np.isfinite(arr).mean())
+        if frac < min_frac:
+            raise ValueError(f"Anno {year}: {name} valido solo nel {100 * frac:.1f}% delle ore/celle "
+                             f"(minimo {100 * min_frac:.0f}%): dati di radiazione incompleti o tempi non allineati.")
+
+
+def compute_sun_indicators(raw, rad_raw, thr_hours=None, with_utci=False, offset_min=-30, svf_shade=0.5,
+                           kind="climate_dt", min_valid_frac=0.99):
+    """Indicatori annuali con il sole, anno per anno (limita la memoria).
+
+    raw: estrazione fine (E.extract); rad_raw: estrazione 'standard' (R.extract_standard).
+    Ritorna un Dataset (year, latitude, longitude | site). with_utci=False salta UTCI (richiede pythermalcomfort ed e costoso).
+    Ore con radiazione mancante NON vengono contate come 'non sopra soglia': se mancano troppi dati, errore.
+    """
+    thr_hours = thr_hours or {k: v for k, v in SUN_HOURS_THR.items() if with_utci or "utci" not in k}
+    out = []
+    for y, g in raw.groupby("time.year"):
+        t0, t1 = pd.Timestamp(g.time.values[0]), pd.Timestamp(g.time.values[-1])
+        rs = rad_raw.sel(time=slice(t0 - pd.Timedelta("2h"), t1 + pd.Timedelta("2h")))
+        if rs.sizes.get("time", 0) == 0:
+            raise ValueError(f"Anno {y}: nessun dato di radiazione nel periodo richiesto.")
+        f = R.radiation_fields(R.to_fine_grid(rs, g), kind)
+        d = R.add_sun_indices(E.compute_bio(E.derive(g)), f, offset_min, with_utci, svf_shade)
+        _check_valid(f, d["tmr_sun"], y, min_valid_frac)
+        out.append(R.sun_indicators(d, thr_hours))
+    return xr.concat(out, dim="year")
+
+
+def merge_sun(res, ind_sun_h, ind_sun_f):
+    """Copia di res con gli indicatori con il sole uniti a quelli standard. Allineamento ESATTO (nessun NaN silenzioso)."""
+    new = dict(res)
+    for key, sun in (("ind_h", ind_sun_h), ("ind_f", ind_sun_f)):
+        dup = set(res[key].data_vars) & set(sun.data_vars)
+        if dup:
+            raise ValueError(f"Indicatori gia presenti in res['{key}']: {sorted(dup)}")
+        try:
+            new[key] = xr.merge([res[key], sun], join="exact")
+        except ValueError as e:
+            raise ValueError(f"Griglia o anni di '{key}' non coincidono con gli indicatori con il sole: {e}")
+    return new
+
+
+def run_sun_analysis(gdf, res, token=None, cache_dir="/content/edh_cache", with_utci=False, offset_min=-30,
+                     svf_shade=0.5, ds_std_hist=None, ds_std_fut=None):
+    """Estrae la radiazione standard per le finestre di res, calcola gli indicatori con il sole e li unisce a res.
+    NON TESTATA su dati EDH reali: richiede token e dataset 'standard' accessibili."""
+    (h0, h1), (f0, f1) = res["windows"]
+    rad_h, _ = R.extract_standard("historical", gdf, f"{h0}-01-01", f"{h1}-12-31", token=token, cache_dir=cache_dir, ds=ds_std_hist)
+    rad_f, _ = R.extract_standard("SSP3-7.0", gdf, f"{f0}-01-01", f"{f1}-12-31", token=token, cache_dir=cache_dir, ds=ds_std_fut)
+    kw = dict(with_utci=with_utci, offset_min=offset_min, svf_shade=svf_shade)
+    return merge_sun(res, compute_sun_indicators(res["raw_h"], rad_h, **kw), compute_sun_indicators(res["raw_f"], rad_f, **kw))
+
+
 def _shade_fraction(zones, shade_col, default, override):
     ids = zones["zone_id"].astype(str)
     if override is not None:
@@ -73,3 +128,48 @@ def blend_tables(tables, s, keys):
                 used.discard(k)
         out[sc] = t
     return out, used
+
+
+def compute_risk_sun(zones, res, hazard="caldo_sole", hazard_cfg=None, ev_cfg=None, method="geometric", ev_norm="minmax",
+                     shade_col="ombra_pct", shade_default=0.0, shade_override=None):
+    """Rischio caldo con indici al sole/ombra. Interpretazione di ombra_pct (0-100): quota media di tempo/spazio in ombra;
+    la pericolosita di zona e la combinazione lineare delle ore sopra soglia al sole e all'ombra (non un modello di ombreggiamento).
+    Gli indicatori mancanti vengono esclusi con avviso e i pesi rinormalizzati: vedi risk.attrs['hazard_used']."""
+    hazard_cfg = hazard_cfg or HAZARD_SUN_CFG
+    ev_cfg = ev_cfg or E.EV_CFG
+    hz = hazard_cfg[hazard]
+    tables = E.prepare_hazard_tables(zones, res["ind_h"], res["ind_f"], res["windows"], needed_indicators(hz))
+    s = _shade_fraction(zones, shade_col, shade_default, shade_override)
+    tables, used = blend_tables(tables, s, list(hz))
+    present = [k for k in hz if k in used and all(k in t.columns for t in tables.values())]
+    missing = [k for k in hz if k not in present]
+    if not present:
+        raise ValueError(f"Nessun indicatore disponibile per '{hazard}'. Mancanti: {missing}")
+    if missing:
+        warnings.warn(f"Indicatori non disponibili, esclusi e pesi rinormalizzati: {missing}")
+    tw = sum(hz[k][0] for k in present)
+    used_w = {k: round(hz[k][0] / tw, 4) for k in present}
+    sc = E._score(zones.set_index("zone_id"), tables, hz, ev_cfg, method, ev_norm)
+    det = tables["storico"].add_prefix("storico_").join(tables["futuro"].add_prefix("futuro_"))
+    out = zones.set_index("zone_id")[["geometry"]].join(sc).join(det)
+    out["hazard"] = hazard
+    out["ombra_frac"] = s.reindex(out.index).values
+    out = gpd.GeoDataFrame(out.reset_index(), geometry="geometry", crs=zones.crs)
+    out.attrs["tables"] = tables
+    out.attrs["hazard_used"] = used_w
+    out.attrs["hazard_missing"] = missing
+    return out
+
+
+def shade_scenarios(zones, res, fractions=(0.0, 0.5, 1.0), **kw):
+    """R_futuro per zona con ombreggiamento uniforme (0 = sole pieno, 1 = ombra): mostra il campo di variazione dovuto all'ombra."""
+    cols = {}
+    for fr in fractions:
+        r = compute_risk_sun(zones, res, shade_override=fr, **kw)
+        cols[f"R_futuro_ombra{int(round(fr * 100))}"] = r.set_index("zone_id")["R_futuro"]
+    return pd.DataFrame(cols)
+
+
+def sensitivity_sun(zones, risk, hazard="caldo_sole", hazard_cfg=None, **kw):
+    """Monte Carlo sui pesi (E.sensitivity) usando le tabelle gia miscelate in risk.attrs['tables']."""
+    return E.sensitivity(zones, risk, hazard=hazard, hazard_cfg=hazard_cfg or HAZARD_SUN_CFG, **kw)
