@@ -11,9 +11,10 @@ import matplotlib.pyplot as plt
 
 # ---------------- CONFIGURAZIONE ----------------
 DATASET_PATTERN = "IFS-NEMO-{exp}-sfc-hourly-high-{mode}-v0"   # nomi da verificare con l'account abilitato
-EXPERIMENTS = {"historical": "hist", "SSP3-7.0": "SSP3-7.0"}
-PERIODS = {"historical": ("1990-01-01", "2014-12-31"), "SSP3-7.0": ("2015-01-01", "2049-12-31")}
-RES_DEG = {"timeseries": 0.044, "maps": 0.44}   # risoluzioni indicate nel catalogo (la 'maps' e da verificare)
+STD_PATTERN = "IFS-NEMO-{exp}-sfc-hourly-standard-v0"
+EXPERIMENTS = {"historical": "hist", "SSP3-7.0": "SSP3-7.0", "control": "cont"}
+PERIODS = {"historical": ("1990-01-01", "2014-12-31"), "SSP3-7.0": ("2015-01-01", "2049-12-31"), "control": ("1990-01-01", "1999-12-31")}
+RES_DEG = {"timeseries": 0.044, "maps": 0.044, "standard": 0.35}   # standard ~0.35-0.44 gradi (0.35 cautelativo per volumi)
 CORE_VARS = ["t2m", "d2m", "u10", "v10", "avg_tprate"]
 STATIC_VARS = ["lsm", "orog"]
 
@@ -45,7 +46,10 @@ def open_edh(experiment="SSP3-7.0", mode="timeseries", token=None):
     token = token or os.environ.get("EDH_TOKEN")
     if not token:
         raise ValueError("Token EDH mancante: imposta EDH_TOKEN nei Secrets di Colab.")
-    name = DATASET_PATTERN.format(exp=EXPERIMENTS[experiment], mode=mode)
+    if mode == "standard":
+        name = STD_PATTERN.format(exp=EXPERIMENTS.get(experiment, experiment))
+    else:
+        name = DATASET_PATTERN.format(exp=EXPERIMENTS[experiment], mode=mode)
     url = f"https://edh:{token}@api.earthdatahub.destine.eu/climate-dt-2/{name}.zarr"
     ds = xr.open_dataset(url, chunks={}, engine="zarr", zarr_format=3)
     return standardize(ds)
@@ -149,8 +153,9 @@ def area_mean(x, mask=None):
     return x.weighted(w).mean(("latitude", "longitude"))
 
 
-def plan_request(gdf, variables, start, end, mode="auto", max_gb=3.0):
-    """Stima volume e sceglie il dataset: 'timeseries' (fine) o 'maps' (grossolano)."""
+def plan_request(gdf, variables, start, end, mode="auto", max_gb=3.0, maps_min_cells=100):
+    """mode: 'auto' | 'timeseries' | 'maps' (entrambe ~0.044 gradi, chunking diverso) | 'standard' (~0.35-0.44 gradi)."""
+    variables = variables or CORE_VARS
     hours = int((pd.Timestamp(end) - pd.Timestamp(start)).total_seconds() / 3600) + 24
 
     def cells(res):
@@ -159,18 +164,17 @@ def plan_request(gdf, variables, start, end, mode="auto", max_gb=3.0):
         w, s, e, n = gdf.total_bounds
         return max(1, int(np.ceil((e - w) / res + 2)) * int(np.ceil((n - s) / res + 2)))
 
-    def gb(res):
-        return cells(res) * hours * len(variables) * 4 / 1e9
-
+    gb = lambda m: cells(RES_DEG[m]) * hours * len(variables) * 4 / 1e9
     chosen = mode
     if mode == "auto":
-        chosen = "timeseries" if gb(RES_DEG["timeseries"]) <= max_gb else "maps"
-    plan = dict(mode=chosen, hours=hours, cells=cells(RES_DEG[chosen]), est_gb=round(gb(RES_DEG[chosen]), 3),
-                gb_timeseries=round(gb(RES_DEG["timeseries"]), 3), gb_maps=round(gb(RES_DEG["maps"]), 3))
+        chosen = "timeseries" if cells(RES_DEG["timeseries"]) < maps_min_cells else "maps"
+    plan = dict(mode=chosen, hours=hours, cells=cells(RES_DEG[chosen]), est_gb=round(gb(chosen), 3),
+                gb_fine=round(gb("timeseries"), 3), gb_standard=round(gb("standard"), 3))
     if plan["est_gb"] > max_gb:
-        warnings.warn(f"Volume stimato {plan['est_gb']} GB > {max_gb} GB: riduci periodo, variabili o area.")
-    if chosen == "maps":
-        warnings.warn("Dataset 'maps': risoluzione piu grossolana (verificare nel catalogo).")
+        warnings.warn(f"Volume stimato {plan['est_gb']} GB > {max_gb} GB (alta risoluzione). "
+                      f"Con mode='standard' ~{plan['gb_standard']} GB, ma a risoluzione ~0.4 gradi: riduci anche periodo o variabili.")
+    if chosen == "standard":
+        warnings.warn("Dataset 'standard': risoluzione ~0.35-0.44 gradi (valore da verificare aprendo il dataset).")
     return plan
 
 def _key(*parts):
@@ -349,8 +353,9 @@ def indicators_year(raw_year, thr=THR, with_utci=False, tr=None):
         o["cdd_dry"] = run_stats(pr < thr["wet_day"], 1)[2]
     for var, levels in thr["hours"].items():
         if var in d:
+            prefix = "utci_shade" if var == "utci" else var
             for lv in levels:
-                o[f"h_{var}_ge{lv}"] = (d[var] >= lv).sum("time")
+                o[f"h_{prefix}_ge{lv}"] = (d[var] >= lv).sum("time")
     o["heat_index_max"] = d["heat_index"].max("time"); o["wbgt_shade_max"] = d["wbgt_shade"].max("time")
     if "utci" in d:
         cls = utci_class_hours(d["utci"])
