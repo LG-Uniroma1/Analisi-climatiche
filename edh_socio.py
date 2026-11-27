@@ -1,25 +1,71 @@
+"""Esposizione e vulnerabilita per zona e per punto da dati ISTAT, Copernicus e ISPRA gia scaricati.
+
+Nessuna funzione scarica dati e nessuna assume nomi di colonna o codici 'nodata' non verificati: i mapping sono espliciti.
+Pesatura per area (conteggi ripartiti in proporzione all'area intersecata, percentuali ricalcolate dai conteggi sommati).
+"""
 import warnings
 import numpy as np
 import pandas as pd
 import geopandas as gpd
 import shapely
 
+EV_CFG_FULL = {  # stesso schema di edh_climate.EV_CFG: (gruppo, peso, direzione)
+    "popolazione": ("E", 0.5, +1), "funzioni_sensibili": ("E", 0.5, +1),
+    "anziani_pct": ("V", 0.35, +1), "impermeabilizzazione_pct": ("V", 0.35, +1), "verde_pct": ("V", 0.30, -1),
+}
+
+
+# ---------------------------------------------------------------- zone da punto
 def point_zone(lat, lon, radius_km=1.0, name="punto"):
+    """Zona circolare (buffer in UTM) attorno a un punto; raggio predefinito 1 km."""
     if radius_km <= 0:
         raise ValueError("Il raggio deve essere positivo")
     p = gpd.GeoDataFrame({"zone_id": [name]}, geometry=[shapely.Point(lon, lat)], crs=4326)
     utm = p.estimate_utm_crs()
     return gpd.GeoDataFrame({"zone_id": [name]}, geometry=p.to_crs(utm).buffer(radius_km * 1000).to_crs(4326), crs=4326)
 
+
+def municipality_zone(lat, lon, comuni, name_col=None, name="comune"):
+    """Poligono del comune che contiene il punto (comuni: GeoDataFrame dei confini ISTAT)."""
+    pt = gpd.GeoDataFrame(geometry=[shapely.Point(lon, lat)], crs=4326).to_crs(comuni.crs)
+    hit = comuni[comuni.geometry.contains(pt.geometry.iloc[0])]
+    if hit.empty:
+        raise ValueError("Il punto non ricade in nessun comune del file fornito")
+    if len(hit) > 1:
+        warnings.warn("Il punto ricade in piu poligoni: usato il primo")
+    row = hit.iloc[0]
+    zid = str(row[name_col]) if name_col else name
+    return gpd.GeoDataFrame({"zone_id": [zid]}, geometry=[row.geometry], crs=comuni.crs).to_crs(4326)
+
+
+def point_zones(lat, lon, mode="radius", radius_km=1.0, comuni=None, name_col=None, name="punto"):
+    """mode 'radius' (predefinito) | 'municipality'."""
+    if mode == "radius":
+        return point_zone(lat, lon, radius_km, name)
+    if mode == "municipality":
+        if comuni is None:
+            raise ValueError("mode='municipality' richiede il GeoDataFrame dei comuni")
+        return municipality_zone(lat, lon, comuni, name_col, name)
+    raise ValueError("mode: radius | municipality")
+
+
+# ---------------------------------------------------------------- conteggi per area
 def aggregate_counts(zones, source, count_cols, id_col="zone_id", min_coverage=0.9):
+    """Ripartisce i conteggi delle geometrie sorgente (sezioni, celle) sulle zone in proporzione all'area intersecata.
+    Presuppone sorgenti non sovrapposte. Ritorna (conteggi per zona, copertura = area zona coperta dalle sorgenti)."""
     if not zones[id_col].is_unique:
         raise ValueError(f"{id_col} non univoco")
     crs = zones.estimate_utm_crs()
     z = zones[[id_col, "geometry"]].to_crs(crs)
     s = source[list(count_cols) + ["geometry"]].to_crs(crs).copy()
     s["_area_src"] = s.geometry.area
+    if (s["_area_src"] <= 0).any():
+        raise ValueError("Geometrie sorgente con area nulla")
     inter = gpd.overlay(z, s, how="intersection", keep_geom_type=True)
     frac = inter.geometry.area / inter["_area_src"]
+    n_nan = int(inter[list(count_cols)].isna().any(axis=1).sum())
+    if n_nan:
+        warnings.warn(f"{n_nan} intersezioni con conteggi mancanti: i totali sono sottostimati")
     for c in count_cols:
         inter[c] = inter[c] * frac
     out = inter.groupby(id_col)[list(count_cols)].sum().reindex(zones[id_col].values)
@@ -27,10 +73,12 @@ def aggregate_counts(zones, source, count_cols, id_col="zone_id", min_coverage=0
     cov = (inter.geometry.area.groupby(inter[id_col]).sum() / zone_area).reindex(zones[id_col].values).fillna(0.0)
     low = cov[cov < min_coverage]
     if len(low):
-        warnings.warn(f"Copertura delle sorgenti sotto {min_coverage:.0%} per le zone {list(low.index)[:5]}")
+        warnings.warn(f"Copertura delle sorgenti sotto {min_coverage:.0%} per le zone {list(low.index)[:5]}: i conteggi non coprono tutta la zona")
     return out, cov
 
+
 def zone_demography(zones, source, total_col, elderly_col, id_col="zone_id", min_coverage=0.9):
+    """popolazione, anziani, anziani_pct (dai conteggi sommati), densita (ab/km2) per zona."""
     c, cov = aggregate_counts(zones, source, [total_col, elderly_col], id_col, min_coverage)
     area_km2 = zones[[id_col, "geometry"]].to_crs(zones.estimate_utm_crs()).set_index(id_col).geometry.area.reindex(c.index) / 1e6
     out = pd.DataFrame({"popolazione": c[total_col], "anziani": c[elderly_col]})
@@ -39,7 +87,11 @@ def zone_demography(zones, source, total_col, elderly_col, id_col="zone_id", min
     out["copertura_demografia"] = cov
     return out
 
+
+# ---------------------------------------------------------------- raster (DataArray con coordinate x, y)
 def raster_zonal_mean(da, zones, raster_crs, valid_range=(0, 100), id_col="zone_id", x="x", y="y", min_valid=0.8):
+    """Media dei valori validi dei pixel (centri) dentro ogni zona. I valori fuori da valid_range (nodata, codici speciali) diventano NaN.
+    da: DataArray 2D (es. aperto con rioxarray); raster_crs: CRS delle coordinate. La media e NaN se i pixel validi sono < min_valid."""
     z = zones.to_crs(raster_crs)
     xs, ys = da[x].values, da[y].values
     rows = []
@@ -56,13 +108,81 @@ def raster_zonal_mean(da, zones, raster_crs, valid_range=(0, 100), id_col="zone_
             c = geom.centroid
             j, i = int(np.abs(ys - c.y).argmin()), int(np.abs(xs - c.x).argmin())
             vals = np.array([float(da.isel({y: j, x: i}).values)])
+            warnings.warn(f"Zona {zid} piu piccola di un pixel: usato il pixel del centroide")
         ok = np.isfinite(vals) & (vals >= valid_range[0]) & (vals <= valid_range[1])
         frac = float(ok.mean())
         mean = float(vals[ok].mean()) if frac >= min_valid and ok.any() else np.nan
+        if np.isnan(mean):
+            warnings.warn(f"Zona {zid}: pixel validi {frac:.0%} (< {min_valid:.0%}): valore non calcolato")
         rows.append({id_col: zid, "media": mean, "pixel": int(vals.size), "valid_frac": frac})
     return pd.DataFrame(rows).set_index(id_col)
 
+
+# ---------------------------------------------------------------- funzioni sensibili
+def points_from_table(df, lat_col, lon_col, crs=4326, category=None):
+    """Tabella con coordinate -> GeoDataFrame di punti. NON esegue geocodifica: righe senza coordinate sono scartate e contate."""
+    d = df.copy()
+    ok = d[lat_col].notna() & d[lon_col].notna()
+    if (~ok).any():
+        warnings.warn(f"{int((~ok).sum())} righe senza coordinate scartate")
+    g = gpd.GeoDataFrame(d[ok].copy(), geometry=gpd.points_from_xy(d.loc[ok, lon_col], d.loc[ok, lat_col]), crs=crs).to_crs(4326)
+    if category is not None:
+        g["categoria"] = category
+    return g
+
+
+def merge_sensitive(official=None, osm=None, dedupe_m=50, category_col="categoria"):
+    """Unisce punti ufficiali e OSM (ripiego dichiarato): un punto OSM entro dedupe_m da uno ufficiale della stessa categoria e scartato.
+    Ritorna (GeoDataFrame con colonna 'fonte', report) oppure (None, {}) se non ci sono dati."""
+    if official is None and osm is None:
+        return None, {}
+    parts, rep = [], {"ufficiale": 0, "OSM": 0, "OSM_duplicati_scartati": 0}
+    off = None
+    if official is not None:
+        off = official[[category_col, "geometry"]].copy()
+        off["fonte"] = "ufficiale"
+        parts.append(off)
+        rep["ufficiale"] = len(off)
+    if osm is not None:
+        o = osm[[category_col, "geometry"]].copy()
+        o["fonte"] = "OSM"
+        if off is not None and len(off) and len(o):
+            crs = off.estimate_utm_crs()
+            ou, fu = o.to_crs(crs), off.to_crs(crs)
+            drop = np.zeros(len(o), bool)
+            for cat in o[category_col].unique():
+                idx = np.where(ou[category_col].values == cat)[0]
+                ref = fu[fu[category_col] == cat]
+                if len(ref):
+                    tree_hit = ou.iloc[idx].geometry.apply(lambda g: bool((ref.distance(g) <= dedupe_m).any())).values
+                    drop[idx] = tree_hit
+            rep["OSM_duplicati_scartati"] = int(drop.sum())
+            o = o[~drop]
+        rep["OSM"] = len(o)
+        parts.append(o)
+    merged = gpd.GeoDataFrame(pd.concat(parts, ignore_index=True), geometry="geometry", crs=4326)
+    return merged, rep
+
+
+def sensitive_counts(zones, sens, id_col="zone_id", category_weights=None, category_col="categoria"):
+    """Funzioni sensibili per zona (punti nel poligono, pesati per categoria) con conteggi per fonte. sens=None -> None."""
+    if sens is None:
+        return None
+    s = sens.to_crs(zones.crs)
+    j = gpd.sjoin(s, zones[[id_col, "geometry"]], predicate="within", how="inner")
+    w = j[category_col].map(category_weights).fillna(1.0) if category_weights else 1.0
+    j = j.assign(_w=w)
+    out = pd.DataFrame(index=zones[id_col].values)
+    out["funzioni_sensibili"] = j.groupby(id_col)["_w"].sum()
+    for f in ("ufficiale", "OSM"):
+        out[f"n_{f}"] = j[j["fonte"] == f].groupby(id_col).size() if "fonte" in j else 0
+    return out.fillna(0.0)
+
+
+# ---------------------------------------------------------------- assemblaggio
 def build_zone_table(zones, demography, impervious=None, tree_cover=None, sensitive=None, id_col="zone_id"):
+    """GeoDataFrame zone + attributi E/V. Colonne: popolazione, anziani_pct, impermeabilizzazione_pct, verde_pct (solo chioma arborea),
+    funzioni_sensibili (opzionale). Le fonti sono registrate in attrs['fonti']."""
     if not zones[id_col].is_unique:
         raise ValueError(f"{id_col} non univoco")
     t = zones.set_index(id_col)
@@ -73,7 +193,20 @@ def build_zone_table(zones, demography, impervious=None, tree_cover=None, sensit
     if tree_cover is not None:
         t["verde_pct"] = tree_cover["media"]; fonti["verde_pct"] = "copertura arborea (chioma), non include prati"
     if sensitive is not None:
-        t["funzioni_sensibili"] = sensitive["funzioni_sensibili"]; fonti["funzioni_sensibili"] = "conteggio punti"
+        t["funzioni_sensibili"] = sensitive["funzioni_sensibili"]; fonti["funzioni_sensibili"] = "conteggio punti (ufficiali + OSM dichiarati)"
     out = gpd.GeoDataFrame(t.reset_index(), geometry="geometry", crs=zones.crs)
     out.attrs["fonti"] = fonti
     return out
+
+
+def ev_cfg_for(columns, base=None):
+    """Configurazione E/V limitata alle colonne disponibili. Se manca un'intera componente (E o V) errore. Ritorna (cfg, escluse)."""
+    base = base or EV_CFG_FULL
+    cfg = {k: v for k, v in base.items() if k in columns}
+    dropped = sorted(set(base) - set(cfg))
+    for g in ("E", "V"):
+        if not any(v[0] == g for v in cfg.values()):
+            raise ValueError(f"Nessuna colonna disponibile per la componente {g}")
+    if dropped:
+        warnings.warn(f"Colonne assenti, escluse dalla configurazione E/V (pesi rinormalizzati nel gruppo): {dropped}")
+    return cfg, dropped
