@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 import geopandas as gpd
-from shapely.geometry import box
+from shapely.geometry import box, Point
 import pytest
 
 import edh_pipeline as P
@@ -85,6 +85,24 @@ def test_prepare_zones_rifiuta_tipo_non_valido():
         P.prepare_zones(12345)
 
 
+def test_enrich_zones_socio():
+    z = P.prepare_zones(gpd.GeoDataFrame({"name": ["Z1", "Z2"]}, geometry=[box(12.40, 41.80, 12.45, 41.85), box(12.45, 41.85, 12.50, 41.90)], crs=4326))
+    demo_src = gpd.GeoDataFrame({"pop": [1000.0, 2000.0], "over65": [200.0, 500.0]}, geometry=[box(12.40, 41.80, 12.45, 41.85), box(12.45, 41.85, 12.50, 41.90)], crs=4326)
+    sens_off = gpd.GeoDataFrame({"categoria": ["scuola"]}, geometry=[Point(12.42, 41.82)], crs=4326)
+    tbl = P.enrich_zones_socio(z, demo_src, "pop", "over65", sensitive_official=sens_off)
+    assert {"densita_ab_km2", "anziani_pct", "funzioni_sensibili"} <= set(tbl.columns)
+    assert tbl.loc[tbl["zone_id"] == "Z1", "funzioni_sensibili"].iloc[0] == 1.0
+
+
+def test_calibrate_hazard_ahp():
+    rng = np.random.default_rng(0)
+    tab = pd.DataFrame({"a": rng.uniform(0, 50, 40), "b": rng.uniform(0, 100, 40)})
+    res = P.calibrate_hazard(tab, ahp_matrix=[[1, 2], [0.5, 1]], names=["a", "b"])
+    assert set(res["cfg"]) == {"a", "b"}
+    assert res["cr"] == 0.0
+    assert "quota_sotto" in res["saturation"].columns
+
+
 def test_run_pipeline_con_radiazione_e_salvataggio(tmp_path):
     ds_h = _synthetic_ds((2013, 2014), temp_offset=0.0)
     ds_f = _synthetic_ds((2030, 2031), temp_offset=2.5)
@@ -115,6 +133,16 @@ def test_run_pipeline_con_radiazione_e_salvataggio(tmp_path):
     assert (tmp_path / "out" / "rischio_caldo_sole.gpkg").exists()
 
 
+def test_run_era5_validation(tmp_path):
+    z = P.prepare_zones(_zones())
+    ds_h = _synthetic_ds((2013, 2014), temp_offset=0.0)
+    ds_f = _synthetic_ds((2030, 2031), temp_offset=2.0)
+    ds_e = ds_h.drop_vars("avg_tprate").assign(tp=ds_h["avg_tprate"] * 3.6)
+    res = P.run_era5_validation(z, hist_window=(2013, 2014), fut_window=(2030, 2031), cache_dir=tmp_path / "c",
+                                ds_hist=ds_h, ds_fut=ds_f, ds_era5=ds_e)
+    assert "indicator_bias" in res and "windows_info" in res
+
+
 def test_run_epw_da_serie_sito(tmp_path):
     times = pd.date_range("2013-01-01 00:00", "2015-01-01 00:00", freq="h")
     nt = len(times)
@@ -128,9 +156,8 @@ def test_run_epw_da_serie_sito(tmp_path):
         },
         coords={"time": times, "latitude": 41.85, "longitude": 12.45},
     )
-    # Radiazione coerente con cos(zenith)
     site = W.Site(name="Roma_Test", latitude=41.85, longitude=12.45, timezone=1, elevation=50.0, country="ITA")
-    local_idx = pd.DatetimeIndex(times) + pd.Timedelta(hours=1) - pd.Timedelta(hours=1)
+    local_idx = pd.DatetimeIndex(times)
     cosz = W.solar_cosine(local_idx, site)
     ghi = (700.0 * cosz).astype("float32")
     rad_site = xr.Dataset(

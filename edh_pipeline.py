@@ -1,7 +1,7 @@
-"""Orchestratore unico della pipeline EDH (clima -> radiazione -> indicatori -> rischio -> EPW -> export).
+"""Orchestratore unico della pipeline EDH (clima -> radiazione -> socio -> taratura -> rischio -> ERA5 -> EPW -> export).
 
-Collega edh_contract, edh_climate, edh_radiation, edh_risk_norm, edh_risk_sun, edh_windows_ranges e edh_weather_years
-applicando i controlli del contratto a ogni passaggio (zone, finestre, griglia, indicatori, serie EPW, output).
+Collega edh_contract, edh_climate, edh_radiation, edh_socio, edh_risk_calibration, edh_risk_norm, edh_risk_sun,
+edh_windows_ranges, era5_compare e edh_weather_years applicando i controlli del contratto a ogni passaggio.
 """
 import json
 import warnings
@@ -52,6 +52,41 @@ def prepare_zones(zones_or_point, id_col="name", buffer_km=1.0, need_ev=False, e
         raise TypeError("zones_or_point deve essere GeoDataFrame, percorso file o tupla (lat, lon)")
     C.check_zones(z, need_ev=need_ev, ev_cols=ev_cols)
     return z
+
+
+def enrich_zones_socio(zones, demo_source, total_col, elderly_col, impervious=None, tree_cover=None,
+                       sensitive_official=None, sensitive_osm=None, dedupe_m=50, category_weights=None,
+                       min_coverage=0.9):
+    """Arricchisce le zone con demografia (popolazione, densita_ab_km2, anziani_pct), raster E/V e funzioni sensibili."""
+    import edh_socio as SO
+    C.check_zones(zones)
+    demo = SO.zone_demography(zones, demo_source, total_col, elderly_col, id_col="zone_id", min_coverage=min_coverage)
+    sens_gdf, sens_rep = SO.merge_sensitive(official=sensitive_official, osm=sensitive_osm, dedupe_m=dedupe_m)
+    sens_df = SO.sensitive_counts(zones, sens_gdf, id_col="zone_id", category_weights=category_weights)
+    tbl = SO.build_zone_table(zones, demo, impervious=impervious, tree_cover=tree_cover, sensitive=sens_df, id_col="zone_id")
+    tbl = N.attach_density(tbl, demo, id_col="zone_id")
+    tbl.attrs["sensitive_report"] = sens_rep
+    ev_present = [c for c in ("densita_ab_km2", "anziani_pct", "impermeabilizzazione_pct", "verde_pct", "funzioni_sensibili") if c in tbl.columns]
+    C.check_zones(tbl, need_ev=False, ev_cols=ev_present)
+    return tbl
+
+
+def calibrate_hazard(table, ahp_matrix=None, names=None, weights=None, lo_q=0.05, hi_q=0.95,
+                     overrides=None, min_n=30, sat_flag=0.5, red_thr=0.9):
+    """Calibra range e pesi del pericolo con edh_risk_calibration (AHP opzionale + quantili + diagnostica)."""
+    import edh_risk_calibration as CAL
+    cr = None
+    if ahp_matrix is not None:
+        if names is None:
+            raise ValueError("Con ahp_matrix occorre passare names")
+        w_s, cr = CAL.ahp_weights(ahp_matrix, names)
+        weights = w_s.to_dict()
+    if weights is None:
+        raise ValueError("Passare weights oppure ahp_matrix + names")
+    cfg = CAL.calibrate_cfg(table, weights, lo_q=lo_q, hi_q=hi_q, overrides=overrides, min_n=min_n)
+    sat = CAL.saturation_report(table, cfg, flag=sat_flag)
+    red = CAL.redundancy(table, list(cfg), thr=red_thr)
+    return {"cfg": cfg, "cr": cr, "saturation": sat, "redundancy": red}
 
 
 def _attach_radiation(res, bbox, windows, token=None, cache_dir="/content/edh_cache", land_only=False,
@@ -121,6 +156,22 @@ def run_risk(zones, res, hazard="caldo_sole", hazard_cfg=None, ev_spec=None, met
     if with_sensitivity:
         sens = N.sensitivity_abs(zones, risk, n=sens_n, spread=sens_spread, seed=sens_seed)
     return {"risk": risk, "sensitivity": sens}
+
+
+def run_era5_validation(zones, hist_window=(1995, 2014), fut_window=(2030, 2049), token=None,
+                        cache_dir="/content/edh_cache", hour_blocks=1, ds_hist=None, ds_fut=None,
+                        ds_era5=None, thr=E.THR, pad_cells=1, today=None):
+    """Esegue il confronto storico modello vs ERA5 e la correzione QDM tramite era5_compare."""
+    import era5_compare as EC
+    C.check_zones(zones)
+    windows, win_info = N.make_windows(hist_window, fut_window, today=today)
+    bbox = C.extraction_bbox(zones, pad_cells=pad_cells, res_deg=E.RES_DEG["timeseries"])
+    out = EC.run_era5_comparison(
+        bbox, hist_window=windows[0], fut_window=windows[1], token=token, cache_dir=cache_dir,
+        hour_blocks=hour_blocks, ds_hist=ds_hist, ds_fut=ds_fut, ds_era5=ds_era5, thr=thr,
+    )
+    out["windows_info"] = win_info
+    return out
 
 
 def run_epw(raw_site, rad_site, site, outdir, selection="typical", offset_min=-30, pressure_pa=None,
