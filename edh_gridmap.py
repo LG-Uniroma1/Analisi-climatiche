@@ -1,0 +1,200 @@
+"""Mappa interattiva della griglia climatica con selettore di variabile, periodo (storico, futuro, differenza) e statistica per cella
+(minimo, massimo, mediana, media).
+
+Statistiche per cella: per gli indicatori annuali sono calcolate TRA GLI ANNI della finestra; per le variabili orarie (t2m_c, rh, wind10,
+pr_mm_h) SUI VALORI ORARI della finestra. Differenza = statistica futura - statistica storica (la stessa statistica nei due periodi).
+Pagina HTML autonoma (Leaflet da unpkg e tile OSM/Esri/Carto: serve internet). Non provata in un browser reale ne con dati EDH reali.
+"""
+import json
+from pathlib import Path
+import numpy as np
+import pandas as pd
+import geopandas as gpd
+import matplotlib
+import matplotlib.pyplot as plt
+import edh_climate as E
+import edh_excel as X
+
+STATS = ("minimo", "massimo", "mediana", "media")
+PERIODS = ("storico", "futuro", "differenza")
+HOURLY_VARS = ("t2m_c", "rh", "wind10", "pr_mm_h")
+G_ANN, G_HOUR = "Indicatori annuali", "Valori orari"
+
+
+def _stats(ds, dim):
+    return {"minimo": ds.min(dim, skipna=True), "massimo": ds.max(dim, skipna=True),
+            "mediana": ds.median(dim, skipna=True), "media": ds.mean(dim, skipna=True)}
+
+
+def _grid(da):
+    return da.transpose("latitude", "longitude").values.astype(float)
+
+
+def cell_stats(res, include_hourly=True, hourly_vars=HOURLY_VARS):
+    """Statistiche per cella da risultato di run_analysis/run_pipeline['climate'] (serve estrazione per AREA con latitude/longitude).
+    Ritorna dict(lat, lon, vars=[(chiave, gruppo, unita)], data={chiave: {periodo: {statistica: 2D array lat x lon}}})."""
+    (h0, h1), (f0, f1) = res["windows"]
+    ind_h, ind_f = res["ind_h"], res["ind_f"]
+    if "latitude" not in ind_h.dims:
+        raise ValueError("Il selettore per cella richiede un'estrazione per AREA (griglia latitude/longitude), non per punti.")
+    mask = res.get("mask")
+    lat, lon = ind_h["latitude"].values, ind_h["longitude"].values
+    data, vars_ = {}, []
+
+    def add(key, group, unit, sh, sf):
+        per = {"storico": sh, "futuro": sf, "differenza": {s: sf[s] - sh[s] for s in STATS}}
+        data[key] = {p: {s: _grid(v) for s, v in d.items()} for p, d in per.items()}
+        vars_.append((key, group, unit))
+
+    sh = _stats(ind_h.sel(year=slice(h0, h1)), "year")
+    sf = _stats(ind_f.sel(year=slice(f0, f1)), "year")
+    for v in ind_h.data_vars:
+        if "year" in ind_h[v].dims:
+            add(v, G_ANN, X.indicator_unit(v), {s: sh[s][v] for s in STATS}, {s: sf[s][v] for s in STATS})
+    if include_hourly and res.get("raw_h") is not None and res.get("raw_f") is not None:
+        dh, df_ = E.derive(res["raw_h"]), E.derive(res["raw_f"])
+        for v in hourly_vars:
+            if v in dh and v in df_:
+                add(v, G_HOUR, X.HOURLY_UNITS.get(v, ""), _stats(dh[v], "time"), _stats(df_[v], "time"))
+    if mask is not None:
+        m = _grid(mask) > 0.5
+        for k in data:
+            for p in data[k]:
+                for s in data[k][p]:
+                    data[k][p][s] = np.where(m, data[k][p][s], np.nan)
+    return dict(lat=lat, lon=lon, vars=vars_, data=data, windows=res["windows"])
+
+
+def cell_stats_tables(cs):
+    """(GeoDataFrame ampio con una colonna per variabile__periodo__statistica, DataFrame lungo)."""
+    polys = E._cell_polys(cs["lat"], cs["lon"])
+    LON, LAT = np.meshgrid(cs["lon"], cs["lat"])
+    wide = {"cella": np.arange(LON.size), "latitude": LAT.ravel(), "longitude": LON.ravel()}
+    rows = []
+    for key, group, unit in cs["vars"]:
+        for p in PERIODS:
+            for s in STATS:
+                arr = cs["data"][key][p][s].ravel()
+                wide[f"{key}__{p}__{s}"] = arr
+                rows.append(pd.DataFrame({"cella": wide["cella"], "latitude": wide["latitude"], "longitude": wide["longitude"], "variabile": key,
+                                          "gruppo": group, "unita": unit, "periodo": p, "statistica": s, "valore": arr}))
+    return gpd.GeoDataFrame(pd.DataFrame(wide), geometry=polys, crs=4326), pd.concat(rows, ignore_index=True)
+
+
+def export_cell_stats(cs, outdir):
+    """Scrive GeoPackage (colonne variabile__periodo__statistica) e CSV lungo in formato italiano (sep ';', decimali ',')."""
+    out = Path(outdir); out.mkdir(parents=True, exist_ok=True)
+    g, long_ = cell_stats_tables(cs)
+    g.to_file(out / "statistiche_per_cella.gpkg", driver="GPKG")
+    long_.to_csv(out / "statistiche_per_cella.csv", index=False, sep=";", decimal=",", encoding="utf-8-sig")
+    return out / "statistiche_per_cella.gpkg", out / "statistiche_per_cella.csv"
+
+
+def _num(a):
+    return [None if not np.isfinite(x) else round(float(x), 4) for x in a.ravel()]
+
+
+_JS = r"""
+(function () {
+  var DATA = __DATA__, CELLS = __CELLS__, USER = __USER__, DEF = __DEF__;
+  var SEQ = __SEQ__, DIV = __DIV__;
+  var map = L.map('map', {zoomControl: true});
+  var osm = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {attribution: '&copy; OpenStreetMap', maxZoom: 19}).addTo(map);
+  var esri = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {attribution: 'Esri World Imagery', maxZoom: 19});
+  var carto = L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png', {attribution: '&copy; CARTO', maxZoom: 19});
+  function hex(h) { return [parseInt(h.substr(1, 2), 16), parseInt(h.substr(3, 2), 16), parseInt(h.substr(5, 2), 16)]; }
+  function color(pal, t) {
+    t = Math.max(0, Math.min(1, t)); var x = t * (pal.length - 1), i = Math.min(Math.floor(x), pal.length - 2), f = x - i;
+    var a = hex(pal[i]), b = hex(pal[i + 1]);
+    return 'rgb(' + [0, 1, 2].map(function (k) { return Math.round(a[k] + (b[k] - a[k]) * f); }).join(',') + ')';
+  }
+  var sel = {v: DEF.v, p: DEF.p, s: DEF.s}, arr = [], lo = 0, hi = 1, pal = SEQ;
+  function fmt(x) { return (x === null || x === undefined) ? 'n.d.' : (Math.abs(x) >= 100 ? x.toFixed(1) : x.toFixed(3)); }
+  function recompute() {
+    arr = DATA.v[sel.v][sel.p][sel.s];
+    var vals = arr.filter(function (x) { return x !== null; });
+    lo = vals.length ? Math.min.apply(null, vals) : 0; hi = vals.length ? Math.max.apply(null, vals) : 1;
+    if (sel.p === 'differenza') { var m = Math.max(Math.abs(lo), Math.abs(hi)); lo = -m; hi = m; pal = DIV; } else { pal = SEQ; }
+    if (hi === lo) { hi = lo + 1e-9; }
+  }
+  function style(f) {
+    var x = arr[f.properties.i];
+    if (x === null) { return {fillOpacity: 0, color: 'none', weight: 0}; }
+    return {fillColor: color(pal, (x - lo) / (hi - lo)), fillOpacity: 0.65, color: 'none', weight: 0};
+  }
+  var cells = L.geoJSON(CELLS, {style: style, onEachFeature: function (f, l) {
+    l.bindTooltip(function () {
+      var m = DATA.meta[sel.v]; return '<b>' + sel.v + '</b> (' + sel.p + ', ' + sel.s + ')<br>' + fmt(arr[f.properties.i]) + (m.unit ? ' ' + m.unit : '');
+    }, {sticky: true});
+  }}).addTo(map);
+  var grid = L.geoJSON(CELLS, {style: {fill: false, color: 'black', weight: 0.6}}).addTo(map);
+  var overlays = {'Valori per cella': cells, 'Griglia del modello': grid};
+  if (USER) { overlays['Area/punti utente'] = L.geoJSON(USER, {style: {fill: false, color: 'blue', weight: 3},
+      pointToLayer: function (f, ll) { return L.circleMarker(ll, {radius: 6, color: 'blue', fill: true}); }}).addTo(map); }
+  L.control.layers({'Stradale (OSM)': osm, 'Satellite (Esri)': esri, 'Chiaro (Carto)': carto}, overlays, {collapsed: false}).addTo(map);
+  map.fitBounds(DATA.bounds);
+
+  var legend = L.control({position: 'bottomright'});
+  legend.onAdd = function () { this._div = L.DomUtil.create('div', 'legend'); return this._div; };
+  legend.addTo(map);
+  function drawLegend() {
+    var m = DATA.meta[sel.v], stops = [0, 0.25, 0.5, 0.75, 1].map(function (t) { return color(pal, t); }).join(',');
+    legend._div.innerHTML = '<div><b>' + sel.v + '</b> &mdash; ' + sel.p + ', ' + sel.s + (m.unit ? ' [' + m.unit + ']' : '') + '</div>' +
+      '<div style="height:12px;background:linear-gradient(to right,' + stops + ');margin:4px 0"></div>' +
+      '<div style="display:flex;justify-content:space-between"><span>' + fmt(lo) + '</span><span>' + fmt(hi) + '</span></div>';
+  }
+  function refresh() { recompute(); cells.setStyle(style); drawLegend(); }
+
+  var ctl = L.control({position: 'topleft'});
+  ctl.onAdd = function () {
+    var d = L.DomUtil.create('div', 'selector');
+    var groups = {}; DATA.vars.forEach(function (k) { (groups[DATA.meta[k].group] = groups[DATA.meta[k].group] || []).push(k); });
+    var h = '<label>Variabile<br><select id="selv">';
+    Object.keys(groups).forEach(function (g) {
+      h += '<optgroup label="' + g + '">' + groups[g].map(function (k) { return '<option value="' + k + '"' + (k === sel.v ? ' selected' : '') + '>' + k + '</option>'; }).join('') + '</optgroup>';
+    });
+    h += '</select></label><br><label>Periodo<br><select id="selp">' + DATA.periods.map(function (p) { return '<option' + (p === sel.p ? ' selected' : '') + '>' + p + '</option>'; }).join('') + '</select></label>';
+    h += '<br><label>Statistica<br><select id="sels">' + DATA.stats.map(function (s) { return '<option' + (s === sel.s ? ' selected' : '') + '>' + s + '</option>'; }).join('') + '</select></label>';
+    d.innerHTML = h; L.DomEvent.disableClickPropagation(d);
+    d.querySelector('#selv').onchange = function () { sel.v = this.value; refresh(); };
+    d.querySelector('#selp').onchange = function () { sel.p = this.value; refresh(); };
+    d.querySelector('#sels').onchange = function () { sel.s = this.value; refresh(); };
+    return d;
+  };
+  ctl.addTo(map);
+  refresh();
+})();
+"""
+
+_HTML = """<!DOCTYPE html><html><head><meta charset="utf-8"><title>__TITLE__</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>html,body,#map{height:100%;margin:0}.selector,.legend{background:#fff;padding:8px 10px;border-radius:4px;box-shadow:0 0 6px rgba(0,0,0,.3);font:13px Arial,sans-serif}
+.selector select{max-width:230px;margin-bottom:4px}.legend{min-width:220px}.title{position:absolute;z-index:1000;left:50%;top:6px;transform:translateX(-50%);background:#fffc;padding:3px 10px;border-radius:4px;font:bold 14px Arial}</style>
+</head><body><div class="title">__TITLE__</div><div id="map"></div><script>__JS__</script></body></html>"""
+
+
+def make_stat_map_html(cs, gdf_user=None, title="Statistiche per cella", max_cells=3000, default_var=None):
+    """HTML autonomo con selettore variabile/periodo/statistica. Il file cresce con celle x variabili x 12 combinazioni."""
+    ncell = len(cs["lat"]) * len(cs["lon"])
+    if ncell > max_cells:
+        raise ValueError(f"{ncell} celle: troppe per il selettore (max {max_cells}); riduci l'area o aumenta max_cells.")
+    keys = [k for k, _, _ in cs["vars"]]
+    v0 = default_var if default_var in keys else ("tmean" if "tmean" in keys else keys[0])
+    polys = E._cell_polys(cs["lat"], cs["lon"])
+    cells = json.loads(gpd.GeoDataFrame({"i": np.arange(len(polys))}, geometry=polys, crs=4326).to_json())
+    data = {"vars": keys, "periods": list(PERIODS), "stats": list(STATS),
+            "meta": {k: {"group": g, "unit": u} for k, g, u in cs["vars"]},
+            "v": {k: {p: {s: _num(cs["data"][k][p][s]) for s in STATS} for p in PERIODS} for k in keys},
+            "bounds": [[float(cs["lat"].min()) - 0.02, float(cs["lon"].min()) - 0.02], [float(cs["lat"].max()) + 0.02, float(cs["lon"].max()) + 0.02]]}
+    user = json.loads(gdf_user[["geometry"]].to_crs(4326).to_json()) if gdf_user is not None else None
+    pal = lambda name: [matplotlib.colors.to_hex(plt.get_cmap(name)(x)) for x in np.linspace(0, 1, 9)]
+    js = (_JS.replace("__DATA__", json.dumps(data, allow_nan=False)).replace("__CELLS__", json.dumps(cells)).replace("__USER__", json.dumps(user))
+          .replace("__DEF__", json.dumps({"v": v0, "p": "differenza", "s": "media"})).replace("__SEQ__", json.dumps(pal("YlOrRd"))).replace("__DIV__", json.dumps(pal("RdBu_r"))))
+    return _HTML.replace("__TITLE__", title).replace("__JS__", js)
+
+
+def save_stat_map(cs, path, gdf_user=None, **kw):
+    p = Path(path); p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(make_stat_map_html(cs, gdf_user, **kw), encoding="utf-8")
+    return p

@@ -1,0 +1,70 @@
+import re, json, subprocess, shutil
+import numpy as np, pandas as pd, xarray as xr, geopandas as gpd
+from shapely.geometry import box
+import pytest
+import edh_climate as E
+import edh_gridmap as G
+
+
+def _raw(y0, y1, off, seed):
+    t = pd.date_range(f"{y0}-01-01", f"{y1}-12-31 23:00", freq="h")
+    rng = np.random.default_rng(seed)
+    n = (len(t), 2, 3)
+    base = 288 + off + 8 * np.sin(2 * np.pi * (t.dayofyear.to_numpy() - 110) / 365.25)
+    a = base[:, None, None] + np.array([0.0, 0.5, 1.0])[None, None, :] + rng.normal(0, 0.5, n)
+    mk = lambda v: (("time", "latitude", "longitude"), v.astype("float32"))
+    return xr.Dataset({"t2m": mk(a), "d2m": mk(a - 6), "u10": mk(np.full(n, 2.0)), "v10": mk(np.full(n, 1.0)), "avg_tprate": mk(np.full(n, 1e-5))},
+                      coords={"time": t, "latitude": [41.8, 41.85], "longitude": [12.4, 12.45, 12.5]})
+
+
+@pytest.fixture(scope="module")
+def res():
+    rh, rf = _raw(2010, 2013, 0.0, 1), _raw(2030, 2033, 3.0, 2)
+    return {"raw_h": rh, "raw_f": rf, "ind_h": E.compute_indicators(rh), "ind_f": E.compute_indicators(rf), "mask": None, "windows": ((2010, 2013), (2030, 2033))}
+
+
+def test_statistiche_per_cella_coerenti(res):
+    cs = G.cell_stats(res)
+    d = cs["data"]["tmean"]
+    assert d["storico"]["media"].shape == (2, 3)
+    for p in ("storico", "futuro"):
+        assert (d[p]["minimo"] <= d[p]["mediana"] + 1e-9).all() and (d[p]["mediana"] <= d[p]["massimo"] + 1e-9).all()
+        assert (d[p]["minimo"] <= d[p]["media"] + 1e-9).all() and (d[p]["media"] <= d[p]["massimo"] + 1e-9).all()
+    assert np.allclose(d["differenza"]["minimo"], d["futuro"]["minimo"] - d["storico"]["minimo"])
+    assert np.allclose(d["differenza"]["media"], d["futuro"]["media"] - d["storico"]["media"])
+    ref = res["ind_h"]["tmean"].sel(year=slice(2010, 2013)).mean("year").transpose("latitude", "longitude").values
+    assert np.allclose(d["storico"]["media"], ref)
+    keys = [k for k, _, _ in cs["vars"]]
+    assert {"tmean", "TXx", "summer_days", "t2m_c", "rh"} <= set(keys)
+    assert np.allclose(cs["data"]["t2m_c"]["storico"]["massimo"], E.derive(res["raw_h"])["t2m_c"].max("time").transpose("latitude", "longitude").values)
+
+
+def test_html_e_javascript_valido(res, tmp_path):
+    cs = G.cell_stats(res)
+    zone = gpd.GeoDataFrame({"name": ["a"]}, geometry=[box(12.4, 41.8, 12.45, 41.85)], crs=4326)
+    p = G.save_stat_map(cs, tmp_path / "m.html", gdf_user=zone, title="Test")
+    html = p.read_text(encoding="utf-8")
+    script = re.findall(r"<script>(.*?)</script>", html, re.S)[-1]
+    assert "__DATA__" not in script and "__CELLS__" not in script and "NaN" not in script
+    assert "Area/punti utente" in script and "differenza" in script
+    if shutil.which("node"):
+        (tmp_path / "s.js").write_text(script, encoding="utf-8")
+        r = subprocess.run(["node", "--check", str(tmp_path / "s.js")], capture_output=True, text=True)
+        assert r.returncode == 0, r.stderr
+
+
+def test_limite_celle_e_export(res, tmp_path):
+    cs = G.cell_stats(res)
+    with pytest.raises(ValueError):
+        G.make_stat_map_html(cs, max_cells=4)
+    gp, csv = G.export_cell_stats(cs, tmp_path)
+    g = gpd.read_file(gp)
+    assert len(g) == 6 and "tmean__differenza__media" in g.columns
+    txt = csv.read_text(encoding="utf-8-sig")
+    assert ";" in txt.splitlines()[0] and "," in txt.splitlines()[1]
+
+
+def test_solo_area_non_punti(res):
+    bad = dict(res); bad["ind_h"] = res["ind_h"].isel(latitude=0, longitude=0, drop=True)
+    with pytest.raises(ValueError):
+        G.cell_stats(bad)
