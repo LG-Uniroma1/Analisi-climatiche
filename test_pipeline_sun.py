@@ -20,10 +20,28 @@ def _raw(y0, y1):
                       coords={"time": t, "latitude": [41.8, 41.85], "longitude": [12.4, 12.45]})
 
 
-def test_with_utci_senza_radiazione_e_rifiutato():
+class _Stop(Exception):
+    pass
+
+
+@pytest.mark.parametrize("with_utci, with_radiation, atteso", [
+    (True, False, True),     # senza radiazione: UTCI all'ombra di edh_climate (h_utci_shade_ge*)
+    (True, True, False),     # con radiazione: UTCI solo con Tmr da radiazione (niente doppio calcolo)
+    (False, True, False),
+    (False, False, False),
+])
+def test_with_utci_passato_a_edh_climate(monkeypatch, with_utci, with_radiation, atteso):
+    seen = {}
+
+    def fake_run_analysis(bbox, **kw):
+        seen.update(kw)
+        raise _Stop
+
+    monkeypatch.setattr(P.E, "run_analysis", fake_run_analysis)
     zones = P.prepare_zones((41.8902, 12.4922), buffer_km=1.0)
-    with pytest.raises(ValueError, match="with_radiation=True"):
-        P.run_climate(zones, with_utci=True, with_radiation=False)
+    with pytest.raises(_Stop):
+        P.run_climate(zones, with_utci=with_utci, with_radiation=with_radiation)
+    assert seen["with_utci"] is atteso
 
 
 def test_attach_radiation_usa_il_calcolo_annuale_e_non_crea_chiavi_vietate(monkeypatch):

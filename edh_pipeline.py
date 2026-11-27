@@ -116,18 +116,16 @@ def run_climate(zones, hist_window=(1995, 2014), fut_window=(2030, 2049), variab
                 ds_hist=None, ds_fut=None, ds_std_hist=None, ds_std_fut=None, today=None):
     """Valida le finestre, estrae su bbox di copertura (AREA), calcola indicatori (e opzionalmente radiazione) e verifica il contratto.
 
-    with_utci=True richiede with_radiation=True: l'UTCI e calcolato con la Tmr da radiazione (sole e ombra). L'UTCI di
-    edh_climate (Tmr = T) non viene richiesto, perche genera h_utci_ge32/38, chiavi derivate vietate dal contratto."""
-    if with_utci and not with_radiation:
-        raise ValueError("with_utci=True richiede with_radiation=True: gli indicatori UTCI (h_utci_sun_*, h_utci_shade_tmr_*) "
-                         "sono prodotti da edh_radiation; l'UTCI grezzo di edh_climate genera h_utci_ge32/38, vietati dal contratto")
+    with_utci=True: senza radiazione edh_climate calcola l'UTCI all'ombra (Tmr = T: h_utci_shade_ge*, utci_h_*); con
+    with_radiation=True l'UTCI e calcolato solo con la Tmr da radiazione (h_utci_sun_*, h_utci_shade_tmr_*), per non
+    calcolarlo due volte (e un calcolo costoso)."""
     C.check_zones(zones)
     windows, win_info = N.make_windows(hist_window, fut_window, today=today)
     res_deg = E.RES_DEG.get(mode, E.RES_DEG["timeseries"]) if mode in E.RES_DEG else E.RES_DEG["timeseries"]
     bbox = C.extraction_bbox(zones, pad_cells=pad_cells, res_deg=res_deg)
     res = E.run_analysis(
         bbox, hist_window=windows[0], fut_window=windows[1], variables=variables, mode=mode,
-        token=token, cache_dir=cache_dir, with_utci=False, thr=thr, land_only=land_only,
+        token=token, cache_dir=cache_dir, with_utci=(with_utci and not with_radiation), thr=thr, land_only=land_only,
         max_gb=max_gb, ds_hist=ds_hist, ds_fut=ds_fut,
     )
     if with_radiation:
