@@ -1,0 +1,28 @@
+test,esito,dettaglio
+"run_stats: 3 sequenze, lunghezza massima 3",OK,
+run_stats min_run=2: 2 sequenze,OK,
+run_stats: nessuna sequenza,OK,
+"persistenza: scarta senza sequenze, sequenza piu lunga, piu sequenze -> 2004",OK,"[('senza sequenze', [2002]), ('sequenza piu lunga', [2001]), ('piu sequenze', [2003])]"
+persistenza: valori tutti uguali -> primo candidato,OK,
+persistenza: tutti senza sequenze -> primo candidato,OK,
+raccordo: passo di T alla giunzione = passo orario naturale,OK,"(10.776, 0.75)"
+raccordo: ore fuori dalle finestre +/-6 h invariate (tutte le variabili),OK,
+raccordo: pressione senza salto (100000 -> 101000 Pa),OK,0.0
+raccordo: direzione circolare 350 -> 10 gradi senza salto,OK,0.0
+"raccordo: Td <= T, vento >= 0, UR coerente con T e Td nelle ore toccate",OK,
+raccordo: radiazione e infrarosso non modificati,OK,
+raccordo: 11 giunzioni interne,OK,11
+"raccordo: giunzioni senza salto reale (feb, mar) quasi invariate (< 0.1 C)",OK,
+raccordo: giunzione di aprile corregge il salto di 10 C,OK,
+"anno tipo: 8760 ore, anno di riferimento 2001",OK,
+anno tipo: 12 mesi con 5 candidati e persistenza registrata,OK,
+anno tipo: passo di T alle giunzioni = passo naturale,OK,
+anno tipo: salti prima del raccordo > 1 C (test significativo),OK,6.888
+anno tipo: superata la validazione di edh_weather_years,OK,
+anno tipo: la persistenza cambia l'anno scelto in almeno un mese rispetto al solo FS,OK,"[(1, 2006, 2010), (5, 2003, 2001), (9, 2011, 2009), (10, 2007, 2009), (12, 2000, 2007)]"
+EPW esportato superato dal lettore di controllo,OK,"{'ok': True, 'problems': [], 'rh_err_p99': 0.007535122972451518}"
+"lettore: individua i 3 codici 'missing' errati scritti dalla versione precedente (AOD, giorni da nevicata, albedo)",OK,"[""campo 29: valori ['999'] invece del codice missing '.999'"", ""campo 31: valori ['999'] invece del codice miss"
+lettore: individua una riga mancante,OK,
+lettore: individua la sequenza oraria sbagliata,OK,
+lettore: individua UR incoerente con T e Td,OK,
+anno tipo: radiazione e infrarosso identici alle ore sorgente (non raccordati),OK,confronto con source_timestamp

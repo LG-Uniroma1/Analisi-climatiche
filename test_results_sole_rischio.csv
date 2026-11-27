@@ -1,0 +1,22 @@
+test,esito
+indicatori sole: dimensioni year x lat x lon,OK
+ore UTCI sole >= ore UTCI ombra (Tmr maggiore di giorno),OK
+futuro (+2 K) piu ore WBGT>=28 dello storico,OK
+merge: colonne sole aggiunte e originali conservate,OK
+merge: griglia disallineata -> errore (niente NaN silenziosi),OK
+merge: indicatori duplicati -> errore,OK
+radiazione mancante 5 mesi -> errore esplicito,OK
+miscela UTCI>=32 zona A = (1-s)*sole + s*ombra,OK
+miscela UTCI>=32 zona B = (1-s)*sole + s*ombra,OK
+miscela UTCI>=32 zona C = (1-s)*sole + s*ombra,OK
+ombra 0 = indicatori al sole,OK
+ombra 1 = indicatori all'ombra,OK
+piu ombra -> pericolosita non maggiore (tutte le zone),OK
+E e V non dipendono dall'ombra,OK
+"scenari ombra: 3 colonne x 3 zone, monotoni",OK
+senza UTCI: avviso + pesi rinormalizzati a 1,OK
+senza UTCI: chiavi mancanti riportate,OK
+colonna ombra assente: avviso e default 0,OK
+ombra_pct > 100 -> errore,OK
+sensibilita sui pesi eseguita,OK
+"R in [0,1] e classi valide",OK

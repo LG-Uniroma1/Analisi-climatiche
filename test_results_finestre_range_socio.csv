@@ -1,0 +1,65 @@
+modulo,test,esito
+edh_windows_ranges,ultimo anno concluso al 27/11/2026 = 2025,OK
+edh_windows_ranges,ultimo anno concluso al 1/1/2027 = 2026,OK
+edh_windows_ranges,ERA5 1995-2025 valido,OK
+edh_windows_ranges,"finestre non valide rifiutate (fuori copertura, invertite, non intere, sorgente ignota, anno non concluso)",OK
+edh_windows_ranges,finestra di 20 anni: nessun avviso,OK
+edh_windows_ranges,finestra di 10 anni -> avviso,OK
+edh_windows_ranges,coverage personalizzata sovrascrive i default,OK
+edh_windows_ranges,anni 2000-2003 completi (bisestile 8784),OK
+edh_windows_ranges,un'ora mancante nel 2002 -> errore con anno e conteggi,OK
+edh_windows_ranges,duplicato nel 2000 -> errore,OK
+edh_windows_ranges,giornaliero: 366 + 365 passi,OK
+edh_windows_ranges,calendario noleap e 360_day,OK
+edh_windows_ranges,calendario non supportato -> errore,OK
+edh_windows_ranges,ore diurne all'equatore ~ 12 h/giorno x 92,OK
+edh_windows_ranges,a 70 N in giugno sole di mezzanotte: 24 h x 30,OK
+edh_windows_ranges,a 70 S in giugno notte polare: 0 h,OK
+edh_windows_ranges,ore diurne giu-ago a 41.9 N plausibili (1.300-1.450),OK
+edh_windows_ranges,giorni stagione giu-ago = 92,OK
+edh_windows_ranges,stagione diversa (giu-set) = 122 giorni,OK
+edh_windows_ranges,configurabile: massimo imposto sostituisce il calcolo,OK
+edh_windows_ranges,massimo imposto non positivo -> errore,OK
+edh_windows_ranges,stagione configurabile cambia le ore,OK
+edh_windows_ranges,range assoluti: ore UTCI/WBGT = 0 .. ore diurne stagione,OK
+edh_windows_ranges,range assoluti: notti tropicali e giorni di ondata = 0..92,OK
+edh_windows_ranges,"range relativi per pioggia, con direzione inversa per prcptot",OK
+edh_windows_ranges,provenienza registrata (assoluto/relativo),OK
+edh_windows_ranges,massimi configurabili passati a resolve_ranges,OK
+edh_windows_ranges,override manuale ha la precedenza,OK
+edh_windows_ranges,dati giornalieri: le ore diventano giorni (0..92),OK
+edh_windows_ranges,solo assoluti: nessun dato richiesto,OK
+edh_windows_ranges,relativo senza dati -> errore esplicito,OK
+edh_windows_ranges,indicatore relativo costante escluso con avviso,OK
+edh_windows_ranges,range assoluto degenere -> errore,OK
+edh_windows_ranges,"heat_cfg: 6 indicatori, pesi sommano a 1",OK
+edh_windows_ranges,heat_cfg: chiavi compatibili con edh_risk_sun,OK
+edh_windows_ranges,heat_cfg: range mancanti -> errore,OK
+edh_socio,conteggi conservati: zona = unione delle sezioni (tolleranza 0.5%),OK
+edh_socio,zona su meta' sezione -> meta' dei conteggi,OK
+edh_socio,"anziani_pct ricalcolata dai conteggi (18%), non media delle percentuali (15%)",OK
+edh_socio,densita = popolazione / area (km2),OK
+edh_socio,zona solo per meta' coperta -> copertura ~0.5 e avviso,OK
+edh_socio,conteggi mancanti nelle sorgenti -> avviso di sottostima,OK
+edh_socio,zone_id duplicato -> errore,OK
+edh_socio,raster: media dei pixel nella zona A (coordinate y decrescenti),OK
+edh_socio,raster: zona B solo su nodata (255) -> NaN con avviso,OK
+edh_socio,raster: zona minore di un pixel -> pixel del centroide con avviso,OK
+edh_socio,raster: zona fuori dal raster gestita (nessun crash),OK
+edh_socio,raster: senza dichiarare il nodata i valori 0 vengono mediati (il codice va dichiarato da chi usa),OK
+edh_socio,punto: buffer di 1 km con area = pi * 1 km2 (1%),OK
+edh_socio,punto: raggio predefinito 1 km,OK
+edh_socio,raggio nullo -> errore,OK
+edh_socio,punto: modalita comune seleziona il poligono contenente il punto,OK
+edh_socio,punto fuori dai comuni -> errore,OK
+edh_socio,modalita comune senza comuni -> errore,OK
+edh_socio,tabella ufficiale: riga senza coordinate scartata con avviso (nessuna geocodifica),OK
+edh_socio,merge: OSM entro 50 m dalla stessa categoria ufficiale scartato,OK
+edh_socio,solo OSM: tutto marcato come fonte OSM,OK
+edh_socio,nessun dato -> None,OK
+edh_socio,"conteggio pesato per categoria (ospedale=3, scuola=1) e per fonte",OK
+edh_socio,sensibili assenti -> None,OK
+edh_socio,tabella zone: colonne E/V presenti e fonti registrate,OK
+edh_socio,EV con tutte le colonne: nessuna esclusa,OK
+edh_socio,"senza funzioni sensibili: E solo popolazione, avviso",OK
+edh_socio,componente E senza colonne -> errore,OK

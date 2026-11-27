@@ -1,0 +1,149 @@
+"""Normalizzazione assoluta di esposizione e vulnerabilita e rischio per zona o punto (sole/ombra).
+
+Ogni componente E/V ha la propria normalizzazione: 'absolute' (lo, hi fissi, indipendente dalle altre zone) oppure 'relative'
+(minimo-massimo tra le zone, solo con almeno due zone distinte). I massimi 'segnaposto' sono configurabili e NON verificati:
+vanno confermati con fonti ufficiali prima di usare i punteggi in assoluto. Usa i moduli edh_climate, edh_risk_sun, edh_windows_ranges.
+"""
+import warnings
+import numpy as np
+import pandas as pd
+import geopandas as gpd
+import edh_climate as E
+import edh_risk_sun as S
+import edh_windows_ranges as WR
+
+EV_SPEC = {
+    "densita_ab_km2": dict(group="E", weight=0.5, direction=1, norm="absolute", lo=0.0, hi=10000.0, note="massimo segnaposto configurabile"),
+    "funzioni_sensibili": dict(group="E", weight=0.5, direction=1, norm="relative", note="conteggio: relativo tra zone"),
+    "anziani_pct": dict(group="V", weight=0.35, direction=1, norm="absolute", lo=0.0, hi=40.0, note="massimo segnaposto configurabile"),
+    "impermeabilizzazione_pct": dict(group="V", weight=0.35, direction=1, norm="absolute", lo=0.0, hi=100.0, note="limite naturale"),
+    "verde_pct": dict(group="V", weight=0.30, direction=-1, norm="absolute", lo=0.0, hi=100.0, note="limite naturale (copertura arborea)"),
+}
+
+
+def make_windows(hist, fut, today=None, **kw):
+    """Finestre (anno iniziale, anno finale) storica e futura validate come anni interi: ritorna (windows, dettagli)."""
+    h = WR.validate_window("historical", hist[0], hist[1], today=today, **kw)
+    f = WR.validate_window("SSP3-7.0", fut[0], fut[1], today=today, **kw)
+    return ((int(hist[0]), int(hist[1])), (int(fut[0]), int(fut[1]))), {"historical": h, "future": f}
+
+
+def attach_density(table, demography, id_col="zone_id"):
+    """Aggiunge densita_ab_km2 (da zone_demography) alla tabella delle zone."""
+    t = table.copy()
+    t["densita_ab_km2"] = t[id_col].map(demography["densita_ab_km2"])
+    t.attrs.update(table.attrs)
+    return t
+
+
+def norm_component(s, spec):
+    """Punteggio 0-1 di una colonna. Ritorna (serie, info). Relativa con meno di 2 zone o valori uguali -> NaN (esclusa)."""
+    s = pd.Series(s, dtype=float)
+    if spec["norm"] == "absolute":
+        lo, hi = float(spec["lo"]), float(spec["hi"])
+        if hi <= lo:
+            raise ValueError(f"Range assoluto non valido: {(lo, hi)}")
+        z = ((s - lo) / (hi - lo)).clip(0, 1)
+        info = {"norma": f"assoluta [{lo:g}, {hi:g}]", "fuori_range": int(((s < lo) | (s > hi)).sum())}
+    elif spec["norm"] == "relative":
+        v = s.dropna()
+        if len(v) < 2 or v.max() - v.min() <= 1e-12:
+            z = s * np.nan
+            info = {"norma": "relativa: non calcolabile (meno di 2 zone distinte)", "fuori_range": 0}
+        else:
+            z = (s - v.min()) / (v.max() - v.min())
+            info = {"norma": "relativa (minimo-massimo tra le zone)", "fuori_range": 0}
+    else:
+        raise ValueError("norm: absolute | relative")
+    return (z if spec["direction"] > 0 else 1 - z), info
+
+
+def ev_scores(attrs, ev_spec=None):
+    """E e V per zona come media pesata dei punteggi disponibili. Componenti NaN sono escluse zona per zona (E_n/V_n = componenti usate).
+    Errore se una zona non ha nessuna componente per E o per V."""
+    spec = ev_spec or EV_SPEC
+    cols = {k: v for k, v in spec.items() if k in attrs.columns}
+    absent = sorted(set(spec) - set(cols))
+    if absent:
+        warnings.warn(f"Colonne assenti, escluse da E/V: {absent}")
+    z, prov = {}, {}
+    for k, v in cols.items():
+        z[k], prov[k] = norm_component(attrs[k], v)
+    Z = pd.DataFrame(z, index=attrs.index)
+    out = pd.DataFrame(index=attrs.index)
+    for g in ("E", "V"):
+        ks = [k for k, v in cols.items() if v["group"] == g]
+        if not ks:
+            raise ValueError(f"Nessuna colonna disponibile per la componente {g}")
+        w = pd.Series({k: cols[k]["weight"] for k in ks}, dtype=float)
+        valid = Z[ks].notna()
+        den = (valid * w).sum(axis=1)
+        out[g] = (Z[ks].fillna(0) * w).sum(axis=1) / den.where(den > 0)
+        out[f"{g}_n"] = valid.sum(axis=1)
+        bad = out.index[out[g].isna()]
+        if len(bad):
+            raise ValueError(f"Componente {g} non calcolabile per {list(bad)}: con una sola zona servono componenti con normalizzazione assoluta")
+    for k, v in cols.items():
+        if prov[k]["fuori_range"]:
+            warnings.warn(f"{k}: {prov[k]['fuori_range']} valori fuori dal range assoluto (saturati a 0/1)")
+    return out, prov
+
+
+def compute_risk_abs(zones, res, hazard="caldo_sole", hazard_cfg=None, ev_spec=None, method="geometric",
+                     shade_col="ombra_pct", shade_default=0.0, shade_override=None):
+    """Rischio = H x E x V con H dagli indicatori al sole/ombra (range assoluti del hazard_cfg) ed E/V con normalizzazione per componente.
+    Se hazard_cfg manca usa i range segnaposto di edh_risk_sun (con avviso). zones deve avere zone_id e gli attributi E/V."""
+    if hazard_cfg is None:
+        warnings.warn("hazard_cfg assente: usati i range segnaposto di edh_risk_sun.HAZARD_SUN_CFG")
+        hazard_cfg = S.HAZARD_SUN_CFG
+    hz = hazard_cfg[hazard] if hazard in hazard_cfg else hazard_cfg
+    tables = E.prepare_hazard_tables(zones, res["ind_h"], res["ind_f"], res["windows"], S.needed_indicators(hz))
+    s = S._shade_fraction(zones, shade_col, shade_default, shade_override)
+    tables, used = S.blend_tables(tables, s, list(hz))
+    present = [k for k in hz if k in used and all(k in t.columns for t in tables.values())]
+    missing = [k for k in hz if k not in present]
+    if not present:
+        raise ValueError(f"Nessun indicatore disponibile. Mancanti: {missing}")
+    if missing:
+        warnings.warn(f"Indicatori non disponibili, esclusi e pesi rinormalizzati: {missing}")
+    hz_p = {k: hz[k] for k in present}
+    tw = sum(v[0] for v in hz_p.values())
+    attrs = zones.set_index("zone_id")
+    ev, prov = ev_scores(attrs, ev_spec)
+    out = ev.copy()
+    for sc in ("storico", "futuro"):
+        out[f"H_{sc}"] = E._hazard_score(tables[sc], hz_p).reindex(out.index)
+        out[f"R_{sc}"] = E.risk_index(out[f"H_{sc}"], out["E"], out["V"], method)
+        out[f"classe_{sc}"] = pd.cut(out[f"R_{sc}"], [-1e-9, .2, .4, .6, .8, 1 + 1e-9], labels=E.RISK_CLASSES)
+    out["dR"] = out["R_futuro"] - out["R_storico"]
+    out["ombra_frac"] = s.reindex(out.index).values
+    res_gdf = gpd.GeoDataFrame(attrs[["geometry"]].join(out).reset_index(), geometry="geometry", crs=zones.crs)
+    res_gdf.attrs.update(tables=tables, hazard_used={k: round(v[0] / tw, 4) for k, v in hz_p.items()},
+                         hazard_missing=missing, ev_provenance=prov, ev_spec=ev_spec or EV_SPEC, hazard_cfg=hz_p, method=method)
+    return res_gdf
+
+
+def shade_scenarios_abs(zones, res, fractions=(0.0, 0.5, 1.0), **kw):
+    """R_futuro per zona con ombreggiamento uniforme."""
+    cols = {f"R_futuro_ombra{int(round(f * 100))}": compute_risk_abs(zones, res, shade_override=f, **kw).set_index("zone_id")["R_futuro"] for f in fractions}
+    return pd.DataFrame(cols)
+
+
+def sensitivity_abs(zones, risk, n=500, spread=0.4, seed=0):
+    """Monte Carlo sui pesi di pericolo e di E/V (lognormali) a normalizzazioni fisse: R_futuro per zona (media, p5, p95) e rango mediano."""
+    rng = np.random.default_rng(seed)
+    tables, hz, spec = risk.attrs["tables"], risk.attrs["hazard_cfg"], risk.attrs["ev_spec"]
+    attrs, method = zones.set_index("zone_id"), risk.attrs["method"]
+    R, RK = [], []
+    for _ in range(n):
+        hz_p = {k: (v[0] * rng.lognormal(0, spread), v[1]) for k, v in hz.items()}
+        sp = {k: {**v, "weight": v["weight"] * rng.lognormal(0, spread)} for k, v in spec.items()}
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            ev, _ = ev_scores(attrs, sp)
+        h = E._hazard_score(tables["futuro"], hz_p).reindex(ev.index)
+        r = E.risk_index(h, ev["E"], ev["V"], method)
+        R.append(r); RK.append(r.rank(ascending=False))
+    R, RK = pd.concat(R, axis=1), pd.concat(RK, axis=1)
+    return pd.DataFrame({"R_media": R.mean(axis=1), "R_p5": R.quantile(0.05, axis=1), "R_p95": R.quantile(0.95, axis=1),
+                         "rank_mediano": RK.median(axis=1)}).round(3)

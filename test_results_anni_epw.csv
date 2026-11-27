@@ -1,0 +1,33 @@
+test,esito,dettaglio
+validate: serie oraria sintetica 2001-2012 valida,OK,105192
+serie con duplicati -> errore,OK,
+valore mancante -> errore (nessun riempimento silenzioso),OK,
+temperatura di rugiada > secca -> errore,OK,
+DHI > GHI -> errore,OK,
+UR fuori intervallo -> errore,OK,
+colonna mancante -> errore,OK,
+indice con fuso orario in validate -> errore,OK,
+normalize_time: UTC+2 sposta di 2 ore e rende l'indice naive,OK,
+normalize_time: stamp='end' sposta di un'ora in meno,OK,
+normalize_time: indice senza fuso o fuso frazionario -> errore,OK,
+"from_mapping: K->degC, hPa->Pa, J/m2 (1 ora) -> W/m2",OK,
+from_mapping: mapping o unita mancante -> errore,OK,
+complete_years: anno parziale escluso,OK,[2001]
+serie senza alcun anno completo -> errore,OK,
+"typical_year: 8760 ore, indice 2001, mesi da anni sorgente",OK,
+typical_year: ogni mese proviene da un solo anno reale e senza 29 febbraio,OK,
+typical_year: meno di 10 anni -> errore,OK,
+typical_year: pesi non validi -> errore,OK,
+"extreme_year caldo (CDD): sceglie l'anno con +3 C (2007), 8760 ore, giorno bisestile rimosso",OK,
+extreme_year freddo (media annua): anno con la media minore,OK,
+extreme_year: modalita o metrica non valide -> errore,OK,
+"solar_cosine: zero di notte, positivo a mezzogiorno di giugno",OK,
+export_epw: 8 righe di intestazione e 8760 righe dati da 35 campi,OK,8768
+"export_epw: posizioni dei campi (T=6, Td=7, UR=8, p=9, IR=12, GHI=13, DNI=14, DHI=15, dir=20, vel=21)",OK,
+export_epw: codici 'missing' dei campi opzionali (EPW data dictionary) in tutte le righe,OK,
+"export_epw: ora fine intervallo 1-24, minuto 60, anno 2001",OK,
+export_epw: scrive anche JSON di QA e CSV dei timestamp sorgente; chiusura radiazione < 5 W/m2 (residuo da anni bisestili e orbita),OK,"max 1.11 W/m2, p95 0.025 W/m2"
+export_epw: indice diverso dal 2001 (anno 2002) -> errore,OK,
+export_epw: chiusura della radiazione fallita -> errore,OK,
+export_epw: radiazione sfasata di 6 ore -> errore (chiusura o radiazione notturna),OK,
+Site: coordinate o fuso non validi -> errore,OK,

@@ -1,0 +1,29 @@
+test,esito,dettaglio
+make_windows: finestre storica 1995-2014 e futura 2030-2049 valide,OK,"{'source': 'SSP3-7.0', 'start': '2030-01-01', 'end': '2049-12-31', 'years': 20}"
+"make_windows: storico oltre il 2014, futuro prima del 2015 o oltre il 2049 -> errore",OK,
+"V della zona D = media pesata calcolata a mano (anziani/40, imperm/100, 1 - verde/100)",OK,"(0.5642, 0.5642)"
+E della zona D = 0.5*densita/10000 + 0.5*sensibili relative,OK,"(0.5042, 0.5042)"
+"normalizzazione assoluta: V, E e R delle zone A-C invariati se si toglie la zona D (componenti solo assolute)",OK,
+"componente relativa (funzioni sensibili): E cambia se si toglie D (dipendenza dalle altre zone, attesa)",OK,"(0.2278, 0.5056)"
+normalizzazione relativa: punteggio di una zona dipende dall'insieme (4 zone vs 3 zone),OK,"(0.444, 1.0)"
+verde_pct: direzione inversa (piu verde -> meno vulnerabilita),OK,
+valori fuori dal range assoluto saturati a 0/1 e contati (3 fuori su 3),OK,"{'norma': 'assoluta [0, 40]', 'fuori_range': 3}"
+range assoluto con hi <= lo -> errore,OK,
+rischio crescente con anziani_pct,OK,"(0.122, 0.144)"
+rischio crescente con impermeabilizzazione_pct,OK,"(0.12, 0.144)"
+rischio crescente con densita_ab_km2,OK,"(0.176, 0.404)"
+rischio decrescente con verde_pct,OK,
+scenari ombra: rischio non crescente da sole pieno a ombra piena,OK,"[[0.141, 0.134, 0.128], [0.137, 0.131, 0.124], [0.142, 0.136, 0.129], [0.146, 0.14, 0.133]]"
+componente NaN esclusa per la zona (V_n=2) con pesi rinormalizzati,OK,"(0.4645, 0.4645)"
+zona senza alcuna componente V -> errore esplicito,OK,Componente V non calcolabile per ['C']: con una sola zona servono componenti con
+"punto singolo (raggio 1 km, 1 zona): E, V, R finiti in [0,1] con componenti assolute",OK,"[[0.001, 0.574, 0.146]]"
+punto singolo: funzioni sensibili assenti -> avviso e E solo da densita (E_n=1),OK,
+punto singolo con sole componenti relative per E -> errore esplicito,OK,Componente E non calcolabile per ['P']: con una sola zona servono componenti con normalizz
+pericolo: pesi usati sommano a 1 e nessun indicatore escluso,OK,
+provenienza E/V registrata (assoluta/relativa) per ogni colonna,OK,
+"H in [0,1] e futuro >= storico (scenario +60%)",OK,
+R futuro >= R storico per tutte le zone,OK,
+"UTCI>=32 mancante: avviso, pesi rinormalizzati a 1, chiave in hazard_missing",OK,
+sensibilita: R_p5 <= R_media <= R_p95 per ogni zona,OK,"[[0.14, 0.13, 0.15, 4.0], [0.29, 0.24, 0.34, 2.0], [0.24, 0.2, 0.28, 3.0], [0.43, 0.35, 0.5, 1.0]]"
+"classi di rischio valide e R in [0,1]",OK,
+nessuna colonna per la componente E -> errore,OK,
