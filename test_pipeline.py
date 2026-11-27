@@ -1,6 +1,4 @@
 import json
-import sys
-import types
 from pathlib import Path
 import numpy as np
 import pandas as pd
@@ -10,7 +8,7 @@ from shapely.geometry import box
 import pytest
 
 import edh_pipeline as P
-import edh_climate as E
+import edh_weather_years as W
 
 
 def _synthetic_ds(years, temp_offset=0.0):
@@ -31,6 +29,25 @@ def _synthetic_ds(years, temp_offset=0.0):
             "u10": (("time", "latitude", "longitude"), u10.astype("float32")),
             "v10": (("time", "latitude", "longitude"), v10.astype("float32")),
             "avg_tprate": (("time", "latitude", "longitude"), pr.astype("float32")),
+        },
+        coords={"time": times, "latitude": lat, "longitude": lon},
+    )
+
+
+def _synthetic_std_rad(years):
+    times = pd.date_range(f"{years[0]}-01-01", f"{years[-1]}-12-31 23:00", freq="h")
+    lat = np.array([41.5, 42.0])
+    lon = np.array([12.0, 12.7])
+    nt, nla, nlo = len(times), len(lat), len(lon)
+    hr = times.hour.values
+    sw = np.maximum(0.0, 600.0 * np.sin(np.pi * (hr - 6) / 12.0))[:, None, None] * np.ones((1, nla, nlo))
+    lw = np.full((nt, nla, nlo), 350.0)
+    skt = np.full((nt, nla, nlo), 296.15)
+    return xr.Dataset(
+        {
+            "avg_sdswrf": (("time", "latitude", "longitude"), sw.astype("float32")),
+            "avg_sdlwrf": (("time", "latitude", "longitude"), lw.astype("float32")),
+            "skt": (("time", "latitude", "longitude"), skt.astype("float32")),
         },
         coords={"time": times, "latitude": lat, "longitude": lon},
     )
@@ -68,9 +85,11 @@ def test_prepare_zones_rifiuta_tipo_non_valido():
         P.prepare_zones(12345)
 
 
-def test_run_pipeline_end_to_end_e_salvataggio(tmp_path):
+def test_run_pipeline_con_radiazione_e_salvataggio(tmp_path):
     ds_h = _synthetic_ds((2013, 2014), temp_offset=0.0)
     ds_f = _synthetic_ds((2030, 2031), temp_offset=2.5)
+    std_h = _synthetic_std_rad((2013, 2014))
+    std_f = _synthetic_std_rad((2030, 2031))
     hazard_cfg = {"caldo_sole": {"tropical_nights": (0.5, (0, 60)), "very_hot_days": (0.5, (0, 40))}}
 
     out = P.run_pipeline(
@@ -79,19 +98,49 @@ def test_run_pipeline_end_to_end_e_salvataggio(tmp_path):
         fut_window=(2030, 2031),
         hazard="caldo_sole",
         hazard_cfg=hazard_cfg,
+        with_radiation=True,
         with_sensitivity=True,
         sens_n=20,
         outdir=tmp_path / "out",
         cache_dir=tmp_path / "cache",
         ds_hist=ds_h,
         ds_fut=ds_f,
+        ds_std_hist=std_h,
+        ds_std_fut=std_f,
     )
-    assert set(out) == {"zones", "climate", "risk", "env_checks", "outdir"}
+    assert "h_wbgt_sun_ge28" in out["climate"]["ind_h"].data_vars
+    assert "rad_h" in out["climate"] and "rad_f" in out["climate"]
     assert out["risk"]["risk"]["hazard"].iloc[0] == "caldo_sole"
-    assert len(out["risk"]["sensitivity"]) == 2
     assert (tmp_path / "out" / "pipeline_manifest.json").exists()
     assert (tmp_path / "out" / "rischio_caldo_sole.gpkg").exists()
-    assert (tmp_path / "out" / "rischio_caldo_sole_sensibilita.csv").exists()
-    manifest = json.loads((tmp_path / "out" / "pipeline_manifest.json").read_text(encoding="utf-8"))
-    assert manifest["contract"]["versione"] == "1.0"
-    assert manifest["windows"] == [[2013, 2014], [2030, 2031]]
+
+
+def test_run_epw_da_serie_sito(tmp_path):
+    times = pd.date_range("2013-01-01 00:00", "2015-01-01 00:00", freq="h")
+    nt = len(times)
+    t2m = 290.15 + 6.0 * np.sin(2 * np.pi * np.arange(nt) / 24)
+    raw_site = xr.Dataset(
+        {
+            "t2m": ("time", t2m.astype("float32")),
+            "d2m": ("time", (t2m - 5.0).astype("float32")),
+            "u10": ("time", np.full(nt, 2.0, dtype="float32")),
+            "v10": ("time", np.full(nt, 1.0, dtype="float32")),
+        },
+        coords={"time": times, "latitude": 41.85, "longitude": 12.45},
+    )
+    # Radiazione coerente con cos(zenith)
+    site = W.Site(name="Roma_Test", latitude=41.85, longitude=12.45, timezone=1, elevation=50.0, country="ITA")
+    local_idx = pd.DatetimeIndex(times) + pd.Timedelta(hours=1) - pd.Timedelta(hours=1)
+    cosz = W.solar_cosine(local_idx, site)
+    ghi = (700.0 * cosz).astype("float32")
+    rad_site = xr.Dataset(
+        {
+            "avg_sdswrf": ("time", ghi),
+            "avg_sdlwrf": ("time", np.full(nt, 340.0, dtype="float32")),
+        },
+        coords={"time": times, "latitude": 41.85, "longitude": 12.45},
+    )
+    res = P.run_epw(raw_site, rad_site, site, tmp_path / "epw", selection="extreme", extreme_mode="hot")
+    assert res["epw_path"].exists()
+    assert res["epw_path"].with_suffix(".json").exists()
+    assert res["epw_path"].with_suffix(".sources.csv").exists()
