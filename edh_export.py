@@ -1,0 +1,150 @@
+"""Salvataggio di mappe e grafici come immagini (PNG/SVG/PDF) e HTML interattivo.
+
+Le mappe statiche usano matplotlib + geopandas (nessun browser necessario). Lo sfondo cartografico (contextily) e opzionale
+e richiede internet: se manca o fallisce, la mappa viene salvata senza sfondo con un avviso.
+"""
+import warnings
+from pathlib import Path
+import numpy as np
+import matplotlib
+import matplotlib.pyplot as plt
+import edh_climate as E
+
+
+def save_figure(fig_or_ax, path, dpi=200):
+    """Salva una Figure o un Axes matplotlib. Il formato segue l'estensione (.png, .svg, .pdf, .jpg)."""
+    fig = getattr(fig_or_ax, "figure", fig_or_ax)
+    p = Path(path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(p, dpi=dpi, bbox_inches="tight")
+    return p
+
+
+def save_map_html(m, path):
+    """Salva una mappa folium (make_map, make_risk_map) come HTML interattivo."""
+    p = Path(path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    m.save(str(p))
+    return p
+
+
+def _add_basemap(ax, crs=4326, source="OpenStreetMap.Mapnik"):
+    try:
+        import contextily as cx
+        provider = cx.providers
+        for part in source.split("."):
+            provider = provider[part]
+        cx.add_basemap(ax, crs=crs, source=provider, attribution_size=6)
+        return True
+    except Exception as ex:
+        warnings.warn(f"Sfondo cartografico non disponibile ({ex}): mappa salvata senza sfondo.")
+        return False
+
+
+def static_map(da, gdf_user=None, title="", cmap="YlOrRd", vmin=None, vmax=None, basemap=False,
+               show_grid=True, path=None, dpi=200, figsize=(7, 6), label="", basemap_source="OpenStreetMap.Mapnik"):
+    """Mappa statica di un campo 2D (latitude, longitude) con celle del modello, griglia e zone utente. Salva se path e indicato."""
+    g = E.grid_gdf(da)
+    fig, ax = plt.subplots(figsize=figsize)
+    vmin = float(g.value.min()) if vmin is None else vmin
+    vmax = float(g.value.max()) if vmax is None else vmax
+    if vmin == vmax:
+        vmax = vmin + 1e-9
+    g.plot(column="value", ax=ax, cmap=cmap, vmin=vmin, vmax=vmax, alpha=0.7 if basemap else 1.0,
+           edgecolor="black" if show_grid else "none", linewidth=0.3, legend=True,
+           legend_kwds={"label": label or title, "shrink": 0.8})
+    if gdf_user is not None:
+        gdf_user.to_crs(4326).boundary.plot(ax=ax, color="blue", linewidth=2)
+        pts = gdf_user[gdf_user.geom_type == "Point"]
+        if len(pts):
+            pts.plot(ax=ax, color="blue", markersize=40)
+    b = g.total_bounds
+    ax.set_xlim(b[0], b[2]); ax.set_ylim(b[1], b[3])
+    ax.set_xlabel("Longitudine"); ax.set_ylabel("Latitudine"); ax.set_title(title)
+    if basemap:
+        _add_basemap(ax, 4326, basemap_source)
+    ax.set_aspect(1 / np.cos(np.deg2rad((b[1] + b[3]) / 2)))
+    if path is not None:
+        save_figure(fig, path, dpi)
+    return fig, ax
+
+
+def static_risk_map(risk_gdf, column="R_futuro", title="Rischio", cmap="YlOrRd", basemap=False, path=None, dpi=200,
+                    figsize=(7, 6), annotate=True, basemap_source="OpenStreetMap.Mapnik"):
+    """Mappa statica delle zone colorate per indice di rischio [0-1], con etichette zone_id."""
+    g = risk_gdf.to_crs(4326)
+    fig, ax = plt.subplots(figsize=figsize)
+    g.plot(column=column, ax=ax, cmap=cmap, vmin=0, vmax=1, edgecolor="black", linewidth=0.8,
+           alpha=0.75 if basemap else 1.0, legend=True, legend_kwds={"label": title, "shrink": 0.8})
+    if annotate and "zone_id" in g.columns:
+        for _, r in g.iterrows():
+            c = r.geometry.representative_point()
+            ax.annotate(str(r["zone_id"]), (c.x, c.y), ha="center", fontsize=7)
+    b = g.total_bounds
+    ax.set_xlim(b[0], b[2]); ax.set_ylim(b[1], b[3])
+    ax.set_xlabel("Longitudine"); ax.set_ylabel("Latitudine"); ax.set_title(title)
+    if basemap:
+        _add_basemap(ax, 4326, basemap_source)
+    ax.set_aspect(1 / np.cos(np.deg2rad((b[1] + b[3]) / 2)))
+    if path is not None:
+        save_figure(fig, path, dpi)
+    return fig, ax
+
+
+def _try_html(build, path):
+    try:
+        return save_map_html(build(), path)
+    except ImportError as ex:
+        warnings.warn(f"HTML non creato (modulo mancante: {ex})")
+        return None
+
+
+def export_images(out, outdir, indicators=None, fmt="png", dpi=200, basemap=False, html=True, max_indicators=12):
+    """Salva immagini (e HTML) dai risultati di run_pipeline: mappe delta (futuro - storico), mappe di rischio,
+    classifica del rischio e serie annuali. Ritorna l'elenco dei file creati."""
+    outdir = Path(outdir) / "immagini"
+    outdir.mkdir(parents=True, exist_ok=True)
+    clim, zones = out["climate"], out.get("zones")
+    created = []
+    delta = clim.get("delta")
+    if delta is not None and "latitude" in delta.dims:
+        names = list(indicators) if indicators else list(delta.data_vars)[:max_indicators]
+        for v in names:
+            if v not in delta.data_vars:
+                warnings.warn(f"Indicatore '{v}' non presente: saltato")
+                continue
+            p = outdir / f"delta_{v}.{fmt}"
+            fig, _ = static_map(delta[v], zones, title=f"{v}: futuro - storico", cmap="RdBu_r",
+                                vmin=-float(np.nanmax(np.abs(delta[v].values))) or None,
+                                vmax=float(np.nanmax(np.abs(delta[v].values))) or None,
+                                basemap=basemap, path=p, dpi=dpi, label=v)
+            plt.close(fig); created.append(p)
+            if html:
+                f = _try_html(lambda: E.make_map(delta[v], zones, title=v, cmap="RdBu_r"), outdir / f"delta_{v}.html")
+                if f:
+                    created.append(f)
+        for v in names[:3]:
+            if v in clim["ind_h"].data_vars and v in clim["ind_f"].data_vars:
+                ax = E.plot_annual(clim["ind_h"], clim["ind_f"], v, mask=clim.get("mask"))
+                p = save_figure(ax, outdir / f"serie_{v}.{fmt}", dpi)
+                plt.close(ax.figure); created.append(p)
+    risk = out.get("risk")
+    if risk is not None and risk.get("risk") is not None:
+        rg, sens = risk["risk"], risk.get("sensitivity")
+        for col in ("R_storico", "R_futuro", "dR"):
+            if col in rg.columns:
+                p = outdir / f"rischio_{col}.{fmt}"
+                lo = rg.copy()
+                if col == "dR":
+                    lo[col] = (lo[col] + 1) / 2
+                fig, _ = static_risk_map(lo, col, title=f"Rischio ({col}" + (", scala 0.5 = nessuna variazione)" if col == "dR" else ")"),
+                                         basemap=basemap, path=p, dpi=dpi)
+                plt.close(fig); created.append(p)
+        ax = E.plot_risk_ranking(rg, sens=sens)
+        p = save_figure(ax, outdir / f"classifica_rischio.{fmt}", dpi)
+        plt.close(ax.figure); created.append(p)
+        if html:
+            f = _try_html(lambda: E.make_risk_map(rg, column="R_futuro", title="Rischio futuro"), outdir / "rischio_futuro.html")
+            if f:
+                created.append(f)
+    return created
