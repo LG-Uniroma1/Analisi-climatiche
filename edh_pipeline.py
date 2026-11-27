@@ -91,26 +91,22 @@ def calibrate_hazard(table, ahp_matrix=None, names=None, weights=None, lo_q=0.05
 
 def _attach_radiation(res, bbox, windows, token=None, cache_dir="/content/edh_cache", land_only=False,
                       with_utci=False, offset_min=-30, svf_shade=0.5, ds_std_hist=None, ds_std_fut=None):
-    """Estrae i campi radiativi dal dataset standard, calcola gli indici al sole e li fonde in ind_h/ind_f."""
+    """Estrae i campi radiativi dal dataset standard, calcola gli indicatori con il sole ANNO PER ANNO
+    (edh_risk_sun.compute_sun_indicators: errore se i dati di radiazione validi sono meno del 99%, nessun NaN contato
+    come 'sotto soglia') e li fonde in ind_h/ind_f con allineamento esatto (edh_risk_sun.merge_sun).
+    Con with_utci=True l'UTCI e calcolato con la Tmr da radiazione (h_utci_sun_*, h_utci_shade_tmr_*)."""
     import edh_radiation as R
     (h0, h1), (f0, f1) = windows
     rs_h, _ = R.extract_standard("historical", bbox, f"{h0}-01-01", f"{h1}-12-31", token=token,
                                  cache_dir=cache_dir, ds=ds_std_hist, land_only=land_only)
     rs_f, _ = R.extract_standard("SSP3-7.0", bbox, f"{f0}-01-01", f"{f1}-12-31", token=token,
                                  cache_dir=cache_dir, ds=ds_std_fut, land_only=land_only)
-    f_h = R.radiation_fields(R.to_fine_grid(rs_h, res["raw_h"]))
-    f_f = R.radiation_fields(R.to_fine_grid(rs_f, res["raw_f"]))
-    d_h = R.add_sun_indices(E.compute_bio(E.derive(res["raw_h"])), f_h, offset_min=offset_min,
-                            with_utci=with_utci, svf_shade=svf_shade)
-    d_f = R.add_sun_indices(E.compute_bio(E.derive(res["raw_f"])), f_f, offset_min=offset_min,
-                            with_utci=with_utci, svf_shade=svf_shade)
-    sun_h = R.sun_indicators(d_h)
-    sun_f = R.sun_indicators(d_f)
-    res["ind_h"] = xr.merge([res["ind_h"], sun_h], compat="override")
-    res["ind_f"] = xr.merge([res["ind_f"], sun_f], compat="override")
+    kw = dict(with_utci=with_utci, offset_min=offset_min, svf_shade=svf_shade)
+    sun_h = S.compute_sun_indicators(res["raw_h"], rs_h, **kw)
+    sun_f = S.compute_sun_indicators(res["raw_f"], rs_f, **kw)
+    res = S.merge_sun(res, sun_h, sun_f)
     res["delta"] = E.window_mean(res["ind_f"], f0, f1) - E.window_mean(res["ind_h"], h0, h1)
     res["table"] = E.summary_table(res["ind_h"], res["ind_f"], res["mask"], (h0, h1), (f0, f1))
-    res["rad_h"], res["rad_f"] = f_h, f_f
     return res
 
 
@@ -118,14 +114,20 @@ def run_climate(zones, hist_window=(1995, 2014), fut_window=(2030, 2049), variab
                 token=None, cache_dir="/content/edh_cache", with_utci=False, with_radiation=False,
                 offset_min=-30, svf_shade=0.5, thr=E.THR, land_only=False, max_gb=3.0, pad_cells=1,
                 ds_hist=None, ds_fut=None, ds_std_hist=None, ds_std_fut=None, today=None):
-    """Valida le finestre, estrae su bbox di copertura (AREA), calcola indicatori (e opzionalmente radiazione) e verifica il contratto."""
+    """Valida le finestre, estrae su bbox di copertura (AREA), calcola indicatori (e opzionalmente radiazione) e verifica il contratto.
+
+    with_utci=True richiede with_radiation=True: l'UTCI e calcolato con la Tmr da radiazione (sole e ombra). L'UTCI di
+    edh_climate (Tmr = T) non viene richiesto, perche genera h_utci_ge32/38, chiavi derivate vietate dal contratto."""
+    if with_utci and not with_radiation:
+        raise ValueError("with_utci=True richiede with_radiation=True: gli indicatori UTCI (h_utci_sun_*, h_utci_shade_tmr_*) "
+                         "sono prodotti da edh_radiation; l'UTCI grezzo di edh_climate genera h_utci_ge32/38, vietati dal contratto")
     C.check_zones(zones)
     windows, win_info = N.make_windows(hist_window, fut_window, today=today)
     res_deg = E.RES_DEG.get(mode, E.RES_DEG["timeseries"]) if mode in E.RES_DEG else E.RES_DEG["timeseries"]
     bbox = C.extraction_bbox(zones, pad_cells=pad_cells, res_deg=res_deg)
     res = E.run_analysis(
         bbox, hist_window=windows[0], fut_window=windows[1], variables=variables, mode=mode,
-        token=token, cache_dir=cache_dir, with_utci=with_utci, thr=thr, land_only=land_only,
+        token=token, cache_dir=cache_dir, with_utci=False, thr=thr, land_only=land_only,
         max_gb=max_gb, ds_hist=ds_hist, ds_fut=ds_fut,
     )
     if with_radiation:
