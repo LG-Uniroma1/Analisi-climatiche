@@ -1,7 +1,7 @@
 """Sezioni di metodo del report Word: copertura, formule, riferimenti, limiti dell'approccio, output grafici e output in forma di dati.
 Le formule e i limiti sono testi fissi (non generati da un modello linguistico) coerenti con indicatori/VERIFICA_E_LIMITI.md e docs/VERIFICA_SCIENTIFICA.md;
-compaiono solo i gruppi relativi agli indicatori presenti nel report. I riferimenti sono quelli citati nelle schede; ISO 7243, ISO 7726, Thorsson et al. (2007)
-e il polinomio UTCI non sono stati riletti sul testo originale. Nessuna validazione con dati Earth Data Hub reali.
+compaiono solo i gruppi relativi agli indicatori presenti nel report. I riferimenti sono quelli citati nelle schede; ISO 7243 e il polinomio UTCI non sono stati riletti sul testo originale
+(Thorsson et al. 2007 e ISO 7726 verificati solo in parte: vedi docs/VERIFICHE_E_CANDIDATI.md). Formule del rischio e della geometria solare verificate sul codice il 28/11/2026. Nessuna validazione con dati Earth Data Hub reali.
 """
 from pathlib import Path
 import numpy as np
@@ -60,7 +60,7 @@ GROUPS = [
        [], ["La media annua di RH non è pesata per la temperatura.", "Il vento è la media oraria di cella a 10 m, non una raffica.", "La direzione del vento va mediata sui campioni, non sugli angoli."]),
     _g("Indice di calore (Heat Index NWS)", (), ("heat_index", "h_heat_index"),
        ["Con T in °F e RH in %: HI = −42,379 + 2,04901523 T + 10,14333127 RH − 0,22475541 T·RH − 6,83783·10⁻³ T² − 5,481717·10⁻² RH² + 1,22874·10⁻³ T²·RH + 8,5282·10⁻⁴ T·RH² − 1,99·10⁻⁶ T²·RH²", "Formula semplice (Steadman) usata sotto circa 80 °F:  HI = 0,5 [T + 61 + 1,2 (T − 68) + 0,094 RH]", "Correzioni: se RH < 13% e 80 ≤ T ≤ 112 °F si sottrae ((13 − RH)/4) √((17 − |T − 95|)/17); se RH > 85% e 80 ≤ T ≤ 87 °F si somma ((RH − 85)/10)((87 − T)/5)", "h_heat_index_geS = #{h : HI(h) ≥ S}, S = 32 e 39 °C"],
-       ["rothfusz", "steadman79"], ["Definito all'ombra con vento debole: non include radiazione.", "Le soglie di 32 e 39 °C sono scelte del progetto, non verificate rispetto alle categorie NWS."]),
+       ["rothfusz", "steadman79"], ["Definito all'ombra con vento debole: non include radiazione.", "Le soglie di 32 e 39 °C sono scelte del progetto, non verificate rispetto alle categorie NWS.", "Le classi dei grafici CMCC (26,7/32,2/40,6 °C = 80/90/105 °F) corrispondono alla scala del grafico NOAA consultato; la scala NWS riportata oggi da fonti secondarie usa 80/90/103/125 °F (27/32/39/52 °C) e i grafici non hanno la classe oltre 130 °F."]),
     _g("Humidex", ("humidex",), (),
        ["e = 6,11 · exp[5417,753 (1/273,16 − 1/(273,15 + Td))];  Humidex = T + 0,5555 (e − 10)   (T, Td in °C; e in hPa)"],
        ["humidex"], ["Non include radiazione né vento."]),
@@ -77,23 +77,23 @@ GROUPS = [
        ["UTCI = f(Ta, Tmr − Ta, v10, RH): polinomio di Bröde et al., calcolato con pythermalcomfort con Tmr = Ta (nessuna radiazione)", "h_utci_shade_geS = #{h : UTCI(h) ≥ S}, S = 32, 38 e 46 °C"],
        ["utci", "pytc"], ["Senza il sole sottostima lo stress in pieno sole.", "limit_inputs=False: fuori dal dominio (Tmr − T tra −30 e +70 K) il valore non è segnalato."]),
     _g("Geometria solare e campi radiativi", ("campi_radiativi", "geometria_solare"), ("tmr_", "wbgt_sun", "utci_sun", "utci_shade_tmr", "h_tmr_", "h_wbgt_sun", "h_utci_sun", "h_utci_shade_tmr"),
-       ["Γ = 2π (giorno_dell'anno − 1)/365;  δ = 0,006918 − 0,399912 cosΓ + 0,070257 sinΓ − 0,006758 cos2Γ + 0,000907 sin2Γ − 0,002697 cos3Γ + 0,00148 sin3Γ", "Equazione del tempo E = 229,18 (0,000075 + 0,001868 cosΓ − 0,032077 sinΓ − 0,014615 cos2Γ − 0,040849 sin2Γ)  [minuti]", "Frazione diffusa (Erbs), kt = indice di serenità: kd = 1 − 0,09 kt (kt ≤ 0,22); 0,9511 − 0,1604 kt + 4,388 kt² − 16,638 kt³ + 12,336 kt⁴ (0,22 < kt ≤ 0,80); 0,165 (kt > 0,80)"],
+       ["Γ = 2π/365 · (giorno_dell'anno − 1 + (ora − 12)/24);  δ = 0,006918 − 0,399912 cosΓ + 0,070257 sinΓ − 0,006758 cos2Γ + 0,000907 sin2Γ − 0,002697 cos3Γ + 0,00148 sin3Γ   (ora in UTC, spostata di offset_min = −30 min)", "Equazione del tempo E = 229,18 (0,000075 + 0,001868 cosΓ − 0,032077 sinΓ − 0,014615 cos2Γ − 0,040849 sin2Γ)  [minuti]", "Frazione diffusa (Erbs), kt = indice di serenità: kd = 1 − 0,09 kt (kt ≤ 0,22); 0,9511 − 0,1604 kt + 4,388 kt² − 16,638 kt³ + 12,336 kt⁴ (0,22 < kt ≤ 0,80); 0,165 (kt > 0,80)"],
        ["spencer", "erbs"], ["Precisione della posizione solare di circa 0,5°.", "Radiazione dal dataset standard (circa 0,35-0,44°) interpolata; unità e intervallo di media dei flussi non verificati; offset temporale (−30 min) non verificato."]),
     _g("Temperatura media radiante (Tmr)", (), ("tmr_", "h_tmr_"),
        ["S = a_k [0,5 (D + R) + f_p I] + ε_p · 0,5 (Ld + Lu);  Tmr = (S/(ε_p σ))^{1/4} − 273,15   (D diffusa, R riflessa, I diretta normale, Ld/Lu radiazione lunga discendente/ascendente)", "a_k = 0,7;  ε_p = 0,97;  σ = 5,67·10⁻⁸ W m⁻² K⁻⁴;  f_p = 0,308 cos[el (0,998 − el²/50000)]  (persona in piedi, el = elevazione solare)", "h_tmr_sun_geS = #{h : Tmr(h) ≥ S}, S = 60 e 70 °C"],
        ["thorsson"], ["Nessun ostacolo (edifici, alberi); persona in piedi con parametri fissi.", "All'ombra: fattore di vista del cielo uniforme (svf = 0,5) con refl e lu non ridotti, probabile sovrastima di Tmr (non quantificata)."]),
     _g("WBGT al sole", (), ("wbgt_sun", "h_wbgt_sun"),
-       ["Temperatura del globo (convezione forzata, ISO 7726):  Tg⁴ + c (Tg − Ta) = Tmr⁴,  c = 1,1·10⁸ v^{0,6}/(ε D^{0,4})   (temperature in K)", "WBGT = 0,7 Tnwb + 0,2 Tg + 0,1 Ta;  h_wbgt_sun_geS = #{h : WBGT(h) ≥ S}, S = 28 e 31 °C"],
+       ["Temperatura del globo (convezione forzata, ISO 7726, D = 0,15 m, ε = 0,95, vento minimo 0,3 m/s):  Tg⁴ + c (Tg − Ta) = Tmr⁴,  c = 1,1·10⁸ v^{0,6}/(ε D^{0,4})   (temperature in K)", "WBGT = 0,7 Tnwb + 0,2 Tg + 0,1 Ta;  h_wbgt_sun_geS = #{h : WBGT(h) ≥ S}, S = 28 e 31 °C"],
        ["iso7243", "iso7726", "liljegren"], ["Il vento è quello a 10 m, ISO 7726 usa quello all'altezza del globo: effetto fino a circa 1,3 K su WBGT negli esempi calcolati.", "Tnwb sostituito dal bulbo umido psicrometrico; usare per confronti relativi, non per limiti di esposizione lavorativa."]),
     _g("UTCI al sole", (), ("utci_sun", "utci_shade_tmr", "h_utci_sun", "h_utci_shade_tmr"),
        ["UTCI = f(Ta, Tmr − Ta, v10, RH) con Tmr da radiazione (sole) o con fattore di vista ridotto (ombra)", "h_utci_sun_geS, h_utci_shade_tmr_geS = #{h : UTCI(h) ≥ S}, S = 32 e 38 °C"],
-       ["utci", "pytc"], ["Eredita tutti i limiti di Tmr.", "Ore fuori dal dominio UTCI non segnalate; conteggi molto sensibili al bias di radiazione e temperatura del modello."]),
+       ["utci", "pytc"], ["Eredita tutti i limiti di Tmr.", "Ore fuori dominio UTCI non segnalate; conteggi molto sensibili al bias di radiazione e temperatura del modello."]),
     _g("Indicatori combinati sole/ombra", (), ("h_utci_ge", "h_wbgt_ge"),
-       ["x = (1 − s) · x_sole + s · x_ombra,  s = quota di ombra della zona (ombra_pct)"],
+       ["x = (1 − s) · x_sole + s · x_ombra,  s = quota di ombra della zona (ombra_pct/100)"],
        [], ["Miscela lineare di conteggi di ore: approssimazione, non una media fisica; s è un parametro unico per zona."]),
     _g("Rischio da caldo (H × E × V)", (), (),
-       ["Hz = Σ_i w_i · n_i,  n_i = min(1, max(0, (x_i − lo_i)/(hi_i − lo_i)));  x_i = indicatori di pericolo, lo/hi = intervalli, w_i = pesi", "R = max(0,02; H)^wH · max(0,02; E)^wE · max(0,02; V)^wV   (media geometrica ponderata con pavimento 0,02);  dR = R_futuro − R_storico", "Sensibilità: pesi estratti da una distribuzione lognormale (σ = 0,4), 500 estrazioni; si riportano 5° e 95° percentile di R per zona", "Forma generale come da schede H_pericolo, E_esposizione, V_vulnerabilita, R_rischio; pesi e intervalli effettivi in edh_windows_ranges.py e edh_risk_norm.py"],
-       ["ipcc"], ["Pesi, intervalli e normalizzazioni sono segnaposto non calibrati: l'ordinamento delle zone dipende da queste scelte.", "E e V sono costanti nel tempo: dR riflette solo la variazione del pericolo.", "Indice di screening relativo, non una probabilità né un danno atteso."], risk=True),
+       ["H = Σ_i (w_i/Σw) · n_i,  n_i = min(1, max(0, (x_i − lo_i)/(hi_i − lo_i)));  x_i = indicatore di pericolo medio sulla zona (media pesata per area delle celle), lo/hi = intervalli fissi, w_i = pesi; indicatori mancanti esclusi con avviso e pesi rinormalizzati", "E e V = media pesata dei punteggi delle componenti disponibili (normalizzazione assoluta [lo, hi] oppure min-max tra le zone, con direzione ±1)", "R = [max(0,02; H) · max(0,02; E) · max(0,02; V)]^{1/3}  (media geometrica con esponenti uguali e pavimento 0,02);  dR = R_futuro − R_storico", "Classi di R: (0; 0,2], (0,2; 0,4], (0,4; 0,6], (0,6; 0,8], (0,8; 1] = molto basso, basso, medio, alto, molto alto", "Predefiniti (segnaposto): H = 0,25 h_utci_ge32 [0-900 h] + 0,15 h_utci_ge38 [0-300] + 0,20 h_wbgt_ge28 [0-400] + 0,10 h_wbgt_ge31 [0-100] + 0,15 tropical_nights [0-60] + 0,15 heatwave_days [0-40]; E = densità 0,5 [0-10000 ab/km²] + funzioni sensibili 0,5 (relativa); V = anziani 0,35 [0-40%] + impermeabilizzazione 0,35 [0-100%] + verde 0,30 [0-100%, direzione inversa]", "Sensibilità: pesi di H e delle componenti E/V moltiplicati per fattori lognormali (σ = 0,4), 500 estrazioni; per zona media, 5° e 95° percentile di R futuro e rango mediano", "Valori effettivi in edh_risk_sun.HAZARD_SUN_CFG, edh_risk_norm.EV_SPEC ed eventuali configurazioni passate a run_risk"],
+       ["ipcc"], ["Pesi, intervalli e normalizzazioni sono segnaposto non calibrati: l'ordinamento delle zone dipende da queste scelte.", "E e V sono costanti nel tempo: dR riflette solo la variazione del pericolo.", "Le funzioni sensibili usano la normalizzazione min-max tra zone: non calcolabile con una sola zona.", "Indice di screening relativo, non una probabilità né un danno atteso."], risk=True),
     _g("Aggregazioni e differenze", (), (),
        ["Media d'area: (Σ_c cos(lat_c) x_c)/(Σ_c cos(lat_c)) sulle celle della maschera", "Statistiche per periodo: minimo, massimo, mediana, media e deviazione standard tra gli anni della finestra (storico 20 anni, futuro 20 anni)", "Δ = media_futuro − media_storico;  Δ% = 100 Δ/media_storico (solo per unità in rapporto);  'entro la variabilità' se |Δ| < σ_storico"],
        [], ["La variazione percentuale con base prossima a zero è instabile.", "Nessuna significatività statistica oltre il confronto con la deviazione standard interannua."], always=True),
@@ -141,7 +141,7 @@ def add_formulas(doc, groups, names, num, n):
 def add_references(doc, order):
     for i, r in enumerate(order, 1):
         p = doc.add_paragraph(f"[{i}] {REFS[r]}"); p.runs[0].font.size = Pt(9)
-    _small(doc, "Le fonti sono quelle citate nelle schede degli indicatori (cartella indicatori/). ISO 7243, ISO 7726, Thorsson et al. (2007) e il polinomio UTCI non sono stati riletti sul testo originale: vedi docs/VERIFICA_SCIENTIFICA.md.", italic=True)
+    _small(doc, "Le fonti sono quelle citate nelle schede degli indicatori (cartella indicatori/). ISO 7243 e il polinomio UTCI non sono stati riletti sul testo originale; Thorsson et al. (2007) e ISO 7726 solo in parte: vedi docs/VERIFICHE_E_CANDIDATI.md.", italic=True)
 
 
 def add_limits(doc, groups, risk):
