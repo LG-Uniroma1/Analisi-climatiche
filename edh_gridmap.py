@@ -3,7 +3,10 @@
 
 Statistiche per cella: per gli indicatori annuali sono calcolate TRA GLI ANNI della finestra; per le variabili orarie (t2m_c, rh, wind10,
 pr_mm_h) SUI VALORI ORARI della finestra. Differenza = statistica futura - statistica storica (la stessa statistica nei due periodi).
-Pagina HTML autonoma (Leaflet da unpkg e tile OSM/Esri: serve internet; nessuna chiave API). Non provata in un browser reale ne con dati EDH reali.
+Pagina HTML autonoma (Leaflet da unpkg e tile Esri: serve internet; nessuna chiave API). Livello predefinito: Esri World Street Map. OpenStreetMap e solo
+opzionale (puo mostrare 'Access blocked' in pagine senza Referer). Legenda dei colori in alto a sinistra su riquadro bianco semitrasparente.
+Eventuali errori JavaScript sono mostrati in un riquadro in basso a sinistra invece di lasciare la mappa vuota.
+Non provata in un browser reale ne con dati EDH reali.
 """
 import json
 from pathlib import Path
@@ -99,17 +102,20 @@ _JS = r"""
   var DATA = __DATA__, CELLS = __CELLS__, USER = __USER__, DEF = __DEF__;
   var SEQ = __SEQ__, DIV = __DIV__;
   var map = L.map('map', {zoomControl: true});
-  var osm = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {attribution: '&copy; OpenStreetMap', maxZoom: 19}).addTo(map);
+  map.fitBounds(DATA.bounds);
+  var street = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {attribution: 'Tiles &copy; Esri &mdash; Esri, HERE, Garmin, USGS, &copy; OpenStreetMap contributors', maxZoom: 19}).addTo(map);
   var esri = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {attribution: 'Esri World Imagery', maxZoom: 19});
   var gray = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}', {attribution: 'Tiles &copy; Esri', maxNativeZoom: 16, maxZoom: 19});
+  var osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {attribution: '&copy; OpenStreetMap contributors', maxZoom: 19, referrerPolicy: 'strict-origin-when-cross-origin'});
   function hex(h) { return [parseInt(h.substr(1, 2), 16), parseInt(h.substr(3, 2), 16), parseInt(h.substr(5, 2), 16)]; }
   function color(pal, t) {
+    if (!isFinite(t)) { t = 0; }
     t = Math.max(0, Math.min(1, t)); var x = t * (pal.length - 1), i = Math.min(Math.floor(x), pal.length - 2), f = x - i;
     var a = hex(pal[i]), b = hex(pal[i + 1]);
     return 'rgb(' + [0, 1, 2].map(function (k) { return Math.round(a[k] + (b[k] - a[k]) * f); }).join(',') + ')';
   }
   var sel = {v: DEF.v, p: DEF.p, s: DEF.s}, arr = [], lo = 0, hi = 1, pal = SEQ;
-  function fmt(x) { return (x === null || x === undefined) ? 'n.d.' : (Math.abs(x) >= 100 ? x.toFixed(1) : x.toFixed(3)); }
+  function fmt(x) { return (x === null || x === undefined || !isFinite(x)) ? 'n.d.' : (Math.abs(x) >= 100 ? x.toFixed(1) : x.toFixed(3)); }
   function recompute() {
     arr = DATA.v[sel.v][sel.p][sel.s];
     var vals = arr.filter(function (x) { return x !== null; });
@@ -119,9 +125,10 @@ _JS = r"""
   }
   function style(f) {
     var x = arr[f.properties.i];
-    if (x === null) { return {fillOpacity: 0, color: 'none', weight: 0}; }
+    if (x === null || x === undefined || !isFinite(x)) { return {fillOpacity: 0, color: 'none', weight: 0}; }
     return {fillColor: color(pal, (x - lo) / (hi - lo)), fillOpacity: 0.65, color: 'none', weight: 0};
   }
+  recompute();
   var cells = L.geoJSON(CELLS, {style: style, onEachFeature: function (f, l) {
     l.bindTooltip(function () {
       var m = DATA.meta[sel.v]; return '<b>' + sel.v + '</b> (' + sel.p + ', ' + sel.s + ')<br>' + fmt(arr[f.properties.i]) + (m.unit ? ' ' + m.unit : '');
@@ -131,21 +138,20 @@ _JS = r"""
   var overlays = {'Valori per cella': cells, 'Griglia del modello': grid};
   if (USER) { overlays['Area/punti utente'] = L.geoJSON(USER, {style: {fill: false, color: 'blue', weight: 3},
       pointToLayer: function (f, ll) { return L.circleMarker(ll, {radius: 6, color: 'blue', fill: true}); }}).addTo(map); }
-  L.control.layers({'Stradale (OSM)': osm, 'Satellite (Esri)': esri, 'Chiaro (Esri Light Gray)': gray}, overlays, {collapsed: false}).addTo(map);
-  map.fitBounds(DATA.bounds);
+  L.control.layers({'Stradale (Esri World Street Map)': street, 'Satellite (Esri)': esri, 'Chiaro (Esri Light Gray)': gray, 'OpenStreetMap (puo risultare bloccato)': osm}, overlays, {collapsed: false, position: 'topright'}).addTo(map);
 
-  var legend = L.control({position: 'bottomright'});
+  var legend = L.control({position: 'topleft'});
   legend.onAdd = function () { this._div = L.DomUtil.create('div', 'legend'); return this._div; };
   legend.addTo(map);
   function drawLegend() {
     var m = DATA.meta[sel.v], stops = [0, 0.25, 0.5, 0.75, 1].map(function (t) { return color(pal, t); }).join(',');
     legend._div.innerHTML = '<div><b>' + sel.v + '</b> &mdash; ' + sel.p + ', ' + sel.s + (m.unit ? ' [' + m.unit + ']' : '') + '</div>' +
-      '<div style="height:12px;background:linear-gradient(to right,' + stops + ');margin:4px 0"></div>' +
-      '<div style="display:flex;justify-content:space-between"><span>' + fmt(lo) + '</span><span>' + fmt(hi) + '</span></div>';
+      '<div style="height:12px;background:linear-gradient(to right,' + stops + ');margin:4px 0;border:1px solid #888"></div>' +
+      '<div style="display:flex;justify-content:space-between"><span>' + fmt(lo) + '</span><span>' + fmt((lo + hi) / 2) + '</span><span>' + fmt(hi) + '</span></div>';
   }
   function refresh() { recompute(); cells.setStyle(style); drawLegend(); }
 
-  var ctl = L.control({position: 'topleft'});
+  var ctl = L.control({position: 'topright'});
   ctl.onAdd = function () {
     var d = L.DomUtil.create('div', 'selector');
     var groups = {}; DATA.vars.forEach(function (k) { (groups[DATA.meta[k].group] = groups[DATA.meta[k].group] || []).push(k); });
@@ -169,9 +175,14 @@ _JS = r"""
 _HTML = """<!DOCTYPE html><html><head><meta charset="utf-8"><title>__TITLE__</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<style>html,body,#map{height:100%;margin:0}.selector,.legend{background:#fff;padding:8px 10px;border-radius:4px;box-shadow:0 0 6px rgba(0,0,0,.3);font:13px Arial,sans-serif}
-.selector select{max-width:230px;margin-bottom:4px}.legend{min-width:220px}.title{position:absolute;z-index:1000;left:50%;top:6px;transform:translateX(-50%);background:#fffc;padding:3px 10px;border-radius:4px;font:bold 14px Arial}</style>
-</head><body><div class="title">__TITLE__</div><div id="map"></div><script>__JS__</script></body></html>"""
+<style>html,body,#map{height:100%;margin:0}.selector{background:#fff;padding:8px 10px;border-radius:4px;box-shadow:0 0 6px rgba(0,0,0,.3);font:13px Arial,sans-serif}
+.legend{background:rgba(255,255,255,0.85);padding:8px 10px;border-radius:4px;box-shadow:0 0 6px rgba(0,0,0,.3);font:13px Arial,sans-serif}
+.selector select{max-width:230px;margin-bottom:4px}.legend{min-width:220px}.title{position:absolute;z-index:1000;left:50%;top:6px;transform:translateX(-50%);background:#fffc;padding:3px 10px;border-radius:4px;font:bold 14px Arial}
+#edh-err{display:none;position:absolute;z-index:2000;left:8px;bottom:8px;max-width:80%;background:#fff3cd;border:1px solid #c90;padding:6px 10px;border-radius:4px;font:12px Arial}</style>
+</head><body><div class="title">__TITLE__</div><div id="map"></div><div id="edh-err"></div>
+<script>window.addEventListener('error', function (e) { var d = document.getElementById('edh-err'); if (d) { d.style.display = 'block'; d.textContent = 'Errore nella mappa: ' + e.message; } });
+if (typeof L === 'undefined') { var d0 = document.getElementById('edh-err'); d0.style.display = 'block'; d0.textContent = 'Leaflet non caricato (da unpkg.com): controlla la connessione o i blocchi di rete.'; }</script>
+<script>__JS__</script></body></html>"""
 
 
 def make_stat_map_html(cs, gdf_user=None, title="Statistiche per cella", max_cells=3000, default_var=None):
