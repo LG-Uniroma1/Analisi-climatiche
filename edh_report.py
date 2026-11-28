@@ -20,6 +20,7 @@ from docx.shared import Cm, Pt, RGBColor
 import edh_climate as E
 import edh_excel as X
 
+BS = chr(92)  # backslash per i codici di campo di Word
 KEY = ("tmean", "TXx", "TNn", "summer_days", "hot_days", "very_hot_days", "tropical_nights", "frost_days", "heatwave_days", "HDD", "CDD", "prcptot", "rx1day")
 HIGHLIGHT = ("tropical_nights", "very_hot_days", "heatwave_days", "TXx", "tmean", "frost_days", "prcptot", "rx1day")
 LABELS = {"tmean": "Temperatura media", "TXx": "Massima assoluta giornaliera (TXx)", "TNn": "Minima assoluta giornaliera (TNn)", "summer_days": "Giorni estivi (Tmax > 25 °C)",
@@ -178,7 +179,8 @@ def build_report(out, path, location="Area di studio", figures=None, title="Anal
     (delta_<var>.png, serie_<var>.png, rischio_*.png): riusata se reuse=True; default = <cartella del report>/immagini.
     screens: {variabile: percorso di uno screenshot GIS} che sostituisce la mappa. Le immagini mancanti sono generate in png_dir
     con sfondo basemap_source (default satellite Esri; serve internet). per_variable/variables: schede per variabile.
-    Ordine: dati di base, indicatori, indici composti, rischio, appendici (edh_report_sections.add_appendices); assunzioni dichiarate in ogni sezione."""
+    Ordine: dati di base, indicatori, indici composti, rischio, appendici (edh_report_sections.add_appendices); assunzioni dichiarate in ogni sezione.
+    La provenienza di ombra_pct e delle funzioni sensibili e letta da out['zones'].attrs (edh_report_sections.provenance): senza metadati il report lo dichiara."""
     import edh_report_sections as S
     clim, zones, risk = out["climate"], out.get("zones"), (out.get("risk") or {}).get("risk") if out.get("risk") else None
     sens = (out.get("risk") or {}).get("sensitivity") if out.get("risk") else None
@@ -187,7 +189,7 @@ def build_report(out, path, location="Area di studio", figures=None, title="Anal
     png_dir = Path(png_dir) if png_dir else Path(path).parent / "report_png"
     tab = indicator_table(clim)
     has_risk = risk is not None and len(risk) > 0
-    ctx = dict(h0=h0, h1=h1, f0=f0, f1=f1, risk=has_risk)
+    ctx = dict(h0=h0, h1=h1, f0=f0, f1=f1, risk=has_risk, prov=S.provenance(zones))
     doc = Document(template) if template else Document()
     st = doc.styles["Normal"]; st.font.name = "Calibri"; st.font.size = Pt(10.5)
     sec = doc.sections[0]; sec.left_margin = sec.right_margin = Cm(2.2)
@@ -209,7 +211,7 @@ def build_report(out, path, location="Area di studio", figures=None, title="Anal
     box = doc.add_table(rows=1, cols=1); box.style = "Table Grid"; c = box.rows[0].cells[0]; _shade(c, "FFF2CC")
     c.text = "Stato di validazione: risultati calcolati su un solo modello e scenario, non ancora validati con dati Earth Data Hub reali; unità e convenzioni temporali da verificare. Usare per confronto e screening, non come previsione puntuale."
     c.paragraphs[0].runs[0].font.size = Pt(9)
-    doc.add_paragraph(); _field(doc.add_paragraph(), 'TOC \\o "1-2" \\h \\z \\u'); doc.add_page_break()
+    doc.add_paragraph(); _field(doc.add_paragraph(), " ".join(["TOC", BS + "o", '"1-2"', BS + "h", BS + "z", BS + "u"])); doc.add_page_break()
 
     n = 1
     doc.add_heading(f"{n}. Sintesi esecutiva", 1); S.add_assumptions(doc, "sintesi", ctx)
