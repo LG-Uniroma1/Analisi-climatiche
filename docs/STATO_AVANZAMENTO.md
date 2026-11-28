@@ -11,8 +11,8 @@ Aggiornato al 29/11/2026. Branch `main`: codice fino al commit `dfbfb4f`. Docume
 | Radiazione, Tmr, indici con il sole (`edh_radiation.py`, `edh_risk_sun.py`) | Presente | Letti; non validati su dati reali; `offset_min=-30` non verificato |
 | Esposizione/vulnerabilita e rischio (`edh_socio.py`, `edh_risk_norm.py`, `edh_risk_calibration.py`, `edh_windows_ranges.py`) | Presente | Letti (tranne `edh_calibrate_range.py`); range e pesi segnaposto |
 | Dati aperti (`edh_open_data.py`, `edh_istat.py`, `edh_soil.py`, `edh_autodata.py`) | Presente | `edh_open_data.py` ed `edh_soil.py` letti; `edh_istat.py` ed `edh_autodata.py` non letti; il notebook dichiara una prova su dati reali (Roma, 28/11/2026) |
-| Fase 1: funzioni sensibili da elenchi ufficiali (`edh_facilities.py`) | Presente (`0e9ab3b`, stato nelle zone `399c70a`) | Test sintetici; nessun file ufficiale reale provato |
-| Fase 2: ombreggiamento da edifici (`edh_shadow.py`) | Presente (`c0f93ce`, correzione CRS `09c2e19`) | Test sintetici; nessun edificio reale; nessuna verifica indipendente (LiDAR escluso) |
+| Funzioni sensibili da elenchi ufficiali (`edh_facilities.py`) | Presente (`0e9ab3b`, stato nelle zone `399c70a`) | Test sintetici; nessun file ufficiale reale provato |
+| Ombreggiamento da edifici (`edh_shadow.py`) | Presente (`c0f93ce`, correzione CRS `09c2e19`) | Test sintetici; nessun edificio reale; nessuna verifica indipendente |
 | Provenienza di `ombra_pct` e funzioni sensibili nel report | Collegata (`2983221`, `0212616`, `dfbfb4f`) | Test pubblicati, non ancora eseguiti sui moduli veri |
 | ERA5 e QDM (`era5_compare.py`) | Presente | Letto; non provato su dati reali |
 | Anni tipo, EPW (`edh_weather_years.py`, `edh_tmy_sandia.py`) | Presente | Letti; EPW non validati con EnergyPlus; `typical_year_sandia` non collegato a `run_epw` |
@@ -26,32 +26,91 @@ Aggiornato al 29/11/2026. Branch `main`: codice fino al commit `dfbfb4f`. Docume
 | Commit | Contenuto |
 |---|---|
 | `f10cbf0`, `16f0b23` | Indicatori con il sole anno per anno; UTCI con radiazione calcolato una volta sola |
-| `0e9ab3b`, `9e98c92` | Fase 1: `edh_facilities.py`, `test_facilities.py`, notebook (hash dichiarati dall'utente) |
-| `c0f93ce`, `248f3d5` | Fase 2: `edh_shadow.py`, `test_shadow.py`, notebook (hash dichiarati dall'utente) |
-| `09c2e19`, `0e8b266` | Correzione del CRS di `edh_shadow.py`; `LEGGIMI_sole_rischio.md` (hash dichiarati dall'utente) |
+| `0e9ab3b`, `9e98c92` | `edh_facilities.py`, `test_facilities.py`, notebook (esistono copie duplicate `7aec853`, `a841958`, `8691c49`) |
+| `c0f93ce`, `248f3d5` | `edh_shadow.py`, `test_shadow.py`, notebook (duplicato `3d10f57`) |
+| `09c2e19`, `0e8b266` | Correzione del CRS di `edh_shadow.py`; `LEGGIMI_sole_rischio.md` (duplicato `0ea5e6d`) |
 | `2983221` | `edh_report_sections.py`: provenienza di `ombra_pct` e funzioni sensibili; `test_report_sections.py` |
 | `522bc65` | Nuovo `docs/FORMULE.md`; manuale tecnico aggiornato |
-| `0212616` | `edh_report.py`: `build_report` passa `prov=S.provenance(zones)`; `test_report_provenienza.py` |
+| `0212616` | `edh_report.py`: `build_report` passa `prov=S.provenance(zones)`; `test_report_provenienza.py` (duplicato `fcfb547`) |
 | `399c70a` | Stato per fonte ufficiale: `load_official` e `enrich_zones_open`; `test_status_fonti.py` |
 | `dfbfb4f` | Una fonte ufficiale in errore mostra la nota e non un conteggio zero |
+| `f6dcb90` | Manuale tecnico e stato di avanzamento aggiornati |
 
-## Errore corretto
+## Errori corretti
 
 Il commit `f10cbf0` era stato motivato con un conflitto tra `h_utci_ge32/38` di `edh_climate` e `COMBINED_KEYS`. Il conflitto non esiste nella versione di `edh_climate.py` su `main`, dove gli indicatori UTCI si chiamano `h_utci_shade_ge32/38/46`: la diagnosi si basava su una copia locale piu vecchia del modulo. Il vincolo su `with_utci` e stato rimosso in `16f0b23`.
 
 Il 28/11/2026 un risultato «3 passed» per `test_report_sections.py` e stato letto come conferma della provenienza nel report, ma il file pubblicato ne contiene 10: in Colab girava ancora la versione vecchia. La conferma non c'e ancora.
 
-## Da fare, in ordine di priorita
+## Piano in cinque fasi
 
-1. Dopo `git pull`, eseguire in Colab `pytest -q test_report_sections.py test_report_provenienza.py test_status_fonti.py test_facilities.py test_open_data.py test_report.py` e poi la suite completa.
-2. Notebook: aggiungere i due test mancanti alla lista, spostare tutti i test in fondo, collegare i moduli non ancora richiamati, aggiungere la riga dello stato delle fonti nella cella 5c. Serve il file completo del notebook (la lettura tramite connettore e troncata).
-3. Prima esecuzione completa in Colab con dati EDH reali: nomi, unita, offset temporale, esistenza di `raw_h`/`raw_f`; verificare che `zones.attrs` arrivi a `build_report`.
-4. Provare `load_official` con file reali del Ministero dell'Istruzione e del Merito e del Ministero della Salute, e `edh_shadow` con edifici reali.
-5. Aprire il Word in Microsoft Word; provare sfondo satellitare, pulsante PNG e mappa con selettore in un browser.
-6. Rileggere `edh_autodata.py`, `edh_istat.py`, `edh_calibrate_range.py`, `edh_maplegend.py` e i notebook secondari.
-7. Aggiungere alle schede le sezioni di verifica e limiti con `python tools/aggiungi_verifica_schede.py indicatori`.
-8. Taratura del rischio su dati e attributi reali del sito; piu scenari o modelli.
-9. Aggiungere un rapporto sulle ore fuori dal dominio UTCI (non scritto); verificare `offset_min` con `R.check_solar_timing` sui dati reali.
+Ogni fase si chiude con un criterio di uscita: non si costruisce sulla fase successiva finche il criterio non e soddisfatto. Legenda: fatto, in parte, non fatto, non verificato.
+
+### Fase 0: verifiche
+
+Criterio di uscita: test delle mappe e `test_notebook.py` passano, sezioni 7, 7b e 9 eseguite in Colab senza errori, mappa di riserva corretta.
+
+| Voce | Stato |
+|---|---|
+| Eseguire pytest sui test delle mappe e `test_notebook.py` | In parte: il 28/11/2026 `test_notebook.py` 6 passati e suite completa 196 passati, ma prima dei commit recenti; da rilanciare |
+| Sezioni 7, 7b e 9 in Colab | Non verificato: i commit mappa del 28/11 (stato iniziale, legenda, livello Esri) correggono una mappa 7b vuota, esito in Colab non riconfermato |
+| Correggere i test folium di `test_maplegend.py` e quelli di `test_export.py` | Non verificato: nessun fallimento nella suite del 28/11/2026, da riconfermare |
+| `delta_map_png` in `edh_report.py`: barra dei colori a destra | Non fatto: la funzione usa ancora `fig.colorbar(m, ax=ax)` (letto su `main`) |
+
+### Fase 1: dati di rischio alternativi a OSM
+
+Criterio di uscita: ogni fonte ha data di aggiornamento, stato indipendente e conteggio dichiarati nel report; le colonne dei file reali sono verificate.
+
+| Voce | Stato |
+|---|---|
+| Scuole dall'anagrafe MIM, con data di aggiornamento | In parte: `CATALOGO` e `load_official` presenti, data di aggiornamento e file reale non verificati |
+| Strutture sanitarie dal Ministero della Salute | In parte: voce nel catalogo; esistenza di elenchi georeferenziati non verificata |
+| Overture Maps Places come secondo ripiego, OSM ultimo | Non fatto: Overture non implementato; OSM e gia usato come integrazione |
+| Stato indipendente per fonte | In parte: presente per le fonti ufficiali (`399c70a`), nel report (`dfbfb4f`); ISTAT, suolo e verde hanno gia lo stato nel notebook |
+
+### Fase 2: ombre da edifici
+
+Criterio di uscita: confronto con una fonte indipendente (DSM o SOLWEIG) su almeno una zona e parere legale sulla licenza.
+
+| Voce | Stato |
+|---|---|
+| Interfaccia provider per le altezze, GBA come base | Non fatto: `load_buildings` e `heights_from_raster` esistono, senza interfaccia provider |
+| Ombre per posizioni del sole raggruppate per ora e mese, risultato in `ombra_pct` | Fatto con ipotesi: giorno 15 di giugno, luglio e agosto, ore solari 10-18 |
+| Parametro `roof_height_factor` (default 1,0) con intervallo di incertezza | In parte: il parametro si chiama `height_factor`; `uncertainty=0.2` produce `ombra_pct_lo/hi` |
+| Fonte, risoluzione e licenza nei risultati; parere dell'ufficio legale | In parte: `zones.attrs["ombreggiamento"]` e il report riportano fonte e licenza CC BY-NC 4.0; parere legale non ottenuto; risoluzione da verificare |
+| Opzione LiDAR da DSM, anche per tarare il fattore sui tetti | Non fatto: LiDAR escluso per copertura parziale |
+| Confronto GBA con DSM o SOLWEIG | Non fatto |
+
+### Fase 3: radiazione, albedo, emissivita
+
+Criterio di uscita: la quota diretta/diffusa e confrontata con una fonte indipendente; le ipotesi sulle superfici sono dichiarate nel report.
+
+| Voce | Stato |
+|---|---|
+| CAMS per validare la radiazione diretta storica e la quota diretta/diffusa (nessuna copertura degli scenari futuri) | Non iniziato |
+| Tabella per classe di superficie con albedo ed emissivita da letteratura, dichiarati come ipotesi | Non iniziato |
+| Verificare se ERA5 fornisce la radiazione diretta | Non verificato; il commit `0385b99` ha rimosso `avg_sdirswrf` (assente nel dataset Climate DT), ERA5 non e stato controllato |
+
+### Fase 4: rischio e validazione
+
+Criterio di uscita: rischio calibrato esplicito nel report, notti tropicali confrontate con ERA5 e osservazioni, pipeline validata su piu aree.
+
+| Voce | Stato |
+|---|---|
+| Rendere esplicito il rischio calibrato nelle sezioni 7-11 del notebook, dopo aver verificato `sens=None` | Non iniziato; nel report `edh_report.py` il caso `sens is None` e gestito (l'intervallo 5-95% viene omesso); il notebook non e stato riletto |
+| Confrontare le notti tropicali storiche (59,71) con ERA5 e osservazioni | Non iniziato; il valore 59,71 non e stato verificato da me |
+| Rifare la calibrazione dei range con un campione multizona | Non iniziato; `edh_calibrate_range.py` esiste (`47dffcb`), non letto |
+| Validare la pipeline su piu aree, non solo Roma | Non iniziato |
+
+## Attivita fuori fase
+
+- Notebook: aggiungere `test_report_provenienza.py` e `test_status_fonti.py` alla lista dei test, spostare i test in fondo, collegare i moduli non richiamati, aggiungere nella cella 5c `if OFFICIAL_SOURCES: zones.attrs["funzioni_sensibili_stato"] = OFFICIAL_STATUS`. Richiede il file completo del notebook.
+- `shade_override`: non si sa come venga registrato nei risultati; il report non dichiara lo scenario d'ombra.
+- Aprire il Word in Microsoft Word; provare pulsante PNG e mappa con selettore in un browser.
+- Rileggere `edh_autodata.py`, `edh_istat.py`, `edh_calibrate_range.py`, `edh_maplegend.py` e i notebook secondari.
+- Verificare in `FORMULE.md` le soglie di `heavy_rain_days`, `cdd_dry` e `rx5day` contro `indicatori/*.md`.
+- Correggere nel `LEGGIMI_sole_rischio.md` il valore 71,56 (il codice da 71,40 al 15 giugno).
+- Aggiungere alle schede le sezioni di verifica e limiti con `python tools/aggiungi_verifica_schede.py indicatori`.
 
 ## Rischi e punti aperti
 
