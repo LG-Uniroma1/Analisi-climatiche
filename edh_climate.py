@@ -566,7 +566,7 @@ HAZARD_CFG = {   # indicatore: (peso, (valore_basso, valore_alto)); range invert
 }
 
 EV_CFG = {   # colonna: (gruppo E|V, peso, direzione +1 = valore alto, piu rischio; -1 = inverso)
-    "popolazione": ("E", 0.5, +1), "funzioni_sensibili": ("E", 0.5, +1),
+    "densita_ab_km2": ("E", 0.5, +1), "funzioni_sensibili": ("E", 0.5, +1),
     "anziani_pct": ("V", 0.35, +1), "impermeabilizzazione_pct": ("V", 0.35, +1), "verde_pct": ("V", 0.30, -1),
 }
 RISK_CLASSES = ["molto basso", "basso", "medio", "alto", "molto alto"]
