@@ -278,7 +278,8 @@ def enrich_zones_open(zones, census, total_col="pop_tot", elderly_col="pop_65p",
                       min_coverage=0.9, raster_crs=None, osm_session=None):
     """Prepara i tre ingressi aperti e chiama edh_pipeline.enrich_zones_socio.
     census: GeoDataFrame da join_census. impervious / tree_cover: percorso GeoTIFF o DataArray (con raster_crs).
-    use_osm=True scarica OSM come ripiego accanto a sensitive_official (se presente)."""
+    use_osm=True scarica OSM come ripiego accanto a sensitive_official (se presente).
+    Se sensitive_official ha attrs['stato_fonti'] (edh_facilities.load_official), lo stato per fonte e copiato in zones.attrs['funzioni_sensibili_stato'] per il report."""
     import edh_socio as SO
     import edh_pipeline as P
     imp = tre = None
@@ -302,4 +303,7 @@ def enrich_zones_open(zones, census, total_col="pop_tot", elderly_col="pop_65p",
         "verde": "raster indicato dall'utente" if tre is not None else None,
         "funzioni_sensibili_osm": (osm.attrs if osm is not None else None),
     }
+    stato_fonti = getattr(sensitive_official, "attrs", {}).get("stato_fonti") if sensitive_official is not None else None
+    if stato_fonti:
+        tbl.attrs["funzioni_sensibili_stato"] = stato_fonti
     return tbl

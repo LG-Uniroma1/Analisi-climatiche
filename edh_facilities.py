@@ -3,6 +3,7 @@
 Cosa fa: legge CSV/XLSX/ODS, trova (o riceve) le colonne delle coordinate, controlla le coordinate (decimali con la virgola, valori fuori Italia, latitudine e
 longitudine invertite), ritaglia sull'area di studio e restituisce un GeoDataFrame EPSG:4326 con colonne categoria, nome, fonte_dato, piu uno stato per fonte
 (ok, vuoto, errore): una fonte che fallisce non blocca le altre. Se l'elenco ha solo indirizzi, geocodifica solo le righe dell'area (Nominatim: 1 richiesta/s, cache, tetto max_rows).
+Lo stato per fonte e anche salvato in gdf.attrs['stato_fonti'] (quando c'e almeno un punto): enrich_zones_open lo porta in zones.attrs['funzioni_sensibili_stato'] per il report.
 Cosa NON fa: non scarica nulla (i link cambiano: copiare il file dalla pagina della fonte, vedi CATALOGO), non assume i nomi delle colonne dei file ufficiali (non verificati),
 non completa le fonti: gli elenchi ufficiali possono coprire solo una parte delle strutture (vedi 'copertura' in CATALOGO), quindi un conteggio zero non prova l'assenza.
 Non provato con file ufficiali reali.
@@ -143,7 +144,8 @@ def clip_to_zones(points, zones, margin_km=2.0):
 def load_official(sources, zones=None, margin_km=2.0):
     """sources: lista di dict. Chiavi: path, categoria (obbligatorie); nome, fonte, anno, sep, encoding, sheet_name, lat_col, lon_col (None = rilevamento automatico,
     errore se ambiguo), name_col, filter_col + filter_values, geocode=True + address_col (+ comune_col, user_agent, cache_dir, max_rows).
-    Ritorna (GeoDataFrame categoria/nome/fonte_dato oppure None se nessun punto, stato per fonte). Una fonte che fallisce o e vuota non blocca le altre."""
+    Ritorna (GeoDataFrame categoria/nome/fonte_dato oppure None se nessun punto, stato per fonte). Una fonte che fallisce o e vuota non blocca le altre.
+    Con almeno un punto lo stato e anche in gdf.attrs['stato_fonti'] (con nessun punto il GeoDataFrame e None: lo stato resta solo nel secondo valore restituito)."""
     layers, status = [], {}
     for i, sp in enumerate(sources):
         nome = sp.get("nome") or f"fonte_{i + 1}"
@@ -180,7 +182,9 @@ def load_official(sources, zones=None, margin_km=2.0):
         status[nome] = st
     if not layers:
         return None, status
-    return gpd.GeoDataFrame(pd.concat(layers, ignore_index=True), geometry="geometry", crs=4326), status
+    out = gpd.GeoDataFrame(pd.concat(layers, ignore_index=True), geometry="geometry", crs=4326)
+    out.attrs["stato_fonti"] = status
+    return out, status
 
 
 def summarize(zones, official, id_col="zone_id"):
