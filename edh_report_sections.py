@@ -1,7 +1,9 @@
 """Struttura del report: ordine dai dati di base agli indici composti e infine al rischio, assunzioni dichiarate per ogni sezione,
 inventario dei grafici e appendici (copertura, formule, riferimenti, limiti, output grafici e dati). Testi fissi, nessun modello linguistico.
 Le assunzioni descrivono come lavorano i moduli del repository (edh_climate, edh_cmcc, edh_export, edh_radiation, edh_risk_*); non sono validate con dati Earth Data Hub reali.
+La provenienza di ombra_pct (edh_shadow) e delle funzioni sensibili (edh_facilities, edh_open_data) e letta dagli attrs delle zone (provenance): senza metadati il report lo dichiara.
 """
+import re
 from pathlib import Path
 import pandas as pd
 from docx.shared import Pt
@@ -14,6 +16,15 @@ COMP_FIGS = ("heat_index_", "humidex_", "temperatura_apparente")
 M.DATA.update({"heat_index_serie_annuali.csv": "Giorni all'anno per classe di Heat Index (CSV italiano, separatore ;)", "humidex_serie_annuali.csv": "Giorni all'anno per classe di Humidex (CSV italiano, separatore ;)",
                "differenze_soglie_temperatura.csv": "Differenze storico-futuro dei giorni di gelo, caldi (> 25 °C) e notti tropicali"})
 NOT_RUN = ("plot_monthly_comparison", "plot_hour_month_heatmap", "plot_duration_curve", "plot_windrose", "plot_delta_bars")
+MESI_IT = {1: "gennaio", 2: "febbraio", 3: "marzo", 4: "aprile", 5: "maggio", 6: "giugno", 7: "luglio", 8: "agosto", 9: "settembre", 10: "ottobre", 11: "novembre", 12: "dicembre"}
+SHADE_LIMITS = ["Terreno piano (nessun modello del terreno), edifici come blocchi con tetto piatto, nessuna vegetazione: alberi e rilievi non sono considerati.",
+                "Ombra calcolata su spazio aperto, non su facciate e tetti; posizioni del sole rappresentative (giorno 15 dei mesi indicati), non una serie oraria per anno.",
+                "Le altezze degli edifici sono stime con errori anche di piani interi; ombra_pct_lo e ombra_pct_hi (altezze −20% e +20%) mostrano la sensibilità alle altezze, non un intervallo di confidenza.",
+                "ombra_pct non è stata verificata con misure indipendenti; il valore dipende dalla risoluzione della griglia e dal margine di edifici considerato.",
+                "Senza edifici nell'area ombra_pct vale 0: assenza di dati, non un'ombra misurata."]
+SENS_LIMITS = ["Gli elenchi ufficiali possono coprire solo una parte delle strutture; OpenStreetMap è incompleto: un conteggio zero non prova l'assenza di strutture.",
+               "Se le coordinate derivano dalla geocodifica degli indirizzi, la posizione è approssimata e può essere sbagliata.",
+               "Il conteggio non distingue la dimensione o la capienza delle strutture; nel rischio è normalizzato tra le zone (min-max)."]
 # (grafico, prefisso, estensioni, origine, sezione, tipo)
 INVENTORY = [
     ("Mappa futuro - storico per cella", "delta_", (".png",), "edh_export.export_images", "Schede per variabile", "cards"),
@@ -42,6 +53,115 @@ INVENTORY = [
 
 def is_composite(v):
     return str(v).startswith(COMPOSITE)
+
+
+# ---------------------------------------------------------------- provenienza di ombra_pct e funzioni sensibili
+def provenance(zones):
+    """Provenienza dei dati opzionali di rischio, letta dalle zone: ombra_pct (zones.attrs['ombreggiamento'] da edh_shadow.attach_to_zones),
+    funzioni sensibili (attrs 'sensitive_report' da enrich_zones_socio e, se registrato, 'funzioni_sensibili_stato'). None se zones manca."""
+    if zones is None:
+        return None
+    at = getattr(zones, "attrs", None) or {}
+    sh = at.get("ombreggiamento")
+    has = "ombra_pct" in zones.columns
+    stato = ("edifici" if isinstance(sh, dict) and sh else "utente") if has else "assente"
+    rng = None
+    if stato == "edifici" and {"ombra_pct_lo", "ombra_pct_hi"} <= set(zones.columns):
+        lo, hi = pd.to_numeric(zones["ombra_pct_lo"], errors="coerce"), pd.to_numeric(zones["ombra_pct_hi"], errors="coerce")
+        if lo.notna().any() and hi.notna().any():
+            rng = (float(lo.min()), float(hi.max()))
+    return {"ombra": {"stato": stato, "info": dict(sh) if stato == "edifici" else {}, "range": rng},
+            "sens": {"presente": "funzioni_sensibili" in zones.columns, "report": at.get("sensitive_report"), "stato": at.get("funzioni_sensibili_stato")}}
+
+
+def _nc(lic):
+    return bool(re.search(r"(?<![A-Za-z])NC(?![A-Za-z])|non commercial", str(lic or ""), re.I))
+
+
+def shade_lines(prov):
+    o = prov["ombra"]
+    if o["stato"] == "assente":
+        return ["Ombreggiamento: nessuna colonna ombra_pct nelle zone; il rischio usa il valore predefinito di run_risk (shade_default, 0% di ombra salvo diversa impostazione): gli indicatori combinati sole/ombra coincidono con quelli al sole."]
+    if o["stato"] == "utente":
+        return ["Ombreggiamento: ombra_pct è presente nelle zone ma senza metadati di origine (valori forniti dall'utente o origine non registrata): metodo e fonte non sono dichiarabili in questo report."]
+    i = o["info"]
+    mesi = ", ".join(MESI_IT.get(m, str(m)) for m in i.get("mesi", [])) or "n.d."
+    ore = i.get("ore_solari") or []
+    ore_txt = f"{min(ore):g}-{max(ore):g}" if ore else "n.d."
+    out = [f"Ombreggiamento: ombra_pct è calcolata dagli edifici (edh_shadow) come quota media di spazio aperto in ombra, al giorno {i.get('giorno', 15)} di {mesi}, ore solari {ore_txt}, "
+           f"{i.get('n_posizioni_sole', 'n.d.')} posizioni del sole (elevazione almeno {i.get('min_elev_deg', float('nan')):g}°), griglia di {i.get('risoluzione_m', float('nan')):g} m."]
+    lic = i.get("licenza_altezze", "non dichiarata")
+    t = f"Altezze degli edifici: {i.get('fonte_altezze', 'non dichiarata')}; licenza: {lic}."
+    if _nc(lic):
+        t += " La licenza esclude l'uso commerciale: verificare che sia compatibile con l'uso di questo report."
+    out.append(t)
+    out.append("Ipotesi: terreno piano, edifici a tetto piatto, nessuna vegetazione, ombra solo su spazio aperto; ombra_pct non è stata verificata con misure indipendenti.")
+    n = i.get("n_edifici")
+    out.append((f"Edifici usati: {n}" if n is not None else "Altezze da raster") + (f"; scartati per altezza mancante o nulla: {i['n_senza_altezza']}" if i.get("n_senza_altezza") else "") + ".")
+    if i.get("height_factor", 1.0) != 1.0:
+        out.append(f"Altezze moltiplicate per {i['height_factor']:g} (fattore indicato dall'utente).")
+    if o["range"] is not None:
+        out.append(f"Sensibilità alle altezze (−20% e +20%): ombra_pct tra {o['range'][0]:.0f}% e {o['range'][1]:.0f}% considerando tutte le zone.")
+    return out
+
+
+def sens_lines(prov):
+    s = prov["sens"]
+    if not s["presente"]:
+        return ["Funzioni sensibili: colonna assente; l'esposizione usa solo le componenti disponibili (densità di popolazione) e non include scuole, ospedali e strutture per anziani."]
+    rep, st = s["report"], s["stato"]
+    if isinstance(rep, dict) and rep:
+        out = [f"Funzioni sensibili: {int(rep.get('ufficiale', 0))} strutture da elenchi ufficiali, {int(rep.get('OSM', 0))} da OpenStreetMap (ripiego, licenza ODbL), "
+               f"{int(rep.get('OSM_duplicati_scartati', 0))} punti OSM scartati perché duplicati di strutture ufficiali."]
+    else:
+        out = ["Funzioni sensibili: presenti nelle zone ma senza registro delle fonti (sensitive_report assente)."]
+    if isinstance(st, dict) and st:
+        out.append("Stato per fonte ufficiale: " + "; ".join(f"{k} = {v.get('stato', '?')} ({v.get('n', 0)} strutture)" for k, v in st.items()) + ".")
+    else:
+        out.append("Stato per fonte ufficiale non registrato (zones.attrs['funzioni_sensibili_stato']).")
+    out.append("Un conteggio pari a zero non prova l'assenza di strutture: gli elenchi ufficiali possono coprire solo una parte (per esempio, le scuole paritarie non risultano nell'elenco MIM delle scuole statali) e OSM è incompleto.")
+    return out
+
+
+def _shade_status(prov):
+    o = prov["ombra"]
+    if o["stato"] == "edifici":
+        i = o["info"]
+        return f"calcolato dagli edifici (fonte: {i.get('fonte_altezze', 'non dichiarata')}; licenza: {i.get('licenza_altezze', 'non dichiarata')})"
+    return "presente, origine non registrata" if o["stato"] == "utente" else "assente: 0% di ombra (tutto al sole)"
+
+
+def _sens_status(prov):
+    s = prov["sens"]
+    if not s["presente"]:
+        return "non disponibili"
+    rep = s["report"]
+    return f"{int(rep.get('ufficiale', 0))} da elenchi ufficiali + {int(rep.get('OSM', 0))} da OpenStreetMap" if isinstance(rep, dict) and rep else "presenti, fonte non registrata"
+
+
+def add_provenance_coverage(doc, ctx):
+    """Tabella di provenienza di ombreggiamento e funzioni sensibili (dopo la tabella di copertura)."""
+    prov = (ctx or {}).get("prov")
+    if not prov:
+        return
+    import edh_report as R
+    doc.add_paragraph("Provenienza dei dati opzionali del rischio:").runs[0].font.size = Pt(9)
+    R._table(doc, pd.DataFrame([("Ombreggiamento (ombra_pct)", _shade_status(prov)), ("Funzioni sensibili", _sens_status(prov))], columns=["Voce", "Esito"]), widths=[6, 10], size=9)
+
+
+def add_provenance_limits(doc, ctx):
+    prov = (ctx or {}).get("prov")
+    if not prov:
+        return
+    blocks = []
+    if prov["ombra"]["stato"] == "edifici":
+        blocks.append(("Ombreggiamento da edifici (edh_shadow)", SHADE_LIMITS))
+    if prov["sens"]["presente"]:
+        blocks.append(("Funzioni sensibili (elenchi ufficiali e OpenStreetMap)", SENS_LIMITS))
+    for name, items in blocks:
+        p = doc.add_paragraph(); r = p.add_run(name); r.bold = True
+        for s in items:
+            doc.add_paragraph(s, style="List Bullet")
 
 
 def assumptions(key, ctx):
@@ -91,7 +211,13 @@ def assumptions(key, ctx):
         "limiti": ["Limiti comuni e per gruppo di indicatori, testi fissi allineati a indicatori/VERIFICA_E_LIMITI.md."],
         "output": ["Inventario ottenuto scansionando le cartelle di output al momento della generazione: ciò che non è stato prodotto non compare."],
     }
-    return A[key]
+    out = list(A[key])
+    prov = ctx.get("prov")
+    if prov and key == "composti":
+        out += shade_lines(prov)
+    elif prov and key == "rischio" and ctx.get("risk"):
+        out += shade_lines(prov) + sens_lines(prov)
+    return out
 
 
 def add_assumptions(doc, key, ctx=None):
@@ -145,12 +271,12 @@ def add_appendices(doc, n, tab, cards, risk, sens, outdir, report_path, images_d
     num = {r: i + 1 for i, r in enumerate(order)}
     dirs = [images_dir, png_dir, Path(outdir) if outdir else None, Path(report_path).parent]
     n += 1; doc.add_heading(f"{n}. Copertura del report", 1); add_assumptions(doc, "copertura", ctx)
-    doc.add_paragraph("Verifica automatica di cosa contiene questo report rispetto ai risultati dell'elaborazione."); M.coverage(doc, tab, cards, risk)
+    doc.add_paragraph("Verifica automatica di cosa contiene questo report rispetto ai risultati dell'elaborazione."); M.coverage(doc, tab, cards, risk); add_provenance_coverage(doc, ctx)
     n += 1; doc.add_heading(f"{n}. Formule e metodi di calcolo", 1); add_assumptions(doc, "formule", ctx)
     doc.add_paragraph("T = temperatura a 2 m, Td = temperatura di rugiada, RH = umidità relativa, v10 = velocità del vento a 10 m, h = ora, d = giorno UTC.")
     M.add_formulas(doc, groups, names, num, n)
     n += 1; doc.add_heading(f"{n}. Riferimenti", 1); add_assumptions(doc, "riferimenti", ctx); M.add_references(doc, order)
-    n += 1; doc.add_heading(f"{n}. Limiti dell'approccio", 1); add_assumptions(doc, "limiti", ctx); M.add_limits(doc, groups, risk)
+    n += 1; doc.add_heading(f"{n}. Limiti dell'approccio", 1); add_assumptions(doc, "limiti", ctx); M.add_limits(doc, groups, risk); add_provenance_limits(doc, ctx)
     n += 1; doc.add_heading(f"{n}. Output grafici", 1); add_assumptions(doc, "output", ctx); add_graphic_inventory(doc, dirs, figures, bool(has_risk), cards is not None)
     n += 1; doc.add_heading(f"{n}. Output in forma di dati", 1); M.add_data_outputs(doc, dirs, tab, risk, sens)
     return n
