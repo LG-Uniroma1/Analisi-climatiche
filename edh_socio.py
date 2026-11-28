@@ -9,8 +9,8 @@ import pandas as pd
 import geopandas as gpd
 import shapely
 
-EV_CFG_FULL = {  # stesso schema di edh_climate.EV_CFG: (gruppo, peso, direzione)
-    "popolazione": ("E", 0.5, +1), "funzioni_sensibili": ("E", 0.5, +1),
+EV_CFG_FULL = {  # stesso schema di edh_climate.EV_CFG: (gruppo, peso, direzione); densita_ab_km2 come in edh_risk_norm.EV_SPEC
+    "densita_ab_km2": ("E", 0.5, +1), "funzioni_sensibili": ("E", 0.5, +1),
     "anziani_pct": ("V", 0.35, +1), "impermeabilizzazione_pct": ("V", 0.35, +1), "verde_pct": ("V", 0.30, -1),
 }
 

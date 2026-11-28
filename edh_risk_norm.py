@@ -21,6 +21,22 @@ EV_SPEC = {
 }
 
 
+def align_legacy_ev_cfg(cfg=None):
+    """Allinea edh_climate.EV_CFG (usata dal rischio 'relativo' e da edh_risk_sun.compute_risk_sun) a EV_SPEC: la colonna 'popolazione'
+    (un conteggio, che dipende dall'area della zona) e sostituita da 'densita_ab_km2', come nel rischio assoluto della pipeline.
+    Modifica il dizionario sul posto e conserva ordine, gruppo, peso e direzione. Ritorna True se ha cambiato qualcosa."""
+    cfg = E.EV_CFG if cfg is None else cfg
+    if "popolazione" not in cfg or "densita_ab_km2" in cfg:
+        return False
+    items = [("densita_ab_km2" if k == "popolazione" else k, v) for k, v in cfg.items()]
+    cfg.clear()
+    cfg.update(items)
+    return True
+
+
+align_legacy_ev_cfg()
+
+
 def make_windows(hist, fut, today=None, **kw):
     """Finestre (anno iniziale, anno finale) storica e futura validate come anni interi: ritorna (windows, dettagli)."""
     h = WR.validate_window("historical", hist[0], hist[1], today=today, **kw)
