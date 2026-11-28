@@ -68,3 +68,68 @@ def test_solo_area_non_punti(res):
     bad = dict(res); bad["ind_h"] = res["ind_h"].isel(latitude=0, longitude=0, drop=True)
     with pytest.raises(ValueError):
         G.cell_stats(bad)
+
+
+# ---- legenda in alto a sinistra, tile senza OSM predefinito, mappa che non resta vuota ----
+HARNESS = r"""
+var window = {addEventListener: function () {}}; var document = {getElementById: function () { return null; }};
+function Layer() { var s = this; this.addTo = function () { if (s.onAdd) s.onAdd(); return s; }; this.setStyle = function () {}; this.bindTooltip = function () {}; }
+var L = {
+  _fit: null, _divs: [],
+  map: function () { return {fitBounds: function (b) { L._fit = b; }}; },
+  tileLayer: function () { return new Layer(); },
+  geoJSON: function (data, opts) {
+    var l = new Layer();
+    data.features.forEach(function (f) { if (opts && typeof opts.style === 'function') opts.style(f); if (opts && opts.onEachFeature) opts.onEachFeature(f, new Layer()); });
+    l.setStyle = function (fn) { data.features.forEach(function (f) { if (typeof fn === 'function') fn(f); }); };
+    return l;
+  },
+  circleMarker: function () { return new Layer(); },
+  control: Object.assign(function () { return new Layer(); }, {layers: function () { return new Layer(); }}),
+  DomUtil: {create: function () { var d = {innerHTML: '', style: {}, querySelector: function () { return {}; }}; L._divs.push(d); return d; }},
+  DomEvent: {disableClickPropagation: function () {}}
+};
+try { eval(require('fs').readFileSync(process.argv[2], 'utf8'));
+  console.log(JSON.stringify({ok: true, fit: L._fit !== null, legend: L._divs.map(function (d) { return d.innerHTML.length; })})); }
+catch (e) { console.log(JSON.stringify({ok: false, error: String(e), fit: L._fit !== null})); }
+"""
+
+
+def _cs_manuale(con_nan=False):
+    lat, lon = np.array([41.8, 41.85]), np.array([12.4, 12.45, 12.5])
+    base = np.arange(6, dtype=float).reshape(2, 3)
+    if con_nan:
+        base[0, 0] = np.nan
+    data = {p: {s: base + i for s in G.STATS} for i, p in enumerate(G.PERIODS)}
+    return dict(lat=lat, lon=lon, vars=[("tmean", G.G_ANN, "degC")], data={"tmean": data}, windows=((2010, 2013), (2030, 2033)))
+
+
+def _script(html):
+    return re.findall(r"<script>(.*?)</script>", html, re.S)[-1]
+
+
+def test_html_legenda_a_sinistra_e_livello_stradale_esri():
+    html = G.make_stat_map_html(_cs_manuale())
+    s = _script(html)
+    assert "L.control({position: 'topleft'})" in s and "rgba(255,255,255,0.85)" in html
+    assert "World_Street_Map" in s
+    osm = re.search(r"var osm = L\.tileLayer\(.*?\);\n", s, re.S).group(0)
+    assert ".addTo" not in osm and "referrerPolicy" in osm, "OSM solo opzionale, con referrerPolicy"
+    assert "edh-err" in html, "gli errori JavaScript devono essere visibili"
+
+
+def test_stato_inizializzato_prima_dei_livelli():
+    s = _script(G.make_stat_map_html(_cs_manuale()))
+    assert s.index("  recompute();\n  var cells") < s.index("L.geoJSON(CELLS, {style: style")
+    assert s.index("map.fitBounds") < s.index("L.geoJSON(CELLS")
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node non disponibile")
+@pytest.mark.parametrize("con_nan", [False, True])
+def test_javascript_si_inizializza_senza_errori(tmp_path, con_nan):
+    s = _script(G.make_stat_map_html(_cs_manuale(con_nan), gdf_user=gpd.GeoDataFrame({"name": ["a"]}, geometry=[box(12.4, 41.8, 12.45, 41.85)], crs=4326)))
+    (tmp_path / "s.js").write_text(s, encoding="utf-8"); (tmp_path / "h.js").write_text(HARNESS, encoding="utf-8")
+    r = subprocess.run(["node", str(tmp_path / "h.js"), str(tmp_path / "s.js")], capture_output=True, text=True)
+    out = json.loads(r.stdout.strip().splitlines()[-1])
+    assert out["ok"], out.get("error")
+    assert out["fit"] and max(out["legend"]) > 50, "la legenda deve contenere gradiente e valori"
