@@ -6,6 +6,7 @@ edh_windows_ranges, era5_compare e edh_weather_years applicando i controlli del 
 import json
 import warnings
 from pathlib import Path
+import numpy as np
 import xarray as xr
 import geopandas as gpd
 from shapely.geometry import Point
@@ -175,18 +176,34 @@ def run_era5_validation(zones, hist_window=(1995, 2014), fut_window=(2030, 2049)
     return out
 
 
+def _restamp_climate_dt_fluxes(raw_site, rad_site):
+    """Porta i flussi del Climate DT alla convenzione 'ora che termina al timestamp' del contratto (edh_contract.STAMP='end').
+    Nel Climate DT il flusso con timestamp t e la media sull'ora che INIZIA a t (t -> t+1 h); la temperatura e istantanea a t.
+    Il flusso con timestamp t viene quindi riassegnato a t+1 h; la serie grezza viene ridotta alle ore coperte dai flussi
+    (la prima ora resta senza flusso: nessun riempimento). Ritorna (raw_site ridotto, rad_site spostato)."""
+    rs = rad_site.assign_coords(time=rad_site["time"] + np.timedelta64(1, "h"))
+    t0, t1 = rs["time"].values[0], rs["time"].values[-1]
+    return raw_site.sel(time=slice(t0, t1)), rs
+
+
 def run_epw(raw_site, rad_site, site, outdir, selection="typical", offset_min=None, pressure_pa=None,
             rad_kind="climate_dt", min_years=10, extreme_mode="hot", extreme_metric=None,
-            radiation_tolerance=100, filename=None):
+            radiation_tolerance=100, filename=None, restamp_fluxes=None):
     """Genera file EPW (+ JSON QA e .sources.csv) da serie orarie di un singolo sito tramite edh_contract.weather_frame e edh_weather_years.
-    offset_min=None: automatico per rad_kind (Climate DT +30 min, ERA5 -30 min).
-    ATTENZIONE: edh_contract.STAMP='end' presuppone flussi riferiti all'ora che termina al timestamp; i flussi del Climate DT sono
-    riferiti all'ora che inizia (verifica su Roma, luglio 2010): l'etichetta oraria dei flussi nell'EPW va ancora rivista."""
+
+    Convenzione temporale: edh_contract.STAMP='end' (ogni valore riferito all'ora che termina al timestamp). I flussi del Climate DT
+    sono riferiti all'ora che INIZIA al timestamp (verifica su Roma, luglio 2010): con rad_kind='climate_dt' vengono quindi
+    spostati di +1 h (restamp_fluxes=None -> True) e la prima ora della serie, senza flusso, viene scartata. In questo caso la
+    geometria solare usa offset -30 min. restamp_fluxes=False mantiene i flussi come sono (offset +30 min per il Climate DT).
+    Per ERA5 (rad_kind='era5') non si sposta nulla e l'offset e -30 min. offset_min esplicito ha la precedenza."""
     import edh_radiation as R
     import edh_weather_years as W
 
+    restamp = (rad_kind == "climate_dt") if restamp_fluxes is None else bool(restamp_fluxes)
+    if restamp:
+        raw_site, rad_site = _restamp_climate_dt_fluxes(raw_site, rad_site)
     if offset_min is None:
-        offset_min = R.OFFSET_CLIMATE_DT if rad_kind == "climate_dt" else R.OFFSET_ERA5
+        offset_min = R.OFFSET_CLIMATE_DT if (rad_kind == "climate_dt" and not restamp) else R.OFFSET_ERA5
     d = E.derive(raw_site)
     f = R.radiation_fields(R.to_fine_grid(rad_site, raw_site), kind=rad_kind)
     geo = R.split_direct_diffuse(f, offset_min=offset_min)
@@ -204,7 +221,8 @@ def run_epw(raw_site, rad_site, site, outdir, selection="typical", offset_min=No
     out.mkdir(parents=True, exist_ok=True)
     epw_name = filename or f"{site.name.replace(' ', '_')}_{selection}.epw"
     epw_path = out / epw_name
-    prov = {"selection": meta, "pressure_source": wf.attrs.get("pressure_source"), "contract": C.CONTRACT_VERSION}
+    prov = {"selection": meta, "pressure_source": wf.attrs.get("pressure_source"), "contract": C.CONTRACT_VERSION,
+            "fluxes_restamped_plus_1h": restamp, "solar_offset_min": offset_min}
     details = W.export_epw(year_df, site, epw_path, provenance=prov, radiation_tolerance=radiation_tolerance)
     return {"epw_path": epw_path, "weather_frame": wf, "year_frame": year_df, "details": details}
 

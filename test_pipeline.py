@@ -143,6 +143,17 @@ def test_run_era5_validation(tmp_path):
     assert "indicator_bias" in res and "windows_info" in res
 
 
+def test_restamp_flussi_climate_dt_sposta_di_un_ora():
+    t = pd.date_range("2013-01-01 00:00", periods=6, freq="h")
+    raw = xr.Dataset({"t2m": ("time", np.arange(6.0))}, coords={"time": t})
+    rad = xr.Dataset({"avg_sdswrf": ("time", np.arange(10.0, 16.0))}, coords={"time": t})
+    raw2, rad2 = P._restamp_climate_dt_fluxes(raw, rad)
+    assert raw2.time.values[0] == t[1].to_datetime64() and rad2.time.values[0] == t[1].to_datetime64()
+    assert len(raw2.time) == 5 and len(rad2.time) == 6
+    assert float(rad2["avg_sdswrf"].sel(time=t[1])) == 10.0      # flusso con timestamp 00:00 -> ora che termina alle 01:00
+    assert float(raw2["t2m"].sel(time=t[1])) == 1.0               # la temperatura istantanea resta al suo timestamp
+
+
 def test_run_epw_da_serie_sito(tmp_path):
     times = pd.date_range("2013-01-01 00:00", "2015-01-01 00:00", freq="h")
     nt = len(times)
@@ -157,8 +168,8 @@ def test_run_epw_da_serie_sito(tmp_path):
         coords={"time": times, "latitude": 41.85, "longitude": 12.45},
     )
     site = W.Site(name="Roma_Test", latitude=41.85, longitude=12.45, timezone=1, elevation=50.0, country="ITA")
-    local_idx = pd.DatetimeIndex(times)
-    cosz = W.solar_cosine(local_idx, site)
+    # flusso con timestamp t (UTC) = media sull'ora UTC [t, t+1h) = ora locale standard che inizia a t + fuso (convenzione Climate DT)
+    cosz = W.solar_cosine(pd.DatetimeIndex(times) + pd.Timedelta(hours=site.timezone), site)
     ghi = (700.0 * cosz).astype("float32")
     rad_site = xr.Dataset(
         {
@@ -171,3 +182,4 @@ def test_run_epw_da_serie_sito(tmp_path):
     assert res["epw_path"].exists()
     assert res["epw_path"].with_suffix(".json").exists()
     assert res["epw_path"].with_suffix(".sources.csv").exists()
+    assert res["details"]["provenance"]["fluxes_restamped_plus_1h"] is True
