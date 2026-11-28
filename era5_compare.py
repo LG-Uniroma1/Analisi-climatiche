@@ -49,6 +49,13 @@ def _s(x, site=None):
     return (x.sel(site=site) if site is not None else x.isel(site=0)) if "site" in x.dims else x
 
 
+def _quantiles(x, q=QS):
+    """Quantili dei soli valori finiti; NaN se non ce ne sono (per esempio nessuna ora piovosa nel periodo)."""
+    x = np.asarray(x, dtype=float)
+    x = x[np.isfinite(x)]
+    return np.quantile(x, q) if x.size else np.full(len(q), np.nan)
+
+
 # ---------------------------- diagnostica ----------------------------
 def diagnostics(m, o, site=None):
     """m, o: Dataset di campi ridotti (reduce_fields). Confronto di DISTRIBUZIONI, non di serie giorno per giorno:
@@ -68,8 +75,9 @@ def diagnostics(m, o, site=None):
                           era5=float(xo.sum() / xo.time.dt.year.to_series().nunique())),
                      dict(var=v, metrica="frequenza ore piovose [%]", model=100 * float((xm >= WET_MM_H).mean()),
                           era5=100 * float((xo >= WET_MM_H).mean())),
-                     dict(var=v, metrica="intensita media ore piovose [mm/h]", model=float(wm.mean()), era5=float(wo.mean()))]
-            qm, qo = np.quantile(wm, QS), np.quantile(wo, QS)
+                     dict(var=v, metrica="intensita media ore piovose [mm/h]", model=float(wm.mean()) if wm.size else np.nan,
+                          era5=float(wo.mean()) if wo.size else np.nan)]
+            qm, qo = _quantiles(wm), _quantiles(wo)
         else:
             mm, mo = xm.groupby("time.month").mean(), xo.groupby("time.month").mean()
             monthly.append(pd.DataFrame({"var": v, "month": mm.month.values, "model": mm.values, "era5": mo.values,
@@ -79,7 +87,7 @@ def diagnostics(m, o, site=None):
                                          "bias": (dm - do).values}))
             rows += [dict(var=v, metrica="media", model=float(xm.mean()), era5=float(xo.mean())),
                      dict(var=v, metrica="dev. std.", model=float(xm.std()), era5=float(xo.std()))]
-            qm, qo = np.quantile(xm, QS), np.quantile(xo, QS)
+            qm, qo = _quantiles(xm), _quantiles(xo)
         quant.append(pd.DataFrame({"var": v, "q": QS, "model": qm, "era5": qo, "bias": qm - qo}))
         rows.append(dict(var=v, metrica="errore medio assoluto sui quantili", model=float(np.mean(np.abs(qm - qo))), era5=0.0))
     summ = pd.DataFrame(rows)
@@ -218,8 +226,8 @@ def split_sample_validation(o_hist, m_hist, hour_blocks=1, split_year=None):
             a, b = _s(f[v], None).values.ravel(), _s(f_o[v], None).values.ravel()
             if v == "pr_mm_h":
                 a, b = a[a >= WET_MM_H], b[b >= WET_MM_H]
-            rows.append(dict(var=v, versione=lab, errore_quantili=float(np.mean(np.abs(np.nanquantile(a, QS) - np.nanquantile(b, QS)))),
-                             bias_medio=float(np.nanmean(a) - np.nanmean(b))))
+            rows.append(dict(var=v, versione=lab, errore_quantili=float(np.mean(np.abs(_quantiles(a) - _quantiles(b)))),
+                             bias_medio=float(np.nanmean(a) - np.nanmean(b)) if a.size and b.size else np.nan))
     return pd.DataFrame(rows).round(3)
 
 

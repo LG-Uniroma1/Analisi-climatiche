@@ -127,7 +127,7 @@ def test_run_pipeline_con_radiazione_e_salvataggio(tmp_path):
         ds_std_fut=std_f,
     )
     assert "h_wbgt_sun_ge28" in out["climate"]["ind_h"].data_vars
-    assert "rad_h" in out["climate"] and "rad_f" in out["climate"]
+    assert "h_wbgt_sun_ge28" in out["climate"]["ind_f"].data_vars   # gli indicatori con il sole sono uniti a entrambe le finestre
     assert out["risk"]["risk"]["hazard"].iloc[0] == "caldo_sole"
     assert (tmp_path / "out" / "pipeline_manifest.json").exists()
     assert (tmp_path / "out" / "rischio_caldo_sole.gpkg").exists()

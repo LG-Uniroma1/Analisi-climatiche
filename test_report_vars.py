@@ -58,7 +58,8 @@ def test_report_con_schede_numerazione_e_riuso(out, tmp_path):
         p = R.build_report(out, tmp_path / "r.docx", images_dir=tmp_path / "immagini", variables=["tmean", "tropical_nights", "t2m_c"], png_dpi=40, png_dir=tmp_path / "png")
     d = Document(p)
     heads = [x.text for x in d.paragraphs if x.style.name.startswith("Heading")]
-    assert next(i for i, h in enumerate(heads) if "Analisi per variabile" in h) < next(i for i, h in enumerate(heads) if "Limiti" in h)
+    pos = lambda s: next(i for i, h in enumerate(heads) if s in h)
+    assert pos("Dati di base") < pos("Indicatori derivati") < pos("Indici composti") < pos("Rischio per zona") < pos("Limiti")
     top = [int(re.match(r"(\d+)\. ", h).group(1)) for h in heads if re.match(r"\d+\. ", h)]
     assert top == list(range(1, len(top) + 1))
     assert any(re.match(r"\d+\.1 Temperatura media", h) for h in heads)
