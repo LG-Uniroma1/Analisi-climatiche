@@ -3,7 +3,7 @@
 
 Statistiche per cella: per gli indicatori annuali sono calcolate TRA GLI ANNI della finestra; per le variabili orarie (t2m_c, rh, wind10,
 pr_mm_h) SUI VALORI ORARI della finestra. Differenza = statistica futura - statistica storica (la stessa statistica nei due periodi).
-Pagina HTML autonoma (Leaflet da unpkg e tile OSM/Esri/Carto: serve internet). Non provata in un browser reale ne con dati EDH reali.
+Pagina HTML autonoma (Leaflet da unpkg e tile OSM/Esri: serve internet; nessuna chiave API). Non provata in un browser reale ne con dati EDH reali.
 """
 import json
 from pathlib import Path
@@ -101,7 +101,7 @@ _JS = r"""
   var map = L.map('map', {zoomControl: true});
   var osm = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {attribution: '&copy; OpenStreetMap', maxZoom: 19}).addTo(map);
   var esri = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {attribution: 'Esri World Imagery', maxZoom: 19});
-  var carto = L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png', {attribution: '&copy; CARTO', maxZoom: 19});
+  var gray = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}', {attribution: 'Tiles &copy; Esri', maxNativeZoom: 16, maxZoom: 19});
   function hex(h) { return [parseInt(h.substr(1, 2), 16), parseInt(h.substr(3, 2), 16), parseInt(h.substr(5, 2), 16)]; }
   function color(pal, t) {
     t = Math.max(0, Math.min(1, t)); var x = t * (pal.length - 1), i = Math.min(Math.floor(x), pal.length - 2), f = x - i;
@@ -131,7 +131,7 @@ _JS = r"""
   var overlays = {'Valori per cella': cells, 'Griglia del modello': grid};
   if (USER) { overlays['Area/punti utente'] = L.geoJSON(USER, {style: {fill: false, color: 'blue', weight: 3},
       pointToLayer: function (f, ll) { return L.circleMarker(ll, {radius: 6, color: 'blue', fill: true}); }}).addTo(map); }
-  L.control.layers({'Stradale (OSM)': osm, 'Satellite (Esri)': esri, 'Chiaro (Carto)': carto}, overlays, {collapsed: false}).addTo(map);
+  L.control.layers({'Stradale (OSM)': osm, 'Satellite (Esri)': esri, 'Chiaro (Esri Light Gray)': gray}, overlays, {collapsed: false}).addTo(map);
   map.fitBounds(DATA.bounds);
 
   var legend = L.control({position: 'bottomright'});
