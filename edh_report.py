@@ -1,5 +1,6 @@
 """Report integrato in formato Word (.docx): sintesi esecutiva con highlight calcolati da regole, valori principali, clima storico e futuro,
-mappe delle variazioni, schede per variabile (tabella, mappa, grafico), grafici, rischio per zona (se presente), limiti e allegati.
+mappe delle variazioni, schede per variabile (tabella, mappa, grafico), grafici, rischio per zona (se presente), copertura del report,
+formule, riferimenti, limiti dell'approccio, output grafici e in forma di dati (edh_report_methods.py) e allegati.
 Riusa le immagini gia prodotte dall'elaborazione (cartella images_dir di export_images e PNG CMCC passati in figures) senza rigenerarle;
 genera solo quelle mancanti. Testi generati con regole fisse sui dati (nessun modello linguistico). Variazioni % non riportate per indicatori in degC o %.
 Una variazione minore della deviazione standard interannua storica e segnalata come 'entro la variabilita interannua'.
@@ -96,6 +97,8 @@ def highlights(tab, risk=None, windows=None):
         if {"classe_storico", "classe_futuro"} <= set(risk.columns):
             ch = risk[risk["classe_storico"].astype(str) != risk["classe_futuro"].astype(str)]
             out.append(f"Zone che cambiano classe di rischio: {len(ch)} su {len(risk)}.")
+    else:
+        out.append("Analisi di rischio non inclusa: non calcolata in questa elaborazione (vedi la sezione Rischio per zona).")
     out.append("I risultati derivano da un solo modello e scenario (SSP3-7.0) e non sono stati validati con dati Earth Data Hub reali.")
     return out
 
@@ -166,11 +169,13 @@ def build_report(out, path, location="Area di studio", figures=None, title="Anal
     figures: PNG gia prodotti (es. edh_cmcc.run_cmcc), inseriti senza rigenerarli. images_dir: cartella 'immagini' di edh_export.export_images
     (delta_<var>.png, serie_<var>.png, rischio_*.png): riusata se reuse=True; default = <cartella del report>/immagini.
     screens: {variabile: percorso di uno screenshot GIS} che sostituisce la mappa. Le immagini mancanti sono generate in png_dir
-    con sfondo basemap_source (default satellite Esri; serve internet). per_variable/variables: schede per variabile."""
+    con sfondo basemap_source (default satellite Esri; serve internet). per_variable/variables: schede per variabile.
+    Dopo il rischio aggiunge copertura, formule, riferimenti, limiti, output grafici e output dati (edh_report_methods.add_method_sections)."""
     clim, zones, risk = out["climate"], out.get("zones"), (out.get("risk") or {}).get("risk") if out.get("risk") else None
     sens = (out.get("risk") or {}).get("sensitivity") if out.get("risk") else None
     (h0, h1), (f0, f1) = clim["windows"]
     images_dir = Path(images_dir) if images_dir else Path(path).parent / "immagini"
+    png_dir = Path(png_dir) if png_dir else Path(path).parent / "report_png"
     tab = indicator_table(clim)
     doc = Document(template) if template else Document()
     st = doc.styles["Normal"]; st.font.name = "Calibri"; st.font.size = Pt(10.5)
@@ -196,7 +201,7 @@ def build_report(out, path, location="Area di studio", figures=None, title="Anal
     doc.add_heading("2. Area, dati e metodo", 1)
     doc.add_paragraph(f"Le variabili orarie del modello climatico (temperatura, umidità, vento, precipitazione) sono estratte sulla griglia che copre l'area di studio. "
                       f"Gli indicatori annuali sono calcolati per ogni anno e riassunti con minimo, massimo, mediana e media tra gli anni dei periodi {h0}-{h1} e {f0}-{f1}. "
-                      "Le serie d'area usano la media pesata con il coseno della latitudine. La differenza è futuro meno storico.")
+                      "Le serie d'area usano la media pesata con il coseno della latitudine. La differenza è futuro meno storico. Formule e riferimenti sono nelle sezioni successive.")
     if zones is not None:
         doc.add_paragraph(f"Zone analizzate: {len(zones)}.")
     for v in [v for v in map_vars if v in tab.index and "latitude" in clim["ind_h"].dims]:
@@ -212,7 +217,7 @@ def build_report(out, path, location="Area di studio", figures=None, title="Anal
                         "Differenza": f"{tab.loc[k, 'delta']:+.1f}".replace(".", ","), "Var. %": fnum(tab.loc[k, "delta_pct"], 0) if np.isfinite(tab.loc[k, "delta_pct"]) else "-",
                         "Nota": "entro variabilità" if tab.loc[k, "rumore"] else ""} for k in ks])
     _table(doc, t1, widths=[4.2, 1.6, 3.4, 3.4, 1.5, 1.2, 2.2], size=8)
-    doc.add_paragraph("Min, max e media sono calcolati tra gli anni di ciascun periodo sulla media d'area. Elenco completo, mediane e statistiche orarie nel file Excel.").runs[0].font.size = Pt(9)
+    doc.add_paragraph("Min, max e media sono calcolati tra gli anni di ciascun periodo sulla media d'area. L'elenco completo degli indicatori è nella sezione Output in forma di dati; mediane e statistiche orarie nel file Excel.").runs[0].font.size = Pt(9)
 
     figs = [Path(f) for f in (figures or []) if str(f).lower().endswith(".png")]
     n = 3
@@ -226,20 +231,21 @@ def build_report(out, path, location="Area di studio", figures=None, title="Anal
             doc.add_picture(str(f), width=Cm(13 if f.name.startswith(("radar_T_", "rosa_venti")) else 15)); doc.paragraphs[-1].alignment = WD_ALIGN_PARAGRAPH.CENTER
             _caption(doc, state, f.stem.replace("_", " "))
 
+    cards = None
     if per_variable:
         import edh_report_vars as V
         n += 1
         doc.add_heading(f"{n}. Analisi per variabile", 1)
         doc.add_paragraph("Per ogni variabile dell'area: tabella con minimo, massimo, mediana, media e deviazione standard per periodo, mappa futuro - storico per cella con i contorni delle zone e grafico di andamento. "
                           "Le immagini già prodotte dall'elaborazione sono riusate senza rigenerarle; la didascalia indica se una figura è riusata, fornita o generata.")
-        cards = V.variable_cards(clim, zones, variables=variables, outdir=png_dir or Path(path).parent / "report_png", images_dir=images_dir, reuse=reuse,
+        cards = V.variable_cards(clim, zones, variables=variables, outdir=png_dir, images_dir=images_dir, reuse=reuse,
                                  basemap=basemap, basemap_source=basemap_source, screens=screens, dpi=png_dpi)
         V.add_cards(doc, cards, state, n)
 
+    n += 1
+    doc.add_heading(f"{n}. Rischio per zona", 1)
     if risk is not None and len(risk):
-        n += 1
-        doc.add_heading(f"{n}. Rischio per zona", 1)
-        doc.add_paragraph("Il rischio combina pericolo climatico (H), esposizione (E) e vulnerabilità (V) con media geometrica; i punteggi servono a confrontare le zone, non sono misure assolute: pesi, intervalli e attributi sono ipotesi da verificare.")
+        doc.add_paragraph("Il rischio combina pericolo climatico (H), esposizione (E) e vulnerabilità (V) con media geometrica; i punteggi servono a confrontare le zone, non sono misure assolute: pesi, intervalli e attributi sono ipotesi da verificare. La formula è nella sezione Formule e metodi di calcolo; la tabella completa con le componenti è nella sezione Output in forma di dati.")
         r = risk.sort_values("R_futuro", ascending=False)
         t2 = pd.DataFrame({"Zona": r["zone_id"], "R storico": r["R_storico"].map(lambda x: fnum(x, 2)), "R futuro": r["R_futuro"].map(lambda x: fnum(x, 2)),
                            "Variazione": r["dR"].map(lambda x: f"{x:+.2f}".replace(".", ",")), "Classe futura": r["classe_futuro"].astype(str)})
@@ -248,22 +254,19 @@ def build_report(out, path, location="Area di studio", figures=None, title="Anal
             t2["Intervallo 5-95% (pesi)"] = [f"{fnum(a, 2)}-{fnum(b, 2)}" for a, b in zip(s2["R_p5"], s2["R_p95"])]
         _table(doc, t2.head(15), size=8)
         if len(t2) > 15:
-            doc.add_paragraph(f"Prime 15 zone su {len(t2)}; elenco completo nel file Excel.").runs[0].font.size = Pt(9)
+            doc.add_paragraph(f"Prime 15 zone su {len(t2)}; elenco completo nella sezione Output in forma di dati e nel file Excel.").runs[0].font.size = Pt(9)
         for nm, cap in (("rischio_R_futuro.png", "Mappa del rischio futuro per zona"), ("rischio_dR.png", "Variazione del rischio per zona"), ("classifica_rischio.png", "Classifica del rischio")):
             p = _have(images_dir, nm) if reuse else None
             if p is not None:
                 doc.add_picture(str(p), width=Cm(11)); doc.paragraphs[-1].alignment = WD_ALIGN_PARAGRAPH.CENTER
                 _caption(doc, state, f"{cap} (immagine riusata dall'elaborazione).")
+    else:
+        doc.add_paragraph("Analisi di rischio non inclusa: in questa elaborazione non è stata calcolata (compute_risk_flag=False oppure zone senza le colonne di esposizione e vulnerabilità E/V). "
+                          "Per includerla: arricchire le zone (edh_socio.py, enrich_zones_socio), impostare compute_risk_flag=True in run_pipeline e rigenerare il report. "
+                          "Gli indicatori di pericolo climatico (sezioni precedenti) sono comunque completi.")
 
-    n += 1
-    doc.add_heading(f"{n}. Limiti e incertezze", 1)
-    for s in ["Un solo modello climatico e un solo scenario (SSP3-7.0): la variabilità tra modelli non è stimata.",
-              "Risoluzione di circa 5 km: i valori non descrivono il microclima stradale né l'effetto di edifici e alberi.",
-              "Le medie d'area attenuano i valori estremi rispetto a un punto singolo.",
-              "Finestre di 20 anni: una variazione minore della deviazione standard interannua non è distinguibile dalla variabilità naturale.",
-              "Temperatura apparente e WBGT sono approssimazioni; unità e convenzione temporale dei dati (UTC, fine intervallo) non verificate.",
-              "Indici di rischio: pesi, soglie e attributi di esposizione/vulnerabilità sono ipotesi, i punteggi sono relativi."]:
-        doc.add_paragraph(s, style="List Bullet")
+    import edh_report_methods as M
+    n = M.add_method_sections(doc, n, tab, cards, risk, sens, out.get("outdir"), path, images_dir, png_dir, figures)
 
     n += 1
     doc.add_heading(f"{n}. Allegati", 1)
