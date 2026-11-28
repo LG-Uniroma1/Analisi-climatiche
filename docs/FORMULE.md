@@ -1,0 +1,229 @@
+# Formule usate
+
+Aggiornato il 28/11/2026. Elenco delle formule di calcolo del repository `LG-Uniroma1/Analisi-climatiche`, con il modulo in cui sono implementate. Questo file non sostituisce le schede in `indicatori/` (una per indicatore) ne `docs/VERIFICA_SCIENTIFICA.md`.
+
+**Come leggerlo.** Le sezioni 1, 7, 8 e 9 sono state riscontrate sul codice letto in questa sessione (`edh_shadow.py`, `edh_risk_norm.py`, `edh_socio.py`, `edh_pipeline.py`, `edh_contract.py`, `edh_facilities.py`) e sui testi fissi di `edh_report_methods.py`. Le sezioni 2-6 riportano le formule dei testi fissi di `edh_report_methods.py` (che dichiara di averle verificate sul codice il 28/11/2026): in questa sessione non sono state rilette direttamente in `edh_climate.py` ed `edh_radiation.py`. Nessuna formula e stata validata con dati Earth Data Hub reali. I valori di soglie, pesi e intervalli sono scelte del progetto o segnaposto, non norme.
+
+**Non incluse** (moduli non riletti in questa sessione): calibrazione con quantili e AHP (`edh_risk_calibration.py`), confronto con ERA5 e correzione QDM (`era5_compare.py`), anni tipo ed EPW (`edh_weather_years.py`, `edh_tmy_sandia.py`), calcolo dei range in `edh_windows_ranges.py` e `edh_calibrate_range.py`.
+
+Notazione: T = temperatura a 2 m, Td = temperatura di rugiada, RH = umidita relativa, v10 = vento a 10 m, h = ora, d = giorno (UTC), N = numero di valori.
+
+## 1. Aggregazioni e differenze
+
+Modulo: `edh_climate.py`, `edh_report.py`.
+
+```
+Media d'area      x_area = (Sum_c cos(lat_c) * x_c) / (Sum_c cos(lat_c))     sulle celle c della maschera
+Statistiche       minimo, massimo, mediana, media, deviazione standard tra gli anni della finestra (20 anni)
+Differenza        delta = media_futuro - media_storico
+Variazione %      delta_pct = 100 * delta / media_storico     solo per unita in rapporto (non per degC e %)
+Entro variabilita |delta| < sigma_storico (deviazione standard interannua): segnalazione, non un test statistico
+```
+
+## 2. Variabili di base
+
+Modulo: `edh_climate.py`.
+
+```
+T [degC]       = t2m [K] - 273,15
+RH [%]         = 100 * exp(17,62 Td / (243,12 + Td)) / exp(17,62 T / (243,12 + T))      (T, Td in degC; limitata a 0-100)
+wind10 [m/s]   = sqrt(u10^2 + v10^2)
+wdir [gradi]   = (270 - atan2(v10, u10)) mod 360        direzione di provenienza
+pr_mm_h        = flusso [kg m^-2 s^-1] * 3600
+```
+
+## 3. Indicatori annuali di temperatura e precipitazione
+
+Modulo: `edh_climate.py`. Giorni UTC; Tmax,d e Tmin,d da 24 valori orari istantanei.
+
+```
+Tmax,d = max_h T(h) nel giorno d;   Tmin,d = min_h T(h) nel giorno d
+tmean  = (1/N) Sum_h T(h)
+TXx = max_d Tmax,d;   TNx = max_d Tmin,d;   TNn = min_d Tmin,d      (annuali)
+
+summer_days     = #{d : Tmax,d > 25 degC}
+hot_days        = #{d : Tmax,d > 30 degC}
+very_hot_days   = #{d : Tmax,d > 35 degC}
+tropical_nights = #{d : Tmin,d > 20 degC}
+frost_days      = #{d : Tmin,d <  0 degC}
+
+Tmean,d = (1/24) Sum_h T(h)
+HDD = Sum_d max(0, 18 - Tmean,d)         CDD = Sum_d max(0, Tmean,d - 24)
+
+Ondata di calore = sequenza di almeno 3 giorni consecutivi con Tmax,d > 35 degC
+  heatwave_events = numero di sequenze;  heatwave_days = giorni nelle sequenze;  heatwave_maxlen = lunghezza massima
+  (le sequenze non attraversano il 31 dicembre; heatwave_maxlen include anche sequenze piu corte di 3 giorni)
+
+RR,d = Sum_h pr_mm_h(h)       prcptot = Sum_d RR,d        rx1day = max_d RR,d
+rx5day = max_d Sum_{i=0..4} RR,d-i        heavy_rain_days = #{d : RR,d >= 20 mm}
+cdd_dry = lunghezza massima di sequenze con RR,d < 1 mm
+```
+
+Differenze dagli indici ETCCDI: `prcptot` somma tutti i giorni (ETCCDI solo quelli con RR >= 1 mm); TXx, TNx, TNn, rx1day e rx5day sono annuali (ETCCDI: mensili); la soglia delle ondate di calore e assoluta (non il WSDI).
+
+## 4. Indici di comfort senza radiazione
+
+Modulo: `edh_climate.py` (formule come da `edh_report_methods.py`).
+
+```
+Heat Index (NWS, Rothfusz), T in degF, RH in %:
+  HI = -42,379 + 2,04901523 T + 10,14333127 RH - 0,22475541 T RH - 6,83783e-3 T^2 - 5,481717e-2 RH^2
+       + 1,22874e-3 T^2 RH + 8,5282e-4 T RH^2 - 1,99e-6 T^2 RH^2
+  sotto circa 80 degF:   HI = 0,5 [T + 61 + 1,2 (T - 68) + 0,094 RH]
+  se RH < 13% e 80 <= T <= 112:   si sottrae ((13 - RH)/4) sqrt((17 - |T - 95|)/17)
+  se RH > 85% e 80 <= T <= 87:    si somma ((RH - 85)/10) ((87 - T)/5)
+  h_heat_index_geS = #{h : HI(h) >= S},  S = 32 e 39 degC
+
+Humidex:   e = 6,11 exp[5417,753 (1/273,16 - 1/(273,15 + Td))]   [hPa];   Humidex = T + 0,5555 (e - 10)
+
+Bulbo umido (Stull 2011), T in degC, RH in %:
+  Tw = T atan[0,151977 (RH + 8,313659)^0,5] + atan(T + RH) - atan(RH - 1,676331)
+       + 0,00391838 RH^1,5 atan(0,023101 RH) - 4,686035
+
+Temperatura apparente (Steadman/BoM):   e = (RH/100) 6,105 exp(17,27 T / (237,7 + T));   AT = T + 0,33 e - 0,70 v10 - 4,00
+
+WBGT all'ombra:   WBGT = 0,7 Tnwb + 0,3 Tg   con Tnwb ~ Tw (Stull) e Tg ~ T
+  h_wbgt_shade_geS = #{h : WBGT(h) >= S},  S = 28 e 31 degC
+
+UTCI all'ombra:   UTCI = f(Ta, Tmr - Ta, v10, RH)  (pythermalcomfort, limit_inputs=False) con Tmr = Ta
+  h_utci_shade_geS = #{h : UTCI(h) >= S},  S = 32, 38, 46 degC
+```
+
+## 5. Geometria solare e radiazione
+
+Modulo: `edh_radiation.py` (formule come da `edh_report_methods.py`).
+
+```
+Gamma = 2 pi/365 * (giorno_dell'anno - 1 + (ora - 12)/24)           ora UTC spostata dell'offset (offset_min)
+delta (declinazione) = 0,006918 - 0,399912 cos G + 0,070257 sin G - 0,006758 cos 2G + 0,000907 sin 2G
+                       - 0,002697 cos 3G + 0,00148 sin 3G          (Spencer 1971)
+Equazione del tempo E = 229,18 (0,000075 + 0,001868 cos G - 0,032077 sin G - 0,014615 cos 2G - 0,040849 sin 2G)   [minuti]
+
+Frazione diffusa (Erbs), kt = indice di serenita:
+  kd = 1 - 0,09 kt                                           per kt <= 0,22
+  kd = 0,9511 - 0,1604 kt + 4,388 kt^2 - 16,638 kt^3 + 12,336 kt^4     per 0,22 < kt <= 0,80
+  kd = 0,165                                                 per kt > 0,80
+
+Temperatura media radiante (persona in piedi):
+  S = a_k [0,5 (D + R) + f_p I] + eps_p 0,5 (Ld + Lu)
+  Tmr = (S / (eps_p sigma))^(1/4) - 273,15
+  a_k = 0,7;  eps_p = 0,97;  sigma = 5,67e-8 W m^-2 K^-4;  f_p = 0,308 cos[el (0,998 - el^2/50000)]
+  (D diffusa, R riflessa, I diretta normale, Ld e Lu radiazione lunga discendente e ascendente, el elevazione solare)
+  h_tmr_sun_geS = #{h : Tmr(h) >= S},  S = 60 e 70 degC
+
+Temperatura del globo (convezione forzata, ISO 7726; D = 0,15 m, eps = 0,95, vento minimo 0,3 m/s):
+  Tg^4 + c (Tg - Ta) = Tmr^4,   c = 1,1e8 v^0,6 / (eps D^0,4)       (temperature in K)
+WBGT al sole:   WBGT = 0,7 Tnwb + 0,2 Tg + 0,1 Ta     (Tnwb sostituito dal bulbo umido psicrometrico)
+  h_wbgt_sun_geS: S = 28 e 31 degC
+UTCI al sole / UTCI all'ombra con Tmr ridotta:   UTCI = f(Ta, Tmr - Ta, v10, RH)
+  h_utci_sun_geS, h_utci_shade_tmr_geS: S = 32 e 38 degC
+```
+
+All'ombra, nei calcoli radiativi, il fattore di vista del cielo e uniforme (svf = 0,5) con radiazione riflessa e lunga non ridotte: `ombra_pct` (sezione 7) non cambia questo modello.
+
+## 6. Indicatori combinati sole/ombra
+
+Modulo: `edh_risk_sun.py` (`blend_tables`).
+
+```
+x = (1 - s) * x_sole + s * x_ombra,      s = ombra_pct / 100          s unica per zona
+```
+
+Agisce sulle chiavi `h_utci_ge32`, `h_utci_ge38`, `h_wbgt_ge28`, `h_wbgt_ge31` (`edh_contract.COMBINED_KEYS`). E una miscela lineare di conteggi di ore, non una media fisica. Con `ombra_pct` assente `run_risk` usa `shade_default` (0 salvo diversa impostazione): tutto al sole.
+
+## 7. Ombreggiamento da edifici (`edh_shadow.py`)
+
+Calcola `ombra_pct` per zona (0-100). Terreno piano, tetti piatti, nessuna vegetazione, ombra su spazio aperto.
+
+```
+Posizioni del sole: giorno 15 dei mesi indicati (predefinito 6, 7, 8), ore SOLARI indicate (predefinito 10-18),
+                    tenute se elevazione >= min_elev_deg (predefinito 10 gradi)
+Declinazione:       Spencer (come in sezione 5) con G = 2 pi (doy - 1)/365
+Angolo orario:      H = (ora_solare - 12) * 15 gradi
+Elevazione:         sin(el) = sin(phi) sin(delta) + cos(phi) cos(delta) cos(H)
+Azimut (da nord):   a_sud = atan2(sin H, cos H sin(phi) - tan(delta) cos(phi));   az = (a_sud + 180 gradi) mod 360
+
+Ombra (griglia metrica UTM, passo res = 5 m, righe verso sud):
+  un pixel e in ombra se, per qualche offset (di, dj) lungo la direzione del sole,
+      h(pixel + offset) - d * tan(el) > h(pixel) + 0,01
+  con d = res * hypot(di, dj),  offset_k = (round(-k cos az), round(k sin az)),  k = 1..ceil(L/res)
+  L = min(h_max / tan(el), max_len_m)     max_len_m = 300
+
+ombra_pct (zona) = 100 * Sum_posizioni #{pixel aperti in ombra} / (N_posizioni * #{pixel aperti})
+  pixel aperto = pixel della zona senza edificio (altezza < min_height_m = 2,5 m e considerata zero)
+ombra_pct_lo, ombra_pct_hi = stesso calcolo con altezze * (1 - u) e * (1 + u),  u = uncertainty (0,2)
+edificato_pct = 100 * #{pixel con edificio} / #{pixel della zona};   area_aperta_pct = 100 * #{pixel aperti} / #{pixel della zona}
+Altezze: height_factor * altezza (1,0 salvo taratura; non tarato in questo progetto)
+```
+
+Esempio calcolato con questo codice (latitudine 41,89, 15 giugno, giorno dell'anno 166, declinazione 23,29 gradi):
+
+| Ora solare | Elevazione | Azimut | Ombra di un edificio di 20 m |
+|---|---|---|---|
+| 10 | 58,89 | 117,3 | 12,1 m |
+| 12 | 71,40 | 180,0 | 6,7 m |
+| 15 | 48,37 | 257,9 | 17,8 m |
+| 18 | 15,30 | 287,8 | 73,1 m |
+
+L'ombra al suolo e `altezza / tan(elevazione)`. Il valore `71,56` nel `LEGGIMI_sole_rischio.md` e un calcolo a mano per il solstizio (declinazione 23,44 gradi), non il risultato di questo codice al 15 giugno.
+
+## 8. Esposizione, vulnerabilita e funzioni sensibili
+
+Moduli: `edh_socio.py`, `edh_open_data.py`, `edh_facilities.py`, `edh_risk_norm.py`.
+
+```
+Conteggi per zona (aggregate_counts): ogni sezione sorgente contribuisce
+    conteggio * (area dell'intersezione con la zona / area della sezione)        sorgenti non sovrapposte
+  copertura = area della zona coperta dalle sorgenti / area della zona;  avviso se < 0,9
+popolazione, anziani = somme dei conteggi;  anziani_pct = 100 * anziani / popolazione
+densita_ab_km2 = popolazione / area_zona_km2
+impermeabilizzazione_pct, verde_pct = media dei pixel validi i cui centri cadono nella zona;
+  pixel validi = valori nell'intervallo indicato; la media e NaN se la frazione valida < 0,8
+
+Funzioni sensibili (merge_sensitive, sensitive_counts):
+  un punto OSM entro dedupe_m (50 m) da un punto ufficiale della stessa categoria e scartato
+  funzioni_sensibili(zona) = Sum_punti_nella_zona peso(categoria)          peso predefinito 1
+
+Normalizzazione di una componente (norm_component), punteggio z in [0, 1]:
+  assoluta:   z = clip((x - lo) / (hi - lo), 0, 1)
+  relativa:   z = (x - min) / (max - min)      richiede almeno 2 zone con valori distinti, altrimenti la componente e esclusa
+  direzione -1:  z -> 1 - z
+
+E e V (ev_scores):   G = Sum_k w_k z_k / Sum_k w_k      sulle componenti k del gruppo con z valido
+  E: densita_ab_km2 (peso 0,5; assoluta 0-10000), funzioni_sensibili (peso 0,5; relativa)
+  V: anziani_pct (0,35; 0-40), impermeabilizzazione_pct (0,35; 0-100), verde_pct (0,30; 0-100; direzione -1)
+  I massimi 10000 e 40 sono segnaposto configurabili (EV_SPEC); le componenti sono costanti nel tempo.
+```
+
+## 9. Pericolo e rischio
+
+Modulo: `edh_risk_norm.py` (`compute_risk_abs`, `sensitivity_abs`) con funzioni di `edh_climate.py` e `edh_risk_sun.py`.
+
+```
+Indicatore di zona x_i = media degli indicatori delle celle pesata per l'area dell'intersezione con la zona
+Punteggio n_i = clip((x_i - lo_i) / (hi_i - lo_i), 0, 1)        intervalli fissi [lo_i, hi_i]
+H = Sum_i w_i n_i / Sum_i w_i          indicatori mancanti esclusi con avviso, pesi rinormalizzati
+  Predefiniti (segnaposto, edh_risk_sun.HAZARD_SUN_CFG): h_utci_ge32 0,25 [0-900 h]; h_utci_ge38 0,15 [0-300];
+  h_wbgt_ge28 0,20 [0-400]; h_wbgt_ge31 0,10 [0-100]; tropical_nights 0,15 [0-60]; heatwave_days 0,15 [0-40]
+
+R = [ max(0,02; H) * max(0,02; E) * max(0,02; V) ]^(1/3)           media geometrica con pavimento 0,02
+dR = R_futuro - R_storico
+Classi di R: (0; 0,2] molto basso, (0,2; 0,4] basso, (0,4; 0,6] medio, (0,6; 0,8] alto, (0,8; 1] molto alto
+
+Sensibilita (sensitivity_abs): n = 500 estrazioni, i pesi di H e delle componenti E/V sono moltiplicati per
+  fattori lognormali (media 0, sigma = 0,4); per zona si riportano media, 5 e 95 percentile di R_futuro e rango mediano.
+  Non copre intervalli, soglie e dati climatici.
+```
+
+Il rischio e un indice di screening relativo, non una probabilita ne un danno atteso. Il metodo `product` o `sum` al posto della media geometrica e disponibile (`method`) ma non e quello della pipeline.
+
+## 10. Controlli numerici del contratto dati
+
+Modulo: `edh_contract.py`.
+
+```
+EV_COLUMNS (intervalli ammessi):  popolazione >= 0; densita_ab_km2 >= 0; anziani_pct, impermeabilizzazione_pct, verde_pct in [0, 100];
+                                  funzioni_sensibili >= 0; ombra_pct in [0, 100]
+Ore annue di un indicatore orario in [0, 8784]; giorni annui in [0, 366]
+Pressione: p = 101325 (1 - 2,25577e-5 z)^5,25588 Pa, z = quota in metri (atmosfera standard)
+```
