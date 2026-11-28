@@ -90,11 +90,12 @@ def calibrate_hazard(table, ahp_matrix=None, names=None, weights=None, lo_q=0.05
 
 
 def _attach_radiation(res, bbox, windows, token=None, cache_dir="/content/edh_cache", land_only=False,
-                      with_utci=False, offset_min=-30, svf_shade=0.5, ds_std_hist=None, ds_std_fut=None):
+                      with_utci=False, offset_min=None, svf_shade=0.5, ds_std_hist=None, ds_std_fut=None):
     """Estrae i campi radiativi dal dataset standard, calcola gli indicatori con il sole ANNO PER ANNO
     (edh_risk_sun.compute_sun_indicators: errore se i dati di radiazione validi sono meno del 99%, nessun NaN contato
     come 'sotto soglia') e li fonde in ind_h/ind_f con allineamento esatto (edh_risk_sun.merge_sun).
-    Con with_utci=True l'UTCI e calcolato con la Tmr da radiazione (h_utci_sun_*, h_utci_shade_tmr_*)."""
+    Con with_utci=True l'UTCI e calcolato con la Tmr da radiazione (h_utci_sun_*, h_utci_shade_tmr_*).
+    offset_min=None: +30 min per il Climate DT (edh_radiation.OFFSET_CLIMATE_DT)."""
     import edh_radiation as R
     (h0, h1), (f0, f1) = windows
     rs_h, _ = R.extract_standard("historical", bbox, f"{h0}-01-01", f"{h1}-12-31", token=token,
@@ -112,13 +113,13 @@ def _attach_radiation(res, bbox, windows, token=None, cache_dir="/content/edh_ca
 
 def run_climate(zones, hist_window=(1995, 2014), fut_window=(2030, 2049), variables=None, mode="auto",
                 token=None, cache_dir="/content/edh_cache", with_utci=False, with_radiation=False,
-                offset_min=-30, svf_shade=0.5, thr=E.THR, land_only=False, max_gb=3.0, pad_cells=1,
+                offset_min=None, svf_shade=0.5, thr=E.THR, land_only=False, max_gb=3.0, pad_cells=1,
                 ds_hist=None, ds_fut=None, ds_std_hist=None, ds_std_fut=None, today=None):
     """Valida le finestre, estrae su bbox di copertura (AREA), calcola indicatori (e opzionalmente radiazione) e verifica il contratto.
 
     with_utci=True: senza radiazione edh_climate calcola l'UTCI all'ombra (Tmr = T: h_utci_shade_ge*, utci_h_*); con
     with_radiation=True l'UTCI e calcolato solo con la Tmr da radiazione (h_utci_sun_*, h_utci_shade_tmr_*), per non
-    calcolarlo due volte (e un calcolo costoso)."""
+    calcolarlo due volte (e un calcolo costoso). offset_min=None: +30 min per i flussi del Climate DT."""
     C.check_zones(zones)
     windows, win_info = N.make_windows(hist_window, fut_window, today=today)
     res_deg = E.RES_DEG.get(mode, E.RES_DEG["timeseries"]) if mode in E.RES_DEG else E.RES_DEG["timeseries"]
@@ -174,13 +175,18 @@ def run_era5_validation(zones, hist_window=(1995, 2014), fut_window=(2030, 2049)
     return out
 
 
-def run_epw(raw_site, rad_site, site, outdir, selection="typical", offset_min=-30, pressure_pa=None,
+def run_epw(raw_site, rad_site, site, outdir, selection="typical", offset_min=None, pressure_pa=None,
             rad_kind="climate_dt", min_years=10, extreme_mode="hot", extreme_metric=None,
             radiation_tolerance=100, filename=None):
-    """Genera file EPW (+ JSON QA e .sources.csv) da serie orarie di un singolo sito tramite edh_contract.weather_frame e edh_weather_years."""
+    """Genera file EPW (+ JSON QA e .sources.csv) da serie orarie di un singolo sito tramite edh_contract.weather_frame e edh_weather_years.
+    offset_min=None: automatico per rad_kind (Climate DT +30 min, ERA5 -30 min).
+    ATTENZIONE: edh_contract.STAMP='end' presuppone flussi riferiti all'ora che termina al timestamp; i flussi del Climate DT sono
+    riferiti all'ora che inizia (verifica su Roma, luglio 2010): l'etichetta oraria dei flussi nell'EPW va ancora rivista."""
     import edh_radiation as R
     import edh_weather_years as W
 
+    if offset_min is None:
+        offset_min = R.OFFSET_CLIMATE_DT if rad_kind == "climate_dt" else R.OFFSET_ERA5
     d = E.derive(raw_site)
     f = R.radiation_fields(R.to_fine_grid(rad_site, raw_site), kind=rad_kind)
     geo = R.split_direct_diffuse(f, offset_min=offset_min)

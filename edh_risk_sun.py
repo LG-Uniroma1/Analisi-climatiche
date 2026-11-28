@@ -49,14 +49,17 @@ def _check_valid(f, d_t, year, min_frac=0.99):
                              f"(minimo {100 * min_frac:.0f}%): dati di radiazione incompleti o tempi non allineati.")
 
 
-def compute_sun_indicators(raw, rad_raw, thr_hours=None, with_utci=False, offset_min=-30, svf_shade=0.5,
+def compute_sun_indicators(raw, rad_raw, thr_hours=None, with_utci=False, offset_min=None, svf_shade=0.5,
                            kind="climate_dt", min_valid_frac=0.99):
     """Indicatori annuali con il sole, anno per anno (limita la memoria).
 
     raw: estrazione fine (E.extract); rad_raw: estrazione 'standard' (R.extract_standard).
+    offset_min: None = automatico per tipo di dato (Climate DT: R.OFFSET_CLIMATE_DT = +30; ERA5: R.OFFSET_ERA5 = -30).
     Ritorna un Dataset (year, latitude, longitude | site). with_utci=False salta UTCI (richiede pythermalcomfort ed e costoso).
     Ore con radiazione mancante NON vengono contate come 'non sopra soglia': se mancano troppi dati, errore.
     """
+    if offset_min is None:
+        offset_min = R.OFFSET_CLIMATE_DT if kind == "climate_dt" else R.OFFSET_ERA5
     thr_hours = thr_hours or {k: v for k, v in SUN_HOURS_THR.items() if with_utci or "utci" not in k}
     out = []
     for y, g in raw.groupby("time.year"):
@@ -85,9 +88,10 @@ def merge_sun(res, ind_sun_h, ind_sun_f):
     return new
 
 
-def run_sun_analysis(gdf, res, token=None, cache_dir="/content/edh_cache", with_utci=False, offset_min=-30,
+def run_sun_analysis(gdf, res, token=None, cache_dir="/content/edh_cache", with_utci=False, offset_min=None,
                      svf_shade=0.5, ds_std_hist=None, ds_std_fut=None):
     """Estrae la radiazione standard per le finestre di res, calcola gli indicatori con il sole e li unisce a res.
+    offset_min=None: +30 min (Climate DT).
     NON TESTATA su dati EDH reali: richiede token e dataset 'standard' accessibili."""
     (h0, h1), (f0, f1) = res["windows"]
     rad_h, _ = R.extract_standard("historical", gdf, f"{h0}-01-01", f"{h1}-12-31", token=token, cache_dir=cache_dir, ds=ds_std_hist)
