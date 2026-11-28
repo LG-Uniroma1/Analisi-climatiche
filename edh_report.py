@@ -19,6 +19,7 @@ from docx.oxml.ns import qn
 from docx.shared import Cm, Pt, RGBColor
 import edh_climate as E
 import edh_excel as X
+import edh_maplegend as ML
 
 BS = chr(92)  # backslash per i codici di campo di Word
 KEY = ("tmean", "TXx", "TNn", "summer_days", "hot_days", "very_hot_days", "tropical_nights", "frost_days", "heatwave_days", "HDD", "CDD", "prcptot", "rx1day")
@@ -143,7 +144,8 @@ def _caption(doc, state, text):
 
 
 def delta_map_png(clim, var, path, zones=None):
-    """Mappa statica di riserva della variazione futuro - storico (usata solo se manca il PNG dell'elaborazione)."""
+    """Mappa statica di riserva della variazione futuro - storico (usata solo se manca il PNG dell'elaborazione).
+    La scala di colore e in alto a sinistra su riquadro semitrasparente (edh_maplegend), come nelle altre mappe."""
     (h0, h1), (f0, f1) = clim["windows"]
     d = (clim["ind_f"].sel(year=slice(f0, f1)).mean("year") - clim["ind_h"].sel(year=slice(h0, h1)).mean("year"))[var].transpose("latitude", "longitude")
     lat, lon = d["latitude"].values, d["longitude"].values
@@ -152,7 +154,11 @@ def delta_map_png(clim, var, path, zones=None):
     m = ax.pcolormesh(np.r_[lon - dn / 2, lon[-1] + dn / 2], np.r_[lat - dl / 2, lat[-1] + dl / 2], d.values, cmap="YlOrRd", edgecolors="k", linewidth=0.3)
     if zones is not None:
         zones.to_crs(4326).boundary.plot(ax=ax, color="blue", linewidth=1.8)
-    cb = fig.colorbar(m, ax=ax); cb.set_label(f"{label(var)} [{ud(X.indicator_unit(var))}]: futuro - storico")
+    vmin, vmax = m.get_clim()
+    vmin, vmax = (float(vmin), float(vmax)) if np.isfinite(vmin) and np.isfinite(vmax) else (0.0, 1.0)
+    if vmin == vmax:
+        vmax = vmin + 1e-9
+    ML.add_inset_colorbar(ax, ML.scalar_mappable("YlOrRd", vmin, vmax), label=f"{label(var)} [{ud(X.indicator_unit(var))}]: futuro - storico")
     ax.set_xlabel("Longitudine"); ax.set_ylabel("Latitudine"); ax.set_aspect(1 / np.cos(np.deg2rad(float(lat.mean()))))
     fig.tight_layout(); Path(path).parent.mkdir(parents=True, exist_ok=True); fig.savefig(path, dpi=200); plt.close(fig)
     return Path(path)
