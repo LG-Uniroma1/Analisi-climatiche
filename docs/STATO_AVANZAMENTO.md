@@ -1,6 +1,6 @@
 # Stato di avanzamento
 
-Aggiornato al 29/11/2026. Branch `main`: codice fino al commit `dfbfb4f`. Documentazione: `docs/MANUALE_TECNICO.md` (architettura, moduli, limiti), `docs/FORMULE.md` (formule), `docs/VERIFICA_SCIENTIFICA.md`.
+Aggiornato al 29/11/2026. Branch `main`: codice fino al commit `7701a71`. Documentazione: `docs/MANUALE_TECNICO.md` (architettura, moduli, limiti), `docs/FORMULE.md` (formule), `docs/VERIFICA_SCIENTIFICA.md`.
 
 ## Riepilogo
 
@@ -18,7 +18,7 @@ Aggiornato al 29/11/2026. Branch `main`: codice fino al commit `dfbfb4f`. Docume
 | Anni tipo, EPW (`edh_weather_years.py`, `edh_tmy_sandia.py`) | Presente | Letti; EPW non validati con EnergyPlus; `typical_year_sandia` non collegato a `run_epw` |
 | Export Excel, immagini, pulsante PNG, CMCC, mappa per cella | Presente | Letti; sfondo satellitare e browser non provati |
 | Report Word (`edh_report*.py`) | Presente | Test sintetici; Word reale non aperto |
-| Notebook unico (`pipeline_unica_edh.ipynb`) | Presente su `main` | Letta solo la prima parte (fino alla sezione 5d); non eseguito end-to-end; lista dei test senza `test_report_provenienza.py` e `test_status_fonti.py`; test nella sezione 2 |
+| Notebook unico (`pipeline_unica_edh.ipynb`) | Presente su `main` | Letta solo la prima parte (fino alla sezione 5d); non eseguito end-to-end; lista dei test senza `test_report_provenienza.py`, `test_status_fonti.py` e `test_report_deltamap.py`; test nella sezione 2 |
 | Documentazione | Manuale, formule, stato e schede degli indicatori | Manuale e formule aggiornati il 29/11/2026; le schede non hanno ancora le sezioni di verifica e limiti |
 
 ## Commit principali
@@ -35,6 +35,8 @@ Aggiornato al 29/11/2026. Branch `main`: codice fino al commit `dfbfb4f`. Docume
 | `399c70a` | Stato per fonte ufficiale: `load_official` e `enrich_zones_open`; `test_status_fonti.py` |
 | `dfbfb4f` | Una fonte ufficiale in errore mostra la nota e non un conteggio zero |
 | `f6dcb90` | Manuale tecnico e stato di avanzamento aggiornati |
+| `d87afb1` | Stato di avanzamento: piano in cinque fasi |
+| `7701a71` | `edh_report.delta_map_png`: scala di colore in alto a sinistra; `test_report_deltamap.py` |
 
 ## Errori corretti
 
@@ -55,7 +57,7 @@ Criterio di uscita: test delle mappe e `test_notebook.py` passano, sezioni 7, 7b
 | Eseguire pytest sui test delle mappe e `test_notebook.py` | In parte: il 28/11/2026 `test_notebook.py` 6 passati e suite completa 196 passati, ma prima dei commit recenti; da rilanciare |
 | Sezioni 7, 7b e 9 in Colab | Non verificato: i commit mappa del 28/11 (stato iniziale, legenda, livello Esri) correggono una mappa 7b vuota, esito in Colab non riconfermato |
 | Correggere i test folium di `test_maplegend.py` e quelli di `test_export.py` | Non verificato: nessun fallimento nella suite del 28/11/2026, da riconfermare |
-| `delta_map_png` in `edh_report.py`: barra dei colori a destra | Non fatto: la funzione usa ancora `fig.colorbar(m, ax=ax)` (letto su `main`) |
+| `delta_map_png` in `edh_report.py`: barra dei colori a destra | Corretto nel codice (`7701a71`): scala inset via `edh_maplegend`; `test_report_deltamap.py` scritto, non eseguito; aspetto dell'immagine non verificato; firma di `add_inset_colorbar` dedotta da `edh_export.py`, `edh_maplegend.py` non letto |
 
 ### Fase 1: dati di rischio alternativi a OSM
 
@@ -104,7 +106,7 @@ Criterio di uscita: rischio calibrato esplicito nel report, notti tropicali conf
 
 ## Attivita fuori fase
 
-- Notebook: aggiungere `test_report_provenienza.py` e `test_status_fonti.py` alla lista dei test, spostare i test in fondo, collegare i moduli non richiamati, aggiungere nella cella 5c `if OFFICIAL_SOURCES: zones.attrs["funzioni_sensibili_stato"] = OFFICIAL_STATUS`. Richiede il file completo del notebook.
+- Notebook: aggiungere `test_report_provenienza.py`, `test_status_fonti.py` e `test_report_deltamap.py` alla lista dei test, spostare i test in fondo, collegare i moduli non richiamati, aggiungere nella cella 5c `if OFFICIAL_SOURCES: zones.attrs["funzioni_sensibili_stato"] = OFFICIAL_STATUS`. Richiede il file completo del notebook.
 - `shade_override`: non si sa come venga registrato nei risultati; il report non dichiara lo scenario d'ombra.
 - Aprire il Word in Microsoft Word; provare pulsante PNG e mappa con selettore in un browser.
 - Rileggere `edh_autodata.py`, `edh_istat.py`, `edh_calibrate_range.py`, `edh_maplegend.py` e i notebook secondari.
@@ -115,6 +117,6 @@ Criterio di uscita: rischio calibrato esplicito nel report, notti tropicali conf
 ## Rischi e punti aperti
 
 - I risultati numerici derivano da dati sintetici nei test.
-- Il risultato dei test di Colab riguarda i commit precedenti a `0212616`: dopo questi commit nessun test e stato eseguito.
+- Il risultato dei test di Colab riguarda i commit precedenti a `0212616`: dopo questi commit nessun test e stato eseguito, compresi quelli di `7701a71`.
 - Ogni nuova verifica va fatta sul file di `main` (confronto degli SHA).
 - Il report e uno strumento di confronto e screening, non un documento certificato.
