@@ -94,7 +94,7 @@ def test_argomenti_e_zone():
         S.compute_shade(pd.concat([zones, zones]), buildings=b)
 
 
-def test_load_buildings_crs_gba_altezze_mancanti_e_colonna():
+def test_load_buildings_crs_etichettato_4326_con_metri_altezze_mancanti_e_colonna():
     zones, b = _zone_e_edifici()
     m = b.to_crs(3857)
     m = m.set_crs(4326, allow_override=True)                      # file etichettato 4326 con coordinate in metri
@@ -108,6 +108,28 @@ def test_load_buildings_crs_gba_altezze_mancanti_e_colonna():
     with pytest.raises(KeyError, match="altezza"):
         S.load_buildings(b.rename(columns={"height": "x"}), zones)
     assert len(S.load_buildings(b.rename(columns={"height": "x"}), zones, height_col="x")) == 3
+
+
+def test_crs_assente_dedotto_dalle_coordinate():
+    zones, b = _zone_e_edifici()
+    in_gradi = b.copy(); in_gradi.crs = None
+    with pytest.warns(UserWarning, match="dedotto EPSG:4326"):
+        g1 = S.load_buildings(in_gradi, zones)
+    in_metri = b.to_crs(3857); in_metri.crs = None
+    with pytest.warns(UserWarning, match="dedotto EPSG:3857"):
+        g2 = S.load_buildings(in_metri, zones)
+    assert len(g1) == 3 and len(g2) == 3
+    assert g1.geometry.iloc[0].centroid.x == pytest.approx(g2.geometry.iloc[0].centroid.x, abs=1e-6)
+
+
+def test_crs_4326_con_gradi_non_viene_modificato_e_info_gba_senza_ipotesi_non_verificate():
+    import warnings
+    zones, b = _zone_e_edifici()
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        g = S.load_buildings(b, zones)
+    assert len(g) == 3
+    assert "CC BY-NC 4.0" in S.GBA_INFO["licenza"] and "3857" not in " ".join(S.GBA_INFO.values())
 
 
 def test_attach_to_zones():

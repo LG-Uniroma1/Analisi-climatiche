@@ -13,8 +13,10 @@ IPOTESI E LIMITI (da dichiarare nel report):
 - le altezze stimate da satellite hanno errori anche di piani interi: ombra_pct_lo/hi mostrano l'effetto di una variazione relativa delle altezze (uncertainty),
   non un intervallo di confidenza;
 - ombre solo da edifici entro margin_m dalla zona; posizioni del sole con elevazione sotto min_elev_deg ignorate;
-- ombra su spazio aperto, non sulle facciate ne sui tetti; nessun contributo della radiazione diffusa o riflessa.
-Licenza dei dati: dipende dalla fonte delle altezze (vedi GBA_INFO per GlobalBuildingAtlas: CC BY-NC 4.0 per altezze e LoD1, ODbL per i poligoni derivati da OSM).
+- ombra su spazio aperto, non sulle facciate ne sui tetti; nessun contributo della radiazione diffusa o riflessa;
+- CRS degli edifici: se manca, o e dichiarato EPSG:4326 con coordinate in metri, viene dedotto dai valori (gradi = EPSG:4326, metri = EPSG:3857) con un avviso:
+  e un'ipotesi da verificare sulla fonte.
+Licenza dei dati: dipende dalla fonte delle altezze (vedi GBA_INFO per GlobalBuildingAtlas: CC BY-NC 4.0 dalla scheda del dataset GBA.LoD1).
 Non provato con dati reali ne confrontato con il LiDAR o con SOLWEIG.
 """
 import warnings
@@ -26,9 +28,9 @@ import geopandas as gpd
 import shapely
 
 GBA_INFO = dict(
-    fonte="GlobalBuildingAtlas (TUM), poligoni con altezze LoD1 (campo 'height')",
-    licenza="CC BY-NC 4.0 (GBA.Polygon, GBA.LoD1, GBA.Height); ODbL per GBA.ODbLPolygon: la combinazione puo avere implicazioni di licenza",
-    note="stime da immagini satellitari con apprendimento automatico (errori possibili); CRS dei poligoni EPSG:3857 anche se alcuni file sono etichettati EPSG:4326",
+    fonte="GlobalBuildingAtlas (TUM), poligoni con altezze LoD1 (campo 'height' aggiunto da produce_lod1.py)",
+    licenza="CC BY-NC 4.0 (scheda del dataset GBA.LoD1): verificare la licenza degli altri prodotti GBA e di eventuali poligoni derivati da OpenStreetMap (ODbL)",
+    note="altezze ricavate da modello, non misurate edificio per edificio: errori possibili; il CRS dei file non e stato verificato (vedi _fix_crs)",
 )
 HEIGHT_COLUMNS = ("height", "Height", "HEIGHT", "altezza", "h")
 
@@ -158,13 +160,17 @@ def zone_labels(zones_utm, grid, res, id_col="zone_id"):
 
 
 # ---------------------------------------------------------------- ingressi: edifici con altezza
-def _fix_gba_crs(gdf):
-    """Poligoni GBA: EPSG:3857 anche se il file e etichettato EPSG:4326 (coordinate oltre +-180)."""
+def _fix_crs(gdf):
+    """CRS degli edifici. Se manca, o e dichiarato EPSG:4326 ma le coordinate superano +-180/+-90, il CRS e dedotto dai valori:
+    gradi (entro +-180/+-90) = EPSG:4326, altrimenti metri = EPSG:3857. E un'ipotesi (con avviso): verificare sulla fonte."""
+    b = gdf.total_bounds
+    inside_deg = len(gdf) == 0 or (np.nanmax(np.abs(b[[0, 2]])) <= 180 and np.nanmax(np.abs(b[[1, 3]])) <= 90)
     if gdf.crs is None:
-        warnings.warn("Edifici senza CRS: assunto EPSG:3857 (come GlobalBuildingAtlas)")
-        return gdf.set_crs(3857)
-    if gdf.crs.to_epsg() == 4326 and len(gdf) and np.nanmax(np.abs(gdf.total_bounds)) > 180:
-        warnings.warn("File etichettato EPSG:4326 con coordinate in metri: trattato come EPSG:3857")
+        crs = 4326 if inside_deg else 3857
+        warnings.warn(f"Edifici senza CRS: dedotto EPSG:{crs} dai valori delle coordinate (verificare sulla fonte)")
+        return gdf.set_crs(crs)
+    if gdf.crs.to_epsg() == 4326 and not inside_deg:
+        warnings.warn("File etichettato EPSG:4326 con coordinate in metri: trattato come EPSG:3857 (ipotesi, verificare sulla fonte)")
         return gdf.set_crs(3857, allow_override=True)
     return gdf
 
@@ -188,7 +194,7 @@ def load_buildings(path_or_gdf, zones, margin_m=200.0, height_col=None):
     else:
         p = Path(path_or_gdf)
         g = gpd.read_parquet(p) if p.suffix.lower() == ".parquet" else gpd.read_file(p)
-    g = _fix_gba_crs(g)
+    g = _fix_crs(g)
     col = find_height_column(g, height_col)
     utm = zones.estimate_utm_crs()
     area = shapely.union_all(zones.to_crs(utm).geometry.values).buffer(margin_m)
