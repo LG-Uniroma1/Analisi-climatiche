@@ -3,8 +3,11 @@
 Uso:  import edh_map_button as B;  m = B.add_screenshot_button(m, filename="rischio_futuro");  display(m)
 Il pulsante compare sulla mappa (in alto a sinistra): al clic il browser scarica <filename>.png.
 Richiede internet (il plugin e caricato da unpkg.com). Non e stato provato in un browser reale.
+La mappa riceve lo stile di edh_maplegend (legenda in alto a sinistra su riquadro semitrasparente, livello stradale Esri al posto di OSM).
 """
 from pathlib import Path
+
+import edh_maplegend as ML
 
 SCREENSHOTER_URL = "https://unpkg.com/leaflet-simple-map-screenshoter"
 
@@ -12,12 +15,12 @@ SCREENSHOTER_URL = "https://unpkg.com/leaflet-simple-map-screenshoter"
 def add_screenshot_button(m, filename="mappa", position="topleft", hide_selectors=None):
     """Aggiunge alla mappa folium un pulsante che scarica uno screenshot PNG.
     Di default nasconde dall'immagine i controlli zoom e livelli; la legenda resta.
-    I tile devono consentire CORS (OpenStreetMap lo consente; per gli altri server va verificato), altrimenti lo screenshot
-    puo fallire o risultare senza sfondo."""
+    I tile devono consentire CORS, altrimenti lo screenshot puo fallire o risultare senza sfondo: per i livelli Esri non e stato verificato."""
     import folium
     from branca.element import MacroElement, Element
     from jinja2 import Template
 
+    ML.style_map(m)
     for child in list(m._children.values()):
         if isinstance(child, folium.TileLayer) and isinstance(getattr(child, "options", None), dict):
             child.options["crossOrigin"] = True

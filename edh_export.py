@@ -1,8 +1,9 @@
 """Salvataggio di mappe e grafici come immagini (PNG/SVG/PDF) e HTML interattivo.
 
 Le mappe statiche usano matplotlib + geopandas (nessun browser necessario). Lo sfondo cartografico (contextily) e opzionale
-e richiede internet: se manca o fallisce, la mappa viene salvata senza sfondo con un avviso. Per lo sfondo satellitare/ortofoto usare
-basemap_source="Esri.WorldImagery".
+e richiede internet: se manca o fallisce, la mappa viene salvata senza sfondo con un avviso. Lo sfondo predefinito e il satellite/ortofoto
+"Esri.WorldImagery" (OpenStreetMap non e piu il predefinito: i suoi server possono bloccare le richieste senza identificazione).
+La scala di colore e in alto a sinistra su un riquadro bianco semitrasparente, con minimo, valore centrale e massimo (edh_maplegend).
 """
 import warnings
 from pathlib import Path
@@ -10,6 +11,9 @@ import numpy as np
 import matplotlib
 import matplotlib.pyplot as plt
 import edh_climate as E
+import edh_maplegend as ML
+
+DEFAULT_BASEMAP = "Esri.WorldImagery"
 
 
 def save_figure(fig_or_ax, path, dpi=200):
@@ -22,14 +26,15 @@ def save_figure(fig_or_ax, path, dpi=200):
 
 
 def save_map_html(m, path):
-    """Salva una mappa folium (make_map, make_risk_map) come HTML interattivo."""
+    """Salva una mappa folium (make_map, make_risk_map) come HTML interattivo (stile edh_maplegend: legenda in alto a sinistra, senza livello OSM)."""
     p = Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
+    ML.style_map(m)
     m.save(str(p))
     return p
 
 
-def _add_basemap(ax, crs=4326, source="OpenStreetMap.Mapnik"):
+def _add_basemap(ax, crs=4326, source=DEFAULT_BASEMAP):
     try:
         import contextily as cx
         provider = cx.providers
@@ -43,8 +48,9 @@ def _add_basemap(ax, crs=4326, source="OpenStreetMap.Mapnik"):
 
 
 def static_map(da, gdf_user=None, title="", cmap="YlOrRd", vmin=None, vmax=None, basemap=False,
-               show_grid=True, path=None, dpi=200, figsize=(7, 6), label="", basemap_source="OpenStreetMap.Mapnik"):
-    """Mappa statica di un campo 2D (latitude, longitude) con celle del modello, griglia e zone utente. Salva se path e indicato."""
+               show_grid=True, path=None, dpi=200, figsize=(7, 6), label="", basemap_source=DEFAULT_BASEMAP):
+    """Mappa statica di un campo 2D (latitude, longitude) con celle del modello, griglia e zone utente. Salva se path e indicato.
+    La scala di colore e in alto a sinistra su riquadro bianco semitrasparente."""
     g = E.grid_gdf(da)
     fig, ax = plt.subplots(figsize=figsize)
     vmin = float(g.value.min()) if vmin is None else vmin
@@ -52,8 +58,7 @@ def static_map(da, gdf_user=None, title="", cmap="YlOrRd", vmin=None, vmax=None,
     if vmin == vmax:
         vmax = vmin + 1e-9
     g.plot(column="value", ax=ax, cmap=cmap, vmin=vmin, vmax=vmax, alpha=0.7 if basemap else 1.0,
-           edgecolor="black" if show_grid else "none", linewidth=0.3, legend=True,
-           legend_kwds={"label": label or title, "shrink": 0.8})
+           edgecolor="black" if show_grid else "none", linewidth=0.3, legend=False)
     if gdf_user is not None:
         gdf_user.to_crs(4326).boundary.plot(ax=ax, color="blue", linewidth=2)
         pts = gdf_user[gdf_user.geom_type == "Point"]
@@ -65,18 +70,20 @@ def static_map(da, gdf_user=None, title="", cmap="YlOrRd", vmin=None, vmax=None,
     if basemap:
         _add_basemap(ax, 4326, basemap_source)
     ax.set_aspect(1 / np.cos(np.deg2rad((b[1] + b[3]) / 2)))
+    ML.add_inset_colorbar(ax, ML.scalar_mappable(cmap, vmin, vmax), label=label or title)
     if path is not None:
         save_figure(fig, path, dpi)
     return fig, ax
 
 
 def static_risk_map(risk_gdf, column="R_futuro", title="Rischio", cmap="YlOrRd", basemap=False, path=None, dpi=200,
-                    figsize=(7, 6), annotate=True, basemap_source="OpenStreetMap.Mapnik"):
-    """Mappa statica delle zone colorate per indice di rischio [0-1], con etichette zone_id."""
+                    figsize=(7, 6), annotate=True, basemap_source=DEFAULT_BASEMAP, scale_labels=None):
+    """Mappa statica delle zone colorate per indice di rischio [0-1], con etichette zone_id e scala in alto a sinistra.
+    scale_labels=(a, b): valori mostrati sulla scala al posto di 0..1 (per dR salvato come (dR+1)/2: (-1, 1))."""
     g = risk_gdf.to_crs(4326)
     fig, ax = plt.subplots(figsize=figsize)
     g.plot(column=column, ax=ax, cmap=cmap, vmin=0, vmax=1, edgecolor="black", linewidth=0.8,
-           alpha=0.75 if basemap else 1.0, legend=True, legend_kwds={"label": title, "shrink": 0.8})
+           alpha=0.75 if basemap else 1.0, legend=False)
     if annotate and "zone_id" in g.columns:
         for _, r in g.iterrows():
             c = r.geometry.representative_point()
@@ -87,6 +94,7 @@ def static_risk_map(risk_gdf, column="R_futuro", title="Rischio", cmap="YlOrRd",
     if basemap:
         _add_basemap(ax, 4326, basemap_source)
     ax.set_aspect(1 / np.cos(np.deg2rad((b[1] + b[3]) / 2)))
+    ML.add_inset_colorbar(ax, ML.scalar_mappable(cmap, 0, 1), label=title, value_range=scale_labels)
     if path is not None:
         save_figure(fig, path, dpi)
     return fig, ax
@@ -101,7 +109,7 @@ def _try_html(build, path):
 
 
 def export_images(out, outdir, indicators=None, fmt="png", dpi=200, basemap=False, html=True, max_indicators=12,
-                  basemap_source="OpenStreetMap.Mapnik", n_series=3):
+                  basemap_source=DEFAULT_BASEMAP, n_series=3):
     """Salva immagini (e HTML) dai risultati di run_pipeline: mappe delta (futuro - storico), mappe di rischio,
     classifica del rischio e serie annuali. max_indicators e n_series: None = tutti. basemap_source: es. "Esri.WorldImagery" (satellite).
     Ritorna l'elenco dei file creati."""
@@ -140,8 +148,9 @@ def export_images(out, outdir, indicators=None, fmt="png", dpi=200, basemap=Fals
                 lo = rg.copy()
                 if col == "dR":
                     lo[col] = (lo[col] + 1) / 2
-                fig, _ = static_risk_map(lo, col, title=f"Rischio ({col}" + (", scala 0.5 = nessuna variazione)" if col == "dR" else ")"),
-                                         basemap=basemap, path=p, dpi=dpi, basemap_source=basemap_source)
+                fig, _ = static_risk_map(lo, col, title=f"Rischio ({col}" + (": variazione futuro - storico)" if col == "dR" else ")"),
+                                         basemap=basemap, path=p, dpi=dpi, basemap_source=basemap_source,
+                                         scale_labels=(-1, 1) if col == "dR" else None)
                 plt.close(fig); created.append(p)
         ax = E.plot_risk_ranking(rg, sens=sens)
         p = save_figure(ax, outdir / f"classifica_rischio.{fmt}", dpi)
