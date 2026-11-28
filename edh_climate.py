@@ -501,7 +501,8 @@ def make_map(da, gdf_user=None, title="", cmap="YlOrRd", vmin=None, vmax=None, s
     folium.TileLayer("OpenStreetMap", name="Stradale (OSM)").add_to(m)
     folium.TileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
                      attr="Esri World Imagery", name="Satellite / ortofoto (Esri)").add_to(m)
-    folium.TileLayer("CartoDB positron", name="Chiaro (Carto)").add_to(m)
+    folium.TileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}",
+                     attr="Tiles &copy; Esri", name="Chiaro (Esri Light Gray)", max_native_zoom=16, max_zoom=19).add_to(m)
     g["label"] = g.value.map(fmt.format)
     folium.GeoJson(g.to_json(), name=title or "Valori", show=True,
                    style_function=lambda f: dict(fillColor=cm(f["properties"]["value"]), color="none", fillOpacity=0.6),
