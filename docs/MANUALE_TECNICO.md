@@ -93,7 +93,7 @@ EDH (zarr) -> edh_climate.extract -> raw orario
 | Chiamate della pipeline verso `edh_radiation`, `era5_compare`, `edh_socio`, `edh_risk_calibration`, `edh_weather_years` | Firme coerenti |
 | Indicatori UTCI di `edh_climate` (`h_utci_shade_ge*`) e COMBINED_KEYS (`h_utci_ge*`) | **Nessun conflitto** nella versione di `main`. La diagnosi precedente di un conflitto era basata su una copia locale obsoleta; il vincolo introdotto in `f10cbf0` e stato rimosso in `16f0b23` |
 | `rad_h`/`rad_f` rimossi da `res` (commit `f10cbf0`) | Nessun uso trovato nei moduli letti; il notebook non li usa. Altri notebook non riletti |
-| Sezione 10 del notebook con `extraction_bbox` | Corretta nel notebook rigenerato (da caricare) |
+| Sezione 10 del notebook | Letta su `main`: estrae con `out["climate"]["extraction_bbox"]`, la stessa area della pipeline |
 | Due implementazioni del rischio | `compute_risk` (relativa) e `compute_risk_abs` (assoluta, usata dalla pipeline): non intercambiabili |
 
 ## 8. Procedura degli indicatori

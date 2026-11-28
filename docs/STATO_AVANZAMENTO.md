@@ -1,6 +1,6 @@
 # Stato di avanzamento
 
-Aggiornato al 28/11/2026. Branch `main`: codice al commit `16f0b23`, documentazione caricata con `29686b1`.
+Aggiornato al 28/11/2026. Branch `main`: codice al commit `16f0b23`, documentazione fino al `a73eabd`.
 
 ## Riepilogo
 
@@ -15,8 +15,8 @@ Aggiornato al 28/11/2026. Branch `main`: codice al commit `16f0b23`, documentazi
 | Export Excel, immagini, pulsante PNG, CMCC | Presente | Letti; sfondo satellitare e browser non provati |
 | Mappa con selettore (`edh_gridmap.py`) | Presente (`613a61a`) | 4 test sintetici; browser non provato |
 | Report Word (`edh_report.py`, `edh_report_vars.py`) | Presente (`af43815`) | Test sintetici; Word reale non aperto |
-| Notebook unico | Versione su `main` con sezione 7b; versione con sezioni 9, 11, 13 e sezione 10 corretta da caricare | Non eseguito in Colab |
-| Documentazione | Manuale, stato e schede degli indicatori caricati (`29686b1`) | Verifica scientifica in `docs/VERIFICA_SCIENTIFICA.md`; sezioni di verifica e limiti nelle schede da aggiungere con `tools/aggiungi_verifica_schede.py` |
+| Notebook unico (`pipeline_unica_edh.ipynb`) | Presente su `main` con sezioni 7b, 9, 10 (con `extraction_bbox`), 11, 12, 13 | Letto il file su `main`; non eseguito in Colab; la lista dei test della sezione 2 non include `test_pipeline_sun.py` |
+| Documentazione | Manuale, stato e schede degli indicatori (`29686b1`); verifica scientifica e script (`a73eabd`) | Sezioni di verifica e limiti nelle schede da aggiungere con `tools/aggiungi_verifica_schede.py` |
 
 ## Commit sul repository
 
@@ -28,6 +28,7 @@ Aggiornato al 28/11/2026. Branch `main`: codice al commit `16f0b23`, documentazi
 | `f10cbf0` | `edh_pipeline.py`: indicatori con il sole anno per anno con controllo dati validi; guard su `with_utci` (poi rimosso); test `test_pipeline_sun.py` |
 | `16f0b23` | `edh_pipeline.py`: rimosso il vincolo su `with_utci`; con radiazione l'UTCI e calcolato solo con la Tmr da radiazione; test aggiornato |
 | `29686b1` | Caricamento di manuale, stato, verifica del flusso e schede degli indicatori |
+| `a73eabd` | Aggiornamento di manuale, stato e verifica del flusso; aggiunti `docs/VERIFICA_SCIENTIFICA.md` e `tools/aggiungi_verifica_schede.py` |
 
 ## Errore corretto
 
@@ -37,20 +38,19 @@ Comportamento attuale di `run_climate`: senza radiazione `with_utci=True` calcol
 
 ## Da fare, in ordine di priorita
 
-1. Lanciare `pytest test_pipeline_sun.py test_pipeline.py` in Colab con i moduli veri.
+1. Lanciare `pytest test_pipeline_sun.py test_pipeline.py` in Colab con i moduli veri e aggiungere `test_pipeline_sun.py` alla lista dei test della sezione 2 del notebook.
 2. Prima esecuzione completa in Colab con dati EDH reali: nomi, unita, offset temporale, esistenza di `raw_h`/`raw_f`.
 3. Aggiungere alle schede le sezioni di verifica e limiti con `python tools/aggiungi_verifica_schede.py indicatori`.
-4. Caricare il notebook aggiornato (sezioni 9, 11, 13 e sezione 10 corretta).
-5. Verificare `offset_min` con `R.check_solar_timing` sui dati reali.
-6. Aggiungere un rapporto sulle ore fuori dal dominio UTCI (non scritto).
-7. Rileggere i `test_*.py` per sapere quali indicatori hanno test; oggi la copertura non e verificata.
-8. Aprire il Word in Microsoft Word; provare sfondo satellitare, pulsante PNG e mappa con selettore in un browser.
-9. Taratura del rischio su dati e attributi reali del sito.
-10. Piu scenari/modelli per stimare la variabilita tra modelli; leggere ISO 7243, ISO 7726 e Thorsson et al. (2007) per completare la verifica scientifica.
+4. Verificare `offset_min` con `R.check_solar_timing` sui dati reali.
+5. Aggiungere un rapporto sulle ore fuori dal dominio UTCI (non scritto).
+6. Rileggere i `test_*.py` per sapere quali indicatori hanno test; oggi la copertura non e verificata.
+7. Aprire il Word in Microsoft Word; provare sfondo satellitare, pulsante PNG e mappa con selettore in un browser.
+8. Taratura del rischio su dati e attributi reali del sito.
+9. Piu scenari/modelli per stimare la variabilita tra modelli; leggere ISO 7243, ISO 7726 e Thorsson et al. (2007) per completare la verifica scientifica.
 
 ## Rischi e punti aperti
 
 - I risultati numerici derivano da dati sintetici nei test.
 - Ho verificato parte del codice su una copia locale diversa dal repository: ogni nuova verifica va fatta sul file di `main` (confronto degli SHA).
-- Le schede degli indicatori sono state caricate prima dell'aggiunta delle sezioni di verifica e limiti.
+- Le schede degli indicatori non hanno ancora le sezioni di verifica e limiti: vanno aggiunte con lo script.
 - Il report e uno strumento di confronto e screening, non un documento certificato.
