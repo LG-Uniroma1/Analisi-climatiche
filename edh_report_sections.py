@@ -105,6 +105,16 @@ def shade_lines(prov):
     return out
 
 
+def _stato_fonte(nome, v):
+    """Testo per una fonte ufficiale: ok e vuoto con il conteggio, errore con la nota (nessun conteggio: la fonte non e stata letta)."""
+    if not isinstance(v, dict):
+        return f"{nome} = {v}"
+    if v.get("stato") == "errore":
+        nota = "; ".join(str(x) for x in (v.get("note") or []))[:150]
+        return f"{nome} = errore" + (f" ({nota})" if nota else "")
+    return f"{nome} = {v.get('stato', '?')} ({v.get('n', 0)} strutture)"
+
+
 def sens_lines(prov):
     s = prov["sens"]
     if not s["presente"]:
@@ -116,7 +126,7 @@ def sens_lines(prov):
     else:
         out = ["Funzioni sensibili: presenti nelle zone ma senza registro delle fonti (sensitive_report assente)."]
     if isinstance(st, dict) and st:
-        out.append("Stato per fonte ufficiale: " + "; ".join(f"{k} = {v.get('stato', '?')} ({v.get('n', 0)} strutture)" for k, v in st.items()) + ".")
+        out.append("Stato per fonte ufficiale: " + "; ".join(_stato_fonte(k, v) for k, v in st.items()) + ".")
     else:
         out.append("Stato per fonte ufficiale non registrato (zones.attrs['funzioni_sensibili_stato']).")
     out.append("Un conteggio pari a zero non prova l'assenza di strutture: gli elenchi ufficiali possono coprire solo una parte (per esempio, le scuole paritarie non risultano nell'elenco MIM delle scuole statali) e OSM è incompleto.")
