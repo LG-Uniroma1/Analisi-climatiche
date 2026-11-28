@@ -1,6 +1,6 @@
 # Stato di avanzamento
 
-Aggiornato al 28/11/2026. Branch `main`: codice al commit `16f0b23`, documentazione fino al `a73eabd`.
+Aggiornato al 28/11/2026. Branch `main`: codice al commit `16f0b23`, notebook aggiornato con `f2bc3d4`, documentazione fino al `1a2217d`.
 
 ## Riepilogo
 
@@ -15,7 +15,7 @@ Aggiornato al 28/11/2026. Branch `main`: codice al commit `16f0b23`, documentazi
 | Export Excel, immagini, pulsante PNG, CMCC | Presente | Letti; sfondo satellitare e browser non provati |
 | Mappa con selettore (`edh_gridmap.py`) | Presente (`613a61a`) | 4 test sintetici; browser non provato |
 | Report Word (`edh_report.py`, `edh_report_vars.py`) | Presente (`af43815`) | Test sintetici; Word reale non aperto |
-| Notebook unico (`pipeline_unica_edh.ipynb`) | Presente su `main` con sezioni 7b, 9, 10 (con `extraction_bbox`), 11, 12, 13 | Letto il file su `main`; non eseguito in Colab; la lista dei test della sezione 2 non include `test_pipeline_sun.py` |
+| Notebook unico (`pipeline_unica_edh.ipynb`) | Presente su `main` con sezioni 7b, 9, 10 (con `extraction_bbox`), 11, 12, 13; `test_pipeline_sun.py` nella lista test della sezione 2 (`f2bc3d4`) | Letto il file su `main`; non eseguito in Colab |
 | Documentazione | Manuale, stato e schede degli indicatori (`29686b1`); verifica scientifica e script (`a73eabd`) | Sezioni di verifica e limiti nelle schede da aggiungere con `tools/aggiungi_verifica_schede.py` |
 
 ## Commit sul repository
@@ -29,6 +29,8 @@ Aggiornato al 28/11/2026. Branch `main`: codice al commit `16f0b23`, documentazi
 | `16f0b23` | `edh_pipeline.py`: rimosso il vincolo su `with_utci`; con radiazione l'UTCI e calcolato solo con la Tmr da radiazione; test aggiornato |
 | `29686b1` | Caricamento di manuale, stato, verifica del flusso e schede degli indicatori |
 | `a73eabd` | Aggiornamento di manuale, stato e verifica del flusso; aggiunti `docs/VERIFICA_SCIENTIFICA.md` e `tools/aggiungi_verifica_schede.py` |
+| `1a2217d` | Aggiornamento di stato e manuale (notebook gia presente su `main`) |
+| `f2bc3d4` | Notebook: `test_pipeline_sun.py` aggiunto ai test della sezione 2 |
 
 ## Errore corretto
 
@@ -38,7 +40,7 @@ Comportamento attuale di `run_climate`: senza radiazione `with_utci=True` calcol
 
 ## Da fare, in ordine di priorita
 
-1. Lanciare `pytest test_pipeline_sun.py test_pipeline.py` in Colab con i moduli veri e aggiungere `test_pipeline_sun.py` alla lista dei test della sezione 2 del notebook.
+1. Lanciare `pytest test_pipeline_sun.py test_pipeline.py` in Colab con i moduli veri (la sezione 2 del notebook li include).
 2. Prima esecuzione completa in Colab con dati EDH reali: nomi, unita, offset temporale, esistenza di `raw_h`/`raw_f`.
 3. Aggiungere alle schede le sezioni di verifica e limiti con `python tools/aggiungi_verifica_schede.py indicatori`.
 4. Verificare `offset_min` con `R.check_solar_timing` sui dati reali.
