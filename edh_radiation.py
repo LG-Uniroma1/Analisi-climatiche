@@ -10,13 +10,19 @@ SIGMA = 5.670374419e-8
 S0 = 1361.0
 STD_PATTERN = "IFS-NEMO-{exp}-sfc-hourly-standard-v0"
 STD_EXP = {"historical": "hist", "SSP3-7.0": "SSP3-7.0", "control": "cont"}
-STD_WANTED = ["skt", "avg_sdswrf", "avg_sdlwrf", "avg_snswrf", "avg_snlwrf", "avg_tdswrf", "avg_sdirswrf", "tcc"]
+# avg_sdirswrf (diretta) non esiste nel dataset standard (verificato su Earth Data Hub): la diretta si stima con Erbs.
+# Se in futuro comparisse, radiation_fields la usa (aggiungerla qui).
+STD_WANTED = ["skt", "avg_sdswrf", "avg_sdlwrf", "avg_snswrf", "avg_snlwrf", "avg_tdswrf", "tcc"]
 ERA5_RAD = ["ssrd", "strd", "ssr", "str", "fdir", "skt"]       # J m-2 accumulati nell'ora (da verificare su Earth Data Hub)
+# Climate DT: il flusso medio al timestamp t si riferisce all'ora successiva (t -> t+1h); su Roma, 1-5 luglio 2010, la correlazione
+# ghi/cos(zenit) e massima con offset +30 (0.9965) contro -30 (0.955). ERA5 resta a -30 (accumulo dell'ora precedente).
+OFFSET_CLIMATE_DT = 30
+OFFSET_ERA5 = -30
 
 
 # =========================== 1. CORREZIONI A edh_climate ===========================
 def _plan_request(gdf, variables, start, end, mode="auto", max_gb=3.0, maps_min_cells=100):
-    """mode: 'auto' | 'timeseries' | 'maps' (entrambe ~0.044 gradi, chunking diverso) | 'standard' (~0.35-0.44 gradi, piu variabili).
+    """mode: 'auto' | 'timeseries' | 'maps' (entrambe ~0.044 gradi, chunking diverso) | 'standard' (~0.35 gradi, piu variabili).
     auto: punti o poche celle -> 'timeseries'; molte celle -> 'maps'. 'standard' solo se richiesto."""
     variables = variables or getattr(E, "CORE_VARS", ["t2m", "d2m", "u10", "v10", "avg_tprate"])
     hours = int((pd.Timestamp(end) - pd.Timestamp(start)).total_seconds() / 3600) + 24
@@ -35,9 +41,10 @@ def _plan_request(gdf, variables, start, end, mode="auto", max_gb=3.0, maps_min_
                 gb_fine=round(gb("timeseries"), 3), gb_standard=round(gb("standard"), 3))
     if plan["est_gb"] > max_gb:
         warnings.warn(f"Volume stimato {plan['est_gb']} GB > {max_gb} GB (alta risoluzione). "
-                      f"Con mode='standard' ~{plan['gb_standard']} GB, ma a risoluzione ~0.4 gradi: riduci anche periodo o variabili.")
+                      f"Con mode='standard' ~{plan['gb_standard']} GB, ma a risoluzione ~0.35 gradi: riduci anche periodo o variabili.")
     if chosen == "standard":
-        warnings.warn("Dataset 'standard': risoluzione ~0.35-0.44 gradi (valore da verificare aprendo il dataset).")
+        warnings.warn("Dataset 'standard': risoluzione ~0.35 gradi (misurata su Earth Data Hub: 0.352 x 0.352): "
+                      "i punti usano la cella piu vicina (fino a ~20 km di distanza).")
     return plan
 
 
@@ -143,7 +150,7 @@ def radiation_fields(rad, kind="climate_dt", t_c=None):
 
 def solar_geometry(time, lat, lon, offset_min=-30):
     """cos(zenith) e elevazione (gradi) a meta dell'intervallo di media. offset_min=-30: flusso riferito all'ora che termina al timestamp
-    (convenzione accumuli ERA5; per il Climate DT verificare con check_solar_timing)."""
+    (convenzione accumuli ERA5); per il Climate DT usare +30 (OFFSET_CLIMATE_DT: ora che inizia al timestamp, verificato con check_solar_timing)."""
     t = pd.DatetimeIndex(time) + pd.Timedelta(minutes=offset_min)
     doy = t.dayofyear.values.astype(float)
     hr = (t.hour.values + t.minute.values / 60.0).astype(float)
@@ -315,9 +322,10 @@ def correct_radiation(f_era5_hist, f_model_hist, f_model_fut, hour_blocks=6):
 
 # =========================== 6. PIPELINE ===========================
 def sun_dataset(experiment, gdf, start, end, token=None, cache_dir="/content/edh_cache", ds_fine=None, ds_std=None,
-                with_utci=False, offset_min=-30, svf_shade=0.5, mode="auto"):
+                with_utci=False, offset_min=OFFSET_CLIMATE_DT, svf_shade=0.5, mode="auto"):
     """Alta risoluzione (T, UR, vento, pioggia) + radiazione/skt dal 'standard' portata sulla griglia fine -> indici con il sole.
-    Ritorna (d, f, mask): d = variabili derivate + indici (anche tmr_sun, tmr_shade, wbgt_sun, utci_*), f = campi radiativi."""
+    Ritorna (d, f, mask): d = variabili derivate + indici (anche tmr_sun, tmr_shade, wbgt_sun, utci_*), f = campi radiativi.
+    offset_min: +30 per il Climate DT (flusso medio dell'ora che inizia al timestamp)."""
     raw, mask, _ = E.extract(experiment, gdf, start=start, end=end, mode=mode, token=token, cache_dir=cache_dir, ds=ds_fine)
     rs, _ = extract_standard(experiment, gdf, start, end, token=token, cache_dir=cache_dir, ds=ds_std)
     f = radiation_fields(to_fine_grid(rs, raw))
