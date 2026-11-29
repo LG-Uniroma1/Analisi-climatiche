@@ -5,8 +5,10 @@ Tutti i percorsi producono un input accettato da prepare_zones: una tupla (lat, 
 
 Regole del servizio pubblico Nominatim (https://operations.osmfoundation.org/policies/nominatim/): massimo 1 richiesta al secondo,
 User-Agent che identifichi l'applicazione (quelli predefiniti delle librerie non sono ammessi), niente autocompletamento, cache dei risultati.
-La mappa interattiva usa ipyleaflet: in Colab richiede output.enable_custom_widget_manager() ed e il punto meno collaudato
-(non provato in un browser reale); il ripiego sempre valido e incollare un GeoJSON (zones_from_geojson).
+La mappa interattiva usa ipyleaflet con sfondi Esri (stradale o satellitare, a scelta con il pulsante sopra la mappa): i tile di OpenStreetMap non sono usati perche
+il server pubblico li blocca ('Access blocked') quando manca il Referer. Il geocoding degli indirizzi resta su Nominatim (servizio diverso dai tile).
+In Colab la mappa richiede output.enable_custom_widget_manager() ed e il punto meno collaudato (non provato in un browser reale);
+il ripiego sempre valido e incollare un GeoJSON (zones_from_geojson).
 """
 import hashlib
 import json
@@ -21,8 +23,19 @@ from shapely.geometry import shape
 from shapely.validation import make_valid
 
 NOMINATIM_URL = "https://nominatim.openstreetmap.org/search"
+ESRI_STREET = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}"
+ESRI_IMAGERY = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
+ESRI_ATTRIBUTION = "Tiles (c) Esri"
+BASEMAPS = {"stradale": ("Esri World Street Map", ESRI_STREET), "satellite": ("Esri World Imagery (satellitare)", ESRI_IMAGERY)}
 _BAD_UA = re.compile(r"^(python-requests|python-urllib|urllib|curl|mozilla/5\.0\s*$)", re.I)
 _last_call = [0.0]
+
+
+def basemap_specs(basemap="stradale"):
+    """Sfondi Esri disponibili: lista di dict(chiave, nome, url, attivo). basemap: 'stradale' | 'satellite'. ValueError se la chiave non esiste."""
+    if basemap not in BASEMAPS:
+        raise ValueError(f"basemap deve essere uno tra {list(BASEMAPS)}: ricevuto {basemap!r}")
+    return [{"chiave": k, "nome": nm, "url": url, "attivo": k == basemap} for k, (nm, url) in BASEMAPS.items()]
 
 
 def check_user_agent(ua):
@@ -148,33 +161,52 @@ def describe_aoi(zones):
 
 
 class AoiPicker:
-    """Mappa interattiva (ipyleaflet) per marcare un punto o disegnare un poligono/rettangolo.
-    Uso: p = AoiPicker(center=(41.89, 12.49)); p.show(); poi, dopo il disegno, p.zones() o p.zones_input().
+    """Mappa interattiva (ipyleaflet, sfondi Esri) per marcare un punto o disegnare un poligono/rettangolo.
+    basemap: sfondo iniziale, 'stradale' (Esri World Street Map) o 'satellite' (Esri World Imagery); il pulsante sopra la mappa permette di cambiarlo.
+    Uso: p = AoiPicker(center=(41.89, 12.49), basemap='satellite'); display(p.show()); poi, dopo il disegno, p.zones() o p.zones_input().
     Se il disegno non arriva a Python (limite dei widget di Colab), usare zones_from_geojson con un GeoJSON incollato."""
 
-    def __init__(self, center=(41.9, 12.5), zoom=12, height="520px"):
-        self.center, self.zoom, self.height = center, zoom, height
+    def __init__(self, center=(41.9, 12.5), zoom=12, height="520px", basemap="stradale"):
+        basemap_specs(basemap)
+        self.center, self.zoom, self.height, self.basemap = center, zoom, height, basemap
         self._control = None
         self._collected = []
 
     def show(self):
         try:
-            from ipyleaflet import Map, DrawControl, basemaps, basemap_to_tiles
+            from ipyleaflet import Map, DrawControl, TileLayer
+            import ipywidgets as W
         except ImportError as ex:
-            raise ImportError("ipyleaflet non installato: pip install ipyleaflet, oppure usare zones_from_geojson") from ex
+            raise ImportError("ipyleaflet e ipywidgets non installati: pip install ipyleaflet ipywidgets, oppure usare zones_from_geojson") from ex
         try:
             from google.colab import output
             output.enable_custom_widget_manager()
         except Exception:
             pass
-        m = Map(center=tuple(self.center), zoom=self.zoom, layout={"height": self.height},
-                layers=(basemap_to_tiles(basemaps.OpenStreetMap.Mapnik),))
+        layers = {s["chiave"]: TileLayer(url=s["url"], name=s["nome"], attribution=ESRI_ATTRIBUTION, max_zoom=19) for s in basemap_specs(self.basemap)}
+        m = Map(center=tuple(self.center), zoom=self.zoom, layout={"height": self.height}, layers=(layers[self.basemap],))
         dc = DrawControl(marker={}, rectangle={"shapeOptions": {"color": "#d9480f"}},
                          polygon={"shapeOptions": {"color": "#d9480f"}}, polyline={}, circle={}, circlemarker={})
         dc.on_draw(self._on_draw)
         m.add(dc)
-        self._control = dc
-        return m
+        self._control, self._map, self._layers, self._active = dc, m, layers, self.basemap
+        scelta = W.ToggleButtons(options=[(nome, k) for k, (nome, _) in BASEMAPS.items()], value=self.basemap, description="Sfondo:")
+
+        def _cambia(change):
+            nuovo = change["new"]
+            if nuovo == self._active:
+                return
+            vecchio_layer, nuovo_layer = self._layers[self._active], self._layers[nuovo]
+            try:
+                m.substitute(vecchio_layer, nuovo_layer)
+            except AttributeError:
+                m.remove(vecchio_layer)
+                m.add(nuovo_layer)
+            self._active = nuovo
+
+        scelta.observe(_cambia, names="value")
+        self._selector = scelta
+        return W.VBox([scelta, m])
 
     def _on_draw(self, target, action, geo_json):
         if action == "created":
