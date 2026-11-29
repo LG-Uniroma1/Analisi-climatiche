@@ -1,14 +1,21 @@
 """Mappa interattiva della griglia climatica con selettore di variabile, periodo (storico, futuro, differenza) e statistica per cella
 (minimo, massimo, mediana, media).
 
+Nomi: variabili, periodi e statistiche compaiono con il nome completo in italiano (edh_labels: 'Temperatura media' e non 'tmean'; il periodo con gli anni), la chiave tecnica resta
+nei dati e nei file esportati. Scaricare la mappa visualizzata: in alto a sinistra il pulsante con la fotocamera salva un PNG della mappa (legenda compresa; plugin
+leaflet-simple-map-screenshoter da unpkg: serve che i tile consentano CORS, non verificato per Esri) e i pulsanti GeoJSON e CSV salvano i valori per cella della combinazione
+variabile/periodo/statistica mostrata (GeoJSON in WGS84 apribile in QGIS; CSV con ';' e decimali ','). Tutti i valori di tutte le combinazioni: export_cell_stats (GeoPackage e CSV).
+
 Statistiche per cella: per gli indicatori annuali sono calcolate TRA GLI ANNI della finestra; per le variabili orarie (t2m_c, rh, wind10,
 pr_mm_h) SUI VALORI ORARI della finestra. Differenza = statistica futura - statistica storica (la stessa statistica nei due periodi).
 Pagina HTML autonoma (Leaflet da unpkg e tile Esri: serve internet; nessuna chiave API). Livello predefinito: Esri World Street Map. OpenStreetMap e solo
 opzionale (puo mostrare 'Access blocked' in pagine senza Referer). Legenda dei colori in alto a sinistra su riquadro bianco semitrasparente.
 Eventuali errori JavaScript sono mostrati in un riquadro in basso a sinistra invece di lasciare la mappa vuota.
+Se la pagina e mostrata dentro un riquadro del notebook, il browser puo bloccare i download: in quel caso aprire il file HTML salvato in una scheda propria.
 Non provata in un browser reale ne con dati EDH reali.
 """
 import json
+import re
 from pathlib import Path
 import numpy as np
 import pandas as pd
@@ -17,11 +24,19 @@ import matplotlib
 import matplotlib.pyplot as plt
 import edh_climate as E
 import edh_excel as X
+import edh_labels as LB
 
 STATS = ("minimo", "massimo", "mediana", "media")
 PERIODS = ("storico", "futuro", "differenza")
+STAT_LABELS = {"minimo": "Minimo", "massimo": "Massimo", "mediana": "Mediana", "media": "Media"}
 HOURLY_VARS = ("t2m_c", "rh", "wind10", "pr_mm_h")
 G_ANN, G_HOUR = "Indicatori annuali", "Valori orari"
+
+
+def period_labels(windows):
+    """Nomi dei tre periodi con gli anni delle finestre ((h0, h1), (f0, f1))."""
+    (h0, h1), (f0, f1) = windows
+    return {"storico": f"Storico {h0}-{h1}", "futuro": f"Futuro {f0}-{f1} (SSP3-7.0)", "differenza": "Differenza (futuro meno storico)"}
 
 
 def _stats(ds, dim):
@@ -35,7 +50,7 @@ def _grid(da):
 
 def cell_stats(res, include_hourly=True, hourly_vars=HOURLY_VARS):
     """Statistiche per cella da risultato di run_analysis/run_pipeline['climate'] (serve estrazione per AREA con latitude/longitude).
-    Ritorna dict(lat, lon, vars=[(chiave, gruppo, unita)], data={chiave: {periodo: {statistica: 2D array lat x lon}}})."""
+    Ritorna dict(lat, lon, vars=[(chiave, gruppo, unita)], data={chiave: {periodo: {statistica: 2D array lat x lon}}}, windows)."""
     (h0, h1), (f0, f1) = res["windows"]
     ind_h, ind_f = res["ind_h"], res["ind_f"]
     if "latitude" not in ind_h.dims:
@@ -69,7 +84,7 @@ def cell_stats(res, include_hourly=True, hourly_vars=HOURLY_VARS):
 
 
 def cell_stats_tables(cs):
-    """(GeoDataFrame ampio con una colonna per variabile__periodo__statistica, DataFrame lungo)."""
+    """(GeoDataFrame ampio con una colonna per variabile__periodo__statistica, DataFrame lungo con anche il nome completo della variabile)."""
     polys = E._cell_polys(cs["lat"], cs["lon"])
     LON, LAT = np.meshgrid(cs["lon"], cs["lat"])
     wide = {"cella": np.arange(LON.size), "latitude": LAT.ravel(), "longitude": LON.ravel()}
@@ -80,7 +95,7 @@ def cell_stats_tables(cs):
                 arr = cs["data"][key][p][s].ravel()
                 wide[f"{key}__{p}__{s}"] = arr
                 rows.append(pd.DataFrame({"cella": wide["cella"], "latitude": wide["latitude"], "longitude": wide["longitude"], "variabile": key,
-                                          "gruppo": group, "unita": unit, "periodo": p, "statistica": s, "valore": arr}))
+                                          "variabile_nome": LB.var_label(key), "gruppo": group, "unita": unit, "periodo": p, "statistica": s, "valore": arr}))
     return gpd.GeoDataFrame(pd.DataFrame(wide), geometry=polys, crs=4326), pd.concat(rows, ignore_index=True)
 
 
@@ -100,12 +115,12 @@ def _num(a):
 _JS = r"""
 (function () {
   var DATA = __DATA__, CELLS = __CELLS__, USER = __USER__, DEF = __DEF__;
-  var SEQ = __SEQ__, DIV = __DIV__;
+  var SEQ = __SEQ__, DIV = __DIV__, SHOT = __SHOT__;
   var map = L.map('map', {zoomControl: true});
   map.fitBounds(DATA.bounds);
-  var street = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {attribution: 'Tiles &copy; Esri &mdash; Esri, HERE, Garmin, USGS, &copy; OpenStreetMap contributors', maxZoom: 19}).addTo(map);
-  var esri = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {attribution: 'Esri World Imagery', maxZoom: 19});
-  var gray = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}', {attribution: 'Tiles &copy; Esri', maxNativeZoom: 16, maxZoom: 19});
+  var street = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {attribution: 'Tiles &copy; Esri &mdash; Esri, HERE, Garmin, USGS, &copy; OpenStreetMap contributors', maxZoom: 19, crossOrigin: true}).addTo(map);
+  var esri = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {attribution: 'Esri World Imagery', maxZoom: 19, crossOrigin: true});
+  var gray = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}', {attribution: 'Tiles &copy; Esri', maxNativeZoom: 16, maxZoom: 19, crossOrigin: true});
   var osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {attribution: '&copy; OpenStreetMap contributors', maxZoom: 19, referrerPolicy: 'strict-origin-when-cross-origin'});
   function hex(h) { return [parseInt(h.substr(1, 2), 16), parseInt(h.substr(3, 2), 16), parseInt(h.substr(5, 2), 16)]; }
   function color(pal, t) {
@@ -116,6 +131,7 @@ _JS = r"""
   }
   var sel = {v: DEF.v, p: DEF.p, s: DEF.s}, arr = [], lo = 0, hi = 1, pal = SEQ;
   function fmt(x) { return (x === null || x === undefined || !isFinite(x)) ? 'n.d.' : (Math.abs(x) >= 100 ? x.toFixed(1) : x.toFixed(3)); }
+  function unitTxt(m) { return m.unit ? ' ' + m.unit : ''; }
   function recompute() {
     arr = DATA.v[sel.v][sel.p][sel.s];
     var vals = arr.filter(function (x) { return x !== null; });
@@ -131,7 +147,7 @@ _JS = r"""
   recompute();
   var cells = L.geoJSON(CELLS, {style: style, onEachFeature: function (f, l) {
     l.bindTooltip(function () {
-      var m = DATA.meta[sel.v]; return '<b>' + sel.v + '</b> (' + sel.p + ', ' + sel.s + ')<br>' + fmt(arr[f.properties.i]) + (m.unit ? ' ' + m.unit : '');
+      var m = DATA.meta[sel.v]; return '<b>' + m.label + '</b><br>' + DATA.plabels[sel.p] + ' &mdash; ' + DATA.slabels[sel.s] + '<br>' + fmt(arr[f.properties.i]) + unitTxt(m);
     }, {sticky: true});
   }}).addTo(map);
   var grid = L.geoJSON(CELLS, {style: {fill: false, color: 'black', weight: 0.6}}).addTo(map);
@@ -145,22 +161,63 @@ _JS = r"""
   legend.addTo(map);
   function drawLegend() {
     var m = DATA.meta[sel.v], stops = [0, 0.25, 0.5, 0.75, 1].map(function (t) { return color(pal, t); }).join(',');
-    legend._div.innerHTML = '<div><b>' + sel.v + '</b> &mdash; ' + sel.p + ', ' + sel.s + (m.unit ? ' [' + m.unit + ']' : '') + '</div>' +
-      '<div style="height:12px;background:linear-gradient(to right,' + stops + ');margin:4px 0;border:1px solid #888"></div>' +
-      '<div style="display:flex;justify-content:space-between"><span>' + fmt(lo) + '</span><span>' + fmt((lo + hi) / 2) + '</span><span>' + fmt(hi) + '</span></div>';
+    legend._div.innerHTML = '<div><b>' + m.label + '</b></div><div>' + DATA.plabels[sel.p] + ' &mdash; ' + DATA.slabels[sel.s] + (m.unit ? ' [' + m.unit + ']' : '') + '</div>' +
+      "<div style='height:12px;background:linear-gradient(to right," + stops + ");margin:4px 0;border:1px solid #888'></div>" +
+      "<div style='display:flex;justify-content:space-between'><span>" + fmt(lo) + "</span><span>" + fmt((lo + hi) / 2) + "</span><span>" + fmt(hi) + "</span></div>";
   }
   function refresh() { recompute(); cells.setStyle(style); drawLegend(); }
+
+  function selFeatures() {
+    var m = DATA.meta[sel.v];
+    return CELLS.features.map(function (f) {
+      var x = arr[f.properties.i];
+      return {type: 'Feature', geometry: f.geometry, properties: {cella: f.properties.i, valore: (x === null || x === undefined || !isFinite(x)) ? null : x,
+        variabile: m.label, chiave: sel.v, periodo: DATA.plabels[sel.p], statistica: DATA.slabels[sel.s], unita: m.unit}};
+    });
+  }
+  function stem() { return (sel.v + '_' + sel.p + '_' + sel.s).replace(/[^A-Za-z0-9_-]/g, '_'); }
+  function save(name, text, mime) {
+    var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], {type: mime})); a.download = name;
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  }
+  function centre(f) {
+    var ring = f.geometry.coordinates[0], xs = ring.map(function (c) { return c[0]; }), ys = ring.map(function (c) { return c[1]; });
+    return [(Math.min.apply(null, ys) + Math.max.apply(null, ys)) / 2, (Math.min.apply(null, xs) + Math.max.apply(null, xs)) / 2];
+  }
+  function toCsv() {
+    var rows = ['cella;latitudine_centro;longitudine_centro;valore;variabile;periodo;statistica;unita'];
+    selFeatures().forEach(function (f) {
+      var c = centre(f), p = f.properties, v = p.valore === null ? '' : String(p.valore).replace('.', ',');
+      rows.push([p.cella, String(c[0].toFixed(5)).replace('.', ','), String(c[1].toFixed(5)).replace('.', ','), v, p.variabile, p.periodo, p.statistica, p.unita || ''].join(';'));
+    });
+    return String.fromCharCode(0xFEFF) + rows.join(String.fromCharCode(10));
+  }
+  var dl = L.control({position: 'topleft'});
+  dl.onAdd = function () {
+    var d = L.DomUtil.create('div', 'downloads');
+    d.innerHTML = "<div><b>Scarica la mappa visualizzata</b></div><div style='margin-top:3px'><button id='dl-gj' type='button'>GeoJSON (GIS)</button> <button id='dl-csv' type='button'>CSV</button></div>" +
+      "<div style='margin-top:3px;font-size:11px;color:#555'>PNG: pulsante con la fotocamera</div>";
+    L.DomEvent.disableClickPropagation(d);
+    d.querySelector('#dl-gj').onclick = function () { save(stem() + '.geojson', JSON.stringify({type: 'FeatureCollection', features: selFeatures()}), 'application/geo+json'); };
+    d.querySelector('#dl-csv').onclick = function () { save(stem() + '.csv', toCsv(), 'text/csv;charset=utf-8'); };
+    return d;
+  };
+  dl.addTo(map);
+  if (L.simpleMapScreenshoter) {
+    L.simpleMapScreenshoter({position: 'topleft', screenName: SHOT, cropImageByInnerWH: true,
+      hideElementsWithSelectors: ['.leaflet-control-zoom', '.leaflet-control-layers', '.selector', '.downloads']}).addTo(map);
+  }
 
   var ctl = L.control({position: 'topright'});
   ctl.onAdd = function () {
     var d = L.DomUtil.create('div', 'selector');
     var groups = {}; DATA.vars.forEach(function (k) { (groups[DATA.meta[k].group] = groups[DATA.meta[k].group] || []).push(k); });
-    var h = '<label>Variabile<br><select id="selv">';
+    var h = "<label>Variabile<br><select id='selv'>";
     Object.keys(groups).forEach(function (g) {
-      h += '<optgroup label="' + g + '">' + groups[g].map(function (k) { return '<option value="' + k + '"' + (k === sel.v ? ' selected' : '') + '>' + k + '</option>'; }).join('') + '</optgroup>';
+      h += "<optgroup label='" + g + "'>" + groups[g].map(function (k) { return "<option value='" + k + "'" + (k === sel.v ? " selected" : "") + ">" + DATA.meta[k].label + "</option>"; }).join("") + "</optgroup>";
     });
-    h += '</select></label><br><label>Periodo<br><select id="selp">' + DATA.periods.map(function (p) { return '<option' + (p === sel.p ? ' selected' : '') + '>' + p + '</option>'; }).join('') + '</select></label>';
-    h += '<br><label>Statistica<br><select id="sels">' + DATA.stats.map(function (s) { return '<option' + (s === sel.s ? ' selected' : '') + '>' + s + '</option>'; }).join('') + '</select></label>';
+    h += "</select></label><br><label>Periodo<br><select id='selp'>" + DATA.periods.map(function (p) { return "<option value='" + p + "'" + (p === sel.p ? " selected" : "") + ">" + DATA.plabels[p] + "</option>"; }).join("") + "</select></label>";
+    h += "<br><label>Statistica<br><select id='sels'>" + DATA.stats.map(function (s) { return "<option value='" + s + "'" + (s === sel.s ? " selected" : "") + ">" + DATA.slabels[s] + "</option>"; }).join("") + "</select></label>";
     d.innerHTML = h; L.DomEvent.disableClickPropagation(d);
     d.querySelector('#selv').onchange = function () { sel.v = this.value; refresh(); };
     d.querySelector('#selp').onchange = function () { sel.p = this.value; refresh(); };
@@ -175,9 +232,10 @@ _JS = r"""
 _HTML = """<!DOCTYPE html><html><head><meta charset="utf-8"><title>__TITLE__</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet-simple-map-screenshoter"></script>
 <style>html,body,#map{height:100%;margin:0}.selector{background:#fff;padding:8px 10px;border-radius:4px;box-shadow:0 0 6px rgba(0,0,0,.3);font:13px Arial,sans-serif}
-.legend{background:rgba(255,255,255,0.85);padding:8px 10px;border-radius:4px;box-shadow:0 0 6px rgba(0,0,0,.3);font:13px Arial,sans-serif}
-.selector select{max-width:230px;margin-bottom:4px}.legend{min-width:220px}.title{position:absolute;z-index:1000;left:50%;top:6px;transform:translateX(-50%);background:#fffc;padding:3px 10px;border-radius:4px;font:bold 14px Arial}
+.legend,.downloads{background:rgba(255,255,255,0.85);padding:8px 10px;border-radius:4px;box-shadow:0 0 6px rgba(0,0,0,.3);font:13px Arial,sans-serif}
+.selector select{max-width:300px;margin-bottom:4px}.legend{min-width:220px;max-width:320px}.title{position:absolute;z-index:1000;left:50%;top:6px;transform:translateX(-50%);background:#fffc;padding:3px 10px;border-radius:4px;font:bold 14px Arial}
 #edh-err{display:none;position:absolute;z-index:2000;left:8px;bottom:8px;max-width:80%;background:#fff3cd;border:1px solid #c90;padding:6px 10px;border-radius:4px;font:12px Arial}</style>
 </head><body><div class="title">__TITLE__</div><div id="map"></div><div id="edh-err"></div>
 <script>window.addEventListener('error', function (e) { var d = document.getElementById('edh-err'); if (d) { d.style.display = 'block'; d.textContent = 'Errore nella mappa: ' + e.message; } });
@@ -186,7 +244,7 @@ if (typeof L === 'undefined') { var d0 = document.getElementById('edh-err'); d0.
 
 
 def make_stat_map_html(cs, gdf_user=None, title="Statistiche per cella", max_cells=3000, default_var=None):
-    """HTML autonomo con selettore variabile/periodo/statistica. Il file cresce con celle x variabili x 12 combinazioni."""
+    """HTML autonomo con selettore variabile/periodo/statistica (nomi completi) e download di PNG, GeoJSON e CSV. Il file cresce con celle x variabili x 12 combinazioni."""
     ncell = len(cs["lat"]) * len(cs["lon"])
     if ncell > max_cells:
         raise ValueError(f"{ncell} celle: troppe per il selettore (max {max_cells}); riduci l'area o aumenta max_cells.")
@@ -195,13 +253,16 @@ def make_stat_map_html(cs, gdf_user=None, title="Statistiche per cella", max_cel
     polys = E._cell_polys(cs["lat"], cs["lon"])
     cells = json.loads(gpd.GeoDataFrame({"i": np.arange(len(polys))}, geometry=polys, crs=4326).to_json())
     data = {"vars": keys, "periods": list(PERIODS), "stats": list(STATS),
-            "meta": {k: {"group": g, "unit": u} for k, g, u in cs["vars"]},
+            "plabels": period_labels(cs["windows"]), "slabels": dict(STAT_LABELS),
+            "meta": {k: {"group": g, "unit": LB.unit_label(u), "label": LB.var_label(k)} for k, g, u in cs["vars"]},
             "v": {k: {p: {s: _num(cs["data"][k][p][s]) for s in STATS} for p in PERIODS} for k in keys},
             "bounds": [[float(cs["lat"].min()) - 0.02, float(cs["lon"].min()) - 0.02], [float(cs["lat"].max()) + 0.02, float(cs["lon"].max()) + 0.02]]}
     user = json.loads(gdf_user[["geometry"]].to_crs(4326).to_json()) if gdf_user is not None else None
     pal = lambda name: [matplotlib.colors.to_hex(plt.get_cmap(name)(x)) for x in np.linspace(0, 1, 9)]
+    shot = re.sub(r"[^A-Za-z0-9_-]+", "_", title).strip("_") or "mappa"
     js = (_JS.replace("__DATA__", json.dumps(data, allow_nan=False)).replace("__CELLS__", json.dumps(cells)).replace("__USER__", json.dumps(user))
-          .replace("__DEF__", json.dumps({"v": v0, "p": "differenza", "s": "media"})).replace("__SEQ__", json.dumps(pal("YlOrRd"))).replace("__DIV__", json.dumps(pal("RdBu_r"))))
+          .replace("__DEF__", json.dumps({"v": v0, "p": "differenza", "s": "media"})).replace("__SEQ__", json.dumps(pal("YlOrRd")))
+          .replace("__DIV__", json.dumps(pal("RdBu_r"))).replace("__SHOT__", json.dumps(shot)))
     return _HTML.replace("__TITLE__", title).replace("__JS__", js)
 
 

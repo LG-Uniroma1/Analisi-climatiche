@@ -1,0 +1,55 @@
+"""Nomi completi in italiano per gli indicatori annuali e le variabili orarie (mappa 7b, tabelle per cella): 'Temperatura media' al posto di 'tmean'.
+
+I nomi e le soglie seguono edh_climate.THR (giorni estivi > 25 degC, caldi > 30, molto caldi > 35, notti tropicali Tmin > 20, gelo Tmin < 0, ondata di calore: almeno 3 giorni con Tmax > 35,
+giorno piovoso >= 1 mm, pioggia intensa >= 20 mm, gradi-giorno base 18 e 24 degC) e le convenzioni del progetto per gli indici 'h_<indice>_ge<soglia>' (ore all'anno sopra soglia).
+Le soglie scritte nei nomi sono quelle predefinite: se THR viene cambiato i nomi vanno aggiornati. Una chiave sconosciuta resta com'e (nessun nome inventato).
+Non verificato: i nomi degli indicatori con il sole prodotti da edh_risk_sun (h_utci_sun_*, h_wbgt_sun_*, h_tmr_*) sono ricavati dallo schema dei nomi, non dall'elenco reale.
+"""
+import re
+
+BASE = {
+    "tmean": "Temperatura media", "TXx": "Temperatura massima assoluta (massimo annuo di Tmax)", "TNx": "Temperatura minima più alta (massimo annuo di Tmin)",
+    "TNn": "Temperatura minima assoluta (minimo annuo di Tmin)", "summer_days": "Giorni estivi (Tmax > 25 °C)", "hot_days": "Giorni caldi (Tmax > 30 °C)",
+    "very_hot_days": "Giorni molto caldi (Tmax > 35 °C)", "tropical_nights": "Notti tropicali (Tmin > 20 °C)", "frost_days": "Giorni di gelo (Tmin < 0 °C)",
+    "HDD": "Gradi-giorno di riscaldamento (base 18 °C)", "CDD": "Gradi-giorno di raffrescamento (base 24 °C)",
+    "heatwave_events": "Ondate di calore: numero di eventi (Tmax > 35 °C per almeno 3 giorni)", "heatwave_days": "Giorni in ondata di calore",
+    "heatwave_maxlen": "Durata massima delle ondate di calore", "rh_mean": "Umidità relativa media", "wind_mean": "Velocità media del vento a 10 m",
+    "wind_max": "Velocità massima oraria del vento a 10 m", "prcptot": "Precipitazione totale annua", "rx1day": "Precipitazione massima in 1 giorno",
+    "rx5day": "Precipitazione massima in 5 giorni consecutivi", "wet_days": "Giorni piovosi (almeno 1 mm)", "heavy_rain_days": "Giorni di pioggia intensa (almeno 20 mm)",
+    "cdd_dry": "Periodo secco massimo (giorni consecutivi con meno di 1 mm)", "heat_index_max": "Heat Index massimo", "wbgt_shade_max": "WBGT massimo all'ombra",
+}
+HOURLY = {"t2m_c": "Temperatura dell'aria a 2 m (valori orari)", "rh": "Umidità relativa (valori orari)", "wind10": "Velocità del vento a 10 m (valori orari)",
+          "pr_mm_h": "Precipitazione oraria"}
+INDEX = {"t2m_c": "temperatura dell'aria", "heat_index": "Heat Index", "humidex": "Humidex", "wbgt": "WBGT", "utci": "UTCI", "tmr": "temperatura media radiante (Tmr)",
+         "apparent_t": "temperatura apparente"}
+COND = {"shade": "all'ombra", "sun": "al sole", "shade_tmr": "all'ombra (Tmr da radiazione)", "sun_tmr": "al sole (Tmr da radiazione)"}
+UNITS = {"degC": "°C", "degC giorno": "°C giorno", "m s-1": "m/s", "mm h-1": "mm/h", "mm": "mm", "%": "%", "giorni/anno": "giorni/anno", "ore/anno": "ore/anno", "deg": "°"}
+_HOURS = re.compile(r"h_(.+)_ge([0-9]+(?:[.][0-9]+)?)")
+
+
+def indicator_label(key):
+    """Nome completo di un indicatore annuale; la chiave stessa se non e riconosciuta."""
+    key = str(key)
+    if key in BASE:
+        return BASE[key]
+    m = _HOURS.fullmatch(key)
+    if m:
+        body, thr = m.groups()
+        for idx in sorted(INDEX, key=len, reverse=True):
+            if body == idx or body.startswith(idx + "_"):
+                rest = body[len(idx) + 1:]
+                cond = COND.get(rest, rest.replace("_", " ")) if rest else ""
+                return f"Ore con {INDEX[idx]}{(' ' + cond) if cond else ''} da {thr} °C in su"
+    if key.startswith("utci_h_"):
+        return "Ore in classe UTCI: " + key[len("utci_h_"):].replace("_", " ")
+    return key
+
+
+def var_label(key):
+    """Nome completo di una variabile della mappa (indicatore annuale o variabile oraria)."""
+    return HOURLY.get(str(key)) or indicator_label(key)
+
+
+def unit_label(unit):
+    """Unita leggibile ('°C' al posto di 'degC'); le unita sconosciute restano com'e."""
+    return UNITS.get(unit, unit)
