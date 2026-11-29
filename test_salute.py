@@ -157,15 +157,19 @@ def test_xlsx_sintetico_pipeline(tmp_path):
                            "overture_id": list("abcd")},
                           geometry=[Point(12.5, 41.9 + 469 / 111195), Point(12.5, 41.9), Point(12.4, 41.8 + 80 / 111195), Point(12.4, 41.8)], crs=4326)
     gdf, st = S.ospedali_ufficiali(ROMA, overture=ov, path=p, geocoder=geo, oggi="2026-11-29")
-    assert st["stato"] == "ok" and st["n"] == 4 and st["n_duplicati_ministero"] == 2
-    assert list(gdf["esito_confronto"]) == ["confermato", "solo_geocodifica", "confermato", "confermato"]
-    assert list(gdf["geo_sospetta"]) == [False, True, False, False] and st["geo_sospette"] == ["AURELIA HOSPITAL"]
+    assert st["stato"] == "ok" and st["n"] == 2 and st["n_duplicati_ministero"] == 2
+    assert list(gdf["nome"]) == ["OSPEDALE SAN CARLO DI NANCY", "OSPEDALE PEDIATRICO BAMBINO GESU`"]
+    assert list(gdf["esito_confronto"]) == ["confermato", "confermato"] and not gdf["geo_sospetta"].any()
+    assert st["geo_sospette"] == ["AURELIA HOSPITAL"] and st["n_sospette_escluse"] == 1 and len(st["duplicati_scartati"]) == 1
     assert st["da_verificare"] == [] and st["n_overture_non_abbinati"] == 2
+    g2, s2 = S.ospedali_ufficiali(ROMA, overture=ov, path=p, geocoder=geo, include_sospette=True, dedupe=False)
+    assert s2["n"] == 4 and list(g2["geo_sospetta"]) == [False, True, False, False] and s2["n_sospette_escluse"] == 0
+    assert "sospette" in g2["fonte_dato"].iloc[1]
 
 
 @skip_file
 def test_ospedali_ufficiali_roma():
-    gdf, st = S.ospedali_ufficiali(ROMA, geocoder=_geo, oggi="2026-11-29")
+    gdf, st = S.ospedali_ufficiali(ROMA, geocoder=_geo, include_sospette=True, oggi="2026-11-29")
     assert st["stato"] == "ok" and st["dati_al"] == "2026-10-01" and st["eta_giorni"] == 59 and st["datata"] is False
     assert gdf.crs.to_epsg() == 4326 and set(gdf["categoria"]) == {"ospedale"}
     assert st["confronto_overture"]["solo_geocodifica"] == len(gdf) and st["non_localizzate"] == []

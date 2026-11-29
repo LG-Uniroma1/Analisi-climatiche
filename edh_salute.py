@@ -11,6 +11,8 @@ non_localizzato (esclusa dal risultato ma elencata per nome nello stato).
 Un luogo Overture puo servire piu righe del Ministero solo con somiglianza 0,75: le righe coinvolte hanno duplicato_ministero=True (stessa struttura in piu righe).
 geo_sospetta: righe con codice e indirizzo diversi geocodificate a meno di 50 m una dall'altra (via diversa, oppure stessa via con civici distanti 100 o piu):
 almeno una posizione e sbagliata; il flag cade se la riga e confermata da Overture.
+Nel risultato: una sola riga per luogo Overture (le altre in duplicati_scartati; dedupe=False le tiene) e nessuna posizione sospetta non confermata
+(elencate in geo_sospette; include_sospette=True le tiene con il flag).
 I luoghi Overture senza corrispondenza NON entrano nel risultato (n_overture_non_abbinati): l'elenco ufficiale decide cosa e un ospedale.
 Restituisce (GeoDataFrame categoria/nome/fonte_dato EPSG:4326 oppure None, stato) come le altre fonti di edh_facilities.
 Cosa NON fa: non scarica il file; non copre ambulatori, studi medici o pronto soccorso senza ricovero (non sono nell'elenco); non e collegato a enrich_zones_open.
@@ -207,7 +209,7 @@ def confronta_overture(ufficiale, overture, max_dist_m=400.0, min_sim=0.45, name
 
 
 def ospedali_ufficiali(istat, zones=None, overture=None, path=FILE_DEFAULT, geocoder=None, user_agent=None, cache_dir=None,
-                       max_rows=200, margin_km=2.0, max_dist_m=400.0, min_sim=0.45, oggi=None):
+                       max_rows=200, margin_km=2.0, max_dist_m=400.0, min_sim=0.45, include_sospette=False, dedupe=True, oggi=None):
     """(GeoDataFrame categoria=ospedale oppure None, stato). overture: GeoDataFrame di edh_overture.fetch_places (si usano solo le righe con categoria ospedale)."""
     st = {"stato": "errore", "fonte": FONTE, "categoria": "ospedale", "note": []}
     try:
@@ -244,13 +246,28 @@ def ospedali_ufficiali(istat, zones=None, overture=None, path=FILE_DEFAULT, geoc
             st["note"].append(f"{len(st['non_localizzate'])} strutture non localizzate (geocodifica fallita) escluse dal risultato: vedi non_localizzate")
         if st["confronto_overture"]["da_verificare"]:
             st["note"].append("luoghi Overture vicini con nome in parte simile: controllare a mano (da_verificare)")
-        if st["geo_sospette"]:
-            st["note"].append(f"{len(st['geo_sospette'])} strutture con posizione sospetta (indirizzi diversi nello stesso punto): vedi geo_sospette")
-        if st["n_duplicati_ministero"]:
-            st["note"].append(f"{st['n_duplicati_ministero']} righe del Ministero puntano allo stesso luogo Overture (duplicato_ministero): non sommarle come strutture distinte")
         if st.get("metodi_geocodifica", {}).get("via") or st.get("metodi_geocodifica", {}).get("nome"):
             st["note"].append("alcune posizioni sono state trovate con la sola via o con il nome: possono essere sbagliate (geo_metodo)")
         ok = esito[esito["status"] != "non_localizzato"]
+        st["n_sospette_escluse"] = 0
+        if not include_sospette:
+            st["n_sospette_escluse"] = int(ok["geo_sospetta"].sum())
+            ok = ok[~ok["geo_sospetta"].values]
+        if st["geo_sospette"]:
+            st["note"].append(f"{len(st['geo_sospette'])} strutture con posizione sospetta (indirizzi diversi nello stesso punto): "
+                              + ("escluse dal risultato, vedi geo_sospette" if not include_sospette else "nel risultato con geo_sospetta=True"))
+        st["duplicati_scartati"] = []
+        if dedupe:
+            scarto = ok["duplicato_ministero"].values & ok.duplicated("overture_id", keep="first").values
+            st["duplicati_scartati"] = list(ok.loc[scarto, "nome"])
+            ok = ok[~scarto]
+        if st["n_duplicati_ministero"]:
+            st["note"].append(f"{st['n_duplicati_ministero']} righe del Ministero puntano allo stesso luogo Overture (duplicato_ministero)"
+                              + (f": tenuta una riga per luogo, {len(st['duplicati_scartati'])} scartate" if dedupe else ": non sommarle come strutture distinte"))
+        if not len(ok):
+            st["stato"], st["n"] = "vuoto", 0
+            st["note"].append("nessuna struttura utilizzabile dopo i filtri: non prova l'assenza")
+            return None, st
         c_ok = ok["status"].isin(["confermato", "confermato_per_nome"]).values
         sosp = ok["geo_sospetta"].values
         fonte = np.where(c_ok, f"{FONTE} + Overture Maps (posizione)",
