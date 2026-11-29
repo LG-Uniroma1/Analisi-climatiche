@@ -1,0 +1,509 @@
+"""Struttura del report: inquadramento iniziale, schede in ordine logico, grafici CMCC sotto la variabile a cui si riferiscono e dati inerenti subito dopo.
+
+Il build_report originale (edh_report) accodava i grafici CMCC in blocco a fine sezione, nell'ordine della lista ricevuta, lontani dalle schede; le schede seguivano l'ordine del dizionario e il report
+non aveva un inquadramento. Qui: (1) sezione 1 con la schermata GIS fornita (screens['inquadramento'] o frame_png) oppure una mappa generata (sfondo satellitare Esri, zone, celle del modello, scala,
+nord), una mappa di contesto e la tabella delle zone; senza internet la mappa e senza sfondo (dichiarato nella didascalia). (2) Schede per gruppo (temperatura, soglie, ondate di calore, gradi-giorno,
+umidita e vento, precipitazione; indici composti per famiglia). (3) Radar e warming stripes sotto la temperatura oraria, rosa dei venti sotto il vento, precipitazioni mensili e intensita sotto la
+precipitazione, soglie mensili dopo le schede dei giorni di soglia (con tabella delle differenze), grafici di Heat Index, Humidex e temperatura apparente dopo la rispettiva famiglia (con tabella dei
+giorni per classe nei due periodi). Grafici senza scheda vanno a fine sezione; PNG non riconosciuti in 'Altri grafici'. I grafici CMCC non sono modificati.
+apply() sostituisce edh_report.build_report (stessi argomenti piu frame_png): chiamarla PRIMA di edh_plain.apply(). Provato con moduli del report sostituiti da versioni minime, non con dati EDH reali.
+Non conosce grafici CMCC con nomi diversi da quelli di edh_cmcc; la mappa generata non e una schermata GIS vera (per quella: frame_png).
+"""
+import re
+from datetime import datetime
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import matplotlib
+import matplotlib.pyplot as plt
+from docx import Document
+from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.shared import Cm, Pt
+
+IND_ORDER = ("tmean", "TXx", "TNx", "TNn", "summer_days", "hot_days", "very_hot_days", "tropical_nights", "frost_days", "heatwave_events", "heatwave_days",
+             "heatwave_maxlen", "HDD", "CDD", "rh_mean", "wind_mean", "wind_max", "prcptot", "rx1day", "rx5day", "wet_days", "heavy_rain_days", "cdd_dry")
+BASE_ORDER = ("t2m_c", "rh", "wind10", "pr_mm_h")
+COMP_ORDER = ("heat_index", "humidex", "apparent_t", "wbgt", "utci", "tmr")
+THRESH_VARS = ("summer_days", "hot_days", "very_hot_days", "tropical_nights", "frost_days")
+FIG_RULES = (("radar_T_", "t2m_c"), ("Anomalia_T_", "t2m_c"), ("rosa_venti_", "wind10"), ("precipitazioni_medie_", "pr_mm_h"), ("intensita_precipitazioni_", "pr_mm_h"),
+             ("soglie_temperatura_", "soglie"), ("heat_index_", "heat_index"), ("humidex_", "humidex"), ("temperatura_apparente", "apparent_t"))
+SECTION_OF = {"t2m_c": "base", "wind10": "base", "pr_mm_h": "base", "soglie": "ind", "heat_index": "comp", "humidex": "comp", "apparent_t": "comp"}
+CSV_OF = {"soglie": "differenze_soglie_temperatura.csv", "heat_index": "heat_index_serie_annuali.csv", "humidex": "humidex_serie_annuali.csv"}
+WIDE_FIGS = ("radar_T_", "rosa_venti")
+_ORIG = {}
+
+
+# ---------------------------------------------------------------- ordine e abbinamento (funzioni pure)
+def family(var):
+    """Famiglia di un indice composto ('heat_index', 'humidex', 'apparent_t', 'wbgt', 'utci', 'tmr') oppure None."""
+    v = str(var)
+    if v.startswith("h_"):
+        v = v[2:]
+    return next((f for f in COMP_ORDER if v.startswith(f)), None)
+
+
+def card_anchor(card):
+    """Ancora di una scheda: la variabile oraria, 'soglie' per i giorni di soglia, la famiglia per gli indici composti, altrimenti None."""
+    v = card["var"]
+    if card.get("kind") == "oraria":
+        return v
+    if v in THRESH_VARS:
+        return "soglie"
+    return family(v)
+
+
+def order_cards(cards, section):
+    """Schede in ordine logico. section: 'base' (temperatura, umidita, vento, precipitazione), 'ind' (per gruppo), 'comp' (per famiglia, poi nome)."""
+    cards = list(cards)
+    if section == "base":
+        rank = {v: i for i, v in enumerate(BASE_ORDER)}
+        return sorted(cards, key=lambda c: (rank.get(c["var"], len(rank)), str(c["var"])))
+    if section == "ind":
+        rank = {v: i for i, v in enumerate(IND_ORDER)}
+        return sorted(cards, key=lambda c: (rank.get(c["var"], len(rank)), str(c["var"])))
+    if section == "comp":
+        rank = {f: i for i, f in enumerate(COMP_ORDER)}
+        return sorted(cards, key=lambda c: (rank.get(family(c["var"]), len(rank)), str(c["var"])))
+    return cards
+
+
+def match_figures(figs):
+    """({ancora: [percorsi in ordine]}, [percorsi non riconosciuti]). Solo PNG."""
+    by, rest = {}, []
+    for f in sorted((Path(x) for x in (figs or []) if str(x).lower().endswith(".png")), key=lambda p: p.name):
+        k = next((i for i, (pre, _) in enumerate(FIG_RULES) if f.name.startswith(pre)), None)
+        if k is None:
+            rest.append(f)
+        else:
+            by.setdefault((k, FIG_RULES[k][1]), []).append(f)
+    out = {}
+    for (k, anchor), lst in sorted(by.items()):
+        out.setdefault(anchor, []).extend(lst)
+    return out, rest
+
+
+def figure_caption(path):
+    """Didascalia italiana: nome del grafico dall'inventario del report, con periodo e scenario se ricavabili dal nome del file."""
+    name = Path(path).stem
+    label, pre = None, ""
+    try:
+        import edh_report_sections as S
+        for lab, prefix, exts, origin, where, kind in S.INVENTORY:
+            if kind == "cmcc" and name.startswith(prefix) and len(prefix) > len(pre):
+                label, pre = lab, prefix
+    except ImportError:
+        pass
+    if label is None:
+        return name.replace("_", " ") + " (rappresentazione CMCC)"
+    rest = name[len(pre):].strip("_")
+    detail = rest.replace("_vs_", " contro ").replace("_", " ") if re.search("[0-9]", rest) else ""
+    return f"{label}" + (f": {detail}" if detail else "") + " (rappresentazione CMCC)."
+
+
+def find_csv(paths, name):
+    for p in paths or []:
+        for d in (Path(p).parent.parent / "Tabelle", Path(p).parent):
+            if (d / name).exists():
+                return d / name
+    return None
+
+
+def class_table(csv_path, windows):
+    """Giorni medi all'anno per classe nei due periodi, dal CSV italiano di edh_cmcc (colonne scenario, anno, classi). DataFrame numerico o None."""
+    try:
+        d = pd.read_csv(csv_path, sep=";", decimal=",", encoding="utf-8-sig")
+        (h0, h1), (f0, f1) = windows
+        classes = [c for c in d.columns if c not in ("scenario", "anno")]
+        rows = []
+        for sc, g in d.groupby("scenario"):
+            for c in classes:
+                a = pd.to_numeric(g.loc[g["anno"].between(h0, h1), c], errors="coerce").mean()
+                b = pd.to_numeric(g.loc[g["anno"].between(f0, f1), c], errors="coerce").mean()
+                rows.append(dict(scenario=sc, classe=c, storico=a, futuro=b, differenza=b - a))
+        return pd.DataFrame(rows) if rows else None
+    except Exception:
+        return None
+
+
+def threshold_table(csv_path):
+    """Differenze dei giorni di soglia dal CSV di edh_cmcc, con intestazioni in italiano. DataFrame numerico o None."""
+    try:
+        d = pd.read_csv(csv_path, sep=";", decimal=",", encoding="utf-8-sig")
+        return d[["scenario", "indicatore", "periodo_storico", "periodo_futuro", "valore_storico_medio_annuo", "valore_futuro_medio_annuo",
+                  "differenza_assoluta_giorni_anno", "differenza_percentuale"]]
+    except Exception:
+        return None
+
+
+def zone_table(zones):
+    """Zone con superficie (km2) e centro (gradi), nome da zone_id o name."""
+    import geopandas as gpd
+    zu = zones.to_crs(zones.estimate_utm_crs())
+    c = gpd.GeoSeries(zu.geometry.centroid, crs=zu.crs).to_crs(4326)
+    col = next((k for k in ("zone_id", "name", "nome") if k in zones.columns), None)
+    names = [str(x) for x in (zones[col] if col else zones.index)]
+    area = [float(a) / 1e6 if g.geom_type not in ("Point", "MultiPoint") else np.nan for a, g in zip(zu.geometry.area, zu.geometry)]
+    return pd.DataFrame({"Zona": names, "area": area, "lat": [p.y for p in c], "lon": [p.x for p in c]})
+
+
+# ---------------------------------------------------------------- mappa di inquadramento
+def _nice_length(width_m):
+    cands = [50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000, 100000]
+    ok = [c for c in cands if c <= width_m / 4.0]
+    return ok[-1] if ok else cands[0]
+
+
+def frame_map(zones, clim, path, wide=False, basemap=True, basemap_source="Esri.WorldImagery", dpi=170, title=""):
+    """Mappa PNG di inquadramento: sfondo satellitare, zone (contorno giallo, punti a stella), celle del modello (riquadri bianchi), scala e nord.
+    wide=True: contesto piu ampio con il riquadro dell'inquadramento in rosso. Ritorna (percorso, sfondo_ok)."""
+    import geopandas as gpd
+    import shapely
+    import matplotlib.patheffects as pe
+    from matplotlib.lines import Line2D
+    from matplotlib.patches import Patch, Rectangle
+    z = zones.to_crs(4326)
+    utm = z.estimate_utm_crs()
+    minx, miny, maxx, maxy = z.to_crs(utm).total_bounds
+    cx, cy = (minx + maxx) / 2, (miny + maxy) / 2
+    half_d = max(max(maxx - minx, maxy - miny) / 2 * 1.25, 1000.0)
+    half = max(half_d * 6, 8000.0) if wide else half_d
+
+    def bounds(h):
+        return gpd.GeoSeries([shapely.box(cx - h, cy - h, cx + h, cy + h)], crs=utm).to_crs(4326).total_bounds
+
+    bx, bd = bounds(half), bounds(half_d)
+    lat0 = (bx[1] + bx[3]) / 2
+    fig, ax = plt.subplots(figsize=(7, 6.4))
+    ax.set_xlim(bx[0], bx[2]); ax.set_ylim(bx[1], bx[3]); ax.set_aspect(1 / np.cos(np.deg2rad(lat0)))
+    handles = []
+    try:
+        import xarray as xr
+        import edh_climate as E
+        ds = clim["ind_h"]
+        v = next(k for k in ds.data_vars if "latitude" in ds[k].dims and "longitude" in ds[k].dims)
+        da = ds[v]
+        for d in [d for d in da.dims if d not in ("latitude", "longitude")]:
+            da = da.isel({d: 0})
+        cells = E.grid_gdf(xr.ones_like(da))
+        if len(cells) <= 4000:
+            cells.boundary.plot(ax=ax, color="white", linewidth=0.4 if wide else 0.9, alpha=0.75)
+            handles.append(Line2D([0], [0], color="white", lw=1.5, label="Celle del modello climatico"))
+    except Exception:
+        pass
+    polys, pts = z[~z.geom_type.isin(["Point", "MultiPoint"])], z[z.geom_type.isin(["Point", "MultiPoint"])]
+    if len(polys):
+        polys.plot(ax=ax, facecolor="#ffd400", edgecolor="none", alpha=0.20)
+        polys.boundary.plot(ax=ax, color="#ffd400", linewidth=2.6)
+        handles.append(Patch(facecolor="#ffd400", edgecolor="#ffd400", alpha=0.6, label="Zone di studio"))
+    if len(pts):
+        pts.plot(ax=ax, marker="*", color="#ffd400", edgecolor="black", markersize=260, zorder=5)
+        handles.append(Line2D([0], [0], marker="*", color="none", markerfacecolor="#ffd400", markeredgecolor="black", markersize=14, label="Punto di interesse"))
+    if not wide and len(z) <= 12:
+        col = next((k for k in ("zone_id", "name", "nome") if k in z.columns), None)
+        for i, (_, r) in enumerate(z.iterrows()):
+            p = r.geometry.representative_point()
+            ax.annotate(str(r[col]) if col else str(i + 1), (p.x, p.y), ha="center", va="bottom" if len(pts) else "center", fontsize=9, color="white", fontweight="bold",
+                        path_effects=[pe.withStroke(linewidth=2.5, foreground="black")], zorder=6)
+    if wide:
+        ax.add_patch(Rectangle((bd[0], bd[1]), bd[2] - bd[0], bd[3] - bd[1], fill=False, edgecolor="red", linewidth=2.2, zorder=6))
+        handles.append(Line2D([0], [0], color="red", lw=2, label="Riquadro dell'inquadramento di dettaglio"))
+    ok = False
+    if basemap:
+        from edh_export import _add_basemap
+        ok = bool(_add_basemap(ax, 4326, basemap_source))
+        ax.set_xlim(bx[0], bx[2]); ax.set_ylim(bx[1], bx[3])
+    length = _nice_length(2 * half)
+    x0, y0 = bx[0] + 0.06 * (bx[2] - bx[0]), bx[1] + 0.06 * (bx[3] - bx[1])
+    dlon = length / (111320.0 * np.cos(np.deg2rad(lat0)))
+    stroke = [pe.withStroke(linewidth=3.5, foreground="black")]
+    ax.plot([x0, x0 + dlon], [y0, y0], color="white", linewidth=3, path_effects=stroke, zorder=7)
+    ax.text(x0 + dlon / 2, y0 + 0.012 * (bx[3] - bx[1]), f"{length / 1000:g} km" if length >= 1000 else f"{length} m", color="white", ha="center", va="bottom",
+            fontsize=9, fontweight="bold", path_effects=[pe.withStroke(linewidth=2.5, foreground="black")], zorder=7)
+    ax.annotate("N", xy=(0.94, 0.94), xytext=(0.94, 0.84), xycoords="axes fraction", textcoords="axes fraction", ha="center", color="white", fontsize=12, fontweight="bold",
+                arrowprops=dict(arrowstyle="-|>", color="white", lw=2), path_effects=[pe.withStroke(linewidth=2.5, foreground="black")], zorder=7)
+    ax.text(0.99, 0.01, "Sfondo: Esri World Imagery" if ok else "Sfondo cartografico non disponibile", transform=ax.transAxes, ha="right", va="bottom", fontsize=6.5,
+            color="white", bbox=dict(facecolor="black", alpha=0.45, pad=1.5, edgecolor="none"), zorder=8)
+    if handles:
+        ax.legend(handles=handles, loc="upper left", fontsize=7.5, framealpha=0.85)
+    ax.set_xlabel("Longitudine"); ax.set_ylabel("Latitudine")
+    if title:
+        ax.set_title(title, fontsize=10)
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(path, dpi=dpi, bbox_inches="tight")
+    plt.close(fig)
+    return Path(path), ok
+
+
+# ---------------------------------------------------------------- costruzione del documento
+def _box(doc, R, items):
+    t = doc.add_table(rows=1, cols=1); t.style = "Table Grid"; c = t.rows[0].cells[0]; R._shade(c, "EDEDED"); c.text = ""
+    r = c.paragraphs[0].add_run("Assunzioni di questa sezione"); r.bold = True; r.font.size = Pt(9)
+    for s in items:
+        q = c.add_paragraph("• " + s); q.runs[0].font.size = Pt(8.5)
+    doc.add_paragraph()
+
+
+def _picture(doc, path, width_cm):
+    doc.add_picture(str(path), width=Cm(width_cm)); doc.paragraphs[-1].alignment = WD_ALIGN_PARAGRAPH.CENTER
+
+
+def add_framing(doc, state, number, zones, clim, tmp, location, screens=None, frame_png=None, basemap=True, basemap_source="Esri.WorldImagery", dpi=170):
+    import edh_report as R
+    doc.add_heading(f"{number}. Inquadramento dell'area", 1)
+    shot = (screens or {}).get("inquadramento") or frame_png
+    shot = Path(shot) if shot and Path(shot).exists() else None
+    _box(doc, R, ["Le mappe mostrano le zone analizzate e le celle della griglia del modello climatico (circa 5 km): i valori climatici sono medie su cella, non misure puntuali.",
+                  "Mappa generata con sfondo satellitare Esri; richiede internet: senza connessione compare senza sfondo." if shot is None else
+                  "La prima immagine è la schermata del sistema informativo geografico fornita; la seconda è generata con sfondo satellitare Esri.",
+                  "Superfici e centri calcolati nel sistema di coordinate metrico (UTM) adatto all'area."])
+    if zones is None or len(zones) == 0:
+        doc.add_paragraph(f"{location}: zone non disponibili, inquadramento cartografico non generato.")
+        return
+    zt = zone_table(zones)
+    tot = float(np.nansum(zt["area"].values))
+    kind = "punto di interesse" if (zones.geom_type.isin(["Point", "MultiPoint"]).all()) else "zone"
+    doc.add_paragraph(f"{location}: {len(zones)} {'punto di interesse' if kind == 'punto di interesse' and len(zones) == 1 else kind}"
+                      + (f", superficie complessiva {R.fnum(tot, 2)} km²" if tot > 0 else "")
+                      + f", centro a {R.fnum(float(zt['lat'].mean()), 4)}° di latitudine e {R.fnum(float(zt['lon'].mean()), 4)}° di longitudine.")
+    tmp = Path(tmp); tmp.mkdir(parents=True, exist_ok=True)
+    ok_d = ok_w = None
+    if shot is not None:
+        _picture(doc, shot, 15)
+        R._caption(doc, state, f"Inquadramento dell'area di studio: schermata del sistema informativo geografico ({location}).")
+    else:
+        p, ok_d = frame_map(zones, clim, tmp / "inquadramento_dettaglio.png", False, basemap, basemap_source, dpi, f"{location}: inquadramento")
+        _picture(doc, p, 15)
+        R._caption(doc, state, f"Inquadramento dell'area di studio ({location}): contorno giallo = zone, riquadri bianchi = celle del modello climatico"
+                   + ("" if ok_d else "; sfondo cartografico non disponibile") + ".")
+    p, ok_w = frame_map(zones, clim, tmp / "inquadramento_contesto.png", True, basemap, basemap_source, dpi, f"{location}: contesto territoriale")
+    _picture(doc, p, 15)
+    R._caption(doc, state, f"Contesto territoriale dell'area di studio: il riquadro rosso indica l'inquadramento di dettaglio" + ("" if ok_w else "; sfondo cartografico non disponibile") + ".")
+    t = zt.head(15)
+    tab = pd.DataFrame({"Zona": t["Zona"], "Superficie (km²)": t["area"].map(lambda x: "-" if not np.isfinite(x) else R.fnum(x, 3)),
+                        "Latitudine del centro": t["lat"].map(lambda x: R.fnum(x, 4)), "Longitudine del centro": t["lon"].map(lambda x: R.fnum(x, 4))})
+    R._table(doc, tab, widths=[4.5, 3.5, 4, 4], size=8)
+    if len(zt) > 15:
+        doc.add_paragraph(f"Prime 15 zone su {len(zt)}.").runs[0].font.size = Pt(9)
+
+
+def _add_extras(doc, state, anchor, paths, windows):
+    import edh_report as R
+    for p in paths:
+        _picture(doc, p, 13 if p.name.startswith(WIDE_FIGS) else 15)
+        R._caption(doc, state, figure_caption(p))
+    csv = find_csv(paths, CSV_OF[anchor]) if anchor in CSV_OF and paths else None
+    if csv is None:
+        return
+    if anchor == "soglie":
+        d = threshold_table(csv)
+        if d is not None and len(d):
+            multi = d["scenario"].nunique() > 1
+            h, f = str(d["periodo_storico"].iloc[0]), str(d["periodo_futuro"].iloc[0])
+            tab = pd.DataFrame({**({"Scenario": d["scenario"]} if multi else {}), "Indicatore": d["indicatore"],
+                                f"Storico {h} (giorni/anno)": d["valore_storico_medio_annuo"].map(lambda x: R.fnum(x, 1)),
+                                f"Futuro {f} (giorni/anno)": d["valore_futuro_medio_annuo"].map(lambda x: R.fnum(x, 1)),
+                                "Differenza (giorni/anno)": d["differenza_assoluta_giorni_anno"].map(lambda x: R.fnum(x, 1)),
+                                "Variazione percentuale": d["differenza_percentuale"].map(lambda x: R.fnum(x, 0))})
+            doc.add_paragraph("Dati del grafico: giorni medi all'anno sopra o sotto soglia nei due periodi.").runs[0].font.size = Pt(9)
+            R._table(doc, tab, size=8)
+    else:
+        d = class_table(csv, windows)
+        if d is not None and len(d):
+            (h0, h1), (f0, f1) = windows
+            multi = d["scenario"].nunique() > 1
+            tab = pd.DataFrame({**({"Scenario": d["scenario"]} if multi else {}), "Classe": d["classe"],
+                                f"Storico {h0}-{h1} (giorni/anno)": d["storico"].map(lambda x: R.fnum(x, 1)),
+                                f"Futuro {f0}-{f1} (giorni/anno)": d["futuro"].map(lambda x: R.fnum(x, 1)),
+                                "Differenza (giorni/anno)": d["differenza"].map(lambda x: R.fnum(x, 1))})
+            doc.add_paragraph("Dati del grafico: giorni medi all'anno per classe nei due periodi (massimo giornaliero dell'indice nella classe).").runs[0].font.size = Pt(9)
+            R._table(doc, tab, size=8)
+
+
+def _renumber_last_heading(doc, text):
+    for p in reversed(doc.paragraphs):
+        if p.style.name == "Heading 2":
+            p.text = text
+            return
+
+
+def section_cards(doc, state, cards, number, section, placement, windows, V):
+    """Schede della sezione in ordine logico, con i grafici CMCC e i dati inerenti dopo l'ultima scheda della loro variabile. placement: {ancora: [percorsi]} (modificato: gli usati sono tolti)."""
+    mine = {a: placement[a] for a in list(placement) if SECTION_OF.get(a) == section}
+    if cards is None:
+        for a in list(mine):
+            _add_extras(doc, state, a, placement.pop(a), windows)
+        return
+    ordered = order_cards(cards, section)
+    last = {}
+    for i, c in enumerate(ordered):
+        last[card_anchor(c)] = i
+    for i, c in enumerate(ordered, 1):
+        V.add_cards(doc, [c], state, number)
+        _renumber_last_heading(doc, f"{number}.{i} {c['label']}")
+        a = card_anchor(c)
+        if a in mine and last.get(a) == i - 1 and a in placement:
+            _add_extras(doc, state, a, placement.pop(a), windows)
+    for a in [a for a in mine if a in placement]:
+        _add_extras(doc, state, a, placement.pop(a), windows)
+
+
+def build_report(out, path, location="Area di studio", figures=None, title="Analisi climatica e rischio da caldo", template=None,
+                 map_vars=("tmean", "tropical_nights"), key_indicators=None, author=None, images_dir=None, reuse=True,
+                 per_variable=True, variables=None, screens=None, basemap=True, basemap_source="Esri.WorldImagery", png_dir=None, png_dpi=170, frame_png=None):
+    """Come edh_report.build_report, con inquadramento iniziale e grafici CMCC sotto le variabili inerenti. frame_png: schermata GIS dell'area (facoltativa)."""
+    import edh_report as R
+    import edh_report_sections as S
+    clim, zones, risk = out["climate"], out.get("zones"), (out.get("risk") or {}).get("risk") if out.get("risk") else None
+    sens = (out.get("risk") or {}).get("sensitivity") if out.get("risk") else None
+    (h0, h1), (f0, f1) = clim["windows"]
+    key_indicators = R.KEY if key_indicators is None else key_indicators
+    images_dir = Path(images_dir) if images_dir else Path(path).parent / "immagini"
+    png_dir = Path(png_dir) if png_dir else Path(path).parent / "report_png"
+    tab = R.indicator_table(clim)
+    has_risk = risk is not None and len(risk) > 0
+    ctx = dict(h0=h0, h1=h1, f0=f0, f1=f1, risk=has_risk, prov=S.provenance(zones))
+    doc = Document(template) if template else Document()
+    st = doc.styles["Normal"]; st.font.name = "Calibri"; st.font.size = Pt(10.5)
+    sec = doc.sections[0]; sec.left_margin = sec.right_margin = Cm(2.2)
+    fp = sec.footer.paragraphs[0]; fp.alignment = WD_ALIGN_PARAGRAPH.CENTER; fp.add_run("Pagina "); R._field(fp, "PAGE")
+    state = {"fig": 0}
+    tmp = Path(path).parent / "report_figure"; tmp.mkdir(parents=True, exist_ok=True)
+    cards, V = None, None
+    if per_variable:
+        import edh_report_vars as V
+        cards = V.variable_cards(clim, zones, variables=variables, outdir=png_dir, images_dir=images_dir, reuse=reuse,
+                                 basemap=basemap, basemap_source=basemap_source, screens=screens, dpi=png_dpi)
+    figs = [Path(f) for f in (figures or []) if str(f).lower().endswith(".png")]
+    placement, others = match_figures(figs)
+    windows = ((h0, h1), (f0, f1))
+
+    doc.add_heading(title, 0)
+    doc.add_paragraph(f"{location}").runs[0].font.size = Pt(14)
+    meta = pd.DataFrame([("Periodo storico", f"{h0}-{h1}"), ("Periodo futuro", f"{f0}-{f1}"), ("Scenario", "SSP3-7.0"), ("Dati", "Earth Data Hub / DestinE Climate DT"),
+                         ("Data", datetime.now().strftime("%d/%m/%Y")), ("Autore", author or "")], columns=["Voce", "Valore"])
+    R._table(doc, meta, widths=[4, 10], size=9)
+    box = doc.add_table(rows=1, cols=1); box.style = "Table Grid"; c = box.rows[0].cells[0]; R._shade(c, "FFF2CC")
+    c.text = "Stato di validazione: risultati calcolati su un solo modello e scenario, non ancora validati con dati Earth Data Hub reali; unità e convenzioni temporali da verificare. Usare per confronto e screening, non come previsione puntuale."
+    c.paragraphs[0].runs[0].font.size = Pt(9)
+    doc.add_paragraph(); R._field(doc.add_paragraph(), " ".join(["TOC", R.BS + "o", '"1-2"', R.BS + "h", R.BS + "z", R.BS + "u"])); doc.add_page_break()
+
+    n = 1
+    add_framing(doc, state, n, zones, clim, tmp, location, screens, frame_png, basemap, basemap_source, png_dpi)
+
+    n += 1
+    doc.add_heading(f"{n}. Sintesi esecutiva", 1); S.add_assumptions(doc, "sintesi", ctx)
+    for s in R.highlights(tab, risk):
+        doc.add_paragraph(s, style="List Bullet")
+
+    n += 1
+    doc.add_heading(f"{n}. Area, dati e metodo", 1); S.add_assumptions(doc, "area", ctx)
+    doc.add_paragraph(f"Le variabili orarie del modello climatico (temperatura, umidità, vento, precipitazione) sono estratte sulla griglia che copre l'area di studio. "
+                      f"Gli indicatori annuali sono calcolati per ogni anno e riassunti con minimo, massimo, mediana e media tra gli anni dei periodi {h0}-{h1} e {f0}-{f1}. "
+                      "Le serie d'area usano la media pesata con il coseno della latitudine. La differenza è futuro meno storico. I contenuti seguono l'ordine: dati di base, indicatori, indici composti, rischio; formule e riferimenti sono nelle appendici.")
+    if zones is not None:
+        doc.add_paragraph(f"Zone analizzate: {len(zones)}.")
+    for v in [v for v in map_vars if v in tab.index and "latitude" in clim["ind_h"].dims]:
+        p = (screens or {}).get(v) or (R._have(images_dir, f"delta_{v}.png") if reuse else None) or R.delta_map_png(clim, v, tmp / f"mappa_{v}.png", zones)
+        _picture(doc, p, 11)
+        R._caption(doc, state, f"Variazione futuro - storico di {R.label(v)} per cella della griglia climatica (contorni blu: zone).")
+
+    n += 1
+    doc.add_heading(f"{n}. Dati di base: variabili orarie del modello", 1); S.add_assumptions(doc, "base", ctx)
+    doc.add_paragraph("Variabili da cui derivano tutti gli indicatori: temperatura a 2 m, umidità relativa, vento a 10 m e precipitazione. Sotto ogni variabile: scheda con tabella, mappa e ciclo mensile, "
+                      "poi i grafici climatologici della stessa variabile (radar e anomalia termica sotto la temperatura, rosa dei venti sotto il vento, precipitazioni mensili e intensità sotto la precipitazione).")
+    if cards is not None:
+        section_cards(doc, state, [c for c in cards if c["kind"] == "oraria"], n, "base", placement, windows, V)
+    else:
+        doc.add_paragraph("Schede per variabile non incluse (per_variable=False): statistiche orarie nel file Excel.")
+        section_cards(doc, state, None, n, "base", placement, windows, V)
+    if others:
+        doc.add_paragraph("Altri grafici forniti, non associati a una variabile del report:").runs[0].font.size = Pt(9)
+        for p in others:
+            _picture(doc, p, 15)
+            R._caption(doc, state, figure_caption(p))
+
+    n += 1
+    doc.add_heading(f"{n}. Indicatori derivati dai dati di base", 1); S.add_assumptions(doc, "indicatori", ctx)
+    ks = [k for k in key_indicators if k in tab.index]
+    if ks:
+        t1 = pd.DataFrame([{"Indicatore": R.label(k), "Unità": R.ud(tab.loc[k, "unita"]),
+                            f"Storico {h0}-{h1}: media (min-max)": f"{R.fnum(tab.loc[k, 'h_mean'])} ({R.fnum(tab.loc[k, 'h_min'])}-{R.fnum(tab.loc[k, 'h_max'])})",
+                            f"Futuro {f0}-{f1}: media (min-max)": f"{R.fnum(tab.loc[k, 'f_mean'])} ({R.fnum(tab.loc[k, 'f_min'])}-{R.fnum(tab.loc[k, 'f_max'])})",
+                            "Differenza": f"{tab.loc[k, 'delta']:+.1f}".replace(".", ","), "Var. %": R.fnum(tab.loc[k, "delta_pct"], 0) if np.isfinite(tab.loc[k, "delta_pct"]) else "-",
+                            "Nota": "entro variabilità" if tab.loc[k, "rumore"] else ""} for k in ks])
+        R._table(doc, t1, widths=[4.2, 1.6, 3.4, 3.4, 1.5, 1.2, 2.2], size=8)
+        doc.add_paragraph("Min, max e media sono calcolati tra gli anni di ciascun periodo sulla media d'area. L'elenco completo è nelle appendici (output in forma di dati).").runs[0].font.size = Pt(9)
+    if cards is not None:
+        section_cards(doc, state, [c for c in cards if c["kind"] == "annuale" and not S.is_composite(c["var"])], n, "ind", placement, windows, V)
+    else:
+        section_cards(doc, state, None, n, "ind", placement, windows, V)
+
+    n += 1
+    doc.add_heading(f"{n}. Indici composti di comfort e stress termico", 1); S.add_assumptions(doc, "composti", ctx)
+    comp = tab[[S.is_composite(v) for v in tab.index]]
+    doc.add_paragraph("Indici calcolati combinando più variabili di base (temperatura, umidità, vento, radiazione): Heat Index, Humidex, temperatura apparente, WBGT, UTCI, temperatura media radiante e indicatori combinati sole/ombra.")
+    if len(comp):
+        t3 = pd.DataFrame([{"Indicatore": R.label(v), "Unità": R.ud(r["unita"]), "Storico media": R.fnum(r.h_mean, 2), "Futuro media": R.fnum(r.f_mean, 2),
+                            "Differenza": f"{r.delta:+.2f}".replace(".", ","), "Nota": "entro variabilità" if r.rumore else ""} for v, r in comp.iterrows()])
+        R._table(doc, t3, widths=[5.5, 1.8, 2.4, 2.4, 2.0, 2.4], size=8)
+    else:
+        doc.add_paragraph("Nessun indice composto presente in questa elaborazione.")
+    if cards is not None:
+        section_cards(doc, state, [c for c in cards if c["kind"] == "annuale" and S.is_composite(c["var"])], n, "comp", placement, windows, V)
+    else:
+        section_cards(doc, state, None, n, "comp", placement, windows, V)
+
+    n += 1
+    doc.add_heading(f"{n}. Rischio per zona: analisi finale", 1); S.add_assumptions(doc, "rischio", ctx)
+    if has_risk:
+        doc.add_paragraph("Il rischio combina pericolo climatico (H), esposizione (E) e vulnerabilità (V) con media geometrica; i punteggi servono a confrontare le zone, non sono misure assolute: pesi, intervalli e attributi sono ipotesi da verificare. La formula è nelle appendici; la tabella completa con le componenti è nell'appendice sugli output in forma di dati.")
+        r = risk.sort_values("R_futuro", ascending=False)
+        t2 = pd.DataFrame({"Zona": r["zone_id"], "R storico": r["R_storico"].map(lambda x: R.fnum(x, 2)), "R futuro": r["R_futuro"].map(lambda x: R.fnum(x, 2)),
+                           "Variazione": r["dR"].map(lambda x: f"{x:+.2f}".replace(".", ",")), "Classe futura": r["classe_futuro"].astype(str)})
+        if sens is not None and "R_p5" in sens.columns:
+            s2 = sens.reindex(r["zone_id"].values)
+            t2["Intervallo 5-95% (pesi)"] = [f"{R.fnum(a, 2)}-{R.fnum(b, 2)}" for a, b in zip(s2["R_p5"], s2["R_p95"])]
+        R._table(doc, t2.head(15), size=8)
+        if len(t2) > 15:
+            doc.add_paragraph(f"Prime 15 zone su {len(t2)}; elenco completo nell'appendice sugli output in forma di dati e nel file Excel.").runs[0].font.size = Pt(9)
+        for nm, cap in (("rischio_R_storico.png", "Mappa del rischio storico per zona"), ("rischio_R_futuro.png", "Mappa del rischio futuro per zona"),
+                        ("rischio_dR.png", "Variazione del rischio per zona"), ("classifica_rischio.png", "Classifica del rischio")):
+            p = R._have(images_dir, nm) if reuse else None
+            if p is not None:
+                _picture(doc, p, 11)
+                R._caption(doc, state, f"{cap} (immagine riusata dall'elaborazione).")
+    else:
+        doc.add_paragraph("Analisi di rischio non inclusa: in questa elaborazione non è stata calcolata (compute_risk_flag=False oppure zone senza le colonne di esposizione e vulnerabilità E/V). "
+                          "Per includerla: arricchire le zone (edh_socio.py, enrich_zones_socio), impostare compute_risk_flag=True in run_pipeline e rigenerare il report. "
+                          "Gli indicatori di pericolo climatico (sezioni precedenti) sono comunque completi.")
+
+    n = S.add_appendices(doc, n, tab, cards, risk, sens, out.get("outdir"), path, images_dir, png_dir, figures, ctx)
+
+    n += 1
+    doc.add_heading(f"{n}. Allegati", 1)
+    doc.add_paragraph(f"Generato il {datetime.now().strftime('%d/%m/%Y %H:%M')}. File collegati: dati_climatici.xlsx (statistiche), mappa_statistiche_per_cella.html (selettore per cella), cartelle immagini, cmcc e report_png (PNG).")
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    doc.save(path)
+    try:
+        import edh_plain as PL
+        if "figure_init" in PL._ORIG:
+            PL.humanize_docx(path)
+    except ImportError:
+        pass
+    return Path(path)
+
+
+def apply():
+    """Sostituisce edh_report.build_report con questa versione (richiamabile piu volte)."""
+    import edh_report as R
+    _ORIG.setdefault("build_report", R.build_report)
+    R.build_report = build_report
+    return True
+
+
+def restore():
+    if "build_report" in _ORIG:
+        import edh_report as R
+        R.build_report = _ORIG.pop("build_report")
+    return True
