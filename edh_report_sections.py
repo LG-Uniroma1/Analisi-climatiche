@@ -1,7 +1,8 @@
 """Struttura del report: ordine dai dati di base agli indici composti e infine al rischio, assunzioni dichiarate per ogni sezione,
 inventario dei grafici e appendici (copertura, formule, riferimenti, limiti, output grafici e dati). Testi fissi, nessun modello linguistico.
 Le assunzioni descrivono come lavorano i moduli del repository (edh_climate, edh_cmcc, edh_export, edh_radiation, edh_risk_*); non sono validate con dati Earth Data Hub reali.
-La provenienza di ombra_pct (edh_shadow) e delle funzioni sensibili (edh_facilities, edh_open_data) e letta dagli attrs delle zone (provenance): senza metadati il report lo dichiara.
+La provenienza di ombra_pct (edh_shadow) e delle funzioni sensibili (edh_facilities, edh_open_data, edh_sensibili) e letta dagli attrs delle zone (provenance): senza metadati il report lo dichiara.
+Le strutture da Overture Maps (chiavi 'overture*' di funzioni_sensibili_stato) arrivano a edh_socio come 'ufficiali': il report le separa, perche Overture non e un elenco ufficiale.
 """
 import re
 from pathlib import Path
@@ -25,6 +26,10 @@ SHADE_LIMITS = ["Terreno piano (nessun modello del terreno), edifici come blocch
 SENS_LIMITS = ["Gli elenchi ufficiali possono coprire solo una parte delle strutture; OpenStreetMap è incompleto: un conteggio zero non prova l'assenza di strutture.",
                "Se le coordinate derivano dalla geocodifica degli indirizzi, la posizione è approssimata e può essere sbagliata.",
                "Il conteggio non distingue la dimensione o la capienza delle strutture; nel rischio è normalizzato tra le zone (min-max)."]
+SENS_OV_LIMITS = ["Overture Maps Places non è un elenco ufficiale: aggrega fonti di più fornitori con licenze diverse; la categoria è dedotta dalla tassonomia e può includere luoghi non pertinenti o non più attivi.",
+                  "Le scuole classificate genericamente (school) sono tenute solo se il nome contiene una parola da scuola: possono mancare scuole con nome atipico e restare luoghi con nome ambiguo.",
+                  "Le strutture per anziani provengono solo da Overture (e OpenStreetMap, se attivo): nessun elenco ufficiale è stato usato per confrontarle."]
+SENS_MIN_LIMIT = "Gli ospedali provengono dall'elenco del Ministero della Salute (strutture di ricovero), con Overture usato solo per correggere la posizione: ambulatori, studi medici e pronto soccorso senza ricovero non sono inclusi."
 # (grafico, prefisso, estensioni, origine, sezione, tipo)
 INVENTORY = [
     ("Mappa futuro - storico per cella", "delta_", (".png",), "edh_export.export_images", "Schede per variabile", "cards"),
@@ -131,18 +136,35 @@ def _stato_fonte(nome, v):
     return f"{nome} = {v.get('stato', '?')} ({v.get('n', 0)} strutture)" + _data_fonte(v)
 
 
+def _overture_n(st):
+    """Strutture Overture registrate nello stato per fonte (chiavi che iniziano per 'overture' con stato ok): zero se assenti o in errore."""
+    if not isinstance(st, dict):
+        return 0
+    return sum(int(v.get("n", 0) or 0) for k, v in st.items() if str(k).startswith("overture") and isinstance(v, dict) and v.get("stato") == "ok")
+
+
+def _split_ufficiali(rep, st):
+    """(strutture da elenchi ufficiali, strutture Overture) dal registro di merge_sensitive: Overture entra come 'ufficiale' e va separata."""
+    tot = int(rep.get("ufficiale", 0))
+    ov = min(_overture_n(st), tot)
+    return tot - ov, ov
+
+
 def sens_lines(prov):
     s = prov["sens"]
     if not s["presente"]:
         return ["Funzioni sensibili: colonna assente; l'esposizione usa solo le componenti disponibili (densità di popolazione) e non include scuole, ospedali e strutture per anziani."]
     rep, st = s["report"], s["stato"]
+    ov = 0
     if isinstance(rep, dict) and rep:
-        out = [f"Funzioni sensibili: {int(rep.get('ufficiale', 0))} strutture da elenchi ufficiali, {int(rep.get('OSM', 0))} da OpenStreetMap (ripiego, licenza ODbL), "
+        uff, ov = _split_ufficiali(rep, st)
+        da_ov = f", {ov} da Overture Maps Places (non è un elenco ufficiale: più fornitori, licenze per fornitore)" if ov else ""
+        out = [f"Funzioni sensibili: {uff} strutture da elenchi ufficiali{da_ov}, {int(rep.get('OSM', 0))} da OpenStreetMap (ripiego, licenza ODbL), "
                f"{int(rep.get('OSM_duplicati_scartati', 0))} punti OSM scartati perché duplicati di strutture ufficiali."]
     else:
         out = ["Funzioni sensibili: presenti nelle zone ma senza registro delle fonti (sensitive_report assente)."]
     if isinstance(st, dict) and st:
-        out.append("Stato per fonte ufficiale: " + "; ".join(_stato_fonte(k, v) for k, v in st.items()) + ".")
+        out.append(("Stato per fonte: " if ov else "Stato per fonte ufficiale: ") + "; ".join(_stato_fonte(k, v) for k, v in st.items()) + ".")
     else:
         out.append("Stato per fonte ufficiale non registrato (zones.attrs['funzioni_sensibili_stato']).")
     out.append("Un conteggio pari a zero non prova l'assenza di strutture: gli elenchi ufficiali possono coprire solo una parte (per esempio, le scuole paritarie non risultano nell'elenco MIM delle scuole statali) e OSM è incompleto.")
@@ -162,7 +184,12 @@ def _sens_status(prov):
     if not s["presente"]:
         return "non disponibili"
     rep = s["report"]
-    return f"{int(rep.get('ufficiale', 0))} da elenchi ufficiali + {int(rep.get('OSM', 0))} da OpenStreetMap" if isinstance(rep, dict) and rep else "presenti, fonte non registrata"
+    if not (isinstance(rep, dict) and rep):
+        return "presenti, fonte non registrata"
+    uff, ov = _split_ufficiali(rep, s["stato"])
+    if ov:
+        return f"{uff} da elenchi ufficiali + {ov} da Overture Maps + {int(rep.get('OSM', 0))} da OpenStreetMap"
+    return f"{int(rep.get('ufficiale', 0))} da elenchi ufficiali + {int(rep.get('OSM', 0))} da OpenStreetMap"
 
 
 def add_provenance_coverage(doc, ctx):
@@ -183,7 +210,12 @@ def add_provenance_limits(doc, ctx):
     if prov["ombra"]["stato"] == "edifici":
         blocks.append(("Ombreggiamento da edifici (edh_shadow)", SHADE_LIMITS))
     if prov["sens"]["presente"]:
-        blocks.append(("Funzioni sensibili (elenchi ufficiali e OpenStreetMap)", SENS_LIMITS))
+        st = prov["sens"]["stato"]
+        if _overture_n(st):
+            extra = SENS_OV_LIMITS + ([SENS_MIN_LIMIT] if isinstance(st, dict) and "ospedali_ministero" in st else [])
+            blocks.append(("Funzioni sensibili (elenchi ufficiali, Overture Maps e OpenStreetMap)", SENS_LIMITS + extra))
+        else:
+            blocks.append(("Funzioni sensibili (elenchi ufficiali e OpenStreetMap)", SENS_LIMITS))
     for name, items in blocks:
         p = doc.add_paragraph(); r = p.add_run(name); r.bold = True
         for s in items:
