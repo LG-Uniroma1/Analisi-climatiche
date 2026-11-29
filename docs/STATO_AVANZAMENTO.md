@@ -1,10 +1,14 @@
 # Stato di avanzamento
 
-Aggiornato al 29/11/2026, ore 13. Branch `main`: codice fino al commit `1dffdf6`. Documentazione: `docs/MANUALE_TECNICO.md` (architettura, moduli, limiti), `docs/FORMULE.md` (formule), `docs/VERIFICA_SCIENTIFICA.md`, `docs/SAL_2026-11-29.md` (SAL del giorno, con la cella 5c da incollare nel notebook).
+Aggiornato al 30/11/2026, poco dopo la mezzanotte. Branch `main`: ultimo commit di codice noto `c54c204` (i commit tra `1dffdf6` e `bfd3f78` non sono elencati qui: `git log`); SAL del 30/11/2026 in `792441e`. Documentazione: `docs/MANUALE_TECNICO.md` (architettura, moduli, limiti), `docs/FORMULE.md` (formule), `docs/VERIFICA_SCIENTIFICA.md`, `docs/SAL_2026-11-29.md` e `docs/SAL_2026-11-30.md` (SAL dei due giorni).
 
 ## Punto di sviluppo attuale
 
-**Dove siamo.** La Fase 1 (dati di rischio alternativi a OSM) e completa nel codice: ospedali dall'elenco del Ministero della Salute (posizione corretta con Overture), scuole e strutture per anziani da Overture Maps, OSM come ultimo ripiego solo per scuole e anziani, stato indipendente per fonte, tutto collegato in `edh_sensibili.enrich_zones_complete` e separato dagli elenchi ufficiali nel testo del report (`1dffdf6`). Resta aperta la verifica: il notebook non usa ancora il nuovo flusso e i due commit di collegamento (`3a1001d`, `1dffdf6`) non sono stati eseguiti in Colab.
+**Dove siamo.** La Fase 1 (dati di rischio alternativi a OSM) e completa nel codice: ospedali dall'elenco del Ministero della Salute (posizione corretta con Overture), scuole e strutture per anziani da Overture Maps, OSM come ultimo ripiego solo per scuole e anziani, stato indipendente per fonte, tutto collegato in `edh_sensibili.enrich_zones_complete` e separato dagli elenchi ufficiali nel testo del report (`1dffdf6`). Resta aperta la verifica: i due commit di collegamento (`3a1001d`, `1dffdf6`) non sono stati eseguiti in Colab. Il notebook usa il nuovo flusso (sezione 5b, `enrich_zones_complete`): vedi l'aggiornamento del 30/11/2026.
+
+**Aggiornamento del 30/11/2026.** Dopo il 29/11 sono stati aggiunti moduli di supporto, tutti con test sintetici e nessuno provato su dati EDH reali: cache EDH per anno (`edh_cache`, `e9ff890`), limiti e cache delle richieste Overpass (`edh_osm_guard`, `2910ccf`), nomi in italiano in grafici e report (`edh_plain`, `a5d617c`), report con inquadramento iniziale e grafici CMCC sotto la variabile inerente (`edh_report_layout`, `a0faafa`), verifica del font dei grafici CMCC (`edh_fonts`, `ca8f02b`), scala dei colori sempre visibile nelle mappe statiche (`edh_scale`, `c54c204`), ombreggiamento da edifici GBA LoD1 (`edh_gba_lod1`, `bfd3f78`) e mappa 7b con nomi italiani e download (`eb57470`). Il notebook e stato riorganizzato (file consegnato il 30/11/2026, **non ancora su `main`**): prima cella con tutta la configurazione a modulo, sezione 2 con i moduli di supporto, sezioni opzionali attivabili, test opzionali in fondo, report con inquadramento. E stato validato nella struttura e con una prova a secco con moduli simulati, non eseguito in Colab. Dettagli e limiti in `docs/SAL_2026-11-30.md`.
+
+**Nuovi requisiti del 30/11/2026** (non ancora implementati; stato del codice letto e passi in `docs/SAL_2026-11-30.md`): (1) nelle mappe esportate storico e futuro devono usare la stessa scala di colore, per poterli confrontare direttamente; oggi la mappa 7b calcola la scala sulla sola combinazione selezionata; (2) i pesi dell'analisi del rischio devono essere variabili della cella di configurazione del notebook; `run_pipeline` accetta gia `hazard_cfg` ed `ev_spec`, il notebook non li passa.
 
 **Decisioni prese il 29/11/2026.**
 
@@ -15,12 +19,14 @@ Aggiornato al 29/11/2026, ore 13. Branch `main`: codice fino al commit `1dffdf6`
 
 **Prossimi passi, in ordine.**
 
-1. Colab: aggiornare il repository ed eseguire `test_sensibili_flusso.py`, `test_report_overture.py`, `test_report_sections.py`, `test_report_provenienza.py`, `test_status_fonti.py`, `test_report_data_fonte.py`, poi la suite completa e `test_notebook.py`.
-2. Provare `enrich_zones_complete` su Roma con i servizi reali (ISTAT per i comuni, Nominatim per gli indirizzi, Overture, Ministero) e leggere lo stato per fonte nelle zone.
-3. Notebook: sostituire la cella 5c con quella del SAL, aggiungere `duckdb` a `PKGS` e i nuovi test all'elenco della sezione 2. Il connettore GitHub tronca il notebook a meta della sezione 5d: la modifica va fatta in Colab e il file salvato nel repository, finche non si legge il notebook per intero.
-4. Leggere il file MIM delle scuole statali e verificarne le colonne.
-5. Report Word reale con le fonti nuove: aprirlo e controllare tabella di provenienza e limiti.
-6. Pulizia: rimuovere `data/salute` dal repository sbagliato `Indici-Climatici-EDH` (commit `059a566`); aggiungere `dati_al` a `CATALOGO["ricovero_salute"]`.
+1. Pubblicare il notebook riorganizzato (sostituisce `pipeline_unica_edh.ipynb`); in Colab: `git pull`, riavviare la sessione, eseguire tutto con i valori predefiniti, leggere gli avvisi e lanciare `test_notebook.py`. (Sostituisce il vecchio passo «cella 5c»: la sezione 5b di `main` usa gia `enrich_zones_complete` e `duckdb` e gia in `PKGS`.)
+2. Colab: aggiornare il repository ed eseguire `test_sensibili_flusso.py`, `test_report_overture.py`, `test_report_sections.py`, `test_report_provenienza.py`, `test_status_fonti.py`, `test_report_data_fonte.py`, poi la suite completa.
+3. Provare `enrich_zones_complete` su Roma con i servizi reali (ISTAT per i comuni, Nominatim per gli indirizzi, Overture, Ministero) e leggere lo stato per fonte nelle zone.
+4. Correggere `edh_fonts._apply_family` usando `__wrapped__` (con `edh_plain` attivo il cambio di font non ha effetto) e aggiungere il test.
+5. Eseguire il notebook su Roma con dati reali: controllare inquadramento, scala dei colori nei PNG, ordine dei grafici CMCC e aprire il report in Word; se la struttura nuova del report da errore, leggerne il messaggio (il notebook ricade sul report standard).
+6. Implementare i nuovi requisiti: scala comune per storico e futuro (decidere prima se comune anche tra le quattro statistiche) e pesi del rischio configurabili (leggere prima `edh_risk_norm.py` e `edh_climate.py` di `main`).
+7. Leggere il file MIM delle scuole statali e verificarne le colonne.
+8. Pulizia: rimuovere `data/salute` dal repository sbagliato `Indici-Climatici-EDH` (commit `059a566`); aggiungere `dati_al` a `CATALOGO["ricovero_salute"]`.
 
 ## Riepilogo
 
@@ -39,9 +45,11 @@ Aggiornato al 29/11/2026, ore 13. Branch `main`: codice fino al commit `1dffdf6`
 | Provenienza di `ombra_pct` e funzioni sensibili nel report | Collegata (`2983221`, `0212616`, `dfbfb4f`; data della fonte `6529290`; Overture separata dagli elenchi ufficiali `1dffdf6`) | 57 test passati in Colab il 29/11/2026 su `e3a546a` (vedi «Errori corretti»); `1dffdf6` provato solo in sandbox (6 test, copie minime); nessuna prova con un report Word reale |
 | ERA5 e QDM (`era5_compare.py`) | Presente | Letto; non provato su dati reali |
 | Anni tipo, EPW (`edh_weather_years.py`, `edh_tmy_sandia.py`) | Presente | Letti; EPW non validati con EnergyPlus; `typical_year_sandia` non collegato a `run_epw` |
-| Export Excel, immagini, pulsante PNG, CMCC, mappa per cella | Presente | Letti; sfondo satellitare e browser non provati |
-| Report Word (`edh_report*.py`) | Presente | Test sintetici; Word reale non aperto |
-| Notebook unico (`pipeline_unica_edh.ipynb`) | Presente su `main`; cella 5c aggiornata in `a58ac18` | Letta solo la prima parte (fino all'inizio della sezione 5d; il connettore tronca il resto); non eseguito end-to-end; la cella 5c usa `OFFICIAL_SOURCES` e OSM e NON usa `edh_sensibili`: scuole Overture, ospedali del Ministero e codici ISTAT automatici non sono nel flusso; `duckdb` non e in `PKGS`; lista dei test senza `test_report_provenienza.py`, `test_status_fonti.py`, `test_report_deltamap.py`, `test_report_data_fonte.py`, `test_facilities_data.py`, `test_salute.py`, `test_overture.py`, `test_sensibili.py`, `test_sensibili_flusso.py`, `test_report_overture.py`; esito di `test_notebook.py` su `a58ac18` non visto |
+| Export Excel, immagini, pulsante PNG, CMCC, mappa per cella | Presente; mappa 7b con nomi italiani e download PNG, GeoJSON, CSV (`eb57470`); scala dei colori garantita nei PNG (`c54c204`) | Letti; sfondo satellitare e browser non provati; scala di colore storico e futuro **non comune** (requisito aperto del 30/11/2026) |
+| Report Word (`edh_report*.py`, `edh_report_layout.py`) | Presente; struttura nuova con inquadramento iniziale, schede in ordine logico e grafici CMCC sotto la variabile inerente (`a0faafa`) | Test sintetici (6 per `edh_report_layout`, con moduli del report sostituiti da versioni minime); Word reale non aperto; `edh_report_layout` non provato con i moduli veri e dati reali |
+| Notebook unico (`pipeline_unica_edh.ipynb`) | `main`: versione precedente, con la sezione 5b che usa `enrich_zones_complete`. File riorganizzato del 30/11/2026 (configurazione unica a modulo, sezione 2 con i moduli di supporto, sezioni opzionali, test opzionali in fondo, report con inquadramento) **non ancora pubblicato** | File letto per intero (allegato); struttura validata (`nbformat`, celle compilate, moduli e test citati esistenti, nessun segreto, nessun nome indefinito), prova a secco con moduli simulati in quattro scenari; non eseguito in Colab, `test_notebook.py` non lanciato sul file nuovo; il connettore GitHub mostra i file lunghi troncati: per riscriverli serve il file allegato |
+| Moduli di supporto (`edh_cache.py`, `edh_osm_guard.py`, `edh_plain.py`, `edh_scale.py`, `edh_fonts.py`) | Presenti (`e9ff890`, `2910ccf`, `a5d617c`, `c54c204`, `ca8f02b`) | Test sintetici in sandbox (8 per `edh_plain`, 5 per `edh_scale`, 8 per `edh_fonts`); nessuna prova con dati reali, Overpass reale, contextily o download dei font; `edh_fonts` ha un limite noto (vedi «Rischi e punti aperti») |
+| Ombreggiamento da edifici GBA LoD1 (`edh_gba_lod1.py`) | Presente (`bfd3f78`) | Test sintetici; non provato sul server reale; la prova precedente della sezione 5c ha dato timeout |
 | Documentazione | Manuale, formule, stato e schede degli indicatori | Manuale e formule aggiornati il 29/11/2026 (non ancora con Overture e `edh_sensibili`); le schede non hanno ancora le sezioni di verifica e limiti |
 
 ## Commit principali
@@ -70,6 +78,15 @@ Aggiornato al 29/11/2026, ore 13. Branch `main`: codice fino al commit `1dffdf6`
 | `36a398f` | `edh_overture.py`: filtro per nome delle scuole generiche; nuovo `edh_sensibili.py` (`funzioni_sensibili`); `test_sensibili.py` |
 | `3a1001d` | `edh_sensibili.py`: `comuni_istat` ed `enrich_zones_complete`; `test_sensibili_flusso.py`; `test_report_overture.py` (pubblicato prima della modifica del report: tra `3a1001d` e `1dffdf6` il test fallisce) |
 | `1dffdf6` | `edh_report_sections.py`: le strutture Overture sono separate dagli elenchi ufficiali nel testo, nella tabella di provenienza e nei limiti; testo invariato senza Overture |
+| `bfd3f78` | `edh_gba_lod1.py`, `test_gba_lod1.py`: ombreggiamento GBA LoD1 (sezione 5c) |
+| `eb57470` | `edh_labels.py`, `edh_gridmap.py`, `test_labels.py`, `test_gridmap_nomi.py`: mappa 7b con nomi italiani e download PNG, GeoJSON, CSV |
+| `e9ff890` | `edh_cache.py`, `test_edh_cache.py`: cache EDH per anno |
+| `2910ccf` | `edh_osm_guard.py`, `test_osm_guard.py`: limiti e cache Overpass |
+| `a5d617c` | `edh_plain.py`, `test_plain.py`: nomi in italiano al posto di sigle e codici (grafici CMCC esclusi) |
+| `a0faafa` | `edh_report_layout.py`, `test_report_layout.py`: report con inquadramento e grafici CMCC sotto la variabile inerente |
+| `ca8f02b` | `edh_fonts.py`, `test_fonts.py`: verifica del font dei grafici CMCC con installazione e ripiego |
+| `c54c204` | `edh_scale.py`, `test_scale.py`: scala dei colori sempre visibile nelle mappe statiche |
+| `792441e` | `docs/SAL_2026-11-30.md` |
 
 ## Errori corretti
 
@@ -84,6 +101,7 @@ Il 29/11/2026, sul lavoro su Overture e sul Ministero della Salute:
 - Un messaggio indicava «42 test»: i test passati in Colab su `36a398f` sono 33 (17 `test_salute.py`, 11 `test_overture.py`, 5 `test_sensibili.py`).
 - `test_report_overture.py` e stato pubblicato in `3a1001d`, prima della modifica del report in `1dffdf6`: tra i due commit il test non puo passare.
 - Lo stesso XLSX e la cartella `data/salute` sono finiti anche in `Indici-Climatici-EDH` (commit `059a566`), repository sbagliato: da rimuovere.
+- Il 30/11/2026: nel SAL e in questo documento il notebook di `main` risultava «troncato dal connettore» e con la cella 5c da sostituire; letto per intero dal file allegato, la sezione 5b usava gia `enrich_zones_complete` e `duckdb` era gia in `PKGS`. La voce era superata.
 
 ## Sviluppi futuri: altri scenari, modelli e periodi fino al 2100
 
@@ -171,9 +189,9 @@ Criterio di uscita: ogni fonte ha data di aggiornamento, stato indipendente e co
 | Scuole dall'anagrafe MIM, con data di aggiornamento | In parte: `CATALOGO` e `load_official` presenti; `edh_sensibili` accetta l'elenco come `extra_official` (le scuole Overture entro 50 m da una scuola MIM sono scartate). Pagina MIM letta il 29/11/2026: ultimo flusso 2024/25, dati al 06/08/2025 (nessun 2025/26 pubblicato), cioe 480 giorni prima. La data si indica a mano con `dati_al` e viene registrata nello stato (`dati_al`, `eta_giorni`, `datata`; `5261f1e`), mostrata nel report (`6529290`) e nell'esempio del notebook (`a58ac18`); il codice non la legge dal file. Elenco limitato alle scuole statali e della Valle d'Aosta. File reale e nomi delle colonne non letti |
 | Strutture sanitarie dal Ministero della Salute | Fatto nel codice, provato su Roma: XLSX in `data/salute/` (1.374 righe, 32 colonne, 97 righe a Roma, nessuna coordinata) geocodificato con ripiego e confrontato con Overture (`edh_salute.py`); nell'area di prova 40 strutture, 2 righe duplicate, 1 posizione sospetta esclusa, strutture non localizzate elencate nello stato. Da fare: `dati_al` in `CATALOGO["ricovero_salute"]` (la data 2026-10-01 e oggi solo in `edh_salute.DATI_AL`); rimuovere `data/salute` da `Indici-Climatici-EDH` (`059a566`); licenza dell'elenco (IODL 2.0 secondo il portale) da controllare; ambulatori e studi medici non sono inclusi |
 | Strutture per anziani | Solo Overture (`retirement_home`, `assisted_living_facility`: 59 nell'area di prova; `nursing_home` senza risultati) e OSM se attivo; nessun elenco ufficiale individuato; non verificate rispetto a una fonte indipendente |
-| Overture Maps Places come ripiego, OSM ultimo, con la fonte indicata | Fatto nel codice: `edh_overture.py` (release 2026-11-18.0, da aggiornare a mano) e ordine ufficiale, Overture, OSM in `edh_sensibili` (OSM solo per scuole e anziani; ospedali solo dal Ministero, a meno di errore). Scuole generiche filtrate per nome. Non collegato al notebook |
+| Overture Maps Places come ripiego, OSM ultimo, con la fonte indicata | Fatto nel codice: `edh_overture.py` (release 2026-11-18.0, da aggiornare a mano) e ordine ufficiale, Overture, OSM in `edh_sensibili` (OSM solo per scuole e anziani; ospedali solo dal Ministero, a meno di errore). Scuole generiche filtrate per nome. Collegato al notebook (sezione 5b) |
 | Stato indipendente per fonte | In parte: presente per elenchi ufficiali, Ministero e Overture (`overture_scuole`, `overture_anziani`), con data di aggiornamento; il report separa Overture dagli elenchi ufficiali (`1dffdf6`); OSM non ha uno stato proprio (resta nel `sensitive_report`) |
-| Collegamento al flusso | In parte: `enrich_zones_complete` e `comuni_istat` pubblicati, non eseguiti con servizi reali; notebook da aggiornare. Limiti: `comuni_istat` usa il rettangolo delle zone (puo includere comuni confinanti); oltre `max_rows` = 200 righe da geocodificare l'elenco del Ministero va in errore e gli ospedali tornano a OSM; la prima geocodifica su Roma dura minuti (Nominatim: 1 richiesta al secondo, poi cache) |
+| Collegamento al flusso | In parte: `enrich_zones_complete` e `comuni_istat` pubblicati, non eseguiti con servizi reali; la sezione 5b del notebook di `main` (letta il 30/11/2026) li usa gia, mai eseguita con i servizi reali. Limiti: `comuni_istat` usa il rettangolo delle zone (puo includere comuni confinanti); oltre `max_rows` = 200 righe da geocodificare l'elenco del Ministero va in errore e gli ospedali tornano a OSM; la prima geocodifica su Roma dura minuti (Nominatim: 1 richiesta al secondo, poi cache) |
 
 ### Fase 2: ombre da edifici
 
@@ -201,7 +219,9 @@ Criterio di uscita: vedi Fase 5 (confronto GBA e DSM); parere legale sulla licen
 |---|---|
 | Rischio calibrato reso esplicito nelle sezioni 7-11, dopo aver verificato `sens=None` | Non iniziato; nel report il caso `sens is None` e gestito (intervallo 5-95% omesso); il notebook non e stato riletto |
 | `delta_map_png` in `edh_report.py` con la scala in alto a sinistra | Corretto nel codice (`7701a71`); `test_report_deltamap.py` passato in Colab il 29/11/2026; aspetto dell'immagine non verificato |
-| Notebook aggiornato con le nuove sezioni e i nuovi test nell'elenco | Non fatto: serve il file completo del notebook (il connettore lo tronca); da fare in Colab: cella 5c con `enrich_zones_complete` (testo in `docs/SAL_2026-11-29.md`), `duckdb` in `PKGS`, nell'elenco dei test `test_report_provenienza.py`, `test_status_fonti.py`, `test_report_deltamap.py`, `test_report_data_fonte.py`, `test_facilities_data.py`, `test_salute.py`, `test_overture.py`, `test_sensibili.py`, `test_sensibili_flusso.py`, `test_report_overture.py`; test da spostare in fondo; moduli da collegare |
+| Notebook aggiornato con le nuove sezioni e i nuovi test nell'elenco | Fatto nel file riorganizzato del 30/11/2026 (sezione 5b con `enrich_zones_complete`, 45 file di test elencati, test opzionali e in fondo), **non ancora pubblicato su `main`** e non eseguito in Colab |
+| Pesi del rischio configurabili nella cella di configurazione del notebook | Non fatto (requisito del 30/11/2026): pesi e range del pericolo in `edh_risk_sun.HAZARD_SUN_CFG`, esposizione e vulnerabilita in `edh_climate.EV_CFG`; `run_pipeline` accetta `hazard_cfg` ed `ev_spec`, il notebook non li passa; da leggere `edh_risk_norm.py`; passi in `docs/SAL_2026-11-30.md` |
+| Stessa scala di colore per storico e futuro nelle mappe esportate | Non fatto (requisito del 30/11/2026): la mappa 7b calcola la scala sulla sola combinazione selezionata; la sezione 9 non produce mappe di storico e futuro per statistica; decisione aperta se la scala sia comune anche tra le quattro statistiche |
 
 ### Fase 5: verifiche e validazione
 
@@ -225,7 +245,7 @@ Criterio di uscita: tutte le voci sotto completate prima di fidarsi dei numeri.
 - Aprire il Word in Microsoft Word; provare pulsante PNG e mappa con selettore in un browser.
 - Rileggere `edh_calibrate_range.py` e i notebook secondari (`edh_istat.py` ed `edh_autodata.py` sono stati letti il 29/11/2026).
 - Overture: la release (2026-11-18.0) si aggiorna a mano; scoperta dell'ultima release dal catalogo non implementata.
-- Aggiornare `docs/MANUALE_TECNICO.md` con `edh_overture.py`, `edh_salute.py` ed `edh_sensibili.py`.
+- Aggiornare `docs/MANUALE_TECNICO.md` con `edh_overture.py`, `edh_salute.py`, `edh_sensibili.py`, `edh_cache.py`, `edh_osm_guard.py`, `edh_plain.py`, `edh_report_layout.py`, `edh_fonts.py` ed `edh_scale.py`.
 - Verificare in `FORMULE.md` le soglie di `heavy_rain_days`, `cdd_dry` e `rx5day` contro `indicatori/*.md`. Nota: `edh_climate.THR` ha `heavy_rain=20.0` e `wet_day=1.0` mm, e `cdd_dry` e la sequenza massima con pr < 1 mm.
 - Correggere nel `LEGGIMI_sole_rischio.md` il valore 71,56 (il codice da 71,40 al 15 giugno).
 - Aggiungere alle schede le sezioni di verifica e limiti con `python tools/aggiungi_verifica_schede.py indicatori`.
@@ -234,7 +254,11 @@ Criterio di uscita: tutte le voci sotto completate prima di fidarsi dei numeri.
 
 - I risultati numerici derivano da dati sintetici nei test.
 - Test eseguiti in Colab il 29/11/2026: 57 passati nei file elencati in «Errori corretti» (su `e3a546a`) e 33 passati su `test_salute.py`, `test_overture.py`, `test_sensibili.py` (su `36a398f`). Non eseguiti: la suite completa, `test_notebook.py`, `test_sensibili_flusso.py` e `test_report_overture.py`, ne i 10 test di `test_report_sections.py` dopo `1dffdf6` (il codice modificato mantiene il testo precedente quando Overture non c'e, ma non e stato provato in Colab).
-- Il connettore GitHub tronca il notebook a meta della sezione 5d: finche non lo si legge per intero non e sicuro riscriverlo con uno strumento che sostituisce l'intero file.
+- Il connettore GitHub mostra i file lunghi troncati (30/11/2026: questo documento e il notebook): per riscriverli serve il file allegato, non la lettura via connettore. Il notebook di `main` e stato letto per intero dal file allegato (stessa dimensione, 55.150 byte).
+- Il notebook riorganizzato non e stato eseguito in Colab, ne con dati EDH reali, e non e su `main`; `test_notebook.py` non e stato lanciato sul file nuovo.
+- `edh_fonts._apply_family` modifica `edh_cmcc.set_style.__defaults__`: se `edh_plain` ha gia avvolto le funzioni di `edh_cmcc`, il cambio di font non ha effetto. Il notebook attiva `edh_fonts` prima di `edh_plain`.
+- I PNG gia salvati in `immagini/` e `report_png/` non si aggiornano da soli: vanno rigenerati dopo aver attivato `edh_plain` e `edh_scale`.
+- Causa della scala assente nei PNG con sfondo satellitare non riprodotta (ipotesi: modulo vecchio in memoria dopo `git pull`, oppure un livello con zorder alto): `edh_scale` copre entrambe, non verificata con contextily reale.
 - Il collegamento delle fonti non e mai stato eseguito con i servizi reali (ISTAT per i comuni, Nominatim, Overture, Ministero) in un'unica chiamata.
 - Le scuole non statali e le strutture per anziani dipendono da Overture e non sono state confrontate con una fonte indipendente.
 - Fino al 2049 i risultati dipendono da un solo modello (IFS-NEMO); oltre il 2049 il codice non calcola ancora nulla.
