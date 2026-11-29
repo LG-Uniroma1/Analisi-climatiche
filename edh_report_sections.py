@@ -105,14 +105,30 @@ def shade_lines(prov):
     return out
 
 
+def _data_fonte(v):
+    """Data di aggiornamento di una fonte ufficiale: ', dati al GG/MM/AAAA' (con l'eta se la fonte e datata); ', data di aggiornamento non indicata' se lo stato
+    ha il campo dati_al vuoto; nessun testo per gli stati registrati senza il campo (versioni precedenti)."""
+    if not isinstance(v, dict) or "dati_al" not in v:
+        return ""
+    d = v.get("dati_al")
+    if not d:
+        return ", data di aggiornamento non indicata"
+    s = str(d)
+    txt = f"{s[8:10]}/{s[5:7]}/{s[:4]}" if re.fullmatch(r"\d{4}-\d{2}-\d{2}", s) else s
+    out = f", dati al {txt}"
+    if v.get("datata"):
+        out += f" (vecchi di {v.get('eta_giorni')} giorni: verificare se esiste un aggiornamento)"
+    return out
+
+
 def _stato_fonte(nome, v):
-    """Testo per una fonte ufficiale: ok e vuoto con il conteggio, errore con la nota (nessun conteggio: la fonte non e stata letta)."""
+    """Testo per una fonte ufficiale: ok e vuoto con il conteggio, errore con la nota (nessun conteggio: la fonte non e stata letta); in coda la data di aggiornamento."""
     if not isinstance(v, dict):
         return f"{nome} = {v}"
     if v.get("stato") == "errore":
         nota = "; ".join(str(x) for x in (v.get("note") or []))[:150]
-        return f"{nome} = errore" + (f" ({nota})" if nota else "")
-    return f"{nome} = {v.get('stato', '?')} ({v.get('n', 0)} strutture)"
+        return f"{nome} = errore" + (f" ({nota})" if nota else "") + _data_fonte(v)
+    return f"{nome} = {v.get('stato', '?')} ({v.get('n', 0)} strutture)" + _data_fonte(v)
 
 
 def sens_lines(prov):
