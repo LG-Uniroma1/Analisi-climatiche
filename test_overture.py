@@ -16,6 +16,11 @@ def _zones():
     return gpd.GeoDataFrame({"zone_id": ["A"]}, geometry=[box(LON - 0.005, LAT - 0.005, LON + 0.005, LAT + 0.005)], crs=4326)
 
 
+def _riga(i, nome, cat, gerarchia, conf=0.9, stato="open", dataset="meta", dx=0.0, dy=0.0, base=None):
+    return dict(id=str(i), nome=nome, basic_category=base or cat, cat_primaria=cat, gerarchia=gerarchia, confidence=conf, operating_status=stato,
+                dataset=dataset, lon=LON + dx, lat=LAT + dy)
+
+
 def _df():
     rows = [
         dict(id="1", nome="Scuola A", basic_category="place_of_learning", cat_primaria="private_school", gerarchia=["education", "place_of_learning", "school", "private_school"], confidence=0.9, operating_status="open", dataset="meta", lon=LON, lat=LAT),
@@ -72,8 +77,29 @@ def test_primarie_per_categoria_ed_esclusione():
     assert st["n_esclusi_per_primaria"] == {} and set(g["cat_primaria"]) == {"private_school", "school", "hospital"}
     g2, st2 = OV.fetch_places(_zones(), exclude_primary={"school"}, reader=lambda sql: _df(), oggi=OGGI)
     assert st2["n"] == 2 and st2["n_esclusi_per_primaria"] == {"school": 2}
-    assert st2["n_chiusi_scartati"] == 1 and st2["n_confidenza_bassa_scartati"] == 1  # esclusi: scuola A lontana e scuola senza confidenza, contate nel rettangolo e non nella zona
+    assert st2["n_chiusi_scartati"] == 1 and st2["n_confidenza_bassa_scartati"] == 1  # esclusi: scuola lontana e scuola senza confidenza, contate nel rettangolo e non nella zona
     assert sorted(g2["cat_primaria"]) == ["hospital", "private_school"]
+
+
+def test_filtro_nome_scuole_generiche():
+    gen = ["education", "place_of_learning", "school"]
+    spec = gen + ["elementary_school"]
+    df = pd.DataFrame([_riga(1, "I.C. Falcone e Borsellino", "school", gen, dx=0.0001), _riga(2, "Glass of Rome", "school", gen, dx=0.0002),
+                       _riga(3, "Petali e Pennelli", "elementary_school", spec, dx=0.0003), _riga(4, "Rome International School", "school", gen, dx=0.0004),
+                       _riga(5, "Cesform srl", "school", gen, dx=0.0005)])
+    g, st = OV.fetch_places(_zones(), reader=lambda sql: df, oggi=OGGI)
+    assert sorted(g["nome"]) == ["I.C. Falcone e Borsellino", "Petali e Pennelli", "Rome International School"]
+    assert st["n_generiche_scartate_per_nome"] == 2 and any("generic_name_filter" in n for n in st["note"])
+    g2, st2 = OV.fetch_places(_zones(), generic_name_filter=False, reader=lambda sql: df, oggi=OGGI)
+    assert len(g2) == 5 and st2["n_generiche_scartate_per_nome"] == 0
+
+
+def test_espressione_dei_nomi_di_scuola():
+    si = ["I.I.S. Leonardo da Vinci", "Convitto Nazionale Vittorio Emanuele II", "I.C. Falcone and Borsellino", "Rome International School", "Instituto Salesiano pio XI (oratorio)",
+          "Katolicka Polska Szkola Podstawowa", "Scuola dell'infanzia Rossi", "IC Via Roma", "Asilo nido Girotondo", "Liceo Classico Visconti"]
+    no = ["Kintsugi", "Glass of Rome Italy", "Comitato Roberto Gualtieri Sindaco", "Federmanager Academy", "Facolta Di Ingegneria, Via Eudossiana", "Cesform srl", "ITCCA Roma", "Interno7"]
+    assert all(OV.SCHOOL_NAME_RE.search(n) for n in si), [n for n in si if not OV.SCHOOL_NAME_RE.search(n)]
+    assert not any(OV.SCHOOL_NAME_RE.search(n) for n in no), [n for n in no if OV.SCHOOL_NAME_RE.search(n)]
 
 
 def test_soglia_di_confidenza_modificabile():

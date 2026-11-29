@@ -6,12 +6,14 @@ scarta i luoghi chiusi (operating_status = permanently_closed) e quelli con conf
 Lo stato e indipendente da quello delle altre fonti: stato (ok, vuoto, errore), conteggi per categoria, release, dati_al (data della release), scarti, fornitori (sources[].dataset) e note.
 Gli scarti (chiusi, confidenza bassa, senza confidenza) sono contati solo sui luoghi che appartengono alle categorie richieste (n_righe_categoria), non su tutti i luoghi del rettangolo.
 primarie_per_categoria mostra, per ogni categoria, quali valori di taxonomy.primary contiene il risultato: serve a decidere cosa escludere con exclude_primary
-(insieme di valori di taxonomy.primary da togliere; i luoghi tolti sono contati in n_esclusi_per_primaria). Nessuna esclusione e applicata di default.
+(insieme di valori di taxonomy.primary da togliere; i luoghi tolti sono contati in n_esclusi_per_primaria). Nessuna esclusione per categoria e applicata di default.
+Scuole generiche: la categoria primaria school (non le specifiche: elementary_school, high_school, preschool ...) contiene anche accademie, corsi, comitati e uffici;
+con generic_name_filter=True (predefinito) una school generica resta solo se il nome contiene una parola da scuola (SCHOOL_NAME_RE); le altre sono contate in n_generiche_scartate_per_nome.
+Il filtro perde le scuole con nomi atipici (per esempio 'Columbus Academy'): disattivarlo con generic_name_filter=False. Le categorie specifiche non sono filtrate per nome.
 drop_near toglie i punti entro una distanza dai punti di una fonte di riferimento della stessa categoria (per non contare due volte la stessa struttura).
-Cosa NON fa: non e collegato a enrich_zones_open (l'ordine ufficiale, Overture, OSM non e ancora implementato); non scarica nulla senza duckdb e rete (Colab).
-Non verificato: i valori di categoria per le strutture per anziani (nursing_home, assisted_living_facility, retirement_home sono ipotesi, da controllare nel CSV della tassonomia della release);
-la categoria generica school puo contenere luoghi che non sono scuole (da valutare con primarie_per_categoria); la soglia di confidenza (0,5) e un segnaposto;
-la release predefinita (2026-11-18.0) e quella letta nella documentazione il 29/11/2026: controllare l'ultima nel catalogo STAC.
+Cosa NON fa: non scarica nulla senza duckdb e rete (Colab); non decide da solo cosa e un ospedale (vedi edh_salute: gli ospedali vengono dall'elenco del Ministero e Overture serve per la posizione).
+Non verificato: i valori di categoria per le strutture per anziani (nursing_home non e comparso nei dati di Roma; retirement_home e assisted_living_facility si); l'elenco di parole di SCHOOL_NAME_RE e tarato
+su un campione di nomi di Roma; la soglia di confidenza (0,5) e un segnaposto; la release predefinita (2026-11-18.0) e quella letta nella documentazione il 29/11/2026: controllare l'ultima nel catalogo STAC.
 Le coordinate vengono da bbox.xmin e bbox.ymin (float32, circa 0,1 m di risoluzione): per un punto coincidono con la posizione.
 Licenze: per fornitore (CDLA Permissive 2.0, Apache 2.0, CC0 1.0); il tema non contiene dati OSM, ma unire dati CDLA a OSM puo richiedere la licenza ODbL sul database derivato.
 """
@@ -32,6 +34,9 @@ CATEGORY_TOKENS = {
     "ospedale": ("hospital",),
     "struttura_anziani": ("nursing_home", "assisted_living_facility", "retirement_home"),
 }
+GENERIC_SCHOOL_PRIMARY = {"school"}
+SCHOOL_NAME_RE = re.compile(r"scuol|school|schule|szko|istitut|instituto|liceo|asilo|nido|comprensiv|elementar|infanzia|montessori|convitto|collegio"
+                            r"|(?<![a-z])i\.\s?(?:c|i\.\s?s|p\.\s?s|t\.\s?[cip])\b|(?<![a-z])(?:ic|iis|iiss|ips|itc|iti)(?![a-z])", re.I)
 _RELEASE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}\.\d+$")
 
 
@@ -80,7 +85,8 @@ def _tokens(row):
     return t
 
 
-def fetch_places(zones, release=RELEASE_DEFAULT, margin_km=2.0, min_confidence=MIN_CONFIDENCE, categories=None, exclude_primary=None, reader=None, oggi=None):
+def fetch_places(zones, release=RELEASE_DEFAULT, margin_km=2.0, min_confidence=MIN_CONFIDENCE, categories=None, exclude_primary=None,
+                 generic_name_filter=True, reader=None, oggi=None):
     """(GeoDataFrame categoria/nome/fonte_dato/confidence/cat_primaria in EPSG:4326 oppure None, stato). Un errore non solleva eccezioni: stato = errore con la nota."""
     cats = dict(categories or CATEGORY_TOKENS)
     excl = set(exclude_primary or ())
@@ -105,7 +111,7 @@ def fetch_places(zones, release=RELEASE_DEFAULT, margin_km=2.0, min_confidence=M
         nan_conf = conf.isna().values
         found, esclusi = Counter(), Counter()
         keep, labels = [], []
-        n_cat = n_chiusi = n_bassa = n_senza = 0
+        n_cat = n_chiusi = n_bassa = n_senza = n_gen = 0
         for i, r in enumerate(rows):
             tok = _tokens(r)
             lab = next((c for c, ts in cats.items() if tok & set(ts)), None)
@@ -126,6 +132,11 @@ def fetch_places(zones, release=RELEASE_DEFAULT, margin_km=2.0, min_confidence=M
             if r.get("cat_primaria") in excl:
                 esclusi[r["cat_primaria"]] += 1
                 continue
+            if generic_name_filter and lab == "scuola" and r.get("cat_primaria") in GENERIC_SCHOOL_PRIMARY:
+                nm = r.get("nome")
+                if not (isinstance(nm, str) and SCHOOL_NAME_RE.search(nm)):
+                    n_gen += 1
+                    continue
             keep.append(i)
             labels.append(lab)
         st["n_righe_categoria"] = n_cat
@@ -133,6 +144,9 @@ def fetch_places(zones, release=RELEASE_DEFAULT, margin_km=2.0, min_confidence=M
         st["n_confidenza_bassa_scartati"] = n_bassa
         st["n_senza_confidenza"] = n_senza
         st["n_esclusi_per_primaria"] = dict(esclusi)
+        st["n_generiche_scartate_per_nome"] = n_gen
+        if n_gen:
+            st["note"].append(f"{n_gen} luoghi con categoria school generica scartati perche il nome non sembra quello di una scuola (generic_name_filter): possibili scuole con nome atipico perse")
         st["token_trovati"] = {t: int(found.get(t, 0)) for ts in cats.values() for t in ts}
         for t, k in st["token_trovati"].items():
             if k == 0:
