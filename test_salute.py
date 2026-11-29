@@ -10,10 +10,16 @@ import edh_salute as S
 XLSX = S.FILE_DEFAULT
 ROMA = "058091"
 skip_file = pytest.mark.skipif(not Path(XLSX).exists(), reason="file del Ministero assente in data/salute")
+NAN = float("nan")
 
 
 def _geo(q):
     return [{"lat": 41.9, "lon": 12.5}]
+
+
+def _ov(rows):
+    return gpd.GeoDataFrame({"nome": [r[0] for r in rows], "overture_id": [f"id{i}" for i in range(len(rows))]},
+                            geometry=[Point(r[1], r[2]) for r in rows], crs=4326)
 
 
 @skip_file
@@ -35,6 +41,7 @@ def test_nomi_e_indirizzi():
     assert S.normalizza_indirizzo("VIA  CIPRO ,2") == "VIA CIPRO, 2"
     assert S.somiglianza_nome("OSPEDALE SAN CARLO DI NANCY", "Ospedale San Carlo di Nancy") > 0.9
     assert S.somiglianza_nome("CASA DI CURA SANATRIX", "Studio dentistico Rossi") < 0.45
+    assert S.somiglianza_nome("OSPEDALE PEDIATRICO BAMBINO GESU`", "Ospedale Pediatrico Bambino Gesù") == 1.0
 
 
 def test_pulisci_indirizzo():
@@ -66,23 +73,94 @@ def test_geocodifica_con_ripiego():
 def test_confronto_esiti():
     uff = pd.DataFrame([{"nome": "CASA DI CURA QUISISANA", "lat": 41.9, "lon": 12.5, "tipo": "t"},
                         {"nome": "OSPEDALE CRISTO RE", "lat": 41.8, "lon": 12.4, "tipo": "t"},
-                        {"nome": "CASA DI CURA SANATRIX", "lat": float("nan"), "lon": float("nan"), "tipo": "t"}])
-    ov = gpd.GeoDataFrame({"nome": ["Clinica Quisisana", "Studio medico Bianchi"], "overture_id": ["a", "b"]},
-                          geometry=[Point(12.5, 41.9005), Point(12.4, 41.8)], crs=4326)
+                        {"nome": "CASA DI CURA SANATRIX", "lat": NAN, "lon": NAN, "tipo": "t"}])
+    ov = _ov([("Clinica Quisisana", 12.5, 41.9005), ("Studio medico Bianchi", 12.4, 41.8)])
     e, non = S.confronta_overture(uff, ov)
-    assert list(e["status"]) == ["confermato", "da_verificare", "non_localizzato"]
-    assert e["overture_id"].iloc[0] == "a" and e["overture_nome"].iloc[1] == "Studio medico Bianchi" and non == 0
-    assert e["lat_finale"].iloc[1] == 41.8
+    assert list(e["status"]) == ["confermato", "solo_geocodifica", "non_localizzato"]
+    assert e["overture_id"].iloc[0] == "id0" and e["overture_nome"].iloc[1] is None and non == 1
+    assert e["lat_finale"].iloc[1] == 41.8 and not e["duplicato_ministero"].any()
     e2, non2 = S.confronta_overture(uff, None)
     assert list(e2["status"]) == ["solo_geocodifica", "solo_geocodifica", "non_localizzato"] and non2 == 0
 
 
 def test_confermato_per_nome():
-    uff = pd.DataFrame([{"nome": "OSPEDALE PEDIATRICO BAMBINO GESU", "lat": float("nan"), "lon": float("nan"), "tipo": "t"}])
-    ov = gpd.GeoDataFrame({"nome": ["Ospedale Pediatrico Bambino Gesù", "Fisiogroup Roma"], "overture_id": ["o1", "o2"]},
-                          geometry=[Point(12.46, 41.89), Point(12.5, 41.9)], crs=4326)
+    uff = pd.DataFrame([{"nome": "OSPEDALE PEDIATRICO BAMBINO GESU", "lat": NAN, "lon": NAN, "tipo": "t"}])
+    ov = _ov([("Ospedale Pediatrico Bambino Gesù", 12.46, 41.89), ("Fisiogroup Roma", 12.5, 41.9)])
     e, non = S.confronta_overture(uff, ov)
     assert e["status"].iloc[0] == "confermato_per_nome" and e["lat_finale"].iloc[0] == 41.89 and non == 1
+
+
+def test_da_verificare_richiede_nome_in_parte_simile():
+    uff = pd.DataFrame([{"nome": "Clinica Specialistica Assunzione Gemelli", "lat": 41.9, "lon": 12.5, "tipo": "t"},
+                        {"nome": "AURELIA HOSPITAL", "lat": 41.8, "lon": 12.4, "tipo": "t"}])
+    ov = _ov([("Casa di Cura Assunzione di Maria Santissima", 12.5, 41.9 + 21 / 111195),
+              ("Nursing Home Villa Luisa", 12.4, 41.8 + 15 / 111195)])
+    e, _ = S.confronta_overture(uff, ov)
+    assert list(e["status"]) == ["da_verificare", "solo_geocodifica"]
+    assert e["overture_nome"].iloc[0].startswith("Casa di Cura Assunzione") and e["overture_nome"].iloc[1] is None
+    assert e["lat_finale"].iloc[0] == 41.9
+
+
+def test_nome_identico_entro_un_km():
+    uff = pd.DataFrame([{"nome": "OSPEDALE SAN CARLO DI NANCY", "lat": 41.9, "lon": 12.5, "tipo": "t"}])
+    lat_ov = 41.9 + 469 / 111195
+    ov = _ov([("Nursing Home Villa Luisa", 12.5, 41.9 + 15 / 111195), ("Ospedale San Carlo Di Nancy", 12.5, lat_ov)])
+    e, non = S.confronta_overture(uff, ov)
+    assert e["status"].iloc[0] == "confermato" and e["overture_nome"].iloc[0] == "Ospedale San Carlo Di Nancy"
+    assert e["lat_finale"].iloc[0] == lat_ov and non == 1
+    lontano = _ov([("Ospedale San Carlo Di Nancy", 12.5, 41.9 + 1500 / 111195)])
+    assert S.confronta_overture(uff, lontano)[0]["status"].iloc[0] == "solo_geocodifica"
+
+
+def test_riuso_e_duplicati():
+    gesu = {"nome": "OSPEDALE PEDIATRICO BAMBINO GESU`", "lat": 41.9, "lon": 12.5, "tipo": "t"}
+    uff = pd.DataFrame([gesu, dict(gesu)])
+    e, non = S.confronta_overture(uff, _ov([("Ospedale Pediatrico Bambino Gesù", 12.5, 41.9 + 80 / 111195)]))
+    assert list(e["status"]) == ["confermato", "confermato"] and list(e["duplicato_ministero"]) == [True, True] and non == 0
+    e2, _ = S.confronta_overture(uff, _ov([("Ospedale Pediatrico Bambino Gesù", 12.5, 41.9 + 80 / 111195),
+                                            ("Ospedale Pediatrico Bambino Gesù", 12.5, 41.9 + 120 / 111195)]))
+    assert e2["overture_id"].nunique() == 2 and not e2["duplicato_ministero"].any()
+    sim_bassa = pd.DataFrame([{"nome": "CASA DI CURA ALFA", "lat": 41.9, "lon": 12.5, "tipo": "t"}] * 2)
+    e3, _ = S.confronta_overture(sim_bassa, _ov([("Clinica Alfa Beta", 12.5, 41.9)]))
+    assert e3["status"].iloc[0] == "confermato" and e3["status"].iloc[1] == "solo_geocodifica"
+
+
+def test_geo_sospette():
+    def riga(c, ind, dlat=0.0):
+        return {"codice": c, "indirizzo": ind, "lat": 41.9 + dlat, "lon": 12.5}
+    lontano = {"codice": "3", "indirizzo": "VIA ROMA 1", "lat": 41.5, "lon": 12.0}
+    f = S.flag_geo_sospette(pd.DataFrame([riga("1", "VIA AURELIA 275"), riga("2", "VIA AURELIA 860", 10 / 111195), lontano]))
+    assert list(f) == [True, True, False]
+    vicini = S.flag_geo_sospette(pd.DataFrame([riga("1", "VIA AURELIA 275"), riga("2", "VIA AURELIA 277", 10 / 111195)]))
+    assert not vicini.any()
+    stesso_indirizzo = S.flag_geo_sospette(pd.DataFrame([riga("1", "VIA AURELIA 275"), riga("2", "VIA AURELIA 275")]))
+    assert not stesso_indirizzo.any()
+    via_diversa = S.flag_geo_sospette(pd.DataFrame([riga("1", "VIA AURELIA 275"), riga("2", "VIA CIPRO 4", 10 / 111195)]))
+    assert via_diversa.all()
+    stesso_codice = S.flag_geo_sospette(pd.DataFrame([riga("1", "VIA X 5"), riga("1", "VIA Y 9")]))
+    assert not stesso_codice.any()
+
+
+def test_xlsx_sintetico_pipeline(tmp_path):
+    righe = [("1", "OSPEDALE SAN CARLO DI NANCY", "VIA AURELIA 275"), ("2", "AURELIA HOSPITAL", "VIA AURELIA 860"),
+             ("3", "OSPEDALE PEDIATRICO BAMBINO GESU`", "PIAZZA S.ONOFRIO 4"), ("4", "OSPEDALE PEDIATRICO BAMBINO GESU`", "PIAZZA S.ONOFRIO 4")]
+    d = pd.DataFrame({"Codice struttura": [r[0] for r in righe], "Denominazione struttura": [r[1] for r in righe], "Indirizzo": [r[2] for r in righe],
+                      "CAP": "00100", "Comune": "Roma", "Codice Comune": ROMA, "Sigla provincia": "RM", "Descrizione tipo struttura": "t"})
+    p = tmp_path / "r.xlsx"
+    d.to_excel(p, index=False, startrow=1)
+
+    def geo(q):
+        if "275" in q or "860" in q:
+            return [{"lat": 41.9 + (10 / 111195 if "860" in q else 0), "lon": 12.5}]
+        return [{"lat": 41.8, "lon": 12.4}]
+    ov = gpd.GeoDataFrame({"categoria": ["ospedale"] * 4, "nome": ["Ospedale San Carlo Di Nancy", "Nursing Home Villa Luisa", "Ospedale Pediatrico Bambino Gesù", "Studio"],
+                           "overture_id": list("abcd")},
+                          geometry=[Point(12.5, 41.9 + 469 / 111195), Point(12.5, 41.9), Point(12.4, 41.8 + 80 / 111195), Point(12.4, 41.8)], crs=4326)
+    gdf, st = S.ospedali_ufficiali(ROMA, overture=ov, path=p, geocoder=geo, oggi="2026-11-29")
+    assert st["stato"] == "ok" and st["n"] == 4 and st["n_duplicati_ministero"] == 2
+    assert list(gdf["esito_confronto"]) == ["confermato", "solo_geocodifica", "confermato", "confermato"]
+    assert list(gdf["geo_sospetta"]) == [False, True, False, False] and st["geo_sospette"] == ["AURELIA HOSPITAL"]
+    assert st["da_verificare"] == [] and st["n_overture_non_abbinati"] == 2
 
 
 @skip_file
