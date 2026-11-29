@@ -98,7 +98,7 @@ def test_assunzioni_funzioni_sensibili():
 def test_fonte_in_errore_mostra_la_nota_e_non_un_conteggio_zero():
     stato = {"manca": {"stato": "errore", "note": ["FileNotFoundError: s.csv"]}, "s": {"stato": "ok", "n": 2}, "senza_nota": {"stato": "errore", "note": []}}
     txt = " ".join(S.assumptions("rischio", {**CTX, "prov": S.provenance(_zones(sens=True, sens_report={"ufficiale": 2, "OSM": 0}, sens_status=stato))}))
-    assert "manca = errore (FileNotFoundError: s.csv)" in txt and "s = ok (2 strutture)" in txt and "senza_nota = errore;" in txt
+    assert "manca = errore (FileNotFoundError: s.csv)" in txt and "s = ok (2 strutture)" in txt and "senza_nota = errore." in txt
     assert "manca = errore (0" not in txt
 
 
