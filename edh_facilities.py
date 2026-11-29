@@ -4,10 +4,14 @@ Cosa fa: legge CSV/XLSX/ODS, trova (o riceve) le colonne delle coordinate, contr
 longitudine invertite), ritaglia sull'area di studio e restituisce un GeoDataFrame EPSG:4326 con colonne categoria, nome, fonte_dato, piu uno stato per fonte
 (ok, vuoto, errore): una fonte che fallisce non blocca le altre. Se l'elenco ha solo indirizzi, geocodifica solo le righe dell'area (Nominatim: 1 richiesta/s, cache, tetto max_rows).
 Lo stato per fonte e anche salvato in gdf.attrs['stato_fonti'] (quando c'e almeno un punto): enrich_zones_open lo porta in zones.attrs['funzioni_sensibili_stato'] per il report.
+Data di aggiornamento: per ogni fonte si puo indicare dati_al (data del flusso, AAAA-MM-GG o GG/MM/AAAA, come riportata nella pagina della fonte): lo stato registra dati_al,
+eta_giorni (rispetto a oggi) e datata (eta > max_eta_giorni, default 365) e aggiunge una nota se la fonte e vecchia; senza dati_al lo stato ha dati_al = None.
+La data non e letta dal file (non assumiamo colonne) e non e verificata dal codice: va copiata dalla pagina della fonte (CATALOGO riporta l'ultima data verificata).
 Cosa NON fa: non scarica nulla (i link cambiano: copiare il file dalla pagina della fonte, vedi CATALOGO), non assume i nomi delle colonne dei file ufficiali (non verificati),
 non completa le fonti: gli elenchi ufficiali possono coprire solo una parte delle strutture (vedi 'copertura' in CATALOGO), quindi un conteggio zero non prova l'assenza.
 Non provato con file ufficiali reali.
 """
+import datetime as dt
 import re
 import warnings
 from pathlib import Path
@@ -19,19 +23,58 @@ import shapely
 
 CATEGORIES = ("scuola", "ospedale", "struttura_anziani")   # stesse chiavi di edh_open_data.SENSITIVE_TAGS
 ITALY_BBOX = (6.0, 35.0, 19.0, 47.5)                       # ovest, sud, est, nord (margine ampio)
+MAX_ETA_GIORNI = 365                                       # oltre questa eta la fonte e segnalata come datata (modificabile per fonte con max_eta_giorni)
 
 CATALOGO = {
     "scuole_mim": dict(
         ente="Ministero dell'Istruzione e del Merito", categoria="scuola",
         pagina="https://dati.istruzione.it/opendata/opendata/catalogo/elements1/?area=Edilizia%20Scolastica",
         copertura="edifici scolastici ATTIVI delle scuole statali e della Regione autonoma Valle d'Aosta: scuole paritarie e non statali non risultano incluse",
-        note="CSV per anno scolastico (nella pagina, ultimo: 2024/25, dati al 06/08/2025); colonne e coordinate non verificate qui: usare edh_open_data.list_columns"),
+        anno_scolastico="2024/25", dati_al="2025-08-06", verificato_il="2026-11-29",
+        note="CSV per anno scolastico; pagina letta il 29/11/2026: ultimo flusso 2024/25, dati al 06/08/2025 (nessun 2025/26 pubblicato); la pagina descrive 'elenco e localizzazione degli edifici scolastici attivi'; colonne e coordinate non verificate qui: usare edh_open_data.list_columns. Ricontrollare la pagina prima di ogni uso: passare dati_al alla fonte"),
     "ricovero_salute": dict(
         ente="Ministero della Salute", categoria="ospedale",
         pagina="https://www.salute.gov.it/new/it/banche-dati/elenco-aziende-sanitarie-locali-e-strutture-di-ricovero/",
         copertura="strutture di ricovero pubbliche e private: la pagina le descrive con denominazione, codice e indirizzo",
         note="coordinate non indicate nella descrizione della pagina: probabile geocodifica degli indirizzi (geocode=True), solo per le righe dell'area"),
 }
+
+
+# ---------------------------------------------------------------- data di aggiornamento
+def parse_dati_al(v):
+    """Data (datetime.date) da date, datetime o testo AAAA-MM-GG, GG/MM/AAAA, GG-MM-AAAA, AAAA/MM/GG. None se vuota. ValueError se non riconosciuta."""
+    if v is None or (isinstance(v, float) and np.isnan(v)):
+        return None
+    if isinstance(v, dt.datetime):
+        return v.date()
+    if isinstance(v, dt.date):
+        return v
+    s = str(v).strip()
+    if not s:
+        return None
+    for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y", "%Y/%m/%d"):
+        try:
+            return dt.datetime.strptime(s, fmt).date()
+        except ValueError:
+            pass
+    raise ValueError(f"data non riconosciuta: '{v}' (usare AAAA-MM-GG o GG/MM/AAAA)")
+
+
+def freshness(dati_al, oggi=None, max_eta_giorni=MAX_ETA_GIORNI):
+    """Eta della fonte: {'dati_al': ISO o None, 'eta_giorni': int o None, 'datata': bool o None, 'note': [...]}. Senza data: tutto None e nessuna nota.
+    datata = eta > max_eta_giorni. Una data successiva a oggi non e un errore: nota 'controllare'."""
+    d = parse_dati_al(dati_al)
+    if d is None:
+        return {"dati_al": None, "eta_giorni": None, "datata": None, "note": []}
+    ref = parse_dati_al(oggi) or dt.date.today()
+    eta = (ref - d).days
+    note = []
+    if eta < 0:
+        note.append(f"data di aggiornamento ({d.isoformat()}) successiva alla data di riferimento ({ref.isoformat()}): controllare")
+    datata = bool(eta > max_eta_giorni)
+    if datata:
+        note.append(f"dati vecchi di {eta} giorni (> {max_eta_giorni}): verificare se la fonte ha un aggiornamento")
+    return {"dati_al": d.isoformat(), "eta_giorni": int(eta), "datata": datata, "note": note}
 
 
 # ---------------------------------------------------------------- lettura e coordinate
@@ -141,9 +184,11 @@ def clip_to_zones(points, zones, margin_km=2.0):
 
 
 # ---------------------------------------------------------------- insieme di fonti
-def load_official(sources, zones=None, margin_km=2.0):
-    """sources: lista di dict. Chiavi: path, categoria (obbligatorie); nome, fonte, anno, sep, encoding, sheet_name, lat_col, lon_col (None = rilevamento automatico,
+def load_official(sources, zones=None, margin_km=2.0, oggi=None):
+    """sources: lista di dict. Chiavi: path, categoria (obbligatorie); nome, fonte, anno, dati_al, max_eta_giorni, sep, encoding, sheet_name, lat_col, lon_col (None = rilevamento automatico,
     errore se ambiguo), name_col, filter_col + filter_values, geocode=True + address_col (+ comune_col, user_agent, cache_dir, max_rows).
+    dati_al: data di aggiornamento della fonte (come nella pagina di origine); oggi: data di riferimento per l'eta (default: oggi). Lo stato registra dati_al, eta_giorni e datata;
+    una data non valida o una fonte vecchia aggiungono una nota ma non bloccano la lettura.
     Ritorna (GeoDataFrame categoria/nome/fonte_dato oppure None se nessun punto, stato per fonte). Una fonte che fallisce o e vuota non blocca le altre.
     Con almeno un punto lo stato e anche in gdf.attrs['stato_fonti'] (con nessun punto il GeoDataFrame e None: lo stato resta solo nel secondo valore restituito)."""
     layers, status = [], {}
@@ -151,6 +196,12 @@ def load_official(sources, zones=None, margin_km=2.0):
         nome = sp.get("nome") or f"fonte_{i + 1}"
         fonte = sp.get("fonte") or nome
         st = {"stato": "errore", "fonte": fonte, "anno": sp.get("anno"), "categoria": sp.get("categoria"), "note": []}
+        try:
+            fr = freshness(sp.get("dati_al"), oggi, sp.get("max_eta_giorni", MAX_ETA_GIORNI))
+        except ValueError as ex:
+            fr = {"dati_al": None, "eta_giorni": None, "datata": None, "note": [f"data di aggiornamento non valida: {ex}"]}
+        st.update({k: fr[k] for k in ("dati_al", "eta_giorni", "datata")})
+        st["note"].extend(fr["note"])
         try:
             df = read_table(sp["path"], sep=sp.get("sep"), encoding=sp.get("encoding"), sheet_name=sp.get("sheet_name", 0))
             st["n_righe_file"] = int(len(df))
