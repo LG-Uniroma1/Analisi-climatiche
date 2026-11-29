@@ -6,7 +6,7 @@ Aggiornato al 29/11/2026. Branch `main`: codice fino al commit `7701a71`. Docume
 
 | Area | Stato | Verifica |
 |---|---|---|
-| Estrazione e indicatori (`edh_climate.py`) | Presente, solo Climate DT fino al 2049 | Letto il codice di `main`; dati EDH reali non provati |
+| Estrazione e indicatori (`edh_climate.py`) | Presente, solo IFS-NEMO (Climate DT), scenario SSP3-7.0 fino al 2049, dati orari | Letto il codice di `main`; dati EDH reali non provati |
 | Pipeline unica e contratto (`edh_pipeline.py`, `edh_contract.py`) | Presente | Letti; test sintetici; suite Colab del 28/11/2026 (196 passati) precede gli ultimi commit |
 | Radiazione, Tmr, indici con il sole (`edh_radiation.py`, `edh_risk_sun.py`) | Presente, solo dati orari | Letti; non validati su dati reali; `offset_min=-30` non verificato |
 | Esposizione/vulnerabilita e rischio (`edh_socio.py`, `edh_risk_norm.py`, `edh_risk_calibration.py`, `edh_windows_ranges.py`) | Presente | Letti (tranne `edh_calibrate_range.py`); range e pesi segnaposto |
@@ -34,7 +34,7 @@ Aggiornato al 29/11/2026. Branch `main`: codice fino al commit `7701a71`. Docume
 | `0212616` | `edh_report.py`: `build_report` passa `prov=S.provenance(zones)`; `test_report_provenienza.py` (duplicato `fcfb547`) |
 | `399c70a` | Stato per fonte ufficiale: `load_official` e `enrich_zones_open`; `test_status_fonti.py` |
 | `dfbfb4f` | Una fonte ufficiale in errore mostra la nota e non un conteggio zero |
-| `f6dcb90`, `d87afb1`, `8dbe22d` | Manuale tecnico e stato di avanzamento aggiornati |
+| `f6dcb90`, `d87afb1`, `8dbe22d`, `2351347` | Manuale tecnico e stato di avanzamento aggiornati |
 | `7701a71` | `edh_report.delta_map_png`: scala di colore in alto a sinistra; `test_report_deltamap.py` (firma di `edh_maplegend.add_inset_colorbar` verificata sul file) |
 
 ## Errori corretti
@@ -43,27 +43,78 @@ Il commit `f10cbf0` era stato motivato con un conflitto tra `h_utci_ge32/38` di 
 
 Il 28/11/2026 un risultato «3 passed» per `test_report_sections.py` e stato letto come conferma della provenienza nel report, ma il file pubblicato ne contiene 10: in Colab girava ancora la versione vecchia. La conferma non c'e ancora.
 
-## Futuro fino al 2100 (vincolo trasversale)
+## Sviluppi futuri: altri scenari, modelli e periodi fino al 2100
 
-Il codice deve calcolare anche periodi futuri fino al 2100 con i modelli CMIP6. Oggi non lo fa: la pipeline usa solo il Climate DT di Destination Earth, che copre dal 1990 al 2049 (`edh_windows_ranges.COVERAGE`: historical 1990-2014, SSP3-7.0 2015-2049; finestre predefinite 1995-2014 e 2030-2049).
+Requisito: il codice deve poter calcolare anche periodi futuri fino al 2100 con i modelli CMIP6, e altri scenari di emissione. Oggi non lo fa. Questa sezione riporta solo cio che e stato letto per intero sul codice di `main` e sulle schede del catalogo [Earth Data Hub](https://earthdatahub.destine.eu/) (consultate il 29/11/2026).
 
-Fonti da valutare (verificate solo a livello di catalogo):
+### Stato del codice (letto in `edh_climate.py` e `edh_windows_ranges.py`)
 
-- [CMIP6 sull'Earth Data Hub](https://earthdatahub.destine.eu/collections/cmip6): collezione multi-modello con proiezioni 2015-2100. Un dataset ([CESM2](https://earthdatahub.destine.eu/collections/cmip6/datasets/NCAR-CESM2-ScenarioMIP-r10i1p1f1-day-gn)) e giornaliero. NON verificati: elenco dei modelli disponibili, scenari, variabili incluse, periodo storico, griglia.
-- [CMIP6 del Copernicus Climate Data Store](https://cds.climate.copernicus.eu/datasets/projections-cmip6?tab=overview) e [NEX-GDDP-CMIP6](https://developers.google.com/earth-engine/datasets/catalog/NASA_GDDP-CMIP6) (downscaling statistico NASA): alternative, non valutate.
-
-Conseguenze da gestire prima di costruire altre fasi:
-
-| Punto | Problema |
+| Aspetto | Stato |
 |---|---|
-| Indicatori orari (UTCI, WBGT, Tmr, ore sopra soglia, indicatori sole/ombra) | Non calcolabili da dati giornalieri come oggi; per il periodo oltre il 2049 vanno esclusi, stimati con un metodo dichiarato o sostituiti da indicatori giornalieri. Decisione da prendere |
-| Indicatori giornalieri (notti tropicali, giorni caldi, ondate di calore, precipitazione) | Calcolabili, ma con la definizione del modello (`tasmin` e `tasmax` giornalieri); oggi derivano da orari e giorni UTC, quindi i valori non sono confrontabili tra le due sorgenti senza una verifica |
-| Costanti e finestre | `COVERAGE`, finestre predefinite, `STRUCTURAL_MAX`, nomi delle variabili e degli esperimenti da rendere dipendenti dalla fonte |
-| Modelli e scenari | Un solo modello e scenario oggi; con CMIP6 serve un intervallo tra modelli e una scelta degli scenari; il report dice ancora «solo SSP3-7.0» |
-| Calibrazione dei range | Calibrata sul periodo storico: a fine secolo puo saturare; la calibrazione multizona va controllata anche sul futuro |
-| Ipotesi statiche | Edifici e `ombra_pct`, funzioni sensibili, censimento, consumo di suolo, albedo ed emissivita restano fissi al 2100 e vanno dichiarati nel report |
-| Radiazione | CAMS non copre il futuro: puo validare solo il periodo storico |
-| Baseline | Il confronto tra una finestra futura CMIP6 e una storica richiede lo stesso modello e la stessa fonte; mescolare Climate DT (storico) e CMIP6 (futuro) introduce un bias non quantificato |
+| Modello | Solo IFS-NEMO. `DATASET_PATTERN = "IFS-NEMO-{exp}-sfc-hourly-high-{mode}-v0"` e `STD_PATTERN = "IFS-NEMO-{exp}-sfc-hourly-standard-v0"`; i nomi coincidono con quelli degli URL nelle schede del catalogo. Nessun codice per IFS-FESOM o ICON |
+| Esperimenti | `EXPERIMENTS`: `historical` (`hist`), `SSP3-7.0`, `control` (`cont`). `run_analysis` usa solo historical e SSP3-7.0; `control` e in `extract` e `COVERAGE` ma non nella pipeline. Altri SSP non previsti; il report scrive «solo SSP3-7.0» |
+| Periodi | historical 1990-2014, SSP3-7.0 2015-2049, control 1990-1999; finestre predefinite 1995-2014 e 2030-2049 |
+| Passo temporale | Orario; gli indicatori giornalieri nascono da `resample(time="1D")` su giorni UTC |
+| Risoluzione | `RES_DEG`: `timeseries` e `maps` 0,044 (circa 5 km, griglia HEALPix H1024), `standard` 0,35 (nel testo della scheda: circa 0,44, griglia H128; i metadati dicono 0,35) |
+| Variabili | `CORE_VARS` = `t2m`, `d2m`, `u10`, `v10`, `avg_tprate`; `STATIC_VARS` = `lsm`, `orog`. Il dataset ad alta risoluzione ne ha solo queste 7; quello standard ne ha molte di piu, tra cui `avg_sdswrf` e `avg_sdlwrf`, senza radiazione diretta |
+| Accesso | Dataset ristretti: serve l'accesso potenziato (Upgraded Access) di DestinE; `open_edh` apre `https://edh:<token>@api.earthdatahub.destine.eu/climate-dt-2/<nome>.zarr` con `zarr_format=3` |
+| Predisposto | `edh_windows_ranges.resolve_ranges(..., resolution="daily")` usa giorni invece di ore; `expected_steps` supporta calendari `noleap` e `360_day` e passo giornaliero. Non verificato che `compute_indicators` funzioni con calendari non standard |
+
+### Altri modelli del Climate DT (fino al 2049)
+
+Il Climate DT ha tre modelli accoppiati: IFS-NEMO, IFS-FESOM e ICON. Per ICON esiste un dataset orario ad alta risoluzione, SSP3-7.0, 2015-2049 ([portfolio DestinE](https://dataportfolio.ivv-islet.central.data.destination-earth.eu/collections/EO.ECMWF.DAT.D1.DT_CLIMATE.G2.SSP3-7.0_ICON_HOURLY_HIGH_MAPS)). La disponibilita di IFS-FESOM sull'Earth Data Hub non e stata verificata; i dataset del catalogo letti sono tutti con scenario SSP3-7.0 e non sono stati trovati altri SSP del Climate DT (la collezione non e stata letta per intero).
+
+Valutazioni ufficiali ([IFS-NEMO](https://platform.destine.eu/docs/climate-dt-user-guide/doc/evaluation/ifs_nemo.html), [IFS-FESOM](https://platform.destine.eu/docs/climate-dt-user-guide/doc//evaluation/ifs_fesom.html), storico 1990-2014, confronto con ERA5):
+
+| Parametro | IFS-NEMO | IFS-FESOM |
+|---|---|---|
+| Bias medio globale T2 | -0,10 K, RMSE 0,96 K | 0,14 K, RMSE 1,22 K |
+| Bias freddo dello stato medio | circa 0,25 °C | circa 0,25 °C |
+| Trend storico globale | leggermente piu debole delle osservazioni | segue ERA5 da vicino |
+| Proiezione | accelerazione del trend storico di circa il 75% | accelerazione, senza valore |
+
+Non e stato trovato un confronto del riscaldamento futuro tra i tre modelli. La valutazione con stazioni SYNOP (preprint EGUsphere 2026-3364) copre IFS-NEMO, IFS-FESOM e ICON per 1991-2014, ma i valori numerici per modello non sono stati letti per intero e non sono riportati qui.
+
+### CMIP6 sull'Earth Data Hub (giornaliero, 2015-2100)
+
+La collezione [CMIP6](https://earthdatahub.destine.eu/collections/cmip6) contiene proiezioni 2015-2100 con passo di un giorno. I dataset sono nominati «ScenarioMIP» e coprono solo il periodo futuro: nelle schede lette non c'e un periodo storico (1850-2014) nello stesso dataset. Estensione spaziale globale; la risoluzione spaziale non e indicata nelle schede.
+
+Schede lette per intero ([NorESM2-MM](https://earthdatahub.destine.eu/collections/cmip6/datasets/NCC-NorESM2-MM-ScenarioMIP-r1i1p1f1-day-gn), [MPI-ESM1-2-HR](https://earthdatahub.destine.eu/collections/cmip6/datasets/DKRZ-MPI-ESM1-2-HR-ScenarioMIP-r1i1p1f1-day-gn), [EC-Earth3-CC](https://earthdatahub.destine.eu/collections/cmip6/datasets/EC-Earth3-CC-ScenarioMIP-r1i1p1f1-day-gr), [CMCC-CM2-SR5](https://earthdatahub.destine.eu/collections/cmip6/datasets/CMCC-CM2-SR5-ScenarioMIP-r1i1p1f1-day-gn)):
+
+| Dataset | Scenari | `tasmax`/`tasmin` | Umidita | Vento | Radiazione | Dimensione |
+|---|---|---|---|---|---|---|
+| NorESM2-MM | SSP1-2.6, SSP2-4.5, SSP3-7.0 | Si | `hurs`, `huss` | `sfcWind` (no `sfcWindmax`, no `uas`/`vas`) | `rsds`, `rsus`, `rlds`, `rlus` | 333 GB |
+| MPI-ESM1-2-HR | il testo dice «due» SSP ma ne descrive quattro: SSP1-2.6, SSP2-4.5, SSP3-7.0, SSP5-8.5 | Si | `hurs`, `hursmax`, `hursmin`, `huss` | `sfcWind`, `sfcWindmax`, `uas`, `vas` | `rsds`, `rsus`, `rlds`, `rlus` | 852 GB |
+| EC-Earth3-CC | solo SSP2-4.5 e SSP5-8.5 (nessun SSP3-7.0) | Si | `hurs`, `huss` | `sfcWindmax`, `uas`, `vas` (no `sfcWind`) | `rsds`, `rlds`, `rlus` (no `rsus`) | 593 GB |
+| CMCC-CM2-SR5 | SSP1-2.6, SSP2-4.5, SSP3-7.0, SSP5-8.5 | No (solo `tas`) | `hurs`, `huss` | `sfcWind`, `sfcWindmax`, `uas`, `vas` | `rsds`, `rsus`, `rlds`, `rlus` | 528 GB |
+
+Non verificati: CESM2 (variabili da rileggere), IPSL-CM6A-LR (nessuna scheda trovata sull'Hub), altri modelli della collezione (elenco completo non letto). Accesso: `https://edh:<key>@data.earthdatahub.destine.eu/cmip6/<nome>-v0.zarr` con `zarr_format=3`, quindi host e percorso diversi da `open_edh`; non e indicato se serva l'accesso potenziato.
+
+### Compatibilita con gli indicatori attuali
+
+Con `tas`, `tasmax`, `tasmin`, `pr`, `hurs`/`huss`, `sfcWind`/`sfcWindmax`, `rsds` giornalieri (NorESM2-MM, MPI-ESM1-2-HR, EC-Earth3-CC):
+
+| Gruppo | Indicatori | Esito |
+|---|---|---|
+| Temperatura estrema | `TXx`, `TNn`, `TNx`, `summer_days`, `hot_days`, `very_hot_days`, `tropical_nights`, `frost_days`, `heatwave_*` | Calcolabili da `tasmax`/`tasmin`, ma con la definizione del modello; non confrontabili senza verifica con quelli ricavati da dati orari su giorni UTC. Non calcolabili con CMCC |
+| Media e gradi-giorno | `tmean`, `HDD`, `CDD` | Calcolabili (anche con CMCC e con la sola `tas`) |
+| Precipitazione | `prcptot`, `rx1day`, `rx5day`, `wet_days`, `heavy_rain_days`, `cdd_dry` | Calcolabili da `pr` giornaliera (da kg m-2 s-1 a mm/giorno) |
+| Vento | `wind_mean`, `wind_max` | `wind_mean` da `sfcWind` (o da `uas`/`vas`), `wind_max` da `sfcWindmax` dove presente |
+| Comfort | `heat_index`, `humidex`, `wbgt_shade`, `utci`, ore sopra soglia `h_*`, classi UTCI | Non calcolabili come oggi (servono T e umidita orarie); solo stime giornaliere con un metodo dichiarato |
+| Sole e ombra | Tmr, `h_utci_sun_*`, `h_wbgt_sun_*`, `ombra_pct` come quota di ore | Non calcolabili: c'e solo `rsds` giornaliera, senza quota diretta |
+
+### Lavori da fare (in ordine, prima di costruire altre fasi)
+
+1. Decidere per il periodo oltre il 2049 cosa fare degli indici di comfort: escluderli, stimarli da dati giornalieri con un metodo dichiarato, o sostituirli con indicatori giornalieri. Va deciso prima di scrivere codice.
+2. Leggere le schede mancanti (CESM2, IPSL se esiste, collezione completa) e verificare scenari, griglia e disponibilita del periodo storico.
+3. Scegliere modelli e scenari. Per restare sul SSP3-7.0 con temperature estreme i dataset confermati sono NorESM2-MM e, se il testo della scheda e sbagliato sul numero di SSP, MPI-ESM1-2-HR. EC-Earth3-CC non ha SSP3-7.0; CMCC non ha `tasmax`/`tasmin`.
+4. Funzione di apertura dei CMIP6 (host `data.earthdatahub.destine.eu`), tabella dei nomi delle variabili (`tas`, `tasmax`, `pr`, ...) e conversione delle unita (K, kg m-2 s-1).
+5. `EXPERIMENTS`, `PERIODS`, `COVERAGE`, finestre predefinite e testo del report resi dipendenti dalla sorgente; scenario e modello dichiarati nei risultati.
+6. Indicatori giornalieri da `tasmax`/`tasmin`/`pr`; verifica della compatibilita con calendari non standard.
+7. Baseline coerente: confrontare futuro e storico dello stesso modello. Mescolare IFS-NEMO storico e CMIP6 futuro introduce un bias non quantificato.
+8. Risoluzione e bias: le celle CMIP6 sono molto piu grandi di 5 km (valore non indicato nelle schede); valutare correzione del bias con `era5_compare.qdm` (non provato su CMIP6) e dichiarare nel report che una zona cade in una sola cella.
+9. Piu modelli e scenari: intervallo tra modelli nel report. Fino al 2049 IFS-FESOM e ICON dello stesso Climate DT sono un'alternativa a minor costo, da verificare sull'Hub.
+10. Ipotesi statiche fino al 2100, dichiarate nel report: edifici e `ombra_pct`, funzioni sensibili, censimento, consumo di suolo, albedo ed emissivita. CAMS non copre il futuro. Range del rischio da ricalibrare anche sul futuro (possibile saturazione).
 
 ## Piano in cinque fasi (nuovo flusso)
 
@@ -98,7 +149,7 @@ Criterio di uscita: vedi Fase 5 (confronto GBA e DSM); parere legale sulla licen
 |---|---|
 | CAMS per la radiazione diretta storica e la quota diretta/diffusa (non copre il futuro) | Non iniziato |
 | Tabella per classe di superficie per albedo ed emissivita, valori dichiarati come ipotesi | Non iniziato |
-| Verifica se ERA5 fornisce la radiazione diretta | Non verificato; `0385b99` ha rimosso `avg_sdirswrf` (assente nel dataset Climate DT), ERA5 non controllato |
+| Verifica se ERA5 fornisce la radiazione diretta | Non verificato; il dataset standard IFS-NEMO ha `avg_sdswrf` (totale) e non la diretta, in accordo con la rimozione di `avg_sdirswrf` in `0385b99`; ERA5 non controllato |
 
 ### Fase 4: rischio e report
 
@@ -125,9 +176,10 @@ Criterio di uscita: tutte le voci sotto completate prima di fidarsi dei numeri.
 
 - Notebook: `if OFFICIAL_SOURCES: zones.attrs["funzioni_sensibili_stato"] = OFFICIAL_STATUS` nella cella 5c (serve solo senza punti nell'area).
 - `shade_override`: non si sa come venga registrato nei risultati; il report non dichiara lo scenario d'ombra.
+- Il report e la documentazione devono nominare il modello (IFS-NEMO) e la versione del dataset.
 - Aprire il Word in Microsoft Word; provare pulsante PNG e mappa con selettore in un browser.
 - Rileggere `edh_autodata.py`, `edh_istat.py`, `edh_calibrate_range.py` e i notebook secondari.
-- Verificare in `FORMULE.md` le soglie di `heavy_rain_days`, `cdd_dry` e `rx5day` contro `indicatori/*.md`.
+- Verificare in `FORMULE.md` le soglie di `heavy_rain_days`, `cdd_dry` e `rx5day` contro `indicatori/*.md`. Nota: `edh_climate.THR` ha `heavy_rain=20.0` e `wet_day=1.0` mm, e `cdd_dry` e la sequenza massima con pr < 1 mm.
 - Correggere nel `LEGGIMI_sole_rischio.md` il valore 71,56 (il codice da 71,40 al 15 giugno).
 - Aggiungere alle schede le sezioni di verifica e limiti con `python tools/aggiungi_verifica_schede.py indicatori`.
 
@@ -135,6 +187,6 @@ Criterio di uscita: tutte le voci sotto completate prima di fidarsi dei numeri.
 
 - I risultati numerici derivano da dati sintetici nei test.
 - Nessun test e stato eseguito dopo `0212616`, compresi quelli di `7701a71`.
-- Fino al 2049 i risultati dipendono da un solo modello (Climate DT); oltre il 2049 il codice non calcola ancora nulla.
+- Fino al 2049 i risultati dipendono da un solo modello (IFS-NEMO); oltre il 2049 il codice non calcola ancora nulla.
 - Ogni nuova verifica va fatta sul file di `main` (confronto degli SHA).
 - Il report e uno strumento di confronto e screening, non un documento certificato.
