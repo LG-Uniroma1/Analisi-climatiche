@@ -1,6 +1,6 @@
 # Stato di avanzamento
 
-Aggiornato al 29/11/2026. Branch `main`: codice fino al commit `7701a71`. Documentazione: `docs/MANUALE_TECNICO.md` (architettura, moduli, limiti), `docs/FORMULE.md` (formule), `docs/VERIFICA_SCIENTIFICA.md`.
+Aggiornato al 29/11/2026. Branch `main`: codice fino al commit `a58ac18`. Documentazione: `docs/MANUALE_TECNICO.md` (architettura, moduli, limiti), `docs/FORMULE.md` (formule), `docs/VERIFICA_SCIENTIFICA.md`.
 
 ## Riepilogo
 
@@ -11,14 +11,14 @@ Aggiornato al 29/11/2026. Branch `main`: codice fino al commit `7701a71`. Docume
 | Radiazione, Tmr, indici con il sole (`edh_radiation.py`, `edh_risk_sun.py`) | Presente, solo dati orari | Letti; non validati su dati reali; `offset_min=-30` non verificato |
 | Esposizione/vulnerabilita e rischio (`edh_socio.py`, `edh_risk_norm.py`, `edh_risk_calibration.py`, `edh_windows_ranges.py`) | Presente | Letti (tranne `edh_calibrate_range.py`); range e pesi segnaposto |
 | Dati aperti (`edh_open_data.py`, `edh_istat.py`, `edh_soil.py`, `edh_autodata.py`) | Presente | `edh_open_data.py` ed `edh_soil.py` letti; `edh_istat.py` ed `edh_autodata.py` non letti; il notebook dichiara una prova su dati reali (Roma, 28/11/2026) |
-| Funzioni sensibili da elenchi ufficiali (`edh_facilities.py`) | Presente (`0e9ab3b`, stato nelle zone `399c70a`) | Test sintetici; nessun file ufficiale reale provato |
+| Funzioni sensibili da elenchi ufficiali (`edh_facilities.py`) | Presente (`0e9ab3b`, stato nelle zone `399c70a`, data di aggiornamento della fonte `5261f1e`) | Test sintetici; nessun file ufficiale reale provato |
 | Ombreggiamento da edifici (`edh_shadow.py`) | Presente (`c0f93ce`, correzione CRS `09c2e19`) | Test sintetici; nessun edificio reale; nessuna verifica indipendente |
-| Provenienza di `ombra_pct` e funzioni sensibili nel report | Collegata (`2983221`, `0212616`, `dfbfb4f`) | Test pubblicati, non ancora eseguiti sui moduli veri |
+| Provenienza di `ombra_pct` e funzioni sensibili nel report | Collegata (`2983221`, `0212616`, `dfbfb4f`; data della fonte ufficiale nel testo `6529290`) | Test eseguiti in Colab il 29/11/2026 su `e3a546a` (57 passati, vedi «Errori corretti»); nessuna prova con un report Word reale |
 | ERA5 e QDM (`era5_compare.py`) | Presente | Letto; non provato su dati reali |
 | Anni tipo, EPW (`edh_weather_years.py`, `edh_tmy_sandia.py`) | Presente | Letti; EPW non validati con EnergyPlus; `typical_year_sandia` non collegato a `run_epw` |
 | Export Excel, immagini, pulsante PNG, CMCC, mappa per cella | Presente | Letti; sfondo satellitare e browser non provati |
 | Report Word (`edh_report*.py`) | Presente | Test sintetici; Word reale non aperto |
-| Notebook unico (`pipeline_unica_edh.ipynb`) | Presente su `main` | Letta solo la prima parte (fino alla sezione 5d); non eseguito end-to-end; lista dei test senza `test_report_provenienza.py`, `test_status_fonti.py` e `test_report_deltamap.py`; test nella sezione 2 |
+| Notebook unico (`pipeline_unica_edh.ipynb`) | Presente su `main`; cella 5c aggiornata in `a58ac18` | Letta solo la prima parte (fino all'inizio della sezione 5d; il connettore tronca il resto); non eseguito end-to-end; lista dei test senza `test_report_provenienza.py`, `test_status_fonti.py`, `test_report_deltamap.py`, `test_report_data_fonte.py` e `test_facilities_data.py`; test nella sezione 2; esito di `test_notebook.py` su `a58ac18` non visto |
 | Documentazione | Manuale, formule, stato e schede degli indicatori | Manuale e formule aggiornati il 29/11/2026; le schede non hanno ancora le sezioni di verifica e limiti |
 
 ## Commit principali
@@ -36,12 +36,16 @@ Aggiornato al 29/11/2026. Branch `main`: codice fino al commit `7701a71`. Docume
 | `dfbfb4f` | Una fonte ufficiale in errore mostra la nota e non un conteggio zero |
 | `f6dcb90`, `d87afb1`, `8dbe22d`, `2351347` | Manuale tecnico e stato di avanzamento aggiornati |
 | `7701a71` | `edh_report.delta_map_png`: scala di colore in alto a sinistra; `test_report_deltamap.py` (firma di `edh_maplegend.add_inset_colorbar` verificata sul file) |
+| `5261f1e` | `edh_facilities.py`: `dati_al`, `eta_giorni` e `datata` nello stato di ogni fonte ufficiale, con nota se la fonte e vecchia (oltre 365 giorni); `CATALOGO["scuole_mim"]` con data verificata; `test_facilities_data.py` |
+| `6529290` | `edh_report_sections.py`: la data di aggiornamento compare nello stato per fonte del report; `test_report_data_fonte.py` |
+| `e3a546a` | `test_report_sections.py`: corretta un'asserzione errata |
+| `a58ac18` | Notebook, cella 5c: `dati_al` nell'esempio MIM e `zones.attrs["funzioni_sensibili_stato"] = OFFICIAL_STATUS` (con controllo che `OFFICIAL_STATUS` esista); il commit riscrive il JSON del notebook, quindi il diff contiene anche righe di sola formattazione |
 
 ## Errori corretti
 
 Il commit `f10cbf0` era stato motivato con un conflitto tra `h_utci_ge32/38` di `edh_climate` e `COMBINED_KEYS`. Il conflitto non esiste nella versione di `edh_climate.py` su `main`, dove gli indicatori UTCI si chiamano `h_utci_shade_ge32/38/46`: la diagnosi si basava su una copia locale piu vecchia del modulo. Il vincolo su `with_utci` e stato rimosso in `16f0b23`.
 
-Il 28/11/2026 un risultato «3 passed» per `test_report_sections.py` e stato letto come conferma della provenienza nel report, ma il file pubblicato ne contiene 10: in Colab girava ancora la versione vecchia. La conferma non c'e ancora.
+Il 28/11/2026 un risultato «3 passed» per `test_report_sections.py` era stato letto come conferma della provenienza nel report, ma il file pubblicato ne contiene 10: in Colab girava ancora la versione vecchia. Il 29/11/2026 la conferma e arrivata solo in parte: nel comando lanciato (`test_report_deltamap.py`, `test_report_data_fonte.py`, `test_facilities_data.py`, `test_report_sections.py`, `test_report_provenienza.py`, `test_status_fonti.py`, `test_facilities.py`, `test_open_data.py`, `test_report.py`) un test di `test_report_sections.py` falliva. L'asserzione cercava `senza_nota = errore;`, ma l'ultima voce dell'elenco e seguita dal punto finale. Il codice di `_stato_fonte` era identico prima e dopo le modifiche del 29/11/2026, quindi l'errore era nel test, non nel codice; corretto in `e3a546a`. Dopo la correzione i test lanciati sono risultati 57 su 57 passati (riportato dall'utente). La suite completa non e stata rilanciata.
 
 ## Sviluppi futuri: altri scenari, modelli e periodi fino al 2100
 
@@ -126,10 +130,10 @@ Criterio di uscita: ogni fonte ha data di aggiornamento, stato indipendente e co
 
 | Voce | Stato |
 |---|---|
-| Scuole dall'anagrafe MIM, con data di aggiornamento | In parte: `CATALOGO` e `load_official` presenti; la data di aggiornamento non e registrata nello stato; file reale non provato |
-| Strutture sanitarie dal Ministero della Salute, dopo aver controllato se esistono elenchi georeferenziati | In parte: voce nel catalogo; esistenza di elenchi georeferenziati non verificata |
+| Scuole dall'anagrafe MIM, con data di aggiornamento | In parte: `CATALOGO` e `load_official` presenti. Pagina MIM letta il 29/11/2026: ultimo flusso 2024/25, dati al 06/08/2025 (nessun 2025/26 pubblicato), cioe 480 giorni prima. La data si indica a mano con `dati_al` e viene registrata nello stato (`dati_al`, `eta_giorni`, `datata`; `5261f1e`), mostrata nel report (`6529290`) e nell'esempio del notebook (`a58ac18`); il codice non la legge dal file. Elenco limitato alle scuole statali e della Valle d'Aosta. File reale e nomi delle colonne non provati |
+| Strutture sanitarie dal Ministero della Salute, dopo aver controllato se esistono elenchi georeferenziati | In parte: pagina letta il 29/11/2026. Pubblica un XLSX di strutture di ricovero pubbliche e private con riferimento «attive al 1-10-2026», con denominazione, codice e indirizzo; la pagina non indica coordinate e non ho trovato un elenco georeferenziato nazionale: serve la geocodifica degli indirizzi (`geocode=True`, posizione approssimata). File non scaricato, colonne non verificate. La data non e ancora nel `CATALOGO` di `ricovero_salute`. Strutture per anziani: non coperte da questo elenco, fonte da individuare |
 | Overture Maps Places come secondo ripiego, OSM ultimo, con la fonte indicata | Non fatto: Overture non implementato; l'ordine ufficiale, Overture, OSM non esiste |
-| Stato indipendente per fonte | In parte: presente per le fonti ufficiali (`399c70a`, `dfbfb4f`); da estendere a Overture e OSM |
+| Stato indipendente per fonte | In parte: presente per le fonti ufficiali (`399c70a`, `dfbfb4f`), ora con data di aggiornamento; da estendere a Overture e OSM |
 
 ### Fase 2: ombre da edifici
 
@@ -156,8 +160,8 @@ Criterio di uscita: vedi Fase 5 (confronto GBA e DSM); parere legale sulla licen
 | Voce | Stato |
 |---|---|
 | Rischio calibrato reso esplicito nelle sezioni 7-11, dopo aver verificato `sens=None` | Non iniziato; nel report il caso `sens is None` e gestito (intervallo 5-95% omesso); il notebook non e stato riletto |
-| `delta_map_png` in `edh_report.py` con la scala in alto a sinistra | Corretto nel codice (`7701a71`); test non eseguiti; aspetto dell'immagine non verificato |
-| Notebook aggiornato con le nuove sezioni e i nuovi test nell'elenco | Non fatto: serve il file completo del notebook; da aggiungere `test_report_provenienza.py`, `test_status_fonti.py`, `test_report_deltamap.py`; test da spostare in fondo; moduli da collegare |
+| `delta_map_png` in `edh_report.py` con la scala in alto a sinistra | Corretto nel codice (`7701a71`); `test_report_deltamap.py` passato in Colab il 29/11/2026; aspetto dell'immagine non verificato |
+| Notebook aggiornato con le nuove sezioni e i nuovi test nell'elenco | Non fatto: serve il file completo del notebook; da aggiungere `test_report_provenienza.py`, `test_status_fonti.py`, `test_report_deltamap.py`, `test_report_data_fonte.py`, `test_facilities_data.py`; test da spostare in fondo; moduli da collegare |
 
 ### Fase 5: verifiche e validazione
 
@@ -165,7 +169,7 @@ Criterio di uscita: tutte le voci sotto completate prima di fidarsi dei numeri.
 
 | Voce | Stato |
 |---|---|
-| pytest completo e `test_notebook.py` in Colab, compresi i test folium di `test_maplegend.py` e `test_export.py` | In parte: 28/11/2026 196 passati, prima dei commit recenti; da rilanciare |
+| pytest completo e `test_notebook.py` in Colab, compresi i test folium di `test_maplegend.py` e `test_export.py` | In parte: 28/11/2026 196 passati, prima dei commit recenti; 29/11/2026 57 passati sui file elencati in «Errori corretti»; suite completa e `test_notebook.py` su `a58ac18` da rilanciare |
 | Mappe 7, 7b e 9 e report Word controllati a mano | Non verificato |
 | Confronto GBA e DSM su una o piu zone, eventualmente con SOLWEIG | Non fatto |
 | Notti tropicali storiche (59,71) contro ERA5 e osservazioni | Non fatto; il valore 59,71 non e stato verificato da me |
@@ -174,7 +178,7 @@ Criterio di uscita: tutte le voci sotto completate prima di fidarsi dei numeri.
 
 ## Attivita fuori fase
 
-- Notebook: `if OFFICIAL_SOURCES: zones.attrs["funzioni_sensibili_stato"] = OFFICIAL_STATUS` nella cella 5c (serve solo senza punti nell'area).
+- Notebook: `zones.attrs["funzioni_sensibili_stato"] = OFFICIAL_STATUS` nella cella 5c: fatto in `a58ac18` (serve solo senza punti nell'area; non provato con un file ufficiale reale).
 - `shade_override`: non si sa come venga registrato nei risultati; il report non dichiara lo scenario d'ombra.
 - Il report e la documentazione devono nominare il modello (IFS-NEMO) e la versione del dataset.
 - Aprire il Word in Microsoft Word; provare pulsante PNG e mappa con selettore in un browser.
@@ -186,7 +190,8 @@ Criterio di uscita: tutte le voci sotto completate prima di fidarsi dei numeri.
 ## Rischi e punti aperti
 
 - I risultati numerici derivano da dati sintetici nei test.
-- Nessun test e stato eseguito dopo `0212616`, compresi quelli di `7701a71`.
+- Test eseguiti in Colab il 29/11/2026 su `e3a546a`: 57 passati nei file elencati in «Errori corretti». Non eseguiti: la suite completa e `test_notebook.py` dopo `a58ac18`.
+- Il connettore GitHub tronca il notebook a meta della sezione 5d: finche non lo si legge per intero non e sicuro riscriverlo con uno strumento che sostituisce l'intero file.
 - Fino al 2049 i risultati dipendono da un solo modello (IFS-NEMO); oltre il 2049 il codice non calcola ancora nulla.
 - Ogni nuova verifica va fatta sul file di `main` (confronto degli SHA).
 - Il report e uno strumento di confronto e screening, non un documento certificato.
