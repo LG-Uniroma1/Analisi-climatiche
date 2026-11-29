@@ -4,10 +4,14 @@ Cosa fa: costruisce la query per il rettangolo delle zone (colonna bbox, senza s
 assegna la categoria dai valori di taxonomy.hierarchy / taxonomy.primary / basic_category (la vecchia colonna categories e stata rimossa dallo schema v2.0.0, settembre 2026),
 scarta i luoghi chiusi (operating_status = permanently_closed) e quelli con confidence sotto la soglia, ritaglia sulle zone e restituisce (GeoDataFrame, stato).
 Lo stato e indipendente da quello delle altre fonti: stato (ok, vuoto, errore), conteggi per categoria, release, dati_al (data della release), scarti, fornitori (sources[].dataset) e note.
+Gli scarti (chiusi, confidenza bassa, senza confidenza) sono contati solo sui luoghi che appartengono alle categorie richieste (n_righe_categoria), non su tutti i luoghi del rettangolo.
+primarie_per_categoria mostra, per ogni categoria, quali valori di taxonomy.primary contiene il risultato: serve a decidere cosa escludere con exclude_primary
+(insieme di valori di taxonomy.primary da togliere; i luoghi tolti sono contati in n_esclusi_per_primaria). Nessuna esclusione e applicata di default.
 drop_near toglie i punti entro una distanza dai punti di una fonte di riferimento della stessa categoria (per non contare due volte la stessa struttura).
-Cosa NON fa: non e collegato a enrich_zones_open (l'ordine ufficiale, Overture, OSM non e ancora implementato); non scarica nulla senza duckdb e rete (Colab); non e provato su dati reali.
+Cosa NON fa: non e collegato a enrich_zones_open (l'ordine ufficiale, Overture, OSM non e ancora implementato); non scarica nulla senza duckdb e rete (Colab).
 Non verificato: i valori di categoria per le strutture per anziani (nursing_home, assisted_living_facility, retirement_home sono ipotesi, da controllare nel CSV della tassonomia della release);
-la soglia di confidenza (0,5) e un segnaposto; la release predefinita (2026-11-18.0) e quella letta nella documentazione il 29/11/2026: controllare l'ultima nel catalogo STAC.
+la categoria generica school puo contenere luoghi che non sono scuole (da valutare con primarie_per_categoria); la soglia di confidenza (0,5) e un segnaposto;
+la release predefinita (2026-11-18.0) e quella letta nella documentazione il 29/11/2026: controllare l'ultima nel catalogo STAC.
 Le coordinate vengono da bbox.xmin e bbox.ymin (float32, circa 0,1 m di risoluzione): per un punto coincidono con la posizione.
 Licenze: per fornitore (CDLA Permissive 2.0, Apache 2.0, CC0 1.0); il tema non contiene dati OSM, ma unire dati CDLA a OSM puo richiedere la licenza ODbL sul database derivato.
 """
@@ -76,9 +80,10 @@ def _tokens(row):
     return t
 
 
-def fetch_places(zones, release=RELEASE_DEFAULT, margin_km=2.0, min_confidence=MIN_CONFIDENCE, categories=None, reader=None, oggi=None):
-    """(GeoDataFrame categoria/nome/fonte_dato/confidence in EPSG:4326 oppure None, stato). Un errore non solleva eccezioni: stato = errore con la nota."""
+def fetch_places(zones, release=RELEASE_DEFAULT, margin_km=2.0, min_confidence=MIN_CONFIDENCE, categories=None, exclude_primary=None, reader=None, oggi=None):
+    """(GeoDataFrame categoria/nome/fonte_dato/confidence/cat_primaria in EPSG:4326 oppure None, stato). Un errore non solleva eccezioni: stato = errore con la nota."""
     cats = dict(categories or CATEGORY_TOKENS)
+    excl = set(exclude_primary or ())
     st = {"stato": "errore", "fonte": f"Overture Maps Places {release}", "release": str(release), "note": []}
     try:
         st["dati_al"] = release_date(release)
@@ -97,24 +102,37 @@ def fetch_places(zones, release=RELEASE_DEFAULT, margin_km=2.0, min_confidence=M
         conf = pd.to_numeric(df["confidence"], errors="coerce")
         closed = df["operating_status"].astype(str).eq("permanently_closed").values
         low = (conf < min_confidence).fillna(False).values
-        st["n_chiusi_scartati"] = int(closed.sum())
-        st["n_confidenza_bassa_scartati"] = int((low & ~closed).sum())
-        st["n_senza_confidenza"] = int(conf.isna().sum())
-        found = Counter()
+        nan_conf = conf.isna().values
+        found, esclusi = Counter(), Counter()
         keep, labels = [], []
+        n_cat = n_chiusi = n_bassa = n_senza = 0
         for i, r in enumerate(rows):
             tok = _tokens(r)
             lab = next((c for c, ts in cats.items() if tok & set(ts)), None)
             if lab is None:
                 continue
-            for c, ts in cats.items():
+            n_cat += 1
+            n_senza += int(nan_conf[i])
+            for ts in cats.values():
                 for t in ts:
                     if t in tok:
                         found[t] += 1
-            if closed[i] or low[i]:
+            if closed[i]:
+                n_chiusi += 1
+                continue
+            if low[i]:
+                n_bassa += 1
+                continue
+            if r.get("cat_primaria") in excl:
+                esclusi[r["cat_primaria"]] += 1
                 continue
             keep.append(i)
             labels.append(lab)
+        st["n_righe_categoria"] = n_cat
+        st["n_chiusi_scartati"] = n_chiusi
+        st["n_confidenza_bassa_scartati"] = n_bassa
+        st["n_senza_confidenza"] = n_senza
+        st["n_esclusi_per_primaria"] = dict(esclusi)
         st["token_trovati"] = {t: int(found.get(t, 0)) for ts in cats.values() for t in ts}
         for t, k in st["token_trovati"].items():
             if k == 0:
@@ -123,12 +141,15 @@ def fetch_places(zones, release=RELEASE_DEFAULT, margin_km=2.0, min_confidence=M
         g = gpd.GeoDataFrame({"categoria": labels, "nome": sel["nome"].astype(object).values,
                               "fonte_dato": [f"Overture Maps Places {release} ({d})" for d in sel["dataset"].astype(str)],
                               "confidence": pd.to_numeric(sel["confidence"], errors="coerce").values,
+                              "cat_primaria": sel["cat_primaria"].astype(object).values,
                               "overture_id": sel["id"].astype(str).values},
                              geometry=gpd.points_from_xy(sel["lon"].astype(float).values, sel["lat"].astype(float).values), crs=4326)
         g = FA.clip_to_zones(g, zones, margin_km)
         st["fornitori"] = dict(Counter(g["fonte_dato"].str.extract(r"\((.*)\)$")[0].fillna("?"))) if len(g) else {}
         st["n"] = int(len(g))
         st["n_per_categoria"] = {c: int((g["categoria"] == c).sum()) for c in cats} if len(g) else {c: 0 for c in cats}
+        st["primarie_per_categoria"] = ({c: {str(k): int(v) for k, v in g.loc[g["categoria"] == c, "cat_primaria"].value_counts().items()} for c in cats}
+                                        if len(g) else {c: {} for c in cats})
         st["stato"] = "ok" if len(g) else "vuoto"
         if not len(g):
             st["note"].append("nessuna struttura nell'area dopo i filtri: non prova l'assenza")

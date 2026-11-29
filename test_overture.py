@@ -57,6 +57,25 @@ def test_fetch_categorie_scarti_e_stato():
     assert st["token_trovati"]["nursing_home"] == 0 and any("nursing_home" in n for n in st["note"])
 
 
+def test_scarti_contati_solo_sulle_categorie_richieste():
+    extra = pd.DataFrame([dict(id="8", nome="Bar chiuso", basic_category="bar", cat_primaria="bar", gerarchia=["food_and_drink", "bar"], confidence=0.9, operating_status="permanently_closed", dataset="meta", lon=LON, lat=LAT),
+                          dict(id="9", nome="Bar dubbio", basic_category="bar", cat_primaria="bar", gerarchia=["food_and_drink", "bar"], confidence=0.1, operating_status="open", dataset="meta", lon=LON, lat=LAT),
+                          dict(id="10", nome="Bar senza conf", basic_category="bar", cat_primaria="bar", gerarchia=["food_and_drink", "bar"], confidence=np.nan, operating_status="open", dataset="meta", lon=LON, lat=LAT)])
+    g, st = OV.fetch_places(_zones(), reader=lambda sql: pd.concat([_df(), extra], ignore_index=True), oggi=OGGI)
+    assert st["n_righe_bbox"] == 10 and st["n_righe_categoria"] == 6
+    assert st["n_chiusi_scartati"] == 1 and st["n_confidenza_bassa_scartati"] == 1 and st["n_senza_confidenza"] == 1 and st["n"] == 3
+
+
+def test_primarie_per_categoria_ed_esclusione():
+    g, st = OV.fetch_places(_zones(), reader=lambda sql: _df(), oggi=OGGI)
+    assert st["primarie_per_categoria"] == {"scuola": {"private_school": 1, "school": 1}, "ospedale": {"hospital": 1}, "struttura_anziani": {}}
+    assert st["n_esclusi_per_primaria"] == {} and set(g["cat_primaria"]) == {"private_school", "school", "hospital"}
+    g2, st2 = OV.fetch_places(_zones(), exclude_primary={"school"}, reader=lambda sql: _df(), oggi=OGGI)
+    assert st2["n"] == 2 and st2["n_esclusi_per_primaria"] == {"school": 2}
+    assert st2["n_chiusi_scartati"] == 1 and st2["n_confidenza_bassa_scartati"] == 1  # esclusi: scuola A lontana e scuola senza confidenza, contate nel rettangolo e non nella zona
+    assert sorted(g2["cat_primaria"]) == ["hospital", "private_school"]
+
+
 def test_soglia_di_confidenza_modificabile():
     g, st = OV.fetch_places(_zones(), min_confidence=0.95, reader=lambda sql: _df(), oggi=OGGI)
     assert st["n_confidenza_bassa_scartati"] >= 2 and (g is None or (g["confidence"].dropna() >= 0.95).all())
