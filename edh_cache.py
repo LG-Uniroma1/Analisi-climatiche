@@ -1,7 +1,8 @@
 """Cache condivisa dei dati Earth Data Hub: ogni anno di ogni dataset, area e insieme di variabili si scarica UNA sola volta e lo usano tutte le sezioni.
 
 Problema risolto: edh_climate.extract salva un file per anno ma la cartella della cache dipende anche da 'start' e 'end'. La sezione 6 (1995-2014 e 2030-2049),
-i grafici della sezione 10 (1990-2014 e 2015-2049), la validazione ERA5 e la calibrazione leggevano quindi la stessa area con cartelle diverse e scaricavano di nuovo
+la serie continua facoltativa dei grafici della sezione 10 (1990-2014 e 2015-2049; con le impostazioni predefinite quei grafici usano invece i dati gia in memoria, vedi edh_cmcc_windows),
+la validazione ERA5 e la calibrazione leggevano quindi la stessa area con cartelle diverse e scaricavano di nuovo
 anni gia presenti. Qui la cartella dipende solo da esperimento, dataset (mode), variabili, rettangolo e tipo di geometria: un anno gia scaricato si rilegge da disco e
 si scaricano solo gli anni mancanti. Un anno scaricato solo in parte (start o end a meta anno) ha un file proprio e non e mai scambiato per anno intero.
 Altre modifiche: l'apertura del dataset si ricorda durante la sessione (una sola lettura dei metadati per esperimento e dataset) e le variabili statiche (lsm, orog)
