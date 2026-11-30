@@ -5,7 +5,7 @@ Perche: edh_cmcc usa 'Liberation Sans Narrow'. Questo font NON e nel pacchetto f
 manca, e l'elenco di edh_cmcc (Narrow, Arial, Narrow, DejaVu Sans) ripiega su DejaVu Sans, molto piu largo: etichette e legenda dei grafici non entrano come nell'originale.
 ensure_cmcc_font(): (1) controlla con matplotlib; (2) se manca prova apt-get (fonts-liberation e fonts-liberation-sans-narrow); (3) se manca ancora scarica l'archivio storico 1.07.x come fa il notebook
 CMCC originale e registra il file; (4) se non c'e ancora sceglie il primo disponibile tra Arial Narrow, Liberation Sans (stesso disegno, metriche di Arial, circa 20% piu largo), Arial, DejaVu Sans e
-lo imposta in edh_cmcc (FONT_FAMILY e il valore predefinito di set_style). Se il Narrow c'e, edh_cmcc non e toccato. Ritorna un dict con family, narrow, via, note.
+lo imposta in edh_cmcc (FONT_FAMILY e il valore predefinito di set_style, anche se le funzioni di edh_cmcc sono state avvolte da edh_plain: si risale a __wrapped__). Se il Narrow c'e, edh_cmcc non e toccato. Ritorna un dict con family, narrow, via, note.
 Non verificato: gli indirizzi di download (non raggiungibili dall'ambiente di prova) e l'effetto grafico del ripiego su Liberation Sans, piu largo del Narrow: se le etichette escono dai riquadri, ridurre la
 dimensione del font (edh_cmcc.FONT_SIZE) di circa il 18%.
 """
@@ -105,8 +105,11 @@ def _apply_family(family):
     except ImportError:
         return False
     C.FONT_FAMILY = family
-    d = C.set_style.__defaults__
+    f = C.set_style
+    while hasattr(f, "__wrapped__"):   # edh_plain avvolge le funzioni di edh_cmcc: il wrapper non ha valori predefiniti propri
+        f = f.__wrapped__
+    d = f.__defaults__
     if d:
-        C.set_style.__defaults__ = (d[0], family) + tuple(d[2:])
+        f.__defaults__ = (d[0], family) + tuple(d[2:])
     rcParams["font.sans-serif"] = [family, "DejaVu Sans"]
     return True
