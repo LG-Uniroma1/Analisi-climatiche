@@ -17,7 +17,10 @@ import edh_scale as SC
 
 @pytest.fixture(autouse=True)
 def _pulito():
-    yield
+    # impostazioni matplotlib predefinite: altri test (per esempio edh_cmcc.set_style, font a 16-18 pt) le modificano e spostano il riquadro misurato da _luminanza_riquadro
+    with matplotlib.rc_context():
+        matplotlib.rcdefaults()
+        yield
     SC.restore()
     plt.close("all")
 
