@@ -1,0 +1,164 @@
+"""Pesi del rischio nel report e nel manifest: appendice con pesi e intervalli usati, assunzioni del rischio coerenti con i pesi scelti, voce nel manifest.
+
+Il report (edh_report_sections, edh_report_layout) descrive il rischio con testi fissi: pesi e intervalli 'predefiniti', 'Monte Carlo (500 estrazioni, sigma 0,4)'. Con i pesi configurabili (edh_weights)
+quei testi possono non corrispondere piu a quanto calcolato. apply(out, sens_n, sens_spread) installa due ganci, senza modificare gli altri moduli:
+1. edh_report_sections.assumptions('rischio'): aggiunge l'elenco dei pesi usati (dichiarati scelte del valutatore, non validate), sostituisce il testo sul metodo di combinazione se non e la media
+   geometrica e il testo sull'analisi di sensibilita con il numero di estrazioni e lo scarto effettivi;
+2. edh_report_sections.add_appendices: dopo le appendici esistenti aggiunge la sezione 'Pesi e intervalli del rischio' (tabella con peso inserito, peso usato dopo la normalizzazione, intervallo o
+   normalizzazione; indicatori esclusi; metodo; sensibilita).
+I pesi si leggono da risk.attrs (hazard_cfg, hazard_used, hazard_missing, ev_spec, method), quindi sono quelli realmente usati dal calcolo. add_to_manifest scrive gli stessi dati in pipeline_manifest.json.
+Provato con documenti Word veri ma con le appendici del report simulate, non con il report completo ne con dati EDH reali. apply() va chiamata prima di costruire il report; edh_plain lavora sul file finito, quindi l'ordine rispetto a edh_plain.apply() non conta.
+"""
+import copy
+import inspect
+import json
+from pathlib import Path
+
+import edh_report_sections as S
+
+TITLE = "Pesi e intervalli del rischio"
+NOTE = ("I pesi e gli intervalli di normalizzazione sono scelte del valutatore e non sono stati validati con dati reali; i valori predefiniti sono segnaposto. "
+        "L'analisi di sensibilita mostra come cambia il rischio variando i pesi attorno a quelli scelti.")
+METHOD_TEXT = {"geometric": "media geometrica con esponenti uguali (1/3), ciascun fattore con minimo 0,02",
+               "product": "prodotto H x E x V", "sum": "media aritmetica (H + E + V) / 3"}
+_state = {"risk": None, "sens_n": None, "sens_spread": None, "orig_assumptions": None, "orig_appendices": None}
+
+
+def _num(x, nd=3):
+    return f"{float(x):.{nd}f}".replace(".", ",")
+
+
+def _norm_text(spec):
+    if spec.get("norm") == "absolute":
+        return f"assoluta {float(spec['lo']):g}-{float(spec['hi']):g}" + (" (inversa)" if spec.get("direction", 1) < 0 else "")
+    return "relativa tra le zone" + (" (inversa)" if spec.get("direction", 1) < 0 else "")
+
+
+def weights_dict(risk, sens_n=None, sens_spread=None):
+    """Pesi e intervalli realmente usati da un rischio calcolato (da risk.attrs): dizionario serializzabile in JSON."""
+    at = getattr(risk, "attrs", None) or {}
+    hz, used, ev = at.get("hazard_cfg") or {}, at.get("hazard_used") or {}, at.get("ev_spec") or {}
+    out = {"nota": NOTE, "metodo": at.get("method"),
+           "pericolo": {k: {"peso_inserito": float(v[0]), "peso_usato": float(used.get(k, 0.0)), "intervallo": [float(v[1][0]), float(v[1][1])]} for k, v in hz.items()},
+           "pericolo_esclusi": list(at.get("hazard_missing") or []), "esposizione_vulnerabilita": {}}
+    for g in ("E", "V"):
+        ks = [k for k, v in ev.items() if v.get("group") == g]
+        tot = sum(float(ev[k]["weight"]) for k in ks) or 1.0
+        for k in ks:
+            out["esposizione_vulnerabilita"][k] = {"gruppo": g, "peso_inserito": float(ev[k]["weight"]), "peso_usato": float(ev[k]["weight"]) / tot, "normalizzazione": _norm_text(ev[k])}
+    if sens_n is not None or sens_spread is not None:
+        out["sensibilita"] = {"estrazioni": sens_n, "scarto": sens_spread}
+    return out
+
+
+def add_to_manifest(outdir, risk, sens_n=None, sens_spread=None, name="pipeline_manifest.json"):
+    """Aggiunge la voce 'pesi_rischio' a pipeline_manifest.json (lo crea se manca; le altre voci restano). Ritorna il percorso."""
+    p = Path(outdir) / name
+    p.parent.mkdir(parents=True, exist_ok=True)
+    data = json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
+    data["pesi_rischio"] = weights_dict(risk, sens_n, sens_spread)
+    p.write_text(json.dumps(data, indent=2, ensure_ascii=False, default=str), encoding="utf-8")
+    return p
+
+
+def _rows(d):
+    rows = []
+    for k, v in d["pericolo"].items():
+        rows.append(("Pericolo (H)", k, _num(v["peso_inserito"]), _num(v["peso_usato"]), f"{v['intervallo'][0]:g}-{v['intervallo'][1]:g}"))
+    for k, v in d["esposizione_vulnerabilita"].items():
+        rows.append(("Esposizione (E)" if v["gruppo"] == "E" else "Vulnerabilita (V)", k, _num(v["peso_inserito"]), _num(v["peso_usato"]), v["normalizzazione"]))
+    return rows
+
+
+def _default_ranges_differ(risk):
+    try:
+        import edh_risk_sun as RS
+        base = RS.HAZARD_SUN_CFG[(getattr(risk, "attrs", None) or {}).get("hazard", "caldo_sole")]
+    except Exception:
+        return None
+    hz = (getattr(risk, "attrs", None) or {}).get("hazard_cfg") or {}
+    return any(k in base and tuple(map(float, base[k][1])) != tuple(map(float, v[1])) for k, v in hz.items())
+
+
+def add_weights_section(doc, n, risk, sens_n=None, sens_spread=None):
+    """Aggiunge a un documento python-docx la sezione numerata n con la tabella dei pesi. Ritorna il numero usato."""
+    from docx.shared import Pt
+    d = weights_dict(risk, sens_n, sens_spread)
+    doc.add_heading(f"{n}. {TITLE}", 1)
+    doc.add_paragraph(NOTE)
+    t = doc.add_table(rows=1, cols=5)
+    t.style = "Table Grid"
+    for c, h in zip(t.rows[0].cells, ("Gruppo", "Componente", "Peso inserito", "Peso usato (normalizzato)", "Intervallo o normalizzazione")):
+        c.text = ""
+        r = c.paragraphs[0].add_run(h); r.bold = True; r.font.size = Pt(8)
+    for row in _rows(d):
+        cells = t.add_row().cells
+        for c, v in zip(cells, row):
+            c.text = ""
+            c.paragraphs[0].add_run(str(v)).font.size = Pt(8)
+    lines = [f"Combinazione di H, E e V: {METHOD_TEXT.get(d['metodo'], str(d['metodo']))}."]
+    if d["pericolo_esclusi"]:
+        lines.append("Indicatori del pericolo esclusi perche non disponibili (gli altri sono rinormalizzati): " + ", ".join(d["pericolo_esclusi"]) + ".")
+    diff = _default_ranges_differ(risk)
+    if diff:
+        lines.append("Gli intervalli del pericolo sono diversi da quelli predefiniti (calibrati nella sezione 6b o modificati).")
+    if sens_n is not None and sens_spread is not None:
+        lines.append(f"Analisi di sensibilita: {int(sens_n)} estrazioni, scarto lognormale {_num(sens_spread, 2)} sui pesi di H e delle componenti E e V; non copre intervalli, soglie e dati climatici.")
+    for s in lines:
+        doc.add_paragraph(s)
+    return n
+
+
+def _fix_assumptions(items, risk, sens_n, sens_spread):
+    d = weights_dict(risk, sens_n, sens_spread)
+    out = []
+    for s in items:
+        if s.startswith("R = media geometrica") and d["metodo"] in METHOD_TEXT and d["metodo"] != "geometric":
+            s = f"R = {METHOD_TEXT[d['metodo']]} di pericolo H, esposizione E e vulnerabilita V (la combinazione predefinita e la media geometrica); dR = R futuro − R storico."
+        if s.startswith("Sensibilità: Monte Carlo") and sens_n is not None and sens_spread is not None:
+            s = s.replace("500 estrazioni, σ = 0,4 lognormale", f"{int(sens_n)} estrazioni, σ = {_num(sens_spread, 2).rstrip('0').rstrip(',')} lognormale")
+        out.append(s)
+    out.append("Pesi di H, E e V usati in questa elaborazione: quelli indicati nella configurazione, elencati nell'appendice «" + TITLE + "»; sono scelte del valutatore e non sono validati "
+               "(anche i valori predefiniti sono segnaposto).")
+    return out
+
+
+def _assumptions(key, ctx=None):
+    out = _state["orig_assumptions"](key, ctx)
+    risk = _state["risk"]
+    if key == "rischio" and risk is not None and (ctx or {}).get("risk"):
+        return _fix_assumptions(list(out), risk, _state["sens_n"], _state["sens_spread"])
+    return out
+
+
+def _add_appendices(*args, **kwargs):
+    orig = _state["orig_appendices"]
+    n = orig(*args, **kwargs)
+    risk = _state["risk"]
+    if risk is None or len(risk) == 0:
+        return n
+    doc = inspect.signature(orig).bind(*args, **kwargs).arguments["doc"]
+    return add_weights_section(doc, n + 1, risk, _state["sens_n"], _state["sens_spread"])
+
+
+def apply(out, sens_n=None, sens_spread=None):
+    """Registra il rischio di out['risk']['risk'] (quello che andra nel report) e installa i ganci in edh_report_sections. Ritorna True se ha installato i ganci, False se erano gia attivi.
+    Se il rischio non c'e (out['risk'] vuoto) non installa nulla."""
+    r = (out.get("risk") or {}).get("risk") if out.get("risk") else None
+    if r is None or len(r) == 0:
+        return False
+    if (out["risk"] or {}).get("sensitivity") is None:   # per esempio rischio calibrato sostituito senza sensibilita: non dichiarare estrazioni e scarto
+        sens_n = sens_spread = None
+    _state.update(risk=r, sens_n=sens_n, sens_spread=sens_spread)
+    if _state["orig_assumptions"] is not None and S.assumptions is _assumptions:
+        return False
+    _state["orig_assumptions"], _state["orig_appendices"] = S.assumptions, S.add_appendices
+    S.assumptions, S.add_appendices = _assumptions, _add_appendices
+    return True
+
+
+def restore():
+    """Toglie i ganci e dimentica il rischio registrato."""
+    if _state["orig_assumptions"] is not None and S.assumptions is _assumptions:
+        S.assumptions, S.add_appendices = _state["orig_assumptions"], _state["orig_appendices"]
+    _state.update(risk=None, sens_n=None, sens_spread=None, orig_assumptions=None, orig_appendices=None)
