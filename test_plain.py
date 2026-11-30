@@ -70,13 +70,16 @@ def test_figure_cmcc_non_modificate_e_altre_si(monkeypatch):
     grafico_cmcc.__module__ = "edh_cmcc"
     cmcc.grafico_cmcc, cmcc._privata = grafico_cmcc, _privata
     monkeypatch.setitem(sys.modules, "edh_cmcc", cmcc)
-    done = P.apply()
-    assert "edh_cmcc.grafico_cmcc" in done and not any("_privata" in d for d in done)
-    f1 = cmcc.grafico_cmcc()
-    assert f1.axes[0].get_title() == "tmean CMCC"
-    fig, ax = plt.subplots(); ax.set_title("tmean"); fig.savefig(io.BytesIO(), format="png")
-    assert ax.get_title() == "Temperatura media"
-    assert P._SKIP[0] == 0
+    try:
+        done = P.apply()
+        assert "edh_cmcc.grafico_cmcc" in done and not any("_privata" in d for d in done)
+        f1 = cmcc.grafico_cmcc()
+        assert f1.axes[0].get_title() == "tmean CMCC"
+        fig, ax = plt.subplots(); ax.set_title("tmean"); fig.savefig(io.BytesIO(), format="png")
+        assert ax.get_title() == "Temperatura media"
+        assert P._SKIP[0] == 0
+    finally:
+        P.restore()   # prima che monkeypatch ripristini sys.modules: restore() cerca i moduli per nome
 
 
 def test_apply_due_volte_e_restore():
@@ -133,7 +136,10 @@ def test_build_report_e_label_avvolti(monkeypatch, tmp_path):
 
     rep.build_report = build_report
     monkeypatch.setitem(sys.modules, "edh_report", rep)
-    P.apply(cmcc=False)
-    assert rep.label("TXx") == "Massima assoluta giornaliera" and rep.label("tmean") == "Temperatura media" and rep.label("rx5day") == "Precipitazione massima in 5 giorni consecutivi"
-    p = rep.build_report(None, tmp_path / "x.docx")
-    assert docx.Document(p).paragraphs[0].text == "Temperatura media in aumento"
+    try:
+        P.apply(cmcc=False)
+        assert rep.label("TXx") == "Massima assoluta giornaliera" and rep.label("tmean") == "Temperatura media" and rep.label("rx5day") == "Precipitazione massima in 5 giorni consecutivi"
+        p = rep.build_report(None, tmp_path / "x.docx")
+        assert docx.Document(p).paragraphs[0].text == "Temperatura media in aumento"
+    finally:
+        P.restore()   # prima che monkeypatch ripristini sys.modules: altrimenti restore() scrive la build_report finta nel vero edh_report

@@ -1,5 +1,6 @@
 """edh_cmcc_windows: grafici CMCC dai dati gia scaricati (nessun download) e gestione degli anni mancanti tra le due finestre. Dati sintetici, nessuna rete."""
 import warnings
+from pathlib import Path
 
 import matplotlib
 matplotlib.use("Agg")
@@ -13,6 +14,7 @@ import edh_cmcc as C
 import edh_cmcc_windows as CW
 
 W1, W2 = (1995, 2014), (2030, 2049)
+X = Path("x_non_scritto")   # i grafici di edh_cmcc vogliono un Path (outdir / "Grafici"); save e sostituita nei test, nessun file viene scritto
 
 
 @pytest.fixture(autouse=True)
@@ -65,7 +67,7 @@ def test_warming_stripes_non_dipingono_gli_anni_mancanti(monkeypatch):
     CW.apply()
     y, v, _ = C.stripes_values(s)
     assert len(y) == 40 and not np.isnan(v).any() and 2016 not in y and y[0] == 1995 and y[-1] == 2049
-    C.plot_stripes(s, "SSP3-7.0", "Roma", "x")
+    C.plot_stripes(s, "SSP3-7.0", "Roma", X)
     ax = figs[-1].axes[0]
     xs = sorted(round(p.get_x() + p.get_width() / 2) for p in ax.patches)
     assert len(xs) == 40 and not any(2015 <= x <= 2029 for x in xs)
@@ -74,10 +76,10 @@ def test_warming_stripes_non_dipingono_gli_anni_mancanti(monkeypatch):
 def test_serie_annuali_con_linea_interrotta_e_trend_invariato(monkeypatch):
     s = _serie()
     figs = _cattura(monkeypatch)
-    _, slopes_orig = C.plot_annual_max({"SSP3-7.0": s}, C.HI_CLASSES, "Heat Index", "Roma", "x")
+    _, slopes_orig = C.plot_annual_max({"SSP3-7.0": s}, C.HI_CLASSES, "Heat Index", "Roma", X)
     CW.apply()
-    _, slopes = C.plot_annual_max({"SSP3-7.0": s}, C.HI_CLASSES, "Heat Index", "Roma", "x")
-    C.plot_apparent({"SSP3-7.0": s}, "Roma", "x")
+    _, slopes = C.plot_annual_max({"SSP3-7.0": s}, C.HI_CLASSES, "Heat Index", "Roma", X)
+    C.plot_apparent({"SSP3-7.0": s}, "Roma", X)
     for fig in figs[-2:]:
         linee = [l for l in fig.axes[0].get_lines() if len(l.get_xdata()) > 10]
         serie, trend = linee[0], linee[1]
@@ -92,16 +94,16 @@ def test_dati_continui_identici_agli_originali(monkeypatch):
     s = _serie(windows=((2000, 2030),))
     figs = _cattura(monkeypatch)
     y0, v0, n0 = C.stripes_values(s)
-    C.plot_stripes(s, "SSP3-7.0", "Roma", "x")
-    C.plot_annual_max({"SSP3-7.0": s}, C.HI_CLASSES, "Heat Index", "Roma", "x")
-    C.plot_apparent({"SSP3-7.0": s}, "Roma", "x")
+    C.plot_stripes(s, "SSP3-7.0", "Roma", X)
+    C.plot_annual_max({"SSP3-7.0": s}, C.HI_CLASSES, "Heat Index", "Roma", X)
+    C.plot_apparent({"SSP3-7.0": s}, "Roma", X)
     prima = figs[:]
     figs.clear()
     CW.apply()
     y1, v1, n1 = C.stripes_values(s)
-    C.plot_stripes(s, "SSP3-7.0", "Roma", "x")
-    C.plot_annual_max({"SSP3-7.0": s}, C.HI_CLASSES, "Heat Index", "Roma", "x")
-    C.plot_apparent({"SSP3-7.0": s}, "Roma", "x")
+    C.plot_stripes(s, "SSP3-7.0", "Roma", X)
+    C.plot_annual_max({"SSP3-7.0": s}, C.HI_CLASSES, "Heat Index", "Roma", X)
+    C.plot_apparent({"SSP3-7.0": s}, "Roma", X)
     assert y0 == y1 and n0 == n1 and np.allclose(v0, v1)
     assert len(prima) == len(figs) == 3
     for a, b in zip(prima, figs):
