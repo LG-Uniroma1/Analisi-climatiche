@@ -77,7 +77,7 @@ def test_confronto_esiti():
     ov = _ov([("Clinica Quisisana", 12.5, 41.9005), ("Studio medico Bianchi", 12.4, 41.8)])
     e, non = S.confronta_overture(uff, ov)
     assert list(e["status"]) == ["confermato", "solo_geocodifica", "non_localizzato"]
-    assert e["overture_id"].iloc[0] == "id0" and e["overture_nome"].iloc[1] is None and non == 1
+    assert e["overture_id"].iloc[0] == "id0" and pd.isna(e["overture_nome"].iloc[1]) and non == 1   # pandas 3: il valore mancante e nan, non None
     assert e["lat_finale"].iloc[1] == 41.8 and not e["duplicato_ministero"].any()
     e2, non2 = S.confronta_overture(uff, None)
     assert list(e2["status"]) == ["solo_geocodifica", "solo_geocodifica", "non_localizzato"] and non2 == 0
@@ -97,7 +97,7 @@ def test_da_verificare_richiede_nome_in_parte_simile():
               ("Nursing Home Villa Luisa", 12.4, 41.8 + 15 / 111195)])
     e, _ = S.confronta_overture(uff, ov)
     assert list(e["status"]) == ["da_verificare", "solo_geocodifica"]
-    assert e["overture_nome"].iloc[0].startswith("Casa di Cura Assunzione") and e["overture_nome"].iloc[1] is None
+    assert e["overture_nome"].iloc[0].startswith("Casa di Cura Assunzione") and pd.isna(e["overture_nome"].iloc[1])   # pandas 3: nan, non None
     assert e["lat_finale"].iloc[0] == 41.9
 
 
