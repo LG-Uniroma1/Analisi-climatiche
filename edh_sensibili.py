@@ -93,9 +93,10 @@ def funzioni_sensibili(zones, istat, overture_reader=None, extra_official=None, 
 
 def enrich_zones_complete(zones, census, enrich_kwargs=None, istat=None, use_osm=False, official_sources=None, user_agent=None,
                           cache_dir="/content/dati_aperti", overture_reader=None, ospedali_kwargs=None, osm_session=None,
-                          exclude_primary=None, generic_name_filter=True, margin_km=2.0, oggi=None):
+                          exclude_primary=None, generic_name_filter=True, margin_km=2.0, oggi=None, strati=None):
     """Arricchisce le zone in un solo passaggio. Ritorna (zone arricchite, stato per fonte).
     enrich_kwargs: AUTO['enrich_kwargs'] (raster, use_osm...). istat: codici dei comuni; None = ricavati con comuni_istat (se il servizio non risponde, l'elenco del Ministero non e usato).
+    strati: dict facoltativo riempito sul posto per le mappe (edh_mappe_esposizione): 'funzioni_ufficiali' (punti ufficiali/Overture, colonne categoria, nome, fonte_dato, geometry) piu le chiavi di edh_open_data.enrich_zones_open. Non cambia i risultati.
     official_sources: lista per edh_facilities.load_official (per esempio le scuole MIM). use_osm=True aggiunge OSM come ultimo ripiego per le categorie non coperte dall'elenco del Ministero."""
     import edh_open_data as O
     import edh_facilities as FA
@@ -120,6 +121,10 @@ def enrich_zones_complete(zones, census, enrich_kwargs=None, istat=None, use_osm
         stato.setdefault(k, v)
     if off is not None:
         kw["sensitive_official"] = off
+        if strati is not None:
+            strati["funzioni_ufficiali"] = off
+    if strati is not None:
+        kw["strati"] = strati
     kw["use_osm"] = bool(use_osm)
     if use_osm:
         kw["osm_categories"] = osm_cats

@@ -1,0 +1,275 @@
+"""edh_mappe_esposizione, raccolta degli strati (parametro `strati`) e sezione del report. Solo dati sintetici: nessuna rete, nessun servizio ISTAT, Overture, Overpass, ISPRA o Copernicus."""
+import numpy as np
+import pandas as pd
+import geopandas as gpd
+import pytest
+import xarray as xr
+from docx import Document
+from shapely.geometry import Point, box
+
+import edh_mappe_esposizione as ME
+
+W, S, E, N = 12.40, 41.80, 12.60, 41.95
+
+
+def _zones():
+    z = gpd.GeoDataFrame({"zone_id": ["A", "B"], "popolazione": [1200.0, 800.0], "densita_ab_km2": [5000.0, 3000.0], "anziani_pct": [22.0, 15.5],
+                          "impermeabilizzazione_pct": [60.0, 35.0], "verde_pct": [10.0, 30.0], "funzioni_sensibili": [3.0, 0.0]},
+                         geometry=[box(W, S, 12.5, N), box(12.5, S, E, N)], crs=4326)
+    z.attrs["sensitive_report"] = {"Ministero": 1, "OSM": 1, "OSM_duplicati_scartati": 0}
+    z.attrs["funzioni_sensibili_stato"] = {"ospedali_ministero": {"stato": "ok", "n": 1}}
+    z.attrs["fonti_dati_aperti"] = {"demografia": "ISTAT sintetico", "impermeabilizzazione": "raster di prova", "verde": None}
+    return z
+
+
+def _census():
+    g = gpd.GeoDataFrame({"pop_tot": [1000.0, 0.0, 500.0], "pop_65p": [200.0, 0.0, 50.0]},
+                         geometry=[box(W, S, 12.5, 41.9), box(12.5, S, E, 41.9), box(W, 41.9, E, N)], crs=4326)
+    return g
+
+
+def _ufficiali():
+    return gpd.GeoDataFrame({"categoria": ["ospedale", "scuola"], "nome": ["Ospedale Alfa", pd.NA], "fonte_dato": ["Ministero", "MIM"]},
+                            geometry=[Point(12.45, 41.85), Point(12.55, 41.9)], crs=4326)
+
+
+def _osm():
+    return gpd.GeoDataFrame({"categoria": ["struttura_anziani"], "osm_id": ["node/1"], "nome": [None]}, geometry=[Point(12.5, 41.88)], crs=4326)
+
+
+def _raster(crs_epsg=32633):
+    from pyproj import Transformer
+    t = Transformer.from_crs(4326, crs_epsg, always_xy=True)
+    x0, y1 = t.transform(W, N)
+    x1, y0 = t.transform(E, S)
+    xs = np.linspace(x0 - 200, x1 + 200, 40)
+    ys = np.linspace(y1 + 200, y0 - 200, 30)   # y decrescente come nei GeoTIFF
+    v = np.tile(np.linspace(0, 100, len(xs)), (len(ys), 1))
+    return xr.DataArray(v, dims=("y", "x"), coords={"y": ys, "x": xs}), crs_epsg
+
+
+def _suolo():
+    from pyproj import Transformer
+    x0, y1 = Transformer.from_crs(4326, 32633, always_xy=True).transform(W, N)
+    codes = np.zeros((300, 400), dtype=np.uint8)
+    codes[:100, :100] = 1
+    codes[100:150, 100:200] = 3
+    codes[200:, 300:] = 6
+    return {"codes": codes, "x0": x0, "y_top": y1, "res": 40.0, "crs": 32633}
+
+
+def _strati():
+    return {"istat": _census(), "funzioni_ufficiali": _ufficiali(), "osm": _osm(), "impermeabilizzazione": _raster(), "verde": _raster()}
+
+
+def test_sezioni_istat_densita_e_anziani_a_mano():
+    g = ME.sezioni_istat(_census())
+    a = gpd.GeoSeries([box(W, S, 12.5, 41.9)], crs=4326).to_crs(3035).area.iloc[0] / 1e6
+    assert g["densita_ab_km2"].iloc[0] == pytest.approx(1000.0 / a)
+    assert g["anziani_pct"].iloc[0] == pytest.approx(20.0) and g["anziani_pct"].iloc[2] == pytest.approx(10.0)
+    assert np.isnan(g["anziani_pct"].iloc[1]) and g["densita_ab_km2"].iloc[1] == 0.0
+    assert ME.sezioni_istat(None) is None and ME.sezioni_istat(pd.DataFrame({"pop_tot": [1]})) is None
+
+
+def test_punti_funzioni_unisce_ufficiali_e_osm_senza_nomi():
+    g = ME.punti_funzioni(_ufficiali(), _osm())
+    assert len(g) == 3 and set(g["fonte_dato"]) == {"Ministero", "MIM", "OpenStreetMap"}
+    assert g["nome"].isna().sum() == 2 and g.crs.to_epsg() == 4326
+    assert ME.punti_funzioni(None, None) is None and ME.punti_funzioni(_ufficiali().iloc[0:0], None) is None
+    solo_osm = ME.punti_funzioni(None, _osm())
+    assert len(solo_osm) == 1
+
+
+def test_ricampionamento_rispetta_i_valori_e_i_bordi():
+    da, crs = _raster()
+    ov = ME.overlay_da(da, crs, "Prova", max_px=60)
+    v = ov["valori"]
+    w, s, e, n = ov["bounds"]
+    assert w < W and e > E and s < S and n > N
+    assert max(v.shape) <= 60 and np.isfinite(v).sum() > 0.5 * v.size
+    # il valore cresce da sinistra a destra (0 -> 100) come nel raster di partenza
+    riga = v[v.shape[0] // 2]
+    ok = riga[np.isfinite(riga)]
+    assert ok[0] < 10 and ok[-1] > 90 and np.all(np.diff(ok) >= -1e-9)
+
+
+def test_ricampionamento_con_y_crescente_e_fuori_estensione():
+    x = np.array([0.0, 10.0, 20.0]); y = np.array([0.0, 10.0])
+    v, b = ME._ricampiona(x, y, np.array([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]), 3857, max_px=10)
+    assert np.nanmin(v) >= 1.0 and np.nanmax(v) <= 6.0
+    with pytest.raises(ValueError):
+        ME._ricampiona(x, y, np.ones((3, 3)), 3857)
+
+
+def test_overlay_suolo_solo_classi_di_consumo_e_colori():
+    ov = ME.overlay_suolo(_suolo(), max_px=120)
+    vals = set(np.unique(ov["valori"][np.isfinite(ov["valori"])]))
+    assert vals <= {1.0, 3.0} and 1.0 in vals and 3.0 in vals       # la classe 6 (serre) non e consumo: trasparente
+    img = ME.rgba(ov)
+    assert img.dtype == np.uint8 and img.shape[2] == 4
+    assert (img[..., 3] > 0).sum() == np.isfinite(ov["valori"]).sum()
+    assert tuple(img[np.isclose(ov["valori"], 1.0)][0][:3]) == (245, 122, 122)
+
+
+def test_rgba_trasparente_dove_nan_e_scala_continua():
+    ov = {"valori": np.array([[0.0, 100.0], [np.nan, 50.0]]), "vmin": 0.0, "vmax": 100.0, "cmap": "viridis"}
+    img = ME.rgba(ov, alpha=200)
+    assert img[1, 0, 3] == 0 and img[0, 0, 3] == 200 and img[0, 0, :3].tolist() != img[0, 1, :3].tolist()
+
+
+def test_prepara_strati_completo_e_con_strati_mancanti():
+    st = ME.prepara_strati(_zones(), _strati(), suolo=_suolo(), max_px=80)
+    assert all(ME.disponibilita(st).values()) and st["errori"] == []
+    c = ME.conteggi(st)
+    assert set(c["Categoria"]) == {"Ospedali", "Scuole", "Strutture per anziani"} and c["N"].sum() == 3
+    vuoto = ME.prepara_strati(_zones(), None)
+    assert not any(ME.disponibilita(vuoto).values()) and vuoto["errori"] == [] and len(ME.conteggi(vuoto)) == 0
+    assert vuoto["zone"] is not None
+
+
+def test_prepara_strati_errore_in_uno_strato_non_blocca_gli_altri():
+    s = _strati()
+    s["verde"] = "non un raster"
+    st = ME.prepara_strati(_zones(), s, max_px=50)
+    assert st["verde"] is None and any(e.startswith("verde:") for e in st["errori"])
+    assert st["istat"] is not None and st["impermeabilizzazione"] is not None
+
+
+def test_mappa_interattiva_contiene_livelli_e_punti():
+    st = ME.prepara_strati(_zones(), _strati(), suolo=_suolo(), max_px=60)
+    m = ME.mappa_interattiva(st)
+    html = m.get_root().render()
+    for nome in ("ISTAT: densita di popolazione", "ISTAT: anziani 65+ (%)", "Ospedali (1)", "Scuole (1)", "Strutture per anziani (1)",
+                 "Impermeabilizzazione (%)", "Copertura arborea (%)", "Consumo di suolo 2024", "Zone di analisi"):
+        assert nome in html, nome
+    assert "Ospedale Alfa" in html and "senza nome" in html and "non prova l&#x27;assenza" in html or "non prova l'assenza" in html
+    with pytest.raises(ValueError):
+        ME.mappa_interattiva({"zone": None})
+
+
+def test_mappa_interattiva_solo_zone():
+    m = ME.mappa_interattiva(ME.prepara_strati(_zones(), None))
+    assert "Zone di analisi" in m.get_root().render()
+
+
+def test_png_esposizione_scrive_il_file_e_non_tocca_rcparams(tmp_path):
+    import matplotlib
+    prima = dict(matplotlib.rcParams)
+    aperte = matplotlib.get_backend()
+    st = ME.prepara_strati(_zones(), _strati(), suolo=_suolo(), max_px=60)
+    p = ME.png_esposizione(st, tmp_path / "x" / "e.png", dpi=60)
+    assert p.exists() and p.stat().st_size > 5000 and p.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+    q = ME.png_esposizione(ME.prepara_strati(_zones(), None), tmp_path / "vuoto.png", dpi=60)
+    assert q.exists()
+    assert dict(matplotlib.rcParams) == prima and matplotlib.get_backend() == aperte
+    with pytest.raises(ValueError):
+        ME.png_esposizione({}, tmp_path / "n.png")
+
+
+def test_salva_mappe_scrive_html_e_png_e_riferisce_gli_errori(tmp_path):
+    st = ME.prepara_strati(_zones(), _strati(), max_px=50)
+    out = ME.salva_mappe(st, tmp_path / "o", dpi=60)
+    assert out["html"].exists() and out["png"].exists() and out["errori"] == []
+    out2 = ME.salva_mappe({"errori": ["x: prova"]}, tmp_path / "o2")
+    assert out2["html"] is None and out2["png"] is None and out2["errori"][0] == "x: prova" and len(out2["errori"]) == 3
+
+
+def test_tabella_esposizione_formato_italiano_e_colonne_mancanti():
+    t = ME.tabella_esposizione(_zones())
+    assert list(t.columns)[:3] == ["Zona", "Popolazione", "Densita (ab/km2)"]
+    assert t["Anziani 65+ (%)"].tolist() == ["22,0", "15,5"] and t["Popolazione"].iloc[0] == "1 200"
+    z = _zones().drop(columns=["verde_pct", "anziani_pct"])
+    assert "Verde (%)" not in ME.tabella_esposizione(z).columns
+    assert ME.tabella_esposizione(gpd.GeoDataFrame({"zone_id": ["A"]}, geometry=[Point(0, 0)], crs=4326)).empty
+
+
+def _docx_testi(path):
+    d = Document(path)
+    return d, [p.text for p in d.paragraphs]
+
+
+def test_add_section_scrive_titolo_tabella_figura_e_limiti(tmp_path):
+    st = ME.prepara_strati(_zones(), _strati(), max_px=50)
+    png = ME.png_esposizione(st, tmp_path / "e.png", dpi=60)
+    doc = Document()
+    state = {"fig": 0}
+    assert ME.add_section(doc, state, 7, _zones(), [png], strati=st) == 7
+    f = tmp_path / "s.docx"
+    doc.save(f)
+    d, testi = _docx_testi(f)
+    assert "7. Dati di esposizione e vulnerabilità" in testi
+    assert state["fig"] == 1 and any(t.startswith("Figura 1. Dati di esposizione") for t in testi)
+    celle = [c.text for t in d.tables for r in t.rows for c in r.cells]
+    assert "Zona" in celle and "22,0" in celle and "Ospedali" in celle and "OpenStreetMap" in celle
+    assert any("non prova l'assenza" in t or "conteggio zero non prova" in t for t in testi)
+    assert any(t.startswith("Fonti dichiarate dall'elaborazione: demografia: ISTAT sintetico") for t in testi)
+
+
+def test_add_section_senza_png_lo_dichiara(tmp_path):
+    doc = Document()
+    ME.add_section(doc, {"fig": 0}, 3, _zones(), [])
+    assert any("nessun PNG di esposizione" in p.text for p in doc.paragraphs)
+
+
+def test_build_report_sezione_solo_se_richiesta(tmp_path, monkeypatch):
+    import test_report_layout as T
+    import edh_report_layout as RL
+    T._fake_modules(monkeypatch)
+    st = ME.prepara_strati(_zones(), _strati(), max_px=40)
+    png = ME.png_esposizione(st, tmp_path / "e.png", dpi=50)
+    z = _zones()
+    out = T._out(tmp_path)
+    out["zones"] = z
+    senza = RL.build_report(out, tmp_path / "a" / "r.docx", images_dir=tmp_path / "i", png_dir=tmp_path / "p")
+    con = RL.build_report(out, tmp_path / "b" / "r.docx", images_dir=tmp_path / "i", png_dir=tmp_path / "p", esposizione_png=png, esposizione_strati=st)
+    h0 = [p.text for p in Document(senza).paragraphs if p.style.name == "Heading 1"]
+    h1 = [p.text for p in Document(con).paragraphs if p.style.name == "Heading 1"]
+    assert not any("esposizione" in h.lower() for h in h0)
+    k = [i for i, h in enumerate(h1) if "esposizione e vulnerabilità" in h]
+    assert len(k) == 1 and h1[k[0] + 1].split(".")[1].strip().startswith("Rischio per zona")
+    assert [h.split(". ", 1)[1] for h in h1 if h[0].isdigit() and "esposizione" not in h.lower()][:3] == [h.split(". ", 1)[1] for h in h0][:3]
+    assert int(h1[k[0]].split(".")[0]) == int(h0[k[0]].split(".")[0]) and len(h1) == len(h0) + 1
+
+
+# ---------------------------------------------------------------- raccolta degli strati nel flusso di arricchimento
+def test_enrich_zones_open_riempie_strati_senza_cambiare_il_risultato(monkeypatch):
+    import edh_open_data as O
+    import edh_pipeline as P
+    monkeypatch.setattr(P, "enrich_zones_socio", lambda zones, census, *a, **k: zones.assign(imp=1.0))
+    da, crs = _raster()
+    kw = dict(use_osm=True, impervious=da, tree_cover=da, raster_crs=crs)
+    monkeypatch.setattr(O, "osm_fetch", lambda zones, **k: _osm())
+    monkeypatch.setattr("edh_socio.raster_zonal_mean", lambda da, zones, crs, valid_range=None: pd.Series([1.0] * len(zones), index=zones.index), raising=False)
+    senza = O.enrich_zones_open(_zones(), _census(), **kw)
+    st = {}
+    con = O.enrich_zones_open(_zones(), _census(), strati=st, **kw)
+    pd.testing.assert_frame_equal(pd.DataFrame(senza.drop(columns="geometry")), pd.DataFrame(con.drop(columns="geometry")))
+    assert senza.attrs["fonti_dati_aperti"].keys() == con.attrs["fonti_dati_aperti"].keys()
+    assert set(st) == {"istat", "osm", "impermeabilizzazione", "verde"}
+    assert st["impermeabilizzazione"][1] == crs and st["impermeabilizzazione"][0].dims == ("y", "x")
+    assert "strati" not in con.attrs and "istat" not in con.attrs
+    st2 = {}
+    O.enrich_zones_open(_zones(), _census(), use_osm=False, strati=st2)
+    assert set(st2) == {"istat"}
+
+
+def test_enrich_zones_complete_passa_strati_solo_se_richiesto(monkeypatch):
+    import edh_sensibili as SS
+    import edh_open_data as O
+    visti = []
+
+    def finto(zones, census, **kw):
+        visti.append(kw)
+        if kw.get("strati") is not None:
+            kw["strati"]["istat"] = census
+        return zones.assign(funzioni_sensibili=1.0)
+
+    off = ME.punti_funzioni(_ufficiali())
+    monkeypatch.setattr(SS, "funzioni_sensibili", lambda *a, **k: (off, {"ospedali_ministero": {"stato": "ok", "n": 1}}, None))
+    monkeypatch.setattr(O, "enrich_zones_open", finto, raising=False)
+    out1, _ = SS.enrich_zones_complete(_zones(), "censimento", istat=["058091"])
+    st = {}
+    out2, _ = SS.enrich_zones_complete(_zones(), "censimento", istat=["058091"], strati=st)
+    assert "strati" not in visti[0] and visti[1]["strati"] is st
+    assert st["funzioni_ufficiali"] is off and st["istat"] == "censimento"
+    pd.testing.assert_frame_equal(pd.DataFrame(out1.drop(columns="geometry")), pd.DataFrame(out2.drop(columns="geometry")))

@@ -350,8 +350,10 @@ def section_cards(doc, state, cards, number, section, placement, windows, V):
 
 def build_report(out, path, location="Area di studio", figures=None, title="Analisi climatica e rischio da caldo", template=None,
                  map_vars=("tmean", "tropical_nights"), key_indicators=None, author=None, images_dir=None, reuse=True,
-                 per_variable=True, variables=None, screens=None, basemap=True, basemap_source="Esri.WorldImagery", png_dir=None, png_dpi=170, frame_png=None):
-    """Come edh_report.build_report, con inquadramento iniziale e grafici CMCC sotto le variabili inerenti. frame_png: schermata GIS dell'area (facoltativa)."""
+                 per_variable=True, variables=None, screens=None, basemap=True, basemap_source="Esri.WorldImagery", png_dir=None, png_dpi=170, frame_png=None, esposizione_png=None, esposizione_strati=None):
+    """Come edh_report.build_report, con inquadramento iniziale e grafici CMCC sotto le variabili inerenti. frame_png: schermata GIS dell'area (facoltativa).
+    esposizione_png: PNG (o elenco di PNG) di edh_mappe_esposizione; se indicato aggiunge la sezione «Dati di esposizione e vulnerabilità» prima del rischio (default None: report invariato).
+    esposizione_strati: dict di edh_mappe_esposizione.prepara_strati per la tabella dei conteggi (facoltativo)."""
     import edh_report as R
     import edh_report_sections as S
     clim, zones, risk = out["climate"], out.get("zones"), (out.get("risk") or {}).get("risk") if out.get("risk") else None
@@ -453,6 +455,11 @@ def build_report(out, path, location="Area di studio", figures=None, title="Anal
         section_cards(doc, state, [c for c in cards if c["kind"] == "annuale" and S.is_composite(c["var"])], n, "comp", placement, windows, V)
     else:
         section_cards(doc, state, None, n, "comp", placement, windows, V)
+
+    if esposizione_png:
+        import edh_mappe_esposizione as ME
+        n += 1
+        ME.add_section(doc, state, n, zones, [esposizione_png] if isinstance(esposizione_png, (str, Path)) else list(esposizione_png), strati=esposizione_strati)
 
     n += 1
     doc.add_heading(f"{n}. Rischio per zona: analisi finale", 1); S.add_assumptions(doc, "rischio", ctx)

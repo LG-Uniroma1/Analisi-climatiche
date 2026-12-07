@@ -275,10 +275,12 @@ def osm_fetch(zones, categories=None, margin_deg=0.01, urls=OVERPASS_URLS, timeo
 def enrich_zones_open(zones, census, total_col="pop_tot", elderly_col="pop_65p", impervious=None, tree_cover=None,
                       impervious_range=(0, 100), tree_range=(0, 100), nodata_codes_imperv=(), nodata_codes_tree=(),
                       use_osm=True, osm_categories=None, sensitive_official=None, category_weights=None,
-                      min_coverage=0.9, raster_crs=None, osm_session=None):
+                      min_coverage=0.9, raster_crs=None, osm_session=None, strati=None):
     """Prepara i tre ingressi aperti e chiama edh_pipeline.enrich_zones_socio.
     census: GeoDataFrame da join_census. impervious / tree_cover: percorso GeoTIFF o DataArray (con raster_crs).
     use_osm=True scarica OSM come ripiego accanto a sensitive_official (se presente).
+    strati: dict facoltativo, riempito sul posto (non entra in zones.attrs) con gli strati usati, per le mappe (edh_mappe_esposizione):
+    'istat' (sezioni di censimento), 'osm' (punti OSM), 'impermeabilizzazione' e 'verde' (tuple (DataArray ritagliato, crs)). Non cambia il risultato.
     Se sensitive_official ha attrs['stato_fonti'] (edh_facilities.load_official), lo stato per fonte e copiato in zones.attrs['funzioni_sensibili_stato'] per il report."""
     import edh_socio as SO
     import edh_pipeline as P
@@ -286,14 +288,22 @@ def enrich_zones_open(zones, census, total_col="pop_tot", elderly_col="pop_65p",
     if impervious is not None:
         da, crs = load_raster(impervious, zones, crs=raster_crs, nodata_codes=nodata_codes_imperv)
         imp = SO.raster_zonal_mean(da, zones, crs, valid_range=impervious_range)
+        if strati is not None:
+            strati["impermeabilizzazione"] = (da, crs)
     if tree_cover is not None:
         da, crs = load_raster(tree_cover, zones, crs=raster_crs, nodata_codes=nodata_codes_tree)
         tre = SO.raster_zonal_mean(da, zones, crs, valid_range=tree_range)
+        if strati is not None:
+            strati["verde"] = (da, crs)
     osm = None
     if use_osm:
         osm = osm_fetch(zones, categories=osm_categories, session=osm_session)
         if osm.empty:
             warnings.warn("OpenStreetMap non ha restituito strutture nell'area: conteggio non affidabile come 'zero strutture'")
+    if strati is not None:
+        strati["istat"] = census
+        if osm is not None:
+            strati["osm"] = osm
     tbl = P.enrich_zones_socio(zones, census, total_col, elderly_col, impervious=imp, tree_cover=tre,
                                sensitive_official=sensitive_official, sensitive_osm=osm,
                                category_weights=category_weights, min_coverage=min_coverage)
