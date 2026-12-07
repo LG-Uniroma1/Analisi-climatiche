@@ -248,7 +248,7 @@ dr = 1 + 0,033 cos(2 pi J/365);  delta = 0,409 sin(2 pi J/365 - 1,39);  ws = arc
 AI = P / PET (classi UNEP: 0,05 / 0,20 / 0,50 / 0,65);   GDD = somma(max(Tmedia - 10, 0)), aprile-ottobre, Tmedia = (Tmax + Tmin)/2
 Huglin = k * somma_apr-set max([(Tmedia - 10) + (Tmax - 10)]/2, 0)
 ```
-Periodo di riferimento obbligatorio (predefinito del progetto 1995-2014, 20 anni), bootstrap di Zhang et al. 2005 non implementato, durata minima Lancet e DMT dell'EHF scelte esplicite: vedi la scheda.
+Periodo di base dei percentili dinamico (automatico: ultimi 30 anni dello storico, o l'intero storico se piu corto, con avviso sotto i 30 anni; override manuale; sempre dichiarato negli attributi), durata minima Lancet configurabile (predefinito 2 giorni), bootstrap di Zhang et al. 2005 non implementato, DMT dell'EHF scelte esplicite: vedi la scheda.
 
 ## 12. Mappe dei dati di esposizione (solo visualizzazione)
 
