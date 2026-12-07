@@ -119,3 +119,6 @@ Nessun indicatore e stato validato su dati Earth Data Hub reali.
 | [`delta`](delta.md) | Variazione futuro - storico (delta, delta_pct) | unita dell'indicatore; % |
 | [`statistiche_cella`](statistiche_cella.md) | Statistiche per cella (minimo, massimo, mediana, media) | unita dell'indicatore |
 
+## Indici giornalieri aggiuntivi (opzionali, `edh_indici_nuovi.py`)
+
+Non fanno parte del conteggio sopra e non entrano nel rischio. Scheda unica con formule, unita, periodo di riferimento e limiti: [`indici_nuovi`](indici_nuovi.md) (ID, GSL, TXn, TX10p, TN10p, TX90p, TN90p, WSDI, CSDI, DTR, R10mm, SDII, CWD, R95pTOT, R99pTOT, EHF, ondata Lancet, ET0 di Hargreaves-Samani, aridita, GDD/Winkler, Huglin). Provati solo con dati sintetici.

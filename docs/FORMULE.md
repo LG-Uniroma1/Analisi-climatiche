@@ -231,3 +231,21 @@ EV_COLUMNS (intervalli ammessi):  popolazione >= 0; densita_ab_km2 >= 0; anziani
 Ore annue di un indicatore orario in [0, 8784]; giorni annui in [0, 366]
 Pressione: p = 101325 (1 - 2,25577e-5 z)^5,25588 Pa, z = quota in metri (atmosfera standard)
 ```
+
+## 11. Nuovi indici giornalieri (opzionali)
+
+Modulo: `edh_indici_nuovi.py` (scheda completa con fonti: `indicatori/indici_nuovi.md`). Serie giornaliere xarray; non cambia gli indicatori della sezione 3 ne il rischio.
+
+```
+Percentile di calendario: P_q(k) = quantile tipo 8 dei valori in [giorno k - 2, k + 2] su tutti gli anni di base (k = 1..366)
+TX90p = 100 n(Tmax > P90) / n valide;   TX10p, TN10p, TN90p analoghi;   WSDI / CSDI = giorni in sequenze >= 6 sopra P90 (Tmax) / sotto P10 (Tmin)
+GSL: da inizio (>= 6 giorni con Tmedia > 5 degC, prima del 1 luglio) al giorno prima di >= 6 giorni con Tmedia < 5 degC (dal 1 luglio)
+DTR = media(Tmax - Tmin);  SDII = somma(RR | RR >= 1) / n(RR >= 1);  R95pTOT = somma(RR | RR > P95 dei giorni con RR >= 1 della base)
+EHI_sig = media(T_i..T_i+2) - T95;  EHI_accl = media(T_i..T_i+2) - media(T_i-30..T_i-1);  EHF = EHI_sig * max(1, EHI_accl)   [degC^2]
+Lancet: giorni in sequenze >= min_giorni (2 o 3) con Tmin > P95(Tmin) e Tmax > P95(Tmax)
+ET0 = 0,0023 * Ra_mm * (Tmedia + 17,8) * sqrt(Tmax - Tmin);   Ra_mm = 0,408 * Ra;   Ra = (1440/pi) Gsc dr [ws sin(phi) sin(delta) + cos(phi) cos(delta) sin(ws)]
+dr = 1 + 0,033 cos(2 pi J/365);  delta = 0,409 sin(2 pi J/365 - 1,39);  ws = arccos(-tan(phi) tan(delta));  Gsc = 0,0820 MJ m-2 min-1
+AI = P / PET (classi UNEP: 0,05 / 0,20 / 0,50 / 0,65);   GDD = somma(max(Tmedia - 10, 0)), aprile-ottobre, Tmedia = (Tmax + Tmin)/2
+Huglin = k * somma_apr-set max([(Tmedia - 10) + (Tmax - 10)]/2, 0)
+```
+Periodo di riferimento obbligatorio (predefinito del progetto 1995-2014, 20 anni), bootstrap di Zhang et al. 2005 non implementato, durata minima Lancet e DMT dell'EHF scelte esplicite: vedi la scheda.
