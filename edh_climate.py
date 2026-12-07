@@ -24,6 +24,13 @@ THR = dict(
     hdd_base=18.0, cdd_base=24.0,
     hours={"t2m_c": [30, 35], "heat_index": [32, 39], "wbgt_shade": [28, 31], "utci": [32, 38, 46]},
 )
+# Definizioni ufficiali, fisse (non dipendono da THR, che resta la configurazione del progetto):
+# Eurostat, gradi-giorno (metadati nrg_chdd: https://ec.europa.eu/eurostat/cache/metadata/en/nrg_chdd_esms.htm):
+#   HDD = sum_d (18 - Tm,d) sui giorni con Tm,d <= 15 degC (0 altrimenti); CDD = sum_d (Tm,d - 21) sui giorni con Tm,d >= 24 degC (0 altrimenti).
+#   Tm,d = temperatura media giornaliera: Eurostat non dice come e calcolata; qui e la media dei 24 valori orari del giorno UTC.
+# ETCCDI, PRCPTOT (https://etccdi.pacificclimate.org/list_27_indices.shtml): totale annuo dei giorni umidi, RR,d >= 1 mm.
+EUROSTAT_DD = dict(hdd_base=18.0, hdd_tm_max=15.0, cdd_base=21.0, cdd_tm_min=24.0)
+ETCCDI_WET_DAY = 1.0
 UTCI_CLASSES = [(-np.inf, -40, "freddo estremo"), (-40, -27, "freddo molto forte"), (-27, -13, "freddo forte"),
                 (-13, 0, "freddo moderato"), (0, 9, "freddo leggero"), (9, 26, "nessuno stress"),
                 (26, 32, "caldo moderato"), (32, 38, "caldo forte"), (38, 46, "caldo molto forte"),
@@ -329,6 +336,26 @@ def run_stats(mask, min_len=3):
     return tmpl + nev, tmpl + evd, tmpl + mx
 
 
+def hdd_eurostat(tmean_d, dim="time"):
+    """Gradi-giorno di riscaldamento Eurostat: somma di (18 - Tm,d) sui soli giorni con Tm,d <= 15 degC (EUROSTAT_DD).
+    tmean_d: temperatura media giornaliera in degC. Diverso da HDD del progetto (max(0, 18 - Tm,d) su tutti i giorni)."""
+    ed = EUROSTAT_DD
+    return (ed["hdd_base"] - tmean_d).where(tmean_d <= ed["hdd_tm_max"], 0.0).where(tmean_d.notnull()).sum(dim)
+
+
+def cdd_eurostat(tmean_d, dim="time"):
+    """Gradi-giorno di raffrescamento Eurostat: somma di (Tm,d - 21) sui soli giorni con Tm,d >= 24 degC (EUROSTAT_DD).
+    Diverso da CDD del progetto (max(0, Tm,d - 24) su tutti i giorni)."""
+    ed = EUROSTAT_DD
+    return (tmean_d - ed["cdd_base"]).where(tmean_d >= ed["cdd_tm_min"], 0.0).where(tmean_d.notnull()).sum(dim)
+
+
+def prcptot_etccdi(rr_d, dim="time"):
+    """PRCPTOT ETCCDI: somma delle precipitazioni giornaliere dei soli giorni umidi (RR,d >= 1 mm, ETCCDI_WET_DAY).
+    rr_d in mm/giorno. Diverso da prcptot del progetto (somma di tutti i giorni)."""
+    return rr_d.where(rr_d >= ETCCDI_WET_DAY, 0.0).where(rr_d.notnull()).sum(dim)
+
+
 def indicators_year(raw_year, thr=THR, with_utci=False, tr=None):
     d = compute_bio(derive(raw_year), with_utci, tr)
     rs = lambda x, f: getattr(x.resample(time="1D"), f)()
@@ -343,11 +370,13 @@ def indicators_year(raw_year, thr=THR, with_utci=False, tr=None):
     o["frost_days"] = (tmin < thr["frost"]).sum("time")
     o["HDD"] = (thr["hdd_base"] - tmean).clip(min=0).sum("time")
     o["CDD"] = (tmean - thr["cdd_base"]).clip(min=0).sum("time")
+    o["HDD_eurostat"] = hdd_eurostat(tmean); o["CDD_eurostat"] = cdd_eurostat(tmean)
     n, dd, mx = run_stats(tmax > thr["heatwave_tx"], thr["heatwave_min_len"])
     o["heatwave_events"], o["heatwave_days"], o["heatwave_maxlen"] = n, dd, mx
     o["rh_mean"] = d["rh"].mean("time"); o["wind_mean"] = d["wind10"].mean("time"); o["wind_max"] = d["wind10"].max("time")
     if pr is not None:
         o["prcptot"] = pr.sum("time"); o["rx1day"] = pr.max("time")
+        o["prcptot_etccdi"] = prcptot_etccdi(pr)
         o["rx5day"] = pr.rolling(time=5).sum().max("time")
         o["wet_days"] = (pr >= thr["wet_day"]).sum("time"); o["heavy_rain_days"] = (pr >= thr["heavy_rain"]).sum("time")
         o["cdd_dry"] = run_stats(pr < thr["wet_day"], 1)[2]
