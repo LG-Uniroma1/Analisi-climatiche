@@ -8,6 +8,8 @@ Non verificato: i nomi degli indicatori con il sole prodotti da edh_risk_sun (h_
 """
 import re
 
+from edh_indici_nuovi import ETICHETTE as _ETICHETTE_NUOVI
+
 BASE = {
     "tmean": "Temperatura media", "TXx": "Temperatura massima assoluta (massimo annuo di Tmax)", "TNx": "Temperatura minima più alta (massimo annuo di Tmin)",
     "TNn": "Temperatura minima assoluta (minimo annuo di Tmin)", "summer_days": "Giorni estivi (Tmax > 25 °C)", "hot_days": "Giorni caldi (Tmax > 30 °C)",
@@ -22,12 +24,14 @@ BASE = {
     "rx5day": "Precipitazione massima in 5 giorni consecutivi", "wet_days": "Giorni piovosi (almeno 1 mm)", "heavy_rain_days": "Giorni di pioggia intensa (almeno 20 mm)",
     "cdd_dry": "Periodo secco massimo (giorni consecutivi con meno di 1 mm)", "heat_index_max": "Heat Index massimo", "wbgt_shade_max": "WBGT massimo all'ombra",
 }
+BASE.update(_ETICHETTE_NUOVI)   # nuovi indici giornalieri (edh_indici_nuovi, Fase C)
 HOURLY = {"t2m_c": "Temperatura dell'aria a 2 m (valori orari)", "rh": "Umidità relativa (valori orari)", "wind10": "Velocità del vento a 10 m (valori orari)",
           "pr_mm_h": "Precipitazione oraria"}
 INDEX = {"t2m_c": "temperatura dell'aria", "heat_index": "Heat Index", "humidex": "Humidex", "wbgt": "WBGT", "utci": "UTCI", "tmr": "temperatura media radiante (Tmr)",
          "apparent_t": "temperatura apparente"}
 COND = {"shade": "all'ombra", "sun": "al sole", "shade_tmr": "all'ombra (Tmr da radiazione)", "sun_tmr": "al sole (Tmr da radiazione)"}
-UNITS = {"degC": "°C", "degC giorno": "°C giorno", "m s-1": "m/s", "mm h-1": "mm/h", "mm": "mm", "%": "%", "giorni/anno": "giorni/anno", "ore/anno": "ore/anno", "deg": "°"}
+UNITS = {"degC": "°C", "degC giorno": "°C giorno", "m s-1": "m/s", "mm h-1": "mm/h", "mm": "mm", "%": "%", "giorni/anno": "giorni/anno", "ore/anno": "ore/anno", "deg": "°",
+         "degC2": "°C²", "mm/giorno": "mm/giorno", "eventi/anno": "eventi/anno"}
 _HOURS = re.compile(r"h_(.+)_ge([0-9]+(?:[.][0-9]+)?)")
 
 

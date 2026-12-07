@@ -1,0 +1,646 @@
+"""Nuovi indici climatici giornalieri su xarray (Fase C): ETCCDI mancanti, EHF, ondata di calore Lancet Countdown,
+evapotraspirazione di Hargreaves-Samani e aridita UNEP, GDD/Huglin/Winkler.
+
+NON modifica gli indicatori esistenti (edh_climate.indicators_year) ne i pesi del rischio. E una funzione separata: gli indici a percentili
+richiedono una serie multi-anno e un periodo di riferimento, che indicators_year (un anno alla volta) non ha.
+Dati in ingresso: DataArray GIORNALIERI contigui con dimensione "time" (calendario standard), temperature in degC, precipitazione in
+mm/giorno; eventuali altre dimensioni (latitude, longitude, site...) sono conservate. Uscita annuale con dimensione "year".
+
+Fonti (formule lette e verificate il 2026-12-07):
+- ETCCDI, 27 indici: https://etccdi.pacificclimate.org/list_27_indices.shtml (FD, SU, ID, TR, GSL, TXn, TX10p, TN10p, TX90p, TN90p, WSDI, CSDI,
+  DTR, R10mm, SDII, CWD, R95pTOT, R99pTOT). Dettagli implementativi (quantile tipo 8, GSL): pacchetto climdex.pcic
+  https://rdrr.io/cran/climdex.pcic/src/R/climdex.r (climdex.quantile = tipo 8 di R, cioe numpy method="median_unbiased";
+  GSL: inizio = primo periodo di almeno 6 giorni con Tmedia > 5 degC prima del 1 luglio, fine = giorno prima del primo periodo di almeno 6
+  giorni con Tmedia < 5 degC dal 1 luglio; senza inizio GSL = 0, senza fine la stagione termina a fine anno).
+- EHF: Nairn e Fawcett 2015, Int. J. Environ. Res. Public Health 12:227, https://pmc.ncbi.nlm.nih.gov/articles/PMC4306859/
+  EHI_sig = media(T_i, T_i+1, T_i+2) - T95; EHI_accl = media(T_i, T_i+1, T_i+2) - media(T_i-30 ... T_i-1); EHF = EHI_sig * max(1, EHI_accl)
+  (K^2); T = temperatura media giornaliera (DMT), T95 = 95 percentile di DMT su tutti i giorni del periodo di riferimento;
+  EHF > 0 = ondata; severa se EHF >= EHF85 (85 percentile degli EHF positivi del periodo di riferimento), estrema se >= 3 x EHF85.
+- Ondata Lancet Countdown: giorni consecutivi con Tmin e Tmax entrambe sopra il 95 percentile locale del periodo 1986-2005.
+  La durata minima CAMBIA tra i rapporti: almeno 2 giorni (rapporti 2022-2025, https://lancetcountdown.org/wp-content/uploads/2025/10/Indicator-1.1.1_Vulnerable_Data-Download_2025-Lancet-Countdown-Report-1.xlsx)
+  e almeno 3 giorni (rapporto 2026, https://data.lancetcountdown.org/data-explorer/1.1.1-heatwave-exposure). Il parametro min_giorni e quindi esplicito
+  (predefinito 2, come il catalogo docs/indices_registry.json); LANCET_MIN_GIORNI riporta i due valori.
+- Hargreaves-Samani 1985: ET0 = 0.0023 * Ra * (Tmedia + 17.8) * (Tmax - Tmin)^0.5, con Ra in mm/giorno di evaporazione equivalente
+  (Ra[MJ m-2 giorno-1] * 0.408); Ra da FAO-56 eq. 21-25 (https://www.fao.org/4/x0490e/x0490e07.htm; Gsc = 0.0820 MJ m-2 min-1,
+  dr = 1 + 0.033 cos(2 pi J/365), delta = 0.409 sin(2 pi J/365 - 1.39), ws = arccos(-tan(phi) tan(delta))).
+- Indice di aridita UNEP AI = P/PET, classi iperarido < 0.05, arido 0.05-0.20, semiarido 0.20-0.50, subumido secco 0.50-0.65, umido >= 0.65:
+  https://www.unccd.int/sites/default/files/2024-12/aridity_report.pdf (AI su periodi di 30 anni).
+- Huglin 1978: HI = k * somma_1apr-30set max(((Tmin+Tmax)/2 - 10) + (Tmax - 10))/2, 0), k da 1.02 (40-42 gradi) a 1.06 (48-50 gradi): OIV, risoluzione
+  OIV-VITI 423-2012 https://www.oiv.int/public/medias/400/viti-2012-1-en.pdf; k = 1.0 sotto 40 gradi e NaN sopra 50 gradi (convenzione di xclim,
+  https://xclim.readthedocs.io/en/stable/apidoc/xclim.indicators.atmos.html; non proposto da Huglin fuori da 40-50 gradi).
+- Winkler: gradi-giorno base 10 degC (50 F) dal 1 aprile al 31 ottobre con Tmedia = (Tmax+Tmin)/2 e giorni negativi a zero; regioni I-V con limiti
+  2500, 3000, 3500, 4000 gradi-giorno F (Winkler et al. 1974; https://pubs.nmsu.edu/_h/H338/), convertiti qui in degC giorno (1389, 1667, 1944, 2222;
+  le tabelle pubblicate arrotondano a 1390, 1670, 1940, 2220).
+
+Scelte e limiti dichiarati (da non presentare come provati):
+- Periodo di riferimento `base` OBBLIGATORIO per ogni indice a percentili: ETCCDI usa 1961-1990 e Lancet 1986-2005, ma i dati EDH partono dal
+  1990; BASE_PROGETTO = (1995, 2014) e la finestra storica del progetto (20 anni, meno dei 30 raccomandati dal WMO). I risultati non sono confrontabili
+  con quelli calcolati su altre basi.
+- Percentili di calendario (TX10p, TN10p, TX90p, TN90p, WSDI, CSDI): per ogni giorno del calendario (366 chiavi, 29 febbraio compreso) i campioni sono
+  i giorni dell'anno nella finestra centrata di 5 giorni su tutti gli anni di `base`, quantile di tipo 8. Il bootstrap di Zhang et al. 2005 per gli anni
+  interni alla base NON e implementato: per quegli anni la frequenza e leggermente distorta (gli anni futuri non sono toccati).
+- Indici mensili ETCCDI (TXn, DTR...) sono calcolati solo ANNUALI; le sequenze (WSDI, CSDI, CWD, ondate) sono tagliate ai confini d'anno.
+- GSL solo emisfero Nord. Huglin e Winkler solo emisfero Nord (la stagione dell'emisfero Sud non e implementata).
+- Percentile Lancet: per impostazione sopra tutti i giorni della base (per_giorno_cal=False); la fonte dice solo "95 percentile del clima locale":
+  la scelta tra percentile annuale e di calendario NON e verificata. EHF: DMT = (Tmax del giorno + Tmin del giorno dopo)/2 (modo "max_poi_min",
+  coerente col giorno di osservazione delle 9:00 del lavoro originale) oppure media delle 24 ore (modo "oraria"): la scelta cambia i risultati.
+- Aridita annuale = P/PET dello stesso anno; la classe UNEP va assegnata sulla media di una finestra (classe_aridita(media)).
+Non implementati: SPI/SPEI, bioclim (BIO1-19), FWI, De Martonne/Lang/Emberger, indici mensili, bootstrap.
+"""
+import warnings
+
+import numpy as np
+import pandas as pd
+import xarray as xr
+
+BASE_PROGETTO = (1995, 2014)
+LANCET_MIN_GIORNI = {"2022-2025": 2, "2026": 3}
+QUANTILE_METODO = "median_unbiased"   # tipo 8 di Hyndman e Fan = climdex.quantile
+FINESTRA_GIORNI = 5                   # ETCCDI: finestra centrata di 5 giorni
+SPELL_MIN = 6                         # ETCCDI WSDI/CSDI/GSL
+GSL_SOGLIA = 5.0
+GDD_BASE = 10.0
+WINKLER_F = (2500.0, 3000.0, 3500.0, 4000.0)
+WINKLER_LIMITI = tuple(v / 1.8 for v in WINKLER_F)   # degC giorno: 1388.9, 1666.7, 1944.4, 2222.2
+UNEP_LIMITI = (0.05, 0.20, 0.50, 0.65)
+CLASSI_ARIDITA = ("iperarido", "arido", "semiarido", "subumido secco", "umido")
+GSC = 0.0820   # MJ m-2 min-1
+
+ETICHETTE = {
+    "ID": "Giorni di ghiaccio (Tmax < 0 °C)",
+    "GSL": "Lunghezza della stagione di crescita (ETCCDI, Tmedia > 5 °C)",
+    "TXn": "Temperatura massima più bassa (minimo annuo di Tmax)",
+    "TX10p": "Giorni freddi (% giorni con Tmax sotto il 10° percentile di calendario)",
+    "TN10p": "Notti fredde (% giorni con Tmin sotto il 10° percentile di calendario)",
+    "TX90p": "Giorni caldi (% giorni con Tmax sopra il 90° percentile di calendario)",
+    "TN90p": "Notti calde (% giorni con Tmin sopra il 90° percentile di calendario)",
+    "WSDI": "Durata dei periodi caldi (giorni in sequenze di almeno 6 con Tmax sopra il 90° percentile)",
+    "CSDI": "Durata dei periodi freddi (giorni in sequenze di almeno 6 con Tmin sotto il 10° percentile)",
+    "DTR": "Escursione termica giornaliera media (Tmax − Tmin)",
+    "R10mm": "Giorni con precipitazione di almeno 10 mm",
+    "SDII": "Intensità media della precipitazione nei giorni piovosi (SDII)",
+    "CWD": "Periodo piovoso massimo (giorni consecutivi con almeno 1 mm)",
+    "R95pTOT": "Precipitazione nei giorni molto piovosi (sopra il 95° percentile dei giorni piovosi)",
+    "R99pTOT": "Precipitazione nei giorni estremamente piovosi (sopra il 99° percentile dei giorni piovosi)",
+    "EHF_max": "Indice di ondata di calore EHF: valore massimo annuo",
+    "EHF_giorni": "Giorni in ondata di calore secondo l'EHF (EHF > 0)",
+    "EHF_severi": "Periodi di 3 giorni con ondata di calore severa (EHF ≥ EHF85)",
+    "EHF_estremi": "Periodi di 3 giorni con ondata di calore estrema (EHF ≥ 3 × EHF85)",
+    "lancet_giorni": "Giorni di ondata di calore (definizione Lancet Countdown: Tmin e Tmax sopra il 95° percentile)",
+    "lancet_eventi": "Ondate di calore (definizione Lancet Countdown): numero di eventi",
+    "et0_hargreaves": "Evapotraspirazione di riferimento annua (Hargreaves-Samani)",
+    "aridity_index": "Indice di aridità annuale (precipitazione / evapotraspirazione potenziale)",
+    "cwb": "Bilancio idrico climatico annuo (precipitazione − evapotraspirazione potenziale)",
+    "GDD_winkler": "Gradi-giorno di crescita Winkler (base 10 °C, aprile-ottobre)",
+    "winkler_class": "Regione Winkler (1 = I, molto fresca; 5 = V, molto calda)",
+    "huglin": "Indice eliotermico di Huglin (aprile-settembre)",
+}
+UNITA = {
+    "ID": "giorni/anno", "GSL": "giorni/anno", "TXn": "degC", "TX10p": "%", "TN10p": "%", "TX90p": "%", "TN90p": "%",
+    "WSDI": "giorni/anno", "CSDI": "giorni/anno", "DTR": "degC", "R10mm": "giorni/anno", "SDII": "mm/giorno", "CWD": "giorni/anno",
+    "R95pTOT": "mm", "R99pTOT": "mm", "EHF_max": "degC2", "EHF_giorni": "giorni/anno", "EHF_severi": "giorni/anno",
+    "EHF_estremi": "giorni/anno", "lancet_giorni": "giorni/anno", "lancet_eventi": "eventi/anno", "et0_hargreaves": "mm",
+    "aridity_index": "", "cwb": "mm", "GDD_winkler": "degC giorno", "winkler_class": "", "huglin": "degC giorno",
+}
+DESCRIZIONI = {
+    "ID": "Numero di giorni con temperatura massima inferiore a 0 °C (ETCCDI).",
+    "GSL": "Giorni tra il primo periodo di almeno 6 giorni con temperatura media sopra 5 °C e il primo periodo di almeno 6 giorni sotto 5 °C dopo il 1 luglio (ETCCDI, emisfero Nord).",
+    "TXn": "Valore minimo annuo della temperatura massima giornaliera.",
+    "TX10p": "Percentuale di giorni con Tmax sotto il 10° percentile del giorno di calendario nel periodo di riferimento (finestra di 5 giorni).",
+    "TN10p": "Percentuale di giorni con Tmin sotto il 10° percentile del giorno di calendario nel periodo di riferimento (finestra di 5 giorni).",
+    "TX90p": "Percentuale di giorni con Tmax sopra il 90° percentile del giorno di calendario nel periodo di riferimento (finestra di 5 giorni).",
+    "TN90p": "Percentuale di giorni con Tmin sopra il 90° percentile del giorno di calendario nel periodo di riferimento (finestra di 5 giorni).",
+    "WSDI": "Numero annuo di giorni in sequenze di almeno 6 giorni consecutivi con Tmax sopra il 90° percentile di calendario.",
+    "CSDI": "Numero annuo di giorni in sequenze di almeno 6 giorni consecutivi con Tmin sotto il 10° percentile di calendario.",
+    "DTR": "Media annua della differenza tra temperatura massima e minima giornaliere.",
+    "R10mm": "Numero di giorni con precipitazione di almeno 10 mm.",
+    "SDII": "Somma delle precipitazioni dei giorni piovosi (almeno 1 mm) divisa per il numero di giorni piovosi.",
+    "CWD": "Massimo numero di giorni consecutivi con precipitazione di almeno 1 mm.",
+    "R95pTOT": "Somma annua delle precipitazioni giornaliere sopra il 95° percentile dei giorni piovosi del periodo di riferimento.",
+    "R99pTOT": "Somma annua delle precipitazioni giornaliere sopra il 99° percentile dei giorni piovosi del periodo di riferimento.",
+    "EHF_max": "Massimo annuo dell'Excess Heat Factor (Nairn e Fawcett 2015), in °C al quadrato.",
+    "EHF_giorni": "Giorni compresi in almeno un periodo di 3 giorni con EHF positivo.",
+    "EHF_severi": "Numero di periodi di 3 giorni con EHF pari o superiore all'85° percentile degli EHF positivi del periodo di riferimento.",
+    "EHF_estremi": "Numero di periodi di 3 giorni con EHF pari o superiore a 3 volte l'85° percentile degli EHF positivi.",
+    "lancet_giorni": "Giorni in sequenze di almeno min_giorni giorni con Tmin e Tmax entrambe sopra il 95° percentile del periodo di riferimento.",
+    "lancet_eventi": "Numero di sequenze di almeno min_giorni giorni con Tmin e Tmax sopra il 95° percentile.",
+    "et0_hargreaves": "Somma annua dell'evapotraspirazione di riferimento di Hargreaves-Samani (solo temperature e latitudine).",
+    "aridity_index": "Precipitazione annua divisa per l'evapotraspirazione potenziale annua (classi UNEP su medie di 30 anni).",
+    "cwb": "Precipitazione annua meno evapotraspirazione potenziale annua.",
+    "GDD_winkler": "Somma dei gradi-giorno sopra 10 °C da aprile a ottobre con Tmedia = (Tmax + Tmin)/2.",
+    "winkler_class": "Regione Winkler da 1 (I) a 5 (V) sui gradi-giorno dell'anno.",
+    "huglin": "Somma da aprile a settembre di [(Tmedia − 10) + (Tmax − 10)]/2 (valori negativi a zero) per il coefficiente di latitudine k.",
+}
+PERCENTILE_BASE = ("TX10p", "TN10p", "TX90p", "TN90p", "WSDI", "CSDI", "R95pTOT", "R99pTOT", "EHF_severi", "EHF_estremi",
+                   "EHF_giorni", "EHF_max", "lancet_giorni", "lancet_eventi")
+
+
+# --------------------------------------------------------------------------------------------------------------------
+# Utilita
+# --------------------------------------------------------------------------------------------------------------------
+def controlla_giornaliero(x, nome="serie"):
+    """Errore se x non ha dimensione 'time' giornaliera, ordinata e contigua (nessun buco)."""
+    if "time" not in x.dims:
+        raise ValueError(f"{nome}: manca la dimensione 'time'")
+    t = pd.DatetimeIndex(x["time"].values)
+    if len(t) < 2:
+        raise ValueError(f"{nome}: serie troppo corta")
+    if not (np.diff(t.values) == np.timedelta64(1, "D")).all():
+        raise ValueError(f"{nome}: la serie deve essere giornaliera, ordinata e contigua (senza buchi ne duplicati)")
+    if (t != t.normalize()).any():
+        raise ValueError(f"{nome}: gli istanti devono essere a mezzanotte (valori giornalieri)")
+    return x
+
+
+def giorno_calendario(time):
+    """Chiave 1..366 del giorno di calendario: il 29 febbraio e 60, il 1 marzo e sempre 61 (anche negli anni non bisestili)."""
+    t = pd.DatetimeIndex(time)
+    return (t.day_of_year + ((~t.is_leap_year) & (t.month > 2))).astype(int).values
+
+
+def _anni(x):
+    return np.unique(pd.DatetimeIndex(x["time"].values).year)
+
+
+def _per_anno(f, *serie):
+    """Applica f ai dati di ciascun anno solare (stessi anni in tutte le serie) e unisce con dimensione 'year'."""
+    anni = _anni(serie[0])
+    out = []
+    for y in anni:
+        sl = slice(f"{y}-01-01", f"{y}-12-31")
+        out.append(f(*[s.sel(time=sl) for s in serie]))
+    return xr.concat(out, dim=pd.Index(anni, name="year"))
+
+
+def _array(x):
+    """(valori con time in prima posizione, nomi delle dimensioni, coordinate senza time)."""
+    x = x.transpose("time", ...)
+    return x.values, x.dims[1:], {k: v for k, v in x.coords.items() if k != "time" and "time" not in v.dims}
+
+
+def _da(valori, dims, coords):
+    return xr.DataArray(valori, dims=dims, coords={k: v for k, v in coords.items() if set(v.dims) <= set(dims)})
+
+
+def _scarta_quantile(x):
+    return x.drop_vars("quantile") if "quantile" in x.coords else x
+
+
+def conta_sequenze(mask, n):
+    """mask: DataArray booleano giornaliero di UN anno. Ritorna (giorni in sequenze >= n, numero di sequenze >= n, lunghezza massima)."""
+    a, dims, coords = _array(mask)
+    a = a.astype(bool)
+    cur = np.zeros(a.shape[1:], dtype=int)
+    tot = np.zeros_like(cur)
+    ev = np.zeros_like(cur)
+    mx = np.zeros_like(cur)
+    for m in a:
+        fine = (~m) & (cur >= n)
+        tot += np.where(fine, cur, 0)
+        ev += fine
+        mx = np.maximum(mx, cur)
+        cur = np.where(m, cur + 1, 0)
+    fine = cur >= n
+    tot += np.where(fine, cur, 0)
+    ev += fine
+    mx = np.maximum(mx, cur)
+    return _da(tot, dims, coords), _da(ev, dims, coords), _da(mx, dims, coords)
+
+
+# --------------------------------------------------------------------------------------------------------------------
+# Percentili di calendario e soglie
+# --------------------------------------------------------------------------------------------------------------------
+def _sel_base(x, base):
+    y0, y1 = base
+    r = x.sel(time=slice(f"{y0}-01-01", f"{y1}-12-31"))
+    if r.sizes["time"] == 0:
+        raise ValueError(f"il periodo di riferimento {base} non e contenuto nella serie")
+    anni = _anni(r)
+    if anni[0] > y0 or anni[-1] < y1:
+        raise ValueError(f"il periodo di riferimento {base} non e completamente contenuto nella serie ({anni[0]}-{anni[-1]})")
+    return r
+
+
+def soglie_percentile(x, base, q, finestra=FINESTRA_GIORNI, rif=None):
+    """Percentile q (0-1) per ciascun giorno di calendario (dimensione 'giorno_cal', 1..366), calcolato sugli anni `base` (inizio, fine)
+    con finestra centrata di `finestra` giorni (ETCCDI: 5) sulla serie `rif` (predefinita x). Quantile di tipo 8. Se la base non
+    contiene anni bisestili il 29 febbraio usa la media delle soglie del 28 febbraio e del 1 marzo."""
+    r = x if rif is None else rif
+    controlla_giornaliero(r, "serie di riferimento")
+    _sel_base(r, base)
+    a, dims, coords = _array(r)
+    h = finestra // 2
+    n = a.shape[0]
+    chiavi_tutte = giorno_calendario(r["time"].values)
+    anno = pd.DatetimeIndex(r["time"].values).year
+    in_base = (anno >= base[0]) & (anno <= base[1])
+    out = np.full((366,) + a.shape[1:], np.nan)
+    shifts = []
+    for o in range(-h, h + 1):
+        s = np.full_like(a, np.nan, dtype=float)
+        if o < 0:
+            s[-o:] = a[:n + o]
+        elif o > 0:
+            s[:n - o] = a[o:]
+        else:
+            s = a.astype(float)
+        shifts.append(s)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", category=RuntimeWarning)
+        for k in range(1, 367):
+            idx = np.where(in_base & (chiavi_tutte == k))[0]
+            if idx.size == 0:
+                continue
+            campioni = np.concatenate([s[idx] for s in shifts], axis=0)
+            out[k - 1] = np.nanquantile(campioni, q, axis=0, method=QUANTILE_METODO)
+    if np.isnan(out[59]).all() and not np.isnan(out[58]).all():
+        out[59] = (out[58] + out[60]) / 2
+    res = xr.DataArray(out, dims=("giorno_cal",) + tuple(dims), coords={"giorno_cal": np.arange(1, 367), **{k: v for k, v in coords.items()
+                                                                                                           if set(v.dims) <= set(dims)}})
+    res.attrs.update(percentile=q, periodo_base=f"{base[0]}-{base[1]}", finestra_giorni=finestra, metodo_quantile=QUANTILE_METODO)
+    return res
+
+
+def soglia_su_tempo(soglie, time):
+    """Porta le soglie per giorno di calendario sull'asse temporale `time`."""
+    key = giorno_calendario(time)
+    r = soglie.isel(giorno_cal=xr.DataArray(key - 1, dims="time"))
+    r = r.drop_vars("giorno_cal")
+    return r.assign_coords(time=time)
+
+
+def _percento(x, soglie, op):
+    thr = soglia_su_tempo(soglie, x["time"])
+    ok = x.notnull() & thr.notnull()
+    cond = (x > thr) if op == ">" else (x < thr)
+
+    def f(c, o):
+        return (100.0 * c.where(o).sum("time") / o.sum("time")).where(o.sum("time") > 0)
+    return _per_anno(f, cond.astype(float), ok.astype(float))
+
+
+def _percentile_temp(x, base, q, rif):
+    return soglie_percentile(x, base, q, rif=rif)
+
+
+def _attr_base(da, base, nome, unita):
+    da.attrs.update(long_name=nome, units=unita, periodo_base=f"{base[0]}-{base[1]}")
+    return da
+
+
+def tx90p(tx, base, rif=None):
+    """Percentuale annua di giorni con Tmax > 90 percentile di calendario della base (ETCCDI TX90p, senza bootstrap)."""
+    controlla_giornaliero(tx, "tx")
+    return _attr_base(_percento(tx, _percentile_temp(tx, base, 0.9, rif), ">"), base, "TX90p", "%")
+
+
+def tn90p(tn, base, rif=None):
+    controlla_giornaliero(tn, "tn")
+    return _attr_base(_percento(tn, _percentile_temp(tn, base, 0.9, rif), ">"), base, "TN90p", "%")
+
+
+def tx10p(tx, base, rif=None):
+    controlla_giornaliero(tx, "tx")
+    return _attr_base(_percento(tx, _percentile_temp(tx, base, 0.1, rif), "<"), base, "TX10p", "%")
+
+
+def tn10p(tn, base, rif=None):
+    controlla_giornaliero(tn, "tn")
+    return _attr_base(_percento(tn, _percentile_temp(tn, base, 0.1, rif), "<"), base, "TN10p", "%")
+
+
+def wsdi(tx, base, rif=None, min_giorni=SPELL_MIN):
+    """WSDI: giorni annui in sequenze di almeno `min_giorni` (6) giorni con Tmax > 90 percentile di calendario."""
+    controlla_giornaliero(tx, "tx")
+    thr = soglia_su_tempo(_percentile_temp(tx, base, 0.9, rif), tx["time"])
+    r = _per_anno(lambda m: conta_sequenze(m, min_giorni)[0], (tx > thr))
+    return _attr_base(r, base, "WSDI", "giorni/anno")
+
+
+def csdi(tn, base, rif=None, min_giorni=SPELL_MIN):
+    """CSDI: giorni annui in sequenze di almeno `min_giorni` (6) giorni con Tmin < 10 percentile di calendario."""
+    controlla_giornaliero(tn, "tn")
+    thr = soglia_su_tempo(_percentile_temp(tn, base, 0.1, rif), tn["time"])
+    r = _per_anno(lambda m: conta_sequenze(m, min_giorni)[0], (tn < thr))
+    return _attr_base(r, base, "CSDI", "giorni/anno")
+
+
+# --------------------------------------------------------------------------------------------------------------------
+# ETCCDI senza percentili
+# --------------------------------------------------------------------------------------------------------------------
+def _conta(mask):
+    return _per_anno(lambda m: m.sum("time"), mask.astype(float))
+
+
+def id_giorni(tx):
+    """ID: giorni con Tmax < 0 degC."""
+    return _conta(tx < 0.0).rename("ID")
+
+
+def txn(tx):
+    """TXn annuo: minimo della Tmax giornaliera."""
+    return _per_anno(lambda a: a.min("time"), tx).rename("TXn")
+
+
+def dtr(tx, tn):
+    """DTR annuo: media di (Tmax - Tmin) giornalieri."""
+    return _per_anno(lambda d: d.mean("time"), tx - tn).rename("DTR")
+
+
+def r10mm(rr):
+    """R10mm: giorni con RR >= 10 mm."""
+    return _conta(rr >= 10.0).where(_per_anno(lambda a: a.notnull().sum("time") > 0, rr)).rename("R10mm")
+
+
+def sdii(rr, giorno_umido=1.0):
+    """SDII: somma di RR nei giorni umidi (RR >= 1 mm) divisa per il numero di giorni umidi; NaN se non ce ne sono."""
+    def f(a):
+        w = a >= giorno_umido
+        n = w.sum("time")
+        return (a.where(w).sum("time") / n).where(n > 0)
+    return _per_anno(f, rr).rename("SDII")
+
+
+def cwd(rr, giorno_umido=1.0):
+    """CWD: massimo numero di giorni consecutivi con RR >= 1 mm (sequenze tagliate a fine anno)."""
+    return _per_anno(lambda a: conta_sequenze(a >= giorno_umido, 1)[2], rr).rename("CWD")
+
+
+def _r_percentile_tot(rr, base, q, rif, giorno_umido=1.0):
+    controlla_giornaliero(rr, "rr")
+    r = rr if rif is None else rif
+    controlla_giornaliero(r, "serie di riferimento")
+    rb = _sel_base(r, base)
+    umidi = rb.where(rb >= giorno_umido)
+    soglia = _scarta_quantile(umidi.quantile(q, dim="time", method=QUANTILE_METODO, skipna=True))
+    res = _per_anno(lambda a: a.where(a > soglia).sum("time").where(a.notnull().sum("time") > 0), rr)
+    return res.assign_attrs(soglia_percentile=q, periodo_base=f"{base[0]}-{base[1]}", units="mm")
+
+
+def r95ptot(rr, base, rif=None):
+    """R95pTOT: somma annua di RR sopra il 95 percentile dei giorni umidi (RR >= 1 mm) della base."""
+    return _r_percentile_tot(rr, base, 0.95, rif).rename("R95pTOT")
+
+
+def r99ptot(rr, base, rif=None):
+    """R99pTOT: come R95pTOT con il 99 percentile."""
+    return _r_percentile_tot(rr, base, 0.99, rif).rename("R99pTOT")
+
+
+def gsl(tg, soglia=GSL_SOGLIA, min_giorni=SPELL_MIN):
+    """GSL ETCCDI (emisfero Nord) su Tmedia giornaliera `tg`. Vedi la docstring del modulo per le regole di inizio e fine."""
+    def f(g):
+        a, dims, coords = _array(g)
+        mesi = pd.DatetimeIndex(g["time"].values).month
+        n = a.shape[0]
+        sel = np.where(mesi == 7)[0]
+        if sel.size == 0:
+            return _da(np.full(a.shape[1:], np.nan), dims, coords)
+        mid = int(sel[0])
+        inizio = np.full(a.shape[1:], -1)
+        cur = np.zeros(a.shape[1:], dtype=int)
+        for t in range(mid):
+            cur = np.where(a[t] > soglia, cur + 1, 0)
+            inizio = np.where((inizio < 0) & (cur >= min_giorni), t - min_giorni + 1, inizio)
+        fine = np.full(a.shape[1:], n - 1)
+        trovata = np.zeros(a.shape[1:], dtype=bool)
+        cur = np.zeros(a.shape[1:], dtype=int)
+        for t in range(mid, n):
+            cur = np.where(a[t] < soglia, cur + 1, 0)
+            nuova = (~trovata) & (cur >= min_giorni)
+            fine = np.where(nuova, t - min_giorni, fine)   # giorno prima dell'inizio della sequenza fredda
+            trovata |= nuova
+        durata = np.where(inizio < 0, 0, fine - inizio + 1).astype(float)
+        durata[np.isnan(a).all(axis=0)] = np.nan
+        return _da(durata, dims, coords)
+    return _per_anno(f, tg).rename("GSL")
+
+
+# --------------------------------------------------------------------------------------------------------------------
+# EHF
+# --------------------------------------------------------------------------------------------------------------------
+def dmt(tx, tn, modo="max_poi_min", tmedia_oraria=None):
+    """Temperatura media giornaliera per l'EHF. modo='max_poi_min': (Tmax del giorno d + Tmin del giorno d+1)/2 (ultimo giorno NaN);
+    'stesso_giorno': (Tmax + Tmin)/2; 'oraria': tmedia_oraria (media delle 24 ore, da fornire)."""
+    controlla_giornaliero(tx, "tx")
+    if modo == "max_poi_min":
+        return ((tx + tn.shift(time=-1)) / 2).rename("DMT")
+    if modo == "stesso_giorno":
+        return ((tx + tn) / 2).rename("DMT")
+    if modo == "oraria":
+        if tmedia_oraria is None:
+            raise ValueError("modo='oraria' richiede tmedia_oraria")
+        return tmedia_oraria.rename("DMT")
+    raise ValueError(f"modo DMT sconosciuto: {modo}")
+
+
+def ehf(dmt_d, base, rif=None, percentile=0.95):
+    """Excess Heat Factor giornaliero (K^2) sul giorno i (primo dei 3 giorni i, i+1, i+2). T95 = percentile della DMT su tutti i giorni
+    della base (serie `rif`, predefinita dmt_d). Ritorna Dataset con ehi_sig, ehi_accl, ehf, t95."""
+    controlla_giornaliero(dmt_d, "dmt")
+    r = dmt_d if rif is None else rif
+    t95 = _scarta_quantile(_sel_base(r, base).quantile(percentile, dim="time", method=QUANTILE_METODO, skipna=True))
+    m3 = dmt_d.rolling(time=3).mean().shift(time=-2)
+    m30 = dmt_d.rolling(time=30).mean().shift(time=1)
+    sig = m3 - t95
+    accl = m3 - m30
+    f = sig * xr.where(accl > 1.0, accl, 1.0).where(accl.notnull())
+    out = xr.Dataset({"ehi_sig": sig, "ehi_accl": accl, "ehf": f, "t95": t95})
+    out.attrs.update(periodo_base=f"{base[0]}-{base[1]}", fonte="Nairn e Fawcett 2015, https://pmc.ncbi.nlm.nih.gov/articles/PMC4306859/")
+    return out
+
+
+def ehf85(ehf_d, base):
+    """85 percentile degli EHF positivi nella base (soglia di severita; la base dovrebbe essere la stessa dell'EHF)."""
+    p = _sel_base(ehf_d, base)
+    p = p.where(p > 0)
+    return _scarta_quantile(p.quantile(0.85, dim="time", method=QUANTILE_METODO, skipna=True))
+
+
+def ehf_annuale(ehf_d, soglia_ehf85=None):
+    """Indici annui: EHF_max, EHF_giorni (giorni coperti da un periodo di 3 giorni con EHF > 0), e, con soglia_ehf85, EHF_severi ed
+    EHF_estremi (numero di periodi di 3 giorni con EHF >= EHF85 e >= 3 x EHF85)."""
+    pos = ehf_d > 0
+    copre = pos | pos.shift(time=1, fill_value=False) | pos.shift(time=2, fill_value=False)
+    out = xr.Dataset()
+    out["EHF_max"] = _per_anno(lambda a: a.max("time", skipna=True), ehf_d)
+    out["EHF_giorni"] = _per_anno(lambda a: a.sum("time"), copre.astype(float))
+    if soglia_ehf85 is not None:
+        out["EHF_severi"] = _per_anno(lambda a: a.sum("time"), (ehf_d >= soglia_ehf85).astype(float))
+        out["EHF_estremi"] = _per_anno(lambda a: a.sum("time"), (ehf_d >= 3 * soglia_ehf85).astype(float))
+    return out
+
+
+# --------------------------------------------------------------------------------------------------------------------
+# Ondata Lancet Countdown
+# --------------------------------------------------------------------------------------------------------------------
+def ondata_lancet(tx, tn, base, rif_tx=None, rif_tn=None, min_giorni=2, percentile=0.95, per_giorno_cal=False):
+    """Giorni e numero di ondate: sequenze di almeno `min_giorni` giorni con Tmin e Tmax entrambe > percentile della base.
+    per_giorno_cal=False: un solo percentile sui giorni della base; True: percentile di calendario con finestra di 5 giorni.
+    Ritorna Dataset con lancet_giorni e lancet_eventi (sequenze tagliate a fine anno)."""
+    controlla_giornaliero(tx, "tx")
+    controlla_giornaliero(tn, "tn")
+    if per_giorno_cal:
+        sx = soglia_su_tempo(soglie_percentile(tx, base, percentile, rif=rif_tx), tx["time"])
+        sn = soglia_su_tempo(soglie_percentile(tn, base, percentile, rif=rif_tn), tn["time"])
+    else:
+        sx = _scarta_quantile(_sel_base(tx if rif_tx is None else rif_tx, base).quantile(percentile, dim="time", method=QUANTILE_METODO, skipna=True))
+        sn = _scarta_quantile(_sel_base(tn if rif_tn is None else rif_tn, base).quantile(percentile, dim="time", method=QUANTILE_METODO, skipna=True))
+    caldo = (tx > sx) & (tn > sn)
+    out = xr.Dataset()
+    out["lancet_giorni"] = _per_anno(lambda m: conta_sequenze(m, min_giorni)[0], caldo)
+    out["lancet_eventi"] = _per_anno(lambda m: conta_sequenze(m, min_giorni)[1], caldo)
+    out.attrs.update(periodo_base=f"{base[0]}-{base[1]}", min_giorni=min_giorni, percentile=percentile, per_giorno_cal=int(per_giorno_cal))
+    return out
+
+
+# --------------------------------------------------------------------------------------------------------------------
+# Hargreaves-Samani e aridita
+# --------------------------------------------------------------------------------------------------------------------
+def radiazione_extraterrestre(lat, time):
+    """Ra (MJ m-2 giorno-1) da FAO-56 eq. 21-25. lat in gradi (numero o DataArray), time = istanti giornalieri."""
+    j = xr.DataArray(pd.DatetimeIndex(time).day_of_year.values, dims="time", coords={"time": time})
+    phi = np.deg2rad(lat if isinstance(lat, xr.DataArray) else xr.DataArray(float(lat)))
+    dr = 1 + 0.033 * np.cos(2 * np.pi * j / 365)
+    delta = 0.409 * np.sin(2 * np.pi * j / 365 - 1.39)
+    ws = np.arccos((-np.tan(phi) * np.tan(delta)).clip(-1.0, 1.0))
+    ra = (24 * 60 / np.pi) * GSC * dr * (ws * np.sin(phi) * np.sin(delta) + np.cos(phi) * np.cos(delta) * np.sin(ws))
+    return ra.rename("Ra")
+
+
+def et0_hargreaves(tx, tn, lat, tmedia=None):
+    """ET0 giornaliera Hargreaves-Samani (mm/giorno). Tmedia = (Tmax+Tmin)/2 se non fornita (definizione dell'articolo originale)."""
+    tm = (tx + tn) / 2 if tmedia is None else tmedia
+    ra_mm = 0.408 * radiazione_extraterrestre(lat, tx["time"])
+    return (0.0023 * ra_mm * (tm + 17.8) * np.sqrt((tx - tn).clip(min=0.0))).clip(min=0.0).rename("et0")
+
+
+def classe_aridita(ai):
+    """Classe UNEP da AI = P/PET: 0 iperarido (<0.05), 1 arido, 2 semiarido, 3 subumido secco (0.50-0.65), 4 umido (>= 0.65). NaN resta NaN."""
+    a = ai if isinstance(ai, xr.DataArray) else xr.DataArray(np.asarray(ai, dtype=float))
+    c = sum((a >= lim).astype(float) for lim in UNEP_LIMITI)
+    return c.where(a.notnull())
+
+
+def nome_classe_aridita(codice):
+    return CLASSI_ARIDITA[int(codice)]
+
+
+# --------------------------------------------------------------------------------------------------------------------
+# GDD, Huglin, Winkler (emisfero Nord)
+# --------------------------------------------------------------------------------------------------------------------
+def _stagione(x, mese_da, mese_a):
+    m = x["time"].dt.month
+    return x.where((m >= mese_da) & (m <= mese_a))
+
+
+def gdd(tmedia, base=GDD_BASE, mesi=(4, 10)):
+    """Gradi-giorno di crescita annui: somma di max(Tmedia - base, 0) nei mesi `mesi` (inclusi). Winkler: base 10, aprile-ottobre."""
+    d = (tmedia - base).clip(min=0.0)
+    return _per_anno(lambda a: a.sum("time", skipna=True).where(a.notnull().any("time")), _stagione(d, *mesi))
+
+
+def k_huglin(lat):
+    """Coefficiente di lunghezza del giorno: 1.0 fino a 40 gradi, 1.02 (<=42), 1.03 (<=44), 1.04 (<=46), 1.05 (<=48), 1.06 (<=50), NaN oltre 50."""
+    a = abs(lat) if isinstance(lat, xr.DataArray) else xr.DataArray(abs(float(lat)))
+    k = xr.full_like(a.astype(float), 1.0)
+    for lim, v in ((40, 1.02), (42, 1.03), (44, 1.04), (46, 1.05), (48, 1.06)):
+        k = xr.where(a > lim, v, k)
+    return xr.where(a > 50, np.nan, k)
+
+
+def huglin(tx, tn, lat, base=GDD_BASE):
+    """Indice di Huglin annuo (1 aprile-30 settembre, emisfero Nord)."""
+    tm = (tx + tn) / 2
+    hdd = (((tm - base) + (tx - base)) / 2).clip(min=0.0)
+    s = _per_anno(lambda a: a.sum("time", skipna=True).where(a.notnull().any("time")), _stagione(hdd, 4, 9))
+    return (s * k_huglin(lat)).rename("huglin")
+
+
+def classe_winkler(gdd_annuo):
+    """Regione Winkler 1..5 (I-V): I <= 1389, II <= 1667, III <= 1944, IV <= 2222, V oltre (limiti in degC giorno da 2500-4000 F giorno)."""
+    a = gdd_annuo if isinstance(gdd_annuo, xr.DataArray) else xr.DataArray(np.asarray(gdd_annuo, dtype=float))
+    c = 1 + sum((a > lim).astype(float) for lim in WINKLER_LIMITI)
+    return c.where(a.notnull())
+
+
+# --------------------------------------------------------------------------------------------------------------------
+# Assemblaggio
+# --------------------------------------------------------------------------------------------------------------------
+def calcola_indici_nuovi(tx, tn, rr=None, base=BASE_PROGETTO, rif=None, lat=None, tmedia=None, famiglie=("etccdi", "ehf", "lancet", "et0", "vite"),
+                         dmt_modo="max_poi_min", lancet_min_giorni=2, lancet_per_giorno_cal=False):
+    """Dataset annuale (dimensione 'year') dei nuovi indici.
+    tx, tn (degC) e rr (mm/giorno, opzionale) giornalieri; base = periodo di riferimento (anni); rif = dict opzionale con le serie
+    giornaliere che definiscono le soglie (chiavi 'tx', 'tn', 'rr'; predefinito le stesse serie): serve per valutare il futuro con le soglie
+    del passato. lat: gradi (numero o DataArray); predefinita la coordinata 'latitude' di tx. tmedia: Tmedia giornaliera (24 h) per GSL e
+    modo DMT 'oraria'; predefinita (Tmax+Tmin)/2."""
+    rif = rif or {}
+    tm = (tx + tn) / 2 if tmedia is None else tmedia
+    if lat is None and ("et0" in famiglie or "vite" in famiglie):
+        if "latitude" not in tx.coords:
+            raise ValueError("serve lat (gradi) o la coordinata 'latitude' per et0 e vite")
+        lat = tx["latitude"]
+    out = xr.Dataset()
+    if "etccdi" in famiglie:
+        rtx, rtn = rif.get("tx"), rif.get("tn")
+        for nome, da in (("ID", id_giorni(tx)), ("GSL", gsl(tm)), ("TXn", txn(tx)), ("TX10p", tx10p(tx, base, rtx)), ("TN10p", tn10p(tn, base, rtn)),
+                         ("TX90p", tx90p(tx, base, rtx)), ("TN90p", tn90p(tn, base, rtn)), ("WSDI", wsdi(tx, base, rtx)),
+                         ("CSDI", csdi(tn, base, rtn)), ("DTR", dtr(tx, tn))):
+            out[nome] = da
+        if rr is not None:
+            rrr = rif.get("rr")
+            for nome, da in (("R10mm", r10mm(rr)), ("SDII", sdii(rr)), ("CWD", cwd(rr)), ("R95pTOT", r95ptot(rr, base, rrr)),
+                             ("R99pTOT", r99ptot(rr, base, rrr))):
+                out[nome] = da
+    if "ehf" in famiglie:
+        d = dmt(tx, tn, dmt_modo, tm)
+        rd = None
+        if rif.get("tx") is not None and rif.get("tn") is not None:
+            rd = dmt(rif["tx"], rif["tn"], dmt_modo, rif.get("tmedia"))
+        e = ehf(d, base, rd)
+        e_rif = e["ehf"] if rd is None else ehf(rd, base)["ehf"]
+        s85 = ehf85(e_rif, base)
+        ea = ehf_annuale(e["ehf"], s85)
+        for v in ea.data_vars:
+            out[v] = ea[v]
+    if "lancet" in famiglie:
+        la = ondata_lancet(tx, tn, base, rif.get("tx"), rif.get("tn"), lancet_min_giorni, per_giorno_cal=lancet_per_giorno_cal)
+        for v in la.data_vars:
+            out[v] = la[v]
+    if "et0" in famiglie:
+        et = _per_anno(lambda a: a.sum("time", skipna=True), et0_hargreaves(tx, tn, lat))
+        out["et0_hargreaves"] = et
+        if rr is not None:
+            p = _per_anno(lambda a: a.sum("time", skipna=True), rr)
+            out["aridity_index"] = p / et
+            out["cwb"] = p - et
+    if "vite" in famiglie:
+        out["GDD_winkler"] = gdd((tx + tn) / 2, GDD_BASE, (4, 10))
+        out["winkler_class"] = classe_winkler(out["GDD_winkler"])
+        out["huglin"] = huglin(tx, tn, lat)
+    for v in out.data_vars:
+        out[v].attrs.update(long_name=ETICHETTE.get(v, v), units=UNITA.get(v, ""), description=DESCRIZIONI.get(v, ""))
+        if v in PERCENTILE_BASE:
+            out[v].attrs["periodo_base"] = f"{base[0]}-{base[1]}"
+    out.attrs.update(periodo_base=f"{base[0]}-{base[1]}", modulo="edh_indici_nuovi", bootstrap_zhang_2005="non implementato")
+    return out
+
+
+def giornalieri_da_raw(raw):
+    """Serie giornaliere (giorni UTC come edh_climate.indicators_year) da un Dataset orario standard: dict tx, tn, tmedia, rr (rr None se manca)."""
+    import edh_climate as E
+    d = E.derive(raw)
+    rs = lambda x, f: getattr(x.resample(time="1D"), f)()
+    return {"tx": rs(d["t2m_c"], "max").rename("tx"), "tn": rs(d["t2m_c"], "min").rename("tn"), "tmedia": rs(d["t2m_c"], "mean").rename("tmedia"),
+            "rr": rs(d["pr_mm_h"], "sum").rename("rr") if "pr_mm_h" in d else None}
+
+
+def indici_nuovi_da_clim(clim, base=BASE_PROGETTO, **kw):
+    """Calcola i nuovi indici per clim['raw_h'] e clim['raw_f'] (output di run_climate/run_pipeline) con soglie dal periodo `base` della serie
+    storica. Ritorna {'ind_h': Dataset, 'ind_f': Dataset}. Non modifica clim. Non provato su dati EDH reali."""
+    dh, df = giornalieri_da_raw(clim["raw_h"]), giornalieri_da_raw(clim["raw_f"])
+    rif = {"tx": dh["tx"], "tn": dh["tn"], "rr": dh["rr"], "tmedia": dh["tmedia"]}
+    res = {}
+    for chiave, d in (("ind_h", dh), ("ind_f", df)):
+        res[chiave] = calcola_indici_nuovi(d["tx"], d["tn"], d["rr"], base, rif=rif, tmedia=d["tmedia"], **kw)
+    return res

@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 import numpy as np
 import pandas as pd
 import edh_climate as E
+from edh_indici_nuovi import UNITA as _UNITA_NUOVI
 
 MAX_ROWS = 1_000_000
 STATS = ("minimo", "massimo", "mediana", "media")
@@ -23,6 +24,8 @@ NO_PCT_UNITS = ("degC", "%")
 
 def indicator_unit(name):
     """Unita ATTESA di un indicatore annuale dal suo nome (da verificare)."""
+    if name in _UNITA_NUOVI:
+        return _UNITA_NUOVI[name]
     if name.startswith("h_") or "_h_" in name or name.startswith("utci_h_"):
         return "ore/anno"
     if name in {"tmean", "TXx", "TNx", "TNn", "heat_index_max", "wbgt_shade_max"} or name.endswith("_max") and not name.startswith("wind"):

@@ -16,9 +16,11 @@ import edh_climate as E
 import edh_excel as X
 import edh_export as IX
 import edh_report as R
+from edh_indici_nuovi import DESCRIZIONI as _DESCR_NUOVI
 
 HOURLY = {"t2m_c": "Temperatura oraria", "rh": "Umidità relativa", "wind10": "Velocità del vento a 10 m", "pr_mm_h": "Precipitazione oraria"}
-RAIN = ("prcptot", "prcptot_etccdi", "rx1day", "rx5day", "pr_mm_h", "wet_days", "heavy_rain_days", "cdd_dry")
+RAIN = ("prcptot", "prcptot_etccdi", "rx1day", "rx5day", "pr_mm_h", "wet_days", "heavy_rain_days", "cdd_dry",
+        "R10mm", "SDII", "CWD", "R95pTOT", "R99pTOT")
 MESI = ["Gen", "Feb", "Mar", "Apr", "Mag", "Giu", "Lug", "Ago", "Set", "Ott", "Nov", "Dic"]
 DESCR = {"tmean": "Media annua della temperatura a 2 m.", "TXx": "Valore massimo annuo della temperatura massima giornaliera.", "TNn": "Valore minimo annuo della temperatura minima giornaliera.",
          "summer_days": "Giorni all'anno con temperatura massima superiore a 25 °C.", "hot_days": "Giorni all'anno con temperatura massima superiore a 30 °C.",
@@ -31,6 +33,7 @@ DESCR = {"tmean": "Media annua della temperatura a 2 m.", "TXx": "Valore massimo
          "rx1day": "Massima precipitazione giornaliera dell'anno.", "rx5day": "Massima precipitazione cumulata su 5 giorni nell'anno.",
          "t2m_c": "Serie oraria della temperatura a 2 m (media d'area).", "rh": "Serie oraria dell'umidità relativa (media d'area).",
          "wind10": "Serie oraria della velocità del vento a 10 m (media d'area).", "pr_mm_h": "Serie oraria dell'intensità di precipitazione (media d'area)."}
+DESCR.update(_DESCR_NUOVI)   # nuovi indici giornalieri (edh_indici_nuovi, Fase C)
 
 
 def _slug(v):
