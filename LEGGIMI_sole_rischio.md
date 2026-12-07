@@ -68,7 +68,12 @@ Verificato: dimensioni, coerenza sole/ombra, errore su radiazione mancante, disa
 all'ombra, esclusione degli indicatori mancanti con rinormalizzazione dei pesi, intervallo del rischio, sensibilita.
 
 ## NON verificato / limiti
-- Nessun dato EDH reale; nomi, unita, passo temporale e offset della radiazione 'standard' restano da controllare.
+- Nessun dato EDH reale; nomi, unita e passo temporale della radiazione 'standard' restano da controllare.
+- Offset della geometria solare: `compute_sun_indicators` e `run_sun_analysis` con `offset_min=None` usano +30 min per il Climate DT
+  (`edh_radiation.OFFSET_CLIMATE_DT`: flusso medio dell'ora che inizia al timestamp) e -30 min per ERA5 (`OFFSET_ERA5`). Il +30 deriva da una
+  sola verifica di correlazione ghi/cos(zenit) su Roma, 1-5 luglio 2010 (0,9965 contro 0,955 con -30): da ripetere su un anno intero con
+  `check_solar_timing`. Le funzioni di basso livello di `edh_radiation` (`solar_geometry`, `split_direct_diffuse`, `add_sun_indices`) hanno -30
+  come valore predefinito, ma la pipeline passa sempre l'offset esplicito.
 - `run_sun_analysis` e il caso a punti non provati. Il modulo di rischio richiede estrazione per area.
 - Range e pesi di `HAZARD_SUN_CFG` sono SEGNAPOSTO, da tarare sul sito. Con i range attuali un punteggio non e interpretabile in assoluto.
 - Radiazione e skt dalla griglia 'standard' (~0.35-0.44 gradi) interpolata sulla griglia fine: la variabilita spaziale dei flussi e quella grossolana.

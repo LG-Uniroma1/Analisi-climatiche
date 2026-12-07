@@ -255,7 +255,7 @@ def assumptions(key, ctx):
                      "Bulbo umido naturale del WBGT sostituito dal bulbo umido psicrometrico di Stull; UTCI con pythermalcomfort e limit_inputs=False (ore fuori dominio non segnalate).",
                      "Soglie di convenzione del progetto: Heat Index 32 e 39 °C, WBGT 28 e 31 °C, UTCI 32/38/46 °C, Tmr 60 e 70 °C.",
                      "Classi dei grafici: Heat Index 26,7/32,2/40,6 °C (80/90/105 °F, scala del grafico NOAA consultato) e Humidex 30/40/45/54 come nel notebook CMCC originale; la scala NWS riportata oggi da fonti secondarie usa 80/90/103/125 °F (27/32/39/52 °C) e il grafico non ha la classe oltre 130 °F.",
-                     "Radiazione dal dataset standard (circa 0,35-0,44°) interpolata alla griglia; offset temporale −30 min assunto; per ogni anno almeno il 99% di dati validi, altrimenti errore.",
+                     "Radiazione dal dataset standard (circa 0,35-0,44°) interpolata alla griglia; offset temporale della geometria solare +30 min per i flussi del Climate DT (flusso medio dell'ora che inizia al timestamp), da una verifica su Roma, 1-5 luglio 2010, non su un anno intero; per ogni anno almeno il 99% di dati validi, altrimenti errore.",
                      "Trend dei grafici: regressione lineare dei massimi annui 1990-2049 senza test di significatività."],
         "rischio": ["Il rischio è un indice di screening relativo (0-1), non una probabilità né un danno atteso.",
                     "R = media geometrica con esponenti uguali (1/3) di pericolo H, esposizione E e vulnerabilità V, ciascuno con minimo 0,02; dR = R futuro − R storico.",

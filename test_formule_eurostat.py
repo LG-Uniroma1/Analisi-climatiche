@@ -141,3 +141,15 @@ def test_report_dichiara_le_due_definizioni_e_l_ondata_di_calore():
     assert {"HDD_eurostat", "CDD_eurostat"} <= g["Gradi-giorno"]["exact"] and "eurostat_dd" in g["Gradi-giorno"]["refs"]
     assert "prcptot_etccdi" in g["Precipitazione"]["exact"]
     assert "nrg_chdd_esms" in M.REFS["eurostat_dd"]
+
+
+def test_offset_della_radiazione_nel_report_coerente_con_il_codice():
+    import edh_radiation as RAD
+    import edh_report_methods as M
+    import edh_report_sections as S
+    assert RAD.OFFSET_CLIMATE_DT == 30 and RAD.OFFSET_ERA5 == -30
+    txt = " ".join(S.assumptions("composti", {}))
+    assert "+30 min" in txt and "−30 min assunto" not in txt
+    sol = next(g for g in M.GROUPS if g["name"].startswith("Geometria solare"))
+    testo = " ".join(sol["formulas"] + sol["limits"])
+    assert "+30 min" in testo and "offset_min = −30 min)" not in testo
