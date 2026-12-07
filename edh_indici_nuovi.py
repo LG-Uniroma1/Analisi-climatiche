@@ -33,9 +33,13 @@ Fonti (formule lette e verificate il 2026-12-07):
   le tabelle pubblicate arrotondano a 1390, 1670, 1940, 2220).
 
 Scelte e limiti dichiarati (da non presentare come provati):
-- Periodo di riferimento `base` OBBLIGATORIO per ogni indice a percentili: ETCCDI usa 1961-1990 e Lancet 1986-2005, ma i dati EDH partono dal
-  1990; BASE_PROGETTO = (1995, 2014) e la finestra storica del progetto (20 anni, meno dei 30 raccomandati dal WMO). I risultati non sono confrontabili
-  con quelli calcolati su altre basi.
+- Periodo di riferimento `base` per gli indici a percentili (TX10p, TN10p, TX90p, TN90p, WSDI, CSDI, R95pTOT, R99pTOT, EHF, Lancet): ETCCDI usa
+  1961-1990 e Lancet 1986-2005, ma i dati EDH partono dal 1990. Regola predefinita (risolvi_base): gli anni dello storico disponibile nei dati di
+  input; se sono piu di 30, gli ULTIMI 30 anni dello storico (soglia WMO). Con 30 anni o meno si usa l'intero storico e si avvisa (UserWarning e
+  attributi periodo_base_avviso): meno di 30 anni rendono i percentili meno stabili. Override manuale: base=(inizio, fine), oppure inizio e/o
+  fine con risolvi_base (se ne manca uno e automatico: fine = ultimo anno dello storico, inizio = max(primo anno, fine - 29)). Il periodo effettivo
+  e negli attributi di ogni indice e del Dataset (periodo_base, periodo_base_anni, periodo_base_origine). I risultati non sono confrontabili con
+  quelli calcolati su altre basi. BASE_PROGETTO = (1995, 2014) resta solo come costante storica (non piu usata come predefinita).
 - Percentili di calendario (TX10p, TN10p, TX90p, TN90p, WSDI, CSDI): per ogni giorno del calendario (366 chiavi, 29 febbraio compreso) i campioni sono
   i giorni dell'anno nella finestra centrata di 5 giorni su tutti gli anni di `base`, quantile di tipo 8. Il bootstrap di Zhang et al. 2005 per gli anni
   interni alla base NON e implementato: per quegli anni la frequenza e leggermente distorta (gli anni futuri non sono toccati).
@@ -205,6 +209,43 @@ def conta_sequenze(mask, n):
     ev += fine
     mx = np.maximum(mx, cur)
     return _da(tot, dims, coords), _da(ev, dims, coords), _da(mx, dims, coords)
+
+
+# --------------------------------------------------------------------------------------------------------------------
+# Periodo di base dinamico
+# --------------------------------------------------------------------------------------------------------------------
+BASE_ANNI_RACCOMANDATI = 30           # WMO: 30 anni per un periodo di riferimento climatico
+
+
+def risolvi_base(anni, inizio=None, fine=None, avvisa=True):
+    """Periodo di base per gli indici a percentili, in funzione degli anni dello storico disponibile (`anni`: iterabile di anni).
+    Regola automatica: ultimi 30 anni dello storico se questo ha piu di 30 anni, altrimenti l'intero storico. Override: `inizio` e/o `fine`
+    (None = automatico per quel limite: fine = ultimo anno, inizio = max(primo anno, fine - 29)). I limiti devono cadere nello storico.
+    Ritorna dict(base=(inizio, fine), n_anni (anni presenti nei dati), origine ('automatico' o 'manuale'), storico=(primo, ultimo), avviso (str o '')).
+    Con meno di 30 anni emette un UserWarning (se avvisa)."""
+    a = sorted({int(x) for x in anni})
+    if not a:
+        raise ValueError("serie storica senza anni: impossibile scegliere il periodo di base")
+    a0, a1 = a[0], a[-1]
+    manuale = inizio is not None or fine is not None
+    f = a1 if fine is None else int(fine)
+    i = max(a0, f - BASE_ANNI_RACCOMANDATI + 1) if inizio is None else int(inizio)
+    if i > f:
+        raise ValueError(f"periodo di base non valido: inizio {i} dopo fine {f}")
+    if i < a0 or f > a1:
+        raise ValueError(f"il periodo di base {i}-{f} non e contenuto nello storico disponibile ({a0}-{a1})")
+    n = sum(1 for x in a if i <= x <= f)
+    return _info_base((i, f), n, "manuale" if manuale else "automatico", (a0, a1), avvisa)
+
+
+def _info_base(base, n, origine, storico, avvisa=True):
+    avviso = ""
+    if n < BASE_ANNI_RACCOMANDATI:
+        avviso = (f"periodo di base {base[0]}-{base[1]} di {n} anni: meno dei {BASE_ANNI_RACCOMANDATI} raccomandati dal WMO; "
+                  "i percentili sono meno stabili e i risultati non sono confrontabili con basi diverse")
+        if avvisa:
+            warnings.warn(avviso, UserWarning, stacklevel=3)
+    return {"base": (int(base[0]), int(base[1])), "n_anni": int(n), "origine": origine, "storico": (int(storico[0]), int(storico[1])), "avviso": avviso}
 
 
 # --------------------------------------------------------------------------------------------------------------------
@@ -567,14 +608,25 @@ def classe_winkler(gdd_annuo):
 # --------------------------------------------------------------------------------------------------------------------
 # Assemblaggio
 # --------------------------------------------------------------------------------------------------------------------
-def calcola_indici_nuovi(tx, tn, rr=None, base=BASE_PROGETTO, rif=None, lat=None, tmedia=None, famiglie=("etccdi", "ehf", "lancet", "et0", "vite"),
-                         dmt_modo="max_poi_min", lancet_min_giorni=2, lancet_per_giorno_cal=False):
+def calcola_indici_nuovi(tx, tn, rr=None, base=None, rif=None, lat=None, tmedia=None, famiglie=("etccdi", "ehf", "lancet", "et0", "vite"),
+                         dmt_modo="max_poi_min", lancet_min_giorni=2, lancet_per_giorno_cal=False, info_base=None, avvisa=True):
     """Dataset annuale (dimensione 'year') dei nuovi indici.
-    tx, tn (degC) e rr (mm/giorno, opzionale) giornalieri; base = periodo di riferimento (anni); rif = dict opzionale con le serie
+    tx, tn (degC) e rr (mm/giorno, opzionale) giornalieri; base = periodo di riferimento (inizio, fine), None = automatico (risolvi_base sugli anni
+    di rif['tx'] se presente, altrimenti di tx); info_base: dict di risolvi_base gia calcolato (evita un secondo avviso); rif = dict opzionale con le serie
     giornaliere che definiscono le soglie (chiavi 'tx', 'tn', 'rr'; predefinito le stesse serie): serve per valutare il futuro con le soglie
     del passato. lat: gradi (numero o DataArray); predefinita la coordinata 'latitude' di tx. tmedia: Tmedia giornaliera (24 h) per GSL e
     modo DMT 'oraria'; predefinita (Tmax+Tmin)/2."""
     rif = rif or {}
+    if lancet_min_giorni is None or int(lancet_min_giorni) != lancet_min_giorni or lancet_min_giorni < 1:
+        raise ValueError(f"lancet_min_giorni deve essere un intero >= 1 (ricevuto {lancet_min_giorni!r})")
+    lancet_min_giorni = int(lancet_min_giorni)
+    if info_base is None:
+        if base is None:
+            info_base = risolvi_base(_anni(rif["tx"] if rif.get("tx") is not None else tx), avvisa=avvisa)
+        else:
+            ar = _anni(rif["tx"] if rif.get("tx") is not None else tx)
+            info_base = _info_base(base, sum(1 for x in ar if base[0] <= x <= base[1]), "manuale", (ar[0], ar[-1]), avvisa)
+    base = info_base["base"]
     tm = (tx + tn) / 2 if tmedia is None else tmedia
     if lat is None and ("et0" in famiglie or "vite" in famiglie):
         if "latitude" not in tx.coords:
@@ -622,7 +674,8 @@ def calcola_indici_nuovi(tx, tn, rr=None, base=BASE_PROGETTO, rif=None, lat=None
         out[v].attrs.update(long_name=ETICHETTE.get(v, v), units=UNITA.get(v, ""), description=DESCRIZIONI.get(v, ""))
         if v in PERCENTILE_BASE:
             out[v].attrs["periodo_base"] = f"{base[0]}-{base[1]}"
-    out.attrs.update(periodo_base=f"{base[0]}-{base[1]}", modulo="edh_indici_nuovi", bootstrap_zhang_2005="non implementato")
+    out.attrs.update(periodo_base=f"{base[0]}-{base[1]}", periodo_base_anni=info_base["n_anni"], periodo_base_origine=info_base["origine"],
+                     periodo_base_avviso=info_base["avviso"], lancet_min_giorni=lancet_min_giorni, modulo="edh_indici_nuovi", bootstrap_zhang_2005="non implementato")
     return out
 
 
@@ -635,12 +688,21 @@ def giornalieri_da_raw(raw):
             "rr": rs(d["pr_mm_h"], "sum").rename("rr") if "pr_mm_h" in d else None}
 
 
-def indici_nuovi_da_clim(clim, base=BASE_PROGETTO, **kw):
-    """Calcola i nuovi indici per clim['raw_h'] e clim['raw_f'] (output di run_climate/run_pipeline) con soglie dal periodo `base` della serie
-    storica. Ritorna {'ind_h': Dataset, 'ind_f': Dataset}. Non modifica clim. Non provato su dati EDH reali."""
+def indici_nuovi_da_clim(clim, base=None, base_inizio=None, base_fine=None, **kw):
+    """Calcola i nuovi indici per clim['raw_h'] e clim['raw_f'] (output di run_climate/run_pipeline) con soglie dal periodo di base della serie storica.
+    Periodo di base: base=(inizio, fine) esplicito; oppure base_inizio e/o base_fine (None = automatico); senza nulla, regola automatica di risolvi_base
+    sugli anni di raw_h (ultimi 30 anni dello storico, o l'intero storico se piu corto, con avviso sotto i 30). kw: lancet_min_giorni (predefinito 2),
+    dmt_modo, famiglie... Ritorna {'ind_h': Dataset, 'ind_f': Dataset, 'base': dict di risolvi_base}. Non modifica clim. Non provato su dati EDH reali."""
     dh, df = giornalieri_da_raw(clim["raw_h"]), giornalieri_da_raw(clim["raw_f"])
+    anni = _anni(dh["tx"])
+    if base is not None:
+        if base_inizio is not None or base_fine is not None:
+            raise ValueError("indicare base oppure base_inizio/base_fine, non entrambi")
+        info = risolvi_base(anni, base[0], base[1])
+    else:
+        info = risolvi_base(anni, base_inizio, base_fine)
     rif = {"tx": dh["tx"], "tn": dh["tn"], "rr": dh["rr"], "tmedia": dh["tmedia"]}
-    res = {}
+    res = {"base": info}
     for chiave, d in (("ind_h", dh), ("ind_f", df)):
-        res[chiave] = calcola_indici_nuovi(d["tx"], d["tn"], d["rr"], base, rif=rif, tmedia=d["tmedia"], **kw)
+        res[chiave] = calcola_indici_nuovi(d["tx"], d["tn"], d["rr"], info["base"], rif=rif, tmedia=d["tmedia"], info_base=info, **kw)
     return res

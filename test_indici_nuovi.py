@@ -395,3 +395,160 @@ def test_indici_nuovi_da_clim_con_dati_orari_sintetici():
     assert "clim" not in r and set(clim) == {"raw_h", "raw_f"}   # clim non viene modificato
     with pytest.raises(ValueError):
         N.indici_nuovi_da_clim(clim, base=(1995, 2014))
+
+
+# ---------------------------------------------------------------- periodo di base dinamico e durata minima Lancet
+import warnings
+
+
+def _senza_avvisi(f, *a, **k):
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        return f(*a, **k)
+
+
+@pytest.mark.parametrize("anni, atteso, n, avviso", [
+    (range(2013, 2015), (2013, 2014), 2, True),          # 2 anni: intero storico, con avviso
+    (range(1990, 2015), (1990, 2014), 25, True),         # 25 anni: intero storico, con avviso
+    (range(1995, 2025), (1995, 2024), 30, False),        # esattamente 30: nessun avviso
+    (range(1990, 2026), (1996, 2025), 30, False),        # 36 anni: ultimi 30
+    (range(1950, 2026), (1996, 2025), 30, False),        # 76 anni: ultimi 30
+])
+def test_risolvi_base_automatica_su_range_diversi(anni, atteso, n, avviso):
+    if avviso:
+        with pytest.warns(UserWarning, match="meno dei 30"):
+            r = N.risolvi_base(anni)
+        assert "meno dei 30" in r["avviso"] and str(n) in r["avviso"]
+    else:
+        r = _senza_avvisi(N.risolvi_base, anni)
+        assert r["avviso"] == ""
+    assert r["base"] == atteso and r["n_anni"] == n and r["origine"] == "automatico" and r["storico"] == (min(anni), max(anni))
+
+
+def test_risolvi_base_override_manuale_e_parziale():
+    anni = range(1990, 2026)
+    r = _senza_avvisi(N.risolvi_base, anni, 1990, 2019)
+    assert r["base"] == (1990, 2019) and r["n_anni"] == 30 and r["origine"] == "manuale"
+    with pytest.warns(UserWarning):
+        r = N.risolvi_base(anni, 2000, 2010)
+    assert r["base"] == (2000, 2010) and r["n_anni"] == 11 and r["origine"] == "manuale" and r["avviso"]
+    r = _senza_avvisi(N.risolvi_base, anni, inizio=1996)          # solo inizio: fine = ultimo anno
+    assert r["base"] == (1996, 2025) and r["origine"] == "manuale"
+    with pytest.warns(UserWarning):
+        r = N.risolvi_base(anni, fine=2010)                       # solo fine: inizio = max(primo, fine - 29)
+    assert r["base"] == (1990, 2010) and r["n_anni"] == 21
+    r = _senza_avvisi(N.risolvi_base, anni, fine=2020)
+    assert r["base"] == (1991, 2020)
+    for bad in ((2000, 1999), (1980, 2000), (2000, 2030)):
+        with pytest.raises(ValueError):
+            N.risolvi_base(anni, *bad)
+    with pytest.raises(ValueError):
+        N.risolvi_base([])
+
+
+def test_risolvi_base_conta_gli_anni_presenti_nei_dati():
+    with pytest.warns(UserWarning):
+        r = N.risolvi_base([1990, 1991, 1995, 2020])
+    assert r["base"] == (1991, 2020) and r["n_anni"] == 3 and r["storico"] == (1990, 2020)
+
+
+def _clim_anni(a0, a1):
+    return {"raw_h": _raw_orario(f"{a0}-01-01", f"{a1}-12-31"), "raw_f": _raw_orario("2030-01-01", "2030-12-31", offset=2.0)}
+
+
+@pytest.mark.parametrize("a0, a1, atteso, n", [(2013, 2014, (2013, 2014), 2), (2011, 2014, (2011, 2014), 4)])
+def test_da_clim_base_automatica_dichiarata_nei_risultati(a0, a1, atteso, n):
+    clim = _clim_anni(a0, a1)
+    with pytest.warns(UserWarning, match="meno dei 30"):
+        r = N.indici_nuovi_da_clim(clim, famiglie=("etccdi", "ehf", "lancet"))
+    assert r["base"]["base"] == atteso and r["base"]["n_anni"] == n and r["base"]["origine"] == "automatico"
+    for k in ("ind_h", "ind_f"):
+        ds = r[k]
+        assert ds.attrs["periodo_base"] == f"{atteso[0]}-{atteso[1]}" and ds.attrs["periodo_base_anni"] == n
+        assert ds.attrs["periodo_base_origine"] == "automatico" and "meno dei 30" in ds.attrs["periodo_base_avviso"]
+        for v in ("TX90p", "WSDI", "R95pTOT", "EHF_giorni", "lancet_giorni"):
+            assert ds[v].attrs["periodo_base"] == f"{atteso[0]}-{atteso[1]}", v
+
+
+def test_da_clim_override_manuale_e_conflitti():
+    clim = _clim_anni(2011, 2014)
+    r = N.indici_nuovi_da_clim(clim, base_inizio=2012, base_fine=2013, famiglie=("etccdi",))
+    assert r["base"]["base"] == (2012, 2013) and r["base"]["origine"] == "manuale"
+    assert r["ind_h"].attrs["periodo_base"] == "2012-2013" and r["ind_h"].attrs["periodo_base_origine"] == "manuale"
+    r2 = N.indici_nuovi_da_clim(clim, base=(2011, 2014), famiglie=("etccdi",))
+    assert r2["base"]["base"] == (2011, 2014) and r2["base"]["origine"] == "manuale"
+    with pytest.raises(ValueError):
+        N.indici_nuovi_da_clim(clim, base=(2011, 2014), base_inizio=2012)
+    with pytest.raises(ValueError):
+        N.indici_nuovi_da_clim(clim, base_inizio=2005, base_fine=2013)       # fuori dallo storico
+    # base diversa => soglie diverse => risultati diversi
+    a = N.indici_nuovi_da_clim(clim, base=(2011, 2012), famiglie=("etccdi",))["ind_f"]["TX90p"]
+    b = N.indici_nuovi_da_clim(clim, base=(2013, 2014), famiglie=("etccdi",))["ind_f"]["TX90p"]
+    assert a.attrs["periodo_base"] != b.attrs["periodo_base"]
+
+
+def test_calcola_base_none_usa_la_serie_di_riferimento():
+    t_h = serie("2001-01-01", "2003-12-31", 20.0)
+    tx_f = serie("2010-01-01", "2010-12-31", 25.0)
+    tn_f = serie("2010-01-01", "2010-12-31", 12.0)
+    with pytest.warns(UserWarning):
+        ds = N.calcola_indici_nuovi(tx_f, tn_f, base=None, rif={"tx": t_h, "tn": t_h - 10}, famiglie=("etccdi",))
+    assert ds.attrs["periodo_base"] == "2001-2003" and ds.attrs["periodo_base_origine"] == "automatico"
+
+
+def test_lancet_durata_minima_configurabile_e_attributi():
+    base_tx = serie("2001-01-01", "2001-12-31", 20.0); base_tx[355:] = 30.0
+    base_tn = serie("2001-01-01", "2001-12-31", 10.0); base_tn[355:] = 15.0
+    tx = serie("2002-01-01", "2002-12-31", 20.0)
+    tn = serie("2002-01-01", "2002-12-31", 10.0)
+    tx[9:12], tn[9:12] = 25.0, 12.0
+    tx[49], tn[49] = 25.0, 12.0
+    tx[99:101], tn[99:101] = 25.0, 12.0
+    rif = {"tx": base_tx, "tn": base_tn}
+    d2 = N.calcola_indici_nuovi(tx, tn, base=(2001, 2001), rif=rif, famiglie=("lancet",))       # predefinito 2 giorni
+    d3 = N.calcola_indici_nuovi(tx, tn, base=(2001, 2001), rif=rif, famiglie=("lancet",), lancet_min_giorni=3)
+    assert float(d2["lancet_giorni"].sel(year=2002)) == 5.0 and d2.attrs["lancet_min_giorni"] == 2
+    assert float(d3["lancet_giorni"].sel(year=2002)) == 3.0 and d3.attrs["lancet_min_giorni"] == 3
+    for bad in (0, -1, 2.5, None):
+        with pytest.raises(ValueError):
+            N.calcola_indici_nuovi(tx, tn, base=(2001, 2001), rif=rif, famiglie=("lancet",), lancet_min_giorni=bad)
+
+
+def _celle_notebook():
+    import json
+    from pathlib import Path
+    nb = json.loads((Path(__file__).parent / "pipeline_unica_edh.ipynb").read_text(encoding="utf-8"))
+    return {c["id"]: "".join(c["source"]) for c in nb["cells"]}, [("".join(c["source"])) for c in nb["cells"]]
+
+
+def test_notebook_parametri_lancet_e_base_nella_prima_cella_di_configurazione():
+    _, tutte = _celle_notebook()
+    prima = next(s for s in tutte if "#@param" in s)
+    assert 'INDICI_LANCET_MIN_GIORNI = 2  #@param {type:"integer"}' in prima
+    assert 'INDICI_BASE_INIZIO = ""  #@param {type:"string"}' in prima and 'INDICI_BASE_FINE = ""  #@param {type:"string"}' in prima
+    assert "RUN_INDICI_NUOVI = False" in prima
+
+
+def _esegui_6c(tmp_path, **cfg):
+    celle, _ = _celle_notebook()
+    codice = celle["c6c000002"]
+    clim = _clim_anni(2011, 2014)
+    g = {"RUN_INDICI_NUOVI": True, "out": {"climate": clim}, "OUTDIR": str(tmp_path), "INDICI_BASE_INIZIO": "", "INDICI_BASE_FINE": "",
+         "INDICI_LANCET_MIN_GIORNI": 2, "_richiede": lambda *n: None, "display": lambda x: None}
+    g.update(cfg)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        exec(compile(codice, "cella_6c", "exec"), g)
+    import json
+    return g, json.loads((tmp_path / "indici_nuovi_periodo_base.json").read_text(encoding="utf-8"))
+
+
+def test_cella_6c_passa_base_e_durata_lancet_al_modulo(tmp_path):
+    g, j = _esegui_6c(tmp_path)
+    assert j["base"] == [2011, 2014] and j["origine"] == "automatico" and j["n_anni"] == 4 and j["avviso"] and j["lancet_min_giorni"] == 2
+    assert g["indici_nuovi"]["ind_h"].attrs["lancet_min_giorni"] == 2
+    b = tmp_path / "b"; b.mkdir()
+    g, j = _esegui_6c(b, INDICI_BASE_INIZIO="2012", INDICI_BASE_FINE=" 2013 ", INDICI_LANCET_MIN_GIORNI=3)
+    assert j["base"] == [2012, 2013] and j["origine"] == "manuale" and j["lancet_min_giorni"] == 3
+    assert g["indici_nuovi"]["ind_f"].attrs["lancet_min_giorni"] == 3 and g["indici_nuovi"]["ind_f"].attrs["periodo_base"] == "2012-2013"
+    assert (b / "indici_nuovi_storico.csv").exists() and (b / "indici_nuovi_futuro.csv").exists()
