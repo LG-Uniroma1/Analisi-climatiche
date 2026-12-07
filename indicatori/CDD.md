@@ -24,6 +24,7 @@ Formula sintetica: `CDD = sum_d max(Tmean_d - 24, 0)`
 
 - Giorno = giorno di calendario **UTC** (`resample(time='1D')` sull'indice del dataset), non il giorno locale: ipotesi non verificata sui dati.
 - Attenzione al nome: qui CDD = *Cooling Degree Days* (base `THR['cdd_base']` = 24 degC). Non e il CDD ETCCDI (*Consecutive Dry Days*), che in questo codice si chiama `cdd_dry`.
+- Definizione del progetto, diversa da Eurostat: la versione Eurostat e [`CDD_eurostat`](CDD_eurostat.md).
 - Non validato su dati Earth Data Hub reali; verificato solo con dati sintetici. Copertura dei test per questo indicatore non verificata (file `test_*.py` non riletti).
 
 ## Riferimenti

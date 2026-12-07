@@ -48,18 +48,22 @@ tropical_nights = #{d : Tmin,d > 20 degC}
 frost_days      = #{d : Tmin,d <  0 degC}
 
 Tmean,d = (1/24) Sum_h T(h)
-HDD = Sum_d max(0, 18 - Tmean,d)         CDD = Sum_d max(0, Tmean,d - 24)
+HDD = Sum_d max(0, 18 - Tmean,d)         CDD = Sum_d max(0, Tmean,d - 24)          (progetto, tutti i giorni)
+HDD_eurostat = Sum_{d: Tmean,d <= 15} (18 - Tmean,d)    CDD_eurostat = Sum_{d: Tmean,d >= 24} (Tmean,d - 21)   (Eurostat)
 
 Ondata di calore = sequenza di almeno 3 giorni consecutivi con Tmax,d > 35 degC
   heatwave_events = numero di sequenze;  heatwave_days = giorni nelle sequenze;  heatwave_maxlen = lunghezza massima
   (le sequenze non attraversano il 31 dicembre; heatwave_maxlen include anche sequenze piu corte di 3 giorni)
 
 RR,d = Sum_h pr_mm_h(h)       prcptot = Sum_d RR,d        rx1day = max_d RR,d
+prcptot_etccdi = Sum_{d: RR,d >= 1 mm} RR,d          (PRCPTOT ETCCDI)
 rx5day = max_d Sum_{i=0..4} RR,d-i        heavy_rain_days = #{d : RR,d >= 20 mm}
 cdd_dry = lunghezza massima di sequenze con RR,d < 1 mm
 ```
 
-Differenze dagli indici ETCCDI: `prcptot` somma tutti i giorni (ETCCDI solo quelli con RR >= 1 mm); TXx, TNx, TNn, rx1day e rx5day sono annuali (ETCCDI: mensili); la soglia delle ondate di calore e assoluta (non il WSDI).
+Gradi-giorno Eurostat dai metadati nrg_chdd (https://ec.europa.eu/eurostat/cache/metadata/en/nrg_chdd_esms.htm); Eurostat non specifica il calcolo di Tm, qui media di 24 valori orari. PRCPTOT da https://etccdi.pacificclimate.org/list_27_indices.shtml.
+
+Differenze dagli indici ETCCDI: `prcptot` somma tutti i giorni (ETCCDI solo quelli con RR >= 1 mm: vedi `prcptot_etccdi`); TXx, TNx, TNn, rx1day e rx5day sono annuali (ETCCDI: mensili); la soglia delle ondate di calore e assoluta (non il WSDI).
 
 ## 4. Indici di comfort senza radiazione
 

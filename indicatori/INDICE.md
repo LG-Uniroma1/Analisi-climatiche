@@ -19,6 +19,8 @@ Nessun indicatore e stato validato su dati Earth Data Hub reali.
 | [`frost_days`](frost_days.md) | Giorni di gelo (FD) | giorni/anno |
 | [`HDD`](HDD.md) | Gradi-giorno di riscaldamento | degC giorno/anno |
 | [`CDD`](CDD.md) | Gradi-giorno di raffrescamento | degC giorno/anno |
+| [`HDD_eurostat`](HDD_eurostat.md) | Gradi-giorno di riscaldamento, definizione Eurostat | degC giorno/anno |
+| [`CDD_eurostat`](CDD_eurostat.md) | Gradi-giorno di raffrescamento, definizione Eurostat | degC giorno/anno |
 | [`heatwave_events`](heatwave_events.md) | Eventi di ondata di calore | eventi/anno |
 | [`heatwave_days`](heatwave_days.md) | Giorni in ondata di calore | giorni/anno |
 | [`heatwave_maxlen`](heatwave_maxlen.md) | Durata massima della sequenza calda | giorni |
@@ -26,6 +28,7 @@ Nessun indicatore e stato validato su dati Earth Data Hub reali.
 | [`wind_mean`](wind_mean.md) | Velocita del vento a 10 m, media annua | m/s |
 | [`wind_max`](wind_max.md) | Velocita del vento a 10 m, massimo orario annuo | m/s |
 | [`prcptot`](prcptot.md) | Precipitazione totale annua | mm/anno |
+| [`prcptot_etccdi`](prcptot_etccdi.md) | Precipitazione annua nei giorni piovosi (ETCCDI PRCPTOT) | mm/anno |
 | [`rx1day`](rx1day.md) | Massima precipitazione giornaliera annua | mm |
 | [`rx5day`](rx5day.md) | Massima precipitazione su 5 giorni consecutivi | mm |
 | [`wet_days`](wet_days.md) | Giorni umidi | giorni/anno |
