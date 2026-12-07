@@ -316,10 +316,10 @@ def add_graphic_inventory(doc, dirs, figures, risk_present, has_cards):
     doc.add_paragraph("Le mappe interattive (HTML) non sono incorporabili nel documento Word: restano file collegati. I PNG CMCC sono a 300 dpi con SVG modificabile.").runs[0].font.size = Pt(9)
 
 
-def add_appendices(doc, n, tab, cards, risk, sens, outdir, report_path, images_dir, png_dir, figures, ctx=None):
+def add_appendices(doc, n, tab, cards, risk, sens, outdir, report_path, images_dir, png_dir, figures, ctx=None, cards_extra=None):
     """Copertura, formule, riferimenti, limiti, output grafici e dati; ogni sezione con le sue assunzioni. Restituisce l'ultimo numero usato."""
     ctx = ctx or {}
-    names = list(tab.index) + [c["var"] for c in (cards or []) if c["kind"] == "oraria"]
+    names = list(tab.index) + [c["var"] for c in (cards or []) if c["kind"] == "oraria"] + [c["var"] for c in (cards_extra or [])]
     has_risk = risk is not None and len(risk)
     groups = [g for g in M.GROUPS if g["always"] or (g["risk"] and has_risk) or (not g["risk"] and M._present(g, names))]
     order = []
@@ -330,7 +330,7 @@ def add_appendices(doc, n, tab, cards, risk, sens, outdir, report_path, images_d
     num = {r: i + 1 for i, r in enumerate(order)}
     dirs = [images_dir, png_dir, Path(outdir) if outdir else None, Path(report_path).parent]
     n += 1; doc.add_heading(f"{n}. Copertura del report", 1); add_assumptions(doc, "copertura", ctx)
-    doc.add_paragraph("Verifica automatica di cosa contiene questo report rispetto ai risultati dell'elaborazione."); M.coverage(doc, tab, cards, risk); add_provenance_coverage(doc, ctx)
+    doc.add_paragraph("Verifica automatica di cosa contiene questo report rispetto ai risultati dell'elaborazione."); M.coverage(doc, tab, cards, risk, cards_extra); add_provenance_coverage(doc, ctx)
     n += 1; doc.add_heading(f"{n}. Formule e metodi di calcolo", 1); add_assumptions(doc, "formule", ctx)
     doc.add_paragraph("T = temperatura a 2 m, Td = temperatura di rugiada, RH = umidità relativa, v10 = velocità del vento a 10 m, h = ora, d = giorno UTC.")
     M.add_formulas(doc, groups, names, num, n)

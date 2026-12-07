@@ -25,6 +25,15 @@ REFS = {
     "spencer": "Spencer J.W. (1971), Fourier series representation of the position of the sun, Search 2(5), 172.",
     "erbs": "Erbs D.G., Klein S.A., Duffie J.A. (1982), Estimation of the diffuse radiation fraction for hourly, daily and monthly-average global radiation, Solar Energy 28(4), 293-302.",
     "eurostat_dd": "Eurostat, Energy statistics - cooling and heating degree days (nrg_chdd), metadati: HDD = Σ (18 °C − Tm) se Tm ≤ 15 °C, CDD = Σ (Tm − 21 °C) se Tm ≥ 24 °C (https://ec.europa.eu/eurostat/cache/metadata/en/nrg_chdd_esms.htm).",
+    "climdex": "Climdex/climdex.pcic: implementazione di riferimento degli indici ETCCDI, in particolare i percentili di calendario con quantile di tipo 8 (https://rdrr.io/cran/climdex.pcic/src/R/climdex.r).",
+    "etccdi27": "ETCCDI, elenco dei 27 indici di base (https://etccdi.pacificclimate.org/list_27_indices.shtml).",
+    "nairn": "Nairn J., Fawcett R. (2015), The Excess Heat Factor: a metric for heatwave intensity and its use in classifying heatwave severity, Int. J. Environ. Res. Public Health 12, 227-253 (https://pmc.ncbi.nlm.nih.gov/articles/PMC4306859/).",
+    "lancet": "Lancet Countdown, indicatore 1.1.1 (esposizione alle ondate di calore): catalogo dati e definizione (https://data.lancetcountdown.org/data-explorer/1.1.1-heatwave-exposure). La durata minima (2 o 3 giorni) cambia tra le edizioni: nel report è un parametro dichiarato.",
+    "fao56": "Allen R.G. et al. (1998), Crop evapotranspiration, FAO Irrigation and Drainage Paper 56, cap. 3 (https://www.fao.org/4/x0490e/x0490e07.htm); Hargreaves G.H., Samani Z.A. (1985), Reference crop evapotranspiration from temperature, Appl. Eng. Agric. 1(2), 96-99.",
+    "unccd": "UNCCD (2024), Global aridity report: classi dell'indice di aridità P/PET definite su medie di 30 anni (https://www.unccd.int/sites/default/files/2024-12/aridity_report.pdf).",
+    "oiv": "OIV (2012), Resolution OIV-VITI 423-2012, Huglin heliothermal index (https://www.oiv.int/public/medias/400/viti-2012-1-en.pdf); Huglin P. (1978), Nouveau mode d'évaluation des possibilités héliothermiques d'un milieu viticole, C. R. Acad. Agric. France 64, 1117-1126.",
+    "winkler": "Amerine M.A., Winkler A.J. (1944), Composition and quality of musts and wines of California grapes, Hilgardia 15, 493-675; regioni in gradi-giorno F riportate in https://pubs.nmsu.edu/_h/H338/.",
+    "xclim": "xclim, indicatori atmosferici (agro e temperatura), usati come confronto di definizione (https://xclim.readthedocs.io/en/stable/apidoc/xclim.indicators.atmos.html).",
     "ipcc": "IPCC (2014), Climate Change 2014: Impacts, Adaptation, and Vulnerability (AR5, WGII): quadro concettuale del rischio come interazione di pericolo, esposizione e vulnerabilità.",
 }
 GEN = ["Cella del modello di circa 5 km (0,044 gradi), media di cella: non rappresenta il microclima del sito (edifici, alberi, superfici).",
@@ -98,6 +107,40 @@ GROUPS = [
     _g("Rischio da caldo (H × E × V)", (), (),
        ["H = Σ_i (w_i/Σw) · n_i,  n_i = min(1, max(0, (x_i − lo_i)/(hi_i − lo_i)));  x_i = indicatore di pericolo medio sulla zona (media pesata per area delle celle), lo/hi = intervalli fissi, w_i = pesi; indicatori mancanti esclusi con avviso e pesi rinormalizzati", "E e V = media pesata dei punteggi delle componenti disponibili (normalizzazione assoluta [lo, hi] oppure min-max tra le zone, con direzione ±1)", "R = [max(0,02; H) · max(0,02; E) · max(0,02; V)]^{1/3}  (media geometrica con esponenti uguali e pavimento 0,02);  dR = R_futuro − R_storico", "Classi di R: (0; 0,2], (0,2; 0,4], (0,4; 0,6], (0,6; 0,8], (0,8; 1] = molto basso, basso, medio, alto, molto alto", "Predefiniti (segnaposto): H = 0,25 h_utci_ge32 [0-900 h] + 0,15 h_utci_ge38 [0-300] + 0,20 h_wbgt_ge28 [0-400] + 0,10 h_wbgt_ge31 [0-100] + 0,15 tropical_nights [0-60] + 0,15 heatwave_days [0-40]; E = densità 0,5 [0-10000 ab/km²] + funzioni sensibili 0,5 (relativa); V = anziani 0,35 [0-40%] + impermeabilizzazione 0,35 [0-100%] + verde 0,30 [0-100%, direzione inversa]", "Sensibilità: pesi di H e delle componenti E/V moltiplicati per fattori lognormali (σ = 0,4), 500 estrazioni; per zona media, 5° e 95° percentile di R futuro e rango mediano", "Valori effettivi in edh_risk_sun.HAZARD_SUN_CFG, edh_risk_norm.EV_SPEC ed eventuali configurazioni passate a run_risk"],
        ["ipcc"], ["Pesi, intervalli e normalizzazioni sono segnaposto non calibrati: l'ordinamento delle zone dipende da queste scelte.", "E e V sono costanti nel tempo: dR riflette solo la variazione del pericolo.", "Le funzioni sensibili usano la normalizzazione min-max tra zone: non calcolabile con una sola zona.", "Indice di screening relativo, non una probabilità né un danno atteso."], risk=True),
+    _g("Indici ETCCDI aggiuntivi: temperatura", ("ID", "GSL", "TXn", "TX10p", "TN10p", "TX90p", "TN90p", "WSDI", "CSDI", "DTR"), (),
+       ["ID = #{d : Tmax,d < 0 °C};  TXn = min_d Tmax,d;  DTR = media_d (Tmax,d − Tmin,d)",
+        "GSL (emisfero Nord) = giorni tra l'inizio del primo periodo di almeno 6 giorni con Tmedia > 5 °C e il primo periodo di almeno 6 giorni con Tmedia < 5 °C dal 1 luglio",
+        "Soglia di calendario: P_d = quantile di tipo 8 dei valori della finestra centrata di 5 giorni su tutti gli anni del periodo di base (366 soglie)",
+        "TX90p = 100 · #{d : Tmax,d > P90_d} / giorni validi;  TN10p = 100 · #{d : Tmin,d < P10_d} / giorni validi (analoghi TX10p, TN90p)",
+        "WSDI = giorni in sequenze di almeno 6 con Tmax,d > P90_d;  CSDI = giorni in sequenze di almeno 6 con Tmin,d < P10_d"],
+       ["etccdi27", "climdex"], ["I percentili sono calcolati sul periodo di base dichiarato nella sezione dedicata: con meno di 30 anni sono meno stabili.", "Nessun bootstrap per gli anni interni alla base: i valori dentro la base sono lievemente distorti.", "GSL solo per l'emisfero Nord; TX90p e simili sono percentuali di giorni, non conteggi."], daily=True),
+    _g("Indici ETCCDI aggiuntivi: precipitazione", ("R10mm", "SDII", "CWD", "R95pTOT", "R99pTOT"), (),
+       ["R10mm = #{d : RR,d ≥ 10 mm};  SDII = Σ RR,d / #{d : RR,d ≥ 1 mm} sui giorni con RR,d ≥ 1 mm;  CWD = massimo numero di giorni consecutivi con RR,d ≥ 1 mm",
+        "R95pTOT = Σ RR,d dei giorni con RR,d > P95 dei giorni umidi del periodo di base;  R99pTOT analogo con P99"],
+       ["etccdi27", "climdex"], ["La precipitazione giornaliera deriva dal tasso medio orario del modello (avg_tprate) e non da pluviometri: i giorni con almeno 1 mm sono sensibili al bias del modello.", "Il percentile è calcolato sui giorni umidi del periodo di base."], daily=True),
+    _g("Ondate di calore: EHF", ("EHF_max", "EHF_giorni", "EHF_severi", "EHF_estremi"), (),
+       ["T̄3,i = media(T_i, T_i+1, T_i+2) con T = temperatura media giornaliera;  T95 = 95° percentile di T nel periodo di base",
+        "EHI_sig = T̄3,i − T95;  EHI_accl = T̄3,i − media(T_i−30 … T_i−1);  EHF = EHI_sig · max(1, EHI_accl)  (°C²)",
+        "EHF_giorni = giorni coperti da periodi di 3 giorni con EHF > 0;  severo se EHF ≥ EHF85 (85° percentile degli EHF positivi della base);  estremo se EHF ≥ 3 · EHF85"],
+       ["nairn"], ["Definizione di Nairn e Fawcett con temperatura media giornaliera da massimi e minimi orari UTC.", "EHF_max è il massimo annuo: tra celle il massimo indica la cella più critica, non un picco d'area."], daily=True),
+    _g("Ondate di calore: Lancet Countdown", ("lancet_giorni", "lancet_eventi"), (),
+       ["Giorno caldo: Tmin,d e Tmax,d entrambe sopra il rispettivo 95° percentile del periodo di base",
+        "Ondata = sequenza di almeno N giorni caldi (N = durata minima dichiarata nel report; 2 o 3 secondo l'edizione);  lancet_giorni = giorni in ondata;  lancet_eventi = numero di ondate"],
+       ["lancet"], ["La fonte indica solo un percentile locale: il percentile è calcolato su tutti i giorni della base (opzione di calendario non usata per default).", "Non è calcolata l'esposizione della popolazione (indicatore Lancet completo): solo la parte meteorologica."], daily=True),
+    _g("Evapotraspirazione e aridità", ("et0_hargreaves", "aridity_index", "cwb"), (),
+       ["ET0 = 0,0023 · Ra · (Tmedia + 17,8) · (Tmax − Tmin)^0,5  (Hargreaves-Samani; Ra = radiazione extraterrestre in mm/giorno, 0,408 · Ra[MJ m⁻² giorno⁻¹], FAO-56 eq. 21-25), sommata sull'anno",
+        "cwb = P − ET0;  aridity_index = P / ET0",
+        "Classi UNEP: iperarido < 0,05; arido < 0,20; semiarido < 0,50; subumido secco < 0,65; umido ≥ 0,65"],
+       ["fao56", "unccd", "xclim"], ["La classificazione UNEP è definita su medie di 30 anni: il report la applica alle finestre di 20 anni (media di finestra del cwb e di ET0), quindi è indicativa.", "ET0 di Hargreaves-Samani è stimata dalle sole temperature e in clima umido o ventoso differisce da Penman-Monteith."], daily=True),
+    _g("Viticoltura: GDD, Winkler, Huglin", ("GDD_winkler", "winkler_class", "huglin"), (),
+       ["GDD_winkler = Σ_apr-ott max(Tmedia − 10 °C, 0)  con Tmedia = (Tmax + Tmin)/2;  regioni I-V: limiti 1389, 1667, 1944, 2222 °C giorno (2500, 3000, 3500, 4000 °F giorno)",
+        "huglin = k · Σ_apr-set max([(Tmedia − 10) + (Tmax − 10)]/2, 0);  k = 1,00 fino a 40° di latitudine, 1,02 (42°), 1,03 (44°), 1,04 (46°), 1,05 (48°), 1,06 (50°), non calcolato oltre 50°"],
+       ["winkler", "oiv", "xclim"], ["Solo emisfero Nord.", "La regione Winkler è una classe: nel report è calcolata sulla media di finestra, mai come media di classi."], daily=True),
+    _g("Statistiche spaziali degli indici aggiuntivi", ("ID", "GSL", "TXn", "TX10p", "TN10p", "TX90p", "TN90p", "WSDI", "CSDI", "DTR", "R10mm", "SDII", "CWD", "R95pTOT", "R99pTOT", "EHF_max", "EHF_giorni", "EHF_severi", "EHF_estremi", "lancet_giorni", "lancet_eventi", "et0_hargreaves", "aridity_index", "cwb", "GDD_winkler", "winkler_class", "huglin"), (),
+       ["Per ogni cella c: x_c = media di finestra dell'indice (20 anni);  peso w_c = cos(lat_c);  celle = quelle della maschera dei centri",
+        "Media d'area = Σ w_c x_c / Σ w_c;  quantile pesato q: celle ordinate per valore, posizione p_c = (Σ_{k≤c} w_k − w_c/2)/Σ w, interpolazione lineare di p_c su x_c (a pesi uguali la mediana coincide con quella semplice)",
+        "Statistiche mostrate per tipo: conteggi/durate, estremi annui e continui = minimo, mediana, media, massimo;  percentuali e quantità su percentile = 1° quartile, mediana, media, 3° quartile (nessun minimo/massimo come picco assoluto);  classi = classe della media e frequenza (% area) delle classi tra le celle, mai la media delle classi"],
+       [], ["Le statistiche spaziali descrivono la dispersione tra celle della media di finestra; le statistiche per cella della mappa interattiva (minimo, massimo, mediana, media tra gli anni) sono temporali e non pesate: sono due cose diverse.", "La maschera dei centri (come la media d'area esistente) può includere celle che toccano poco l'area o escluderne alcune che la intersecano."]),
     _g("Aggregazioni e differenze", (), (),
        ["Media d'area: (Σ_c cos(lat_c) x_c)/(Σ_c cos(lat_c)) sulle celle della maschera", "Statistiche per periodo: minimo, massimo, mediana, media e deviazione standard tra gli anni della finestra (storico 20 anni, futuro 20 anni)", "Δ = media_futuro − media_storico;  Δ% = 100 Δ/media_storico (solo per unità in rapporto);  'entro la variabilità' se |Δ| < σ_storico"],
        [], ["La variazione percentuale con base prossima a zero è instabile.", "Nessuna significatività statistica oltre il confronto con la deviazione standard interannua."], always=True),
@@ -118,13 +161,14 @@ def _small(doc, text, italic=False):
     return p
 
 
-def coverage(doc, tab, cards, risk):
+def coverage(doc, tab, cards, risk, cards_extra=None):
     import edh_report as R
     done = {c["var"] for c in cards} if cards is not None else set()
     missing = [v for v in tab.index if cards is not None and v not in done]
     hours = [c["var"] for c in (cards or []) if c["kind"] == "oraria"]
     rows = [("Indicatori annuali calcolati", str(len(tab))),
             ("Schede per variabile nel report", "non incluse (per_variable=False)" if cards is None else f"{len([c for c in cards if c['kind'] == 'annuale'])} annuali e {len(hours)} orarie"),
+            *([("Indici aggiuntivi (edh_indici_nuovi)", f"{len(cards_extra)} schede nella sezione dedicata")] if cards_extra else []),
             ("Indicatori senza scheda", "nessuno" if not missing else ", ".join(missing)),
             ("Analisi di rischio", f"inclusa ({len(risk)} zone)" if risk is not None and len(risk) else "NON inclusa: richiede compute_risk_flag=True e le colonne di esposizione/vulnerabilità (E/V) nelle zone")]
     R._table(doc, pd.DataFrame(rows, columns=["Voce", "Esito"]), widths=[6, 10], size=9)
@@ -234,9 +278,9 @@ def add_data_outputs(doc, dirs, tab, risk, sens):
             doc.add_paragraph(f"Prime 60 zone su {len(df)}; elenco completo nel file Excel.").runs[0].font.size = Pt(9)
 
 
-def add_method_sections(doc, n, tab, cards, risk, sens, outdir, report_path, images_dir, png_dir, figures):
+def add_method_sections(doc, n, tab, cards, risk, sens, outdir, report_path, images_dir, png_dir, figures, cards_extra=None):
     """Aggiunge copertura, formule, riferimenti, limiti, output grafici e output dati; restituisce l'ultimo numero di sezione usato."""
-    names = list(tab.index) + [c["var"] for c in (cards or []) if c["kind"] == "oraria"]
+    names = list(tab.index) + [c["var"] for c in (cards or []) if c["kind"] == "oraria"] + [c["var"] for c in (cards_extra or [])]
     has_risk = risk is not None and len(risk)
     groups = [g for g in GROUPS if g["always"] or (g["risk"] and has_risk) or (not g["risk"] and _present(g, names))]
     order = []
@@ -247,7 +291,7 @@ def add_method_sections(doc, n, tab, cards, risk, sens, outdir, report_path, ima
     num = {r: i + 1 for i, r in enumerate(order)}
     dirs = [images_dir, png_dir, Path(outdir) if outdir else None, Path(report_path).parent]
     n += 1; doc.add_heading(f"{n}. Copertura del report", 1)
-    doc.add_paragraph("Verifica automatica di cosa contiene questo report rispetto ai risultati dell'elaborazione."); coverage(doc, tab, cards, risk)
+    doc.add_paragraph("Verifica automatica di cosa contiene questo report rispetto ai risultati dell'elaborazione."); coverage(doc, tab, cards, risk, cards_extra)
     n += 1; doc.add_heading(f"{n}. Formule e metodi di calcolo", 1)
     doc.add_paragraph("Formule dei calcoli usati per gli indicatori presenti in questo report. T = temperatura a 2 m, Td = temperatura di rugiada, RH = umidità relativa, v10 = velocità del vento a 10 m, h = ora, d = giorno UTC.")
     add_formulas(doc, groups, names, num, n)
