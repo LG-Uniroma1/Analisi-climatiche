@@ -526,13 +526,14 @@ def test_notebook_parametri_lancet_e_base_nella_prima_cella_di_configurazione():
     prima = next(s for s in tutte if "#@param" in s)
     assert 'INDICI_LANCET_MIN_GIORNI = 2  #@param {type:"integer"}' in prima
     assert 'INDICI_BASE_INIZIO = ""  #@param {type:"string"}' in prima and 'INDICI_BASE_FINE = ""  #@param {type:"string"}' in prima
-    assert "RUN_INDICI_NUOVI = False" in prima
+    assert "RUN_INDICI_NUOVI = False" in prima and "INDICI_NEL_REPORT = True  #@param" in prima
 
 
 def _esegui_6c(tmp_path, **cfg):
     celle, _ = _celle_notebook()
     codice = celle["c6c000002"]
     clim = _clim_anni(2011, 2014)
+    clim.setdefault("windows", ((2011, 2012), (2013, 2014)))   # la cella 6c scrive anche le statistiche tra celle, che usano le finestre di clim
     g = {"RUN_INDICI_NUOVI": True, "out": {"climate": clim}, "OUTDIR": str(tmp_path), "INDICI_BASE_INIZIO": "", "INDICI_BASE_FINE": "",
          "INDICI_LANCET_MIN_GIORNI": 2, "_richiede": lambda *n: None, "display": lambda x: None}
     g.update(cfg)
@@ -552,3 +553,4 @@ def test_cella_6c_passa_base_e_durata_lancet_al_modulo(tmp_path):
     assert j["base"] == [2012, 2013] and j["origine"] == "manuale" and j["lancet_min_giorni"] == 3
     assert g["indici_nuovi"]["ind_f"].attrs["lancet_min_giorni"] == 3 and g["indici_nuovi"]["ind_f"].attrs["periodo_base"] == "2012-2013"
     assert (b / "indici_nuovi_storico.csv").exists() and (b / "indici_nuovi_futuro.csv").exists()
+    assert (b / "indici_nuovi_statistiche_spaziali.csv").exists() and (b / "indici_nuovi_classi.csv").exists()   # statistiche tra celle e classi
