@@ -24,7 +24,7 @@ Formula sintetica: `ore = sum_h [ wbgt_sun >= 31 ]`
 
 - Richiede `with_radiation=True`.
 - Radiazione dal dataset `standard` (circa 0.35-0.44 gradi) interpolata sulla griglia fine.
-- Offset temporale dei flussi `offset_min=-30`: non verificato sui dati.
+- Offset temporale dei flussi: `offset_min` = +30 min per il Climate DT (`edh_radiation.OFFSET_CLIMATE_DT`, flusso medio dell'ora che inizia al timestamp), da una sola verifica su Roma, 1-5 luglio 2010; da ripetere su un anno intero.
 - WBGT esterno approssimato.
 - Non validato su dati Earth Data Hub reali; verificato solo con dati sintetici. Copertura dei test per questo indicatore non verificata (file `test_*.py` non riletti).
 

@@ -154,7 +154,7 @@ Formula a sei direzioni con fattori angolari 0.06 (alto, basso) e 0.22 (quattro 
 - La radiazione diffusa e quella riflessa dipendono dall'albedo e dalla temperatura della cella (`lu`, `refl`), non del sito.
 - All'ombra l'ombra e un fattore di vista del cielo uniforme (`svf_shade` = 0.5): `refl` e `lu` non sono ridotti, probabile sovrastima di Tmr all'ombra (non quantificata).
 - Radiazione dal dataset standard (circa 0.35-0.44 gradi) interpolata: nessuna informazione sub-cella.
-- Convenzione temporale dei flussi (`offset_min` = -30 min) non verificata sui dati.
+- Convenzione temporale dei flussi: `offset_min` = +30 min per il Climate DT (`OFFSET_CLIMATE_DT`, ora che inizia al timestamp), -30 min per ERA5; il +30 deriva da una sola verifica su Roma, 1-5 luglio 2010.
 
 ## WBGT al sole
 
@@ -204,7 +204,7 @@ Declinazione (Spencer): al 21 giugno 23.45 gradi (valore astronomico 23.44). Equ
 
 - Precisione della posizione solare di circa 0.5 gradi: sufficiente per medie orarie, non per applicazioni di precisione.
 - Con la diretta stimata da Erbs l'errore non e quantificato (`validate_tmr_decomposition` lo stima solo con ERA5).
-- Geometria al punto medio dell'intervallo: dipende da `offset_min` non verificato.
+- Geometria al punto medio dell'intervallo: dipende da `offset_min` (+30 min per il Climate DT, verificato solo su Roma, 1-5 luglio 2010).
 
 ## Variabili orarie di base
 

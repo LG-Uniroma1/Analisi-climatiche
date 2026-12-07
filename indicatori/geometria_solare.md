@@ -14,7 +14,7 @@ Coseno dello zenit, elevazione, indice di chiarezza, componente diretta orizzont
 
 ## Procedura di calcolo
 
-1. Tempo = timestamp + `offset_min` (default -30 min): metà dell'intervallo di media.
+1. Tempo = timestamp + `offset_min`: metà dell'intervallo di media. Nella pipeline +30 min per il Climate DT (`OFFSET_CLIMATE_DT`, ora che inizia al timestamp) e -30 min per ERA5 (`OFFSET_ERA5`); -30 resta il valore predefinito delle funzioni di basso livello di `edh_radiation`.
 2. Declinazione (serie di Fourier), equazione del tempo, angolo orario da longitudine.
 3. cosz = sin(lat) sin(dec) + cos(lat) cos(dec) cos(ha); elev = asin(cosz).
 4. kt = ghi / toa (o ghi / (1361 E0 cosz)); se `dirh` e presente la diretta e quella, altrimenti diffusa = Erbs(kt) x ghi.

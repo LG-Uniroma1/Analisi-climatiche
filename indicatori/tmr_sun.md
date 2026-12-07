@@ -26,7 +26,7 @@ Formula sintetica: `Tmr = (S / (eps_p sigma))^(1/4) - 273.15`
 - Assorbimento onde corte 0.7 e emissivita 0.97 (valori standard, non calibrati).
 - Nessun ostacolo (edifici, alberi): per canyon urbani servono modelli come SOLWEIG.
 - `lu` e `refl` sono della cella, non del sito.
-- `offset_min=-30` non verificato.
+- `offset_min` = +30 min per il Climate DT (`edh_radiation.OFFSET_CLIMATE_DT`), da una sola verifica su Roma, 1-5 luglio 2010.
 - Non validato su dati Earth Data Hub reali; verificato solo con dati sintetici. Copertura dei test per questo indicatore non verificata (file `test_*.py` non riletti).
 
 ## Riferimenti

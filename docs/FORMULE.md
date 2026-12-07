@@ -98,7 +98,7 @@ UTCI all'ombra:   UTCI = f(Ta, Tmr - Ta, v10, RH)  (pythermalcomfort, limit_inpu
 Modulo: `edh_radiation.py` (formule come da `edh_report_methods.py`).
 
 ```
-Gamma = 2 pi/365 * (giorno_dell'anno - 1 + (ora - 12)/24)           ora UTC spostata dell'offset (offset_min)
+Gamma = 2 pi/365 * (giorno_dell'anno - 1 + (ora - 12)/24)           ora UTC spostata dell'offset (offset_min: +30 min Climate DT, -30 min ERA5)
 delta (declinazione) = 0,006918 - 0,399912 cos G + 0,070257 sin G - 0,006758 cos 2G + 0,000907 sin 2G
                        - 0,002697 cos 3G + 0,00148 sin 3G          (Spencer 1971)
 Equazione del tempo E = 229,18 (0,000075 + 0,001868 cos G - 0,032077 sin G - 0,014615 cos 2G - 0,040849 sin 2G)   [minuti]
