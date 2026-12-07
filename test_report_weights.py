@@ -70,19 +70,22 @@ def test_ganci_assunzioni_e_appendice(monkeypatch):
     monkeypatch.setattr(S, "add_appendices", _appendici_finte)   # la vera add_appendices richiede il report completo: qui si prova solo il gancio
     ctx = {"risk": True}
     prima = S.assumptions("rischio", ctx)
+    senza = S.assumptions("rischio", {"risk": False})   # testo fisso senza rischio calcolato, diverso da quello con rischio
     assert any(s.startswith("Sensibilità: Monte Carlo (500 estrazioni, σ = 0,4 lognormale)") for s in prima), "il testo fisso del rischio e cambiato: aggiornare edh_report_weights"
     originale = S.add_appendices
-    assert RW.apply({"risk": {"risk": _risk("product"), "sensitivity": "tabella"}}, sens_n=200, sens_spread=0.5) is True
-    assert RW.apply({"risk": {"risk": _risk("product"), "sensitivity": "tabella"}}, sens_n=300, sens_spread=1.0) is False
-    dopo = S.assumptions("rischio", ctx)
-    assert any(s.startswith("Sensibilità: Monte Carlo (300 estrazioni, σ = 1 lognormale)") for s in dopo)
-    assert any(s.startswith("R = prodotto H x E x V") for s in dopo) and not any(s.startswith("R = media geometrica") for s in dopo)
-    assert dopo[-1].startswith("Pesi di H, E e V usati") and S.assumptions("area", {}) == S.assumptions("area", {"risk": True})
-    assert S.assumptions("rischio", {"risk": False}) == prima, "senza rischio calcolato i testi non cambiano"
-    doc = Document()
-    n = S.add_appendices(doc, 8, None, None, _risk(), None, None, "r.docx", None, None, [], {})
-    assert n == 10 and [p.text for p in doc.paragraphs if p.style.name == "Heading 1"] == ["9. Output dati", "10. Pesi e intervalli del rischio"]
-    RW.restore()
+    try:
+        assert RW.apply({"risk": {"risk": _risk("product"), "sensitivity": "tabella"}}, sens_n=200, sens_spread=0.5) is True
+        assert RW.apply({"risk": {"risk": _risk("product"), "sensitivity": "tabella"}}, sens_n=300, sens_spread=1.0) is False
+        dopo = S.assumptions("rischio", ctx)
+        assert any(s.startswith("Sensibilità: Monte Carlo (300 estrazioni, σ = 1 lognormale)") for s in dopo)
+        assert any(s.startswith("R = prodotto H x E x V") for s in dopo) and not any(s.startswith("R = media geometrica") for s in dopo)
+        assert dopo[-1].startswith("Pesi di H, E e V usati") and S.assumptions("area", {}) == S.assumptions("area", {"risk": True})
+        assert S.assumptions("rischio", {"risk": False}) == senza, "senza rischio calcolato i testi non cambiano"
+        doc = Document()
+        n = S.add_appendices(doc, 8, None, None, _risk(), None, None, "r.docx", None, None, [], {})
+        assert n == 10 and [p.text for p in doc.paragraphs if p.style.name == "Heading 1"] == ["9. Output dati", "10. Pesi e intervalli del rischio"]
+    finally:
+        RW.restore()   # anche se un'asserzione fallisce, i ganci non restano installati per gli altri test
     assert S.add_appendices is originale and S.assumptions("rischio", ctx) == prima
 
 
