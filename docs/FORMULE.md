@@ -249,3 +249,13 @@ AI = P / PET (classi UNEP: 0,05 / 0,20 / 0,50 / 0,65);   GDD = somma(max(Tmedia 
 Huglin = k * somma_apr-set max([(Tmedia - 10) + (Tmax - 10)]/2, 0)
 ```
 Periodo di riferimento obbligatorio (predefinito del progetto 1995-2014, 20 anni), bootstrap di Zhang et al. 2005 non implementato, durata minima Lancet e DMT dell'EHF scelte esplicite: vedi la scheda.
+
+## 12. Mappe dei dati di esposizione (solo visualizzazione)
+
+Il modulo `edh_mappe_esposizione.py` disegna gli strati usati dall'esposizione e dalla vulnerabilita; non modifica nessun valore del rischio (le formule della sezione 8 restano quelle).
+
+```
+densita_sezione [ab/km2] = pop_tot / area(sezione in EPSG:3035) [km2]      (equivalente: area corretta)
+anziani_pct              = 100 * pop_65p / pop_tot                          (sezioni con pop_tot = 0: senza valore)
+```
+I raster (impermeabilizzazione, copertura arborea, consumo di suolo ISPRA) sono ricampionati con il vicino piu prossimo su una griglia lon/lat di al piu 700 pixel per lato, solo per mostrarli. Il consumo di suolo (SNPA/ISPRA 2024) e un ripiego dell'impermeabilizzazione, non l'indicatore HRL Imperviousness. Un conteggio zero di strutture non prova l'assenza di strutture. Provato solo con dati sintetici.
