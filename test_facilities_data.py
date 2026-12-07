@@ -65,3 +65,14 @@ def test_catalogo_mim_ha_la_data_verificata():
     c = F.CATALOGO["scuole_mim"]
     assert c["dati_al"] == "2025-08-06" and c["anno_scolastico"] == "2024/25" and c["verificato_il"] == "2026-11-29"
     assert F.parse_dati_al(c["dati_al"]) is not None
+
+
+def test_catalogo_ricovero_salute_coerente_con_edh_salute():
+    import edh_salute as SA
+    c = F.CATALOGO["ricovero_salute"]
+    assert c["dati_al"] == SA.DATI_AL == "2026-10-01" and c["verificato_il"] == "2026-12-07"
+    assert F.parse_dati_al(c["dati_al"]) == dt.date(2026, 10, 1)
+    fr = F.freshness(c["dati_al"], dt.date(2026, 12, 7))
+    assert fr["eta_giorni"] == 67 and fr["datata"] is False and fr["note"] == []
+    # ogni voce del catalogo con dati_al deve avere una data leggibile
+    assert all(F.parse_dati_al(v["dati_al"]) is not None for v in F.CATALOGO.values() if "dati_al" in v)

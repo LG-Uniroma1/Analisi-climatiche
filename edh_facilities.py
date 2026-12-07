@@ -36,7 +36,8 @@ CATALOGO = {
         ente="Ministero della Salute", categoria="ospedale",
         pagina="https://www.salute.gov.it/new/it/banche-dati/elenco-aziende-sanitarie-locali-e-strutture-di-ricovero/",
         copertura="strutture di ricovero pubbliche e private: la pagina le descrive con denominazione, codice e indirizzo",
-        note="coordinate non indicate nella descrizione della pagina: probabile geocodifica degli indirizzi (geocode=True), solo per le righe dell'area"),
+        dati_al="2026-10-01", verificato_il="2026-12-07",
+        note="pagina letta il 07/12/2026: file 'Strutture di ricovero pubbliche e private attive al 1-10-2026', frequenza di aggiornamento annuale (uguale a edh_salute.DATI_AL); coordinate non indicate nella descrizione della pagina: probabile geocodifica degli indirizzi (geocode=True), solo per le righe dell'area"),
 }
 
 
