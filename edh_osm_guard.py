@@ -70,7 +70,8 @@ def _load_cache(path, max_age_days):
 
 
 def _save_cache(path, g):
-    rows = [] if len(g) == 0 else [dict(categoria=c, osm_id=i, nome=n, lat=float(p.y), lon=float(p.x))
+    # pandas 3: il nome mancante e nan e json.dumps scriverebbe NaN (JSON non valido): si salva null
+    rows = [] if len(g) == 0 else [dict(categoria=c, osm_id=i, nome=(None if pd.isna(n) else n), lat=float(p.y), lon=float(p.x))
                                    for c, i, n, p in zip(g["categoria"], g["osm_id"], g["nome"], g.geometry)]
     attrs = {k: v for k, v in g.attrs.items() if isinstance(v, (str, int, float, type(None)))}
     Path(path).parent.mkdir(parents=True, exist_ok=True)

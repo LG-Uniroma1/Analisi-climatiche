@@ -77,6 +77,18 @@ def test_cache_evita_la_seconda_richiesta_e_rispetta_area_e_scadenza(tmp_path):
     assert len(calls) == 3, "cache scaduta: nuova richiesta"
 
 
+def test_nome_mancante_salvato_come_null_non_NaN(tmp_path):
+    """pandas 3: il nome mancante e nan; il file di cache deve restare JSON valido (null) e rileggersi come valore mancante."""
+    calls = []
+    g = OG.make_guarded(_fake(calls), cache_dir=tmp_path)
+    a = g(_zones(ZONA))
+    assert a["nome"].isna().sum() == 1
+    testo = next((tmp_path / "osm").glob("overpass_*.json")).read_text(encoding="utf-8")
+    assert "NaN" not in testo and json.loads(testo, parse_constant=lambda c: (_ for _ in ()).throw(ValueError(c)))["rows"][1]["nome"] is None
+    b = g(_zones(ZONA))
+    assert len(calls) == 1 and b.attrs["da_cache"] is True and b["nome"].isna().sum() == 1 and b["nome"].iloc[0] == "S"
+
+
 def test_risposta_vuota_in_cache_e_file_corrotto(tmp_path):
     calls = []
 
