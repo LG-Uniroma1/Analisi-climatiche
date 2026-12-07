@@ -246,8 +246,9 @@ def save_all(outdir, res, risk_out=None, env_checks=None):
 def run_pipeline(zones_or_point, hist_window=(1995, 2014), fut_window=(2030, 2049), hazard="caldo_sole",
                  hazard_cfg=None, ev_spec=None, method="geometric", shade_col="ombra_pct",
                  shade_default=0.0, shade_override=None, with_sensitivity=False, sens_n=500,
-                 compute_risk_flag=True, outdir=None, id_col="name", buffer_km=1.0, **climate_kw):
-    """Flusso completo end-to-end: verifica contratto -> zone -> clima (+ radiazione) -> rischio -> salvataggio."""
+                 compute_risk_flag=True, outdir=None, id_col="name", buffer_km=1.0, sens_spread=0.4, **climate_kw):
+    """Flusso completo end-to-end: verifica contratto -> zone -> clima (+ radiazione) -> rischio -> salvataggio.
+    sens_n e sens_spread (scarto della lognormale sui pesi, predefinito 0.4) valgono solo con with_sensitivity=True."""
     env_checks = check_environment()
     errors = [x for x in env_checks if x["livello"] == "errore"]
     if errors:
@@ -262,7 +263,7 @@ def run_pipeline(zones_or_point, hist_window=(1995, 2014), fut_window=(2030, 204
         risk_out = run_risk(
             zones, res, hazard=hazard, hazard_cfg=hazard_cfg, ev_spec=ev_spec, method=method,
             shade_col=shade_col, shade_default=shade_default, shade_override=shade_override,
-            with_sensitivity=with_sensitivity, sens_n=sens_n,
+            with_sensitivity=with_sensitivity, sens_n=sens_n, sens_spread=sens_spread,
         )
     saved = save_all(outdir, res, risk_out=risk_out, env_checks=env_checks) if outdir else None
     return {"zones": zones, "climate": res, "risk": risk_out, "env_checks": env_checks, "outdir": saved}

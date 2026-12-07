@@ -156,7 +156,7 @@ def save_json(path, hazard_cfg, ev_spec, method, extra=None, hazard=HAZARD):
 
 
 def recompute_sensitivity(out, n=500, spread=0.4, seed=0):
-    """Rifa l'analisi di sensibilita Monte Carlo con uno scarto diverso da quello predefinito (run_pipeline non espone sens_spread) e la mette in out['risk']['sensitivity'].
+    """Rifa l'analisi di sensibilita Monte Carlo con uno scarto diverso da quello usato (run_pipeline espone sens_spread; serve per rifarla su risultati gia calcolati, senza rieseguire la pipeline) e la mette in out['risk']['sensitivity'].
     Non riscrive i file gia salvati da run_pipeline."""
     risk_out = out.get("risk")
     if not risk_out or risk_out.get("risk") is None:
