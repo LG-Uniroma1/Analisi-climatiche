@@ -128,3 +128,16 @@ def test_nomi_in_chiaro_non_spezzano_le_chiavi_nuove():
     assert PL.plain("HDD_eurostat").startswith("Gradi-giorno di riscaldamento, definizione Eurostat")
     assert PL.plain("prcptot_etccdi").startswith("Precipitazione annua nei giorni piovosi")
     assert "ETCCDI" in PL.ALLOWED
+
+
+def test_report_dichiara_le_due_definizioni_e_l_ondata_di_calore():
+    import edh_report_methods as M
+    import edh_report_sections as S
+    txt = " ".join(S.assumptions("indicatori", {}))
+    assert "HDD_eurostat" in txt and "≤ 15 °C" in txt and "CDD_eurostat" in txt and "≥ 24 °C" in txt and "18 °C" in txt and "21 °C" in txt
+    assert "prcptot_etccdi" in txt and "almeno 1 mm" in txt and "tutti i giorni" in txt
+    assert "Tmax > 35 °C" in txt and "Lancet" in txt and "EHF" in txt and "WSDI" in txt
+    g = {x["name"]: x for x in M.GROUPS}
+    assert {"HDD_eurostat", "CDD_eurostat"} <= g["Gradi-giorno"]["exact"] and "eurostat_dd" in g["Gradi-giorno"]["refs"]
+    assert "prcptot_etccdi" in g["Precipitazione"]["exact"]
+    assert "nrg_chdd_esms" in M.REFS["eurostat_dd"]
