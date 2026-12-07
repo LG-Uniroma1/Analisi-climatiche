@@ -280,7 +280,7 @@ def enrich_zones_open(zones, census, total_col="pop_tot", elderly_col="pop_65p",
     census: GeoDataFrame da join_census. impervious / tree_cover: percorso GeoTIFF o DataArray (con raster_crs).
     use_osm=True scarica OSM come ripiego accanto a sensitive_official (se presente).
     strati: dict facoltativo, riempito sul posto (non entra in zones.attrs) con gli strati usati, per le mappe (edh_mappe_esposizione):
-    'istat' (sezioni di censimento), 'osm' (punti OSM), 'impermeabilizzazione' e 'verde' (tuple (DataArray ritagliato, crs)). Non cambia il risultato.
+    'istat' (sezioni di censimento), 'osm' (punti OSM), 'impermeabilizzazione' e 'verde' (tuple (DataArray ritagliato, crs)), 'impermeabilizzazione_origine' (percorso del raster o 'DataArray'). Non cambia il risultato.
     Se sensitive_official ha attrs['stato_fonti'] (edh_facilities.load_official), lo stato per fonte e copiato in zones.attrs['funzioni_sensibili_stato'] per il report."""
     import edh_socio as SO
     import edh_pipeline as P
@@ -290,6 +290,7 @@ def enrich_zones_open(zones, census, total_col="pop_tot", elderly_col="pop_65p",
         imp = SO.raster_zonal_mean(da, zones, crs, valid_range=impervious_range)
         if strati is not None:
             strati["impermeabilizzazione"] = (da, crs)
+            strati["impermeabilizzazione_origine"] = "DataArray" if isinstance(impervious, __import__("xarray").DataArray) else str(impervious)
     if tree_cover is not None:
         da, crs = load_raster(tree_cover, zones, crs=raster_crs, nodata_codes=nodata_codes_tree)
         tre = SO.raster_zonal_mean(da, zones, crs, valid_range=tree_range)

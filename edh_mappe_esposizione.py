@@ -103,9 +103,13 @@ def _ricampiona(x, y, valori, crs, max_px=700):
     return out, (w, s, e, n)
 
 
-def overlay_da(da, crs, nome, unita="%", vmin=0.0, vmax=100.0, cmap="viridis", max_px=700):
-    """Overlay da un DataArray 2D (dims y, x) in `crs`. dict(nome, valori, bounds, unita, vmin, vmax, cmap)."""
-    v, b = _ricampiona(da["x"].values, da["y"].values, da.values, crs, max_px)
+def overlay_da(da, crs, nome, unita="%", vmin=0.0, vmax=100.0, cmap="viridis", max_px=700, valid_range=None):
+    """Overlay da un DataArray 2D (dims y, x) in `crs`. dict(nome, valori, bounds, unita, vmin, vmax, cmap).
+    valid_range=(lo, hi): i valori fuori intervallo (per esempio i codici HRL 254 e 255) diventano NaN, cioe trasparenti, invece di essere dipinti come il massimo."""
+    vals = np.asarray(da.values, dtype=float)
+    if valid_range is not None:
+        vals = np.where((vals >= valid_range[0]) & (vals <= valid_range[1]), vals, np.nan)
+    v, b = _ricampiona(da["x"].values, da["y"].values, vals, crs, max_px)
     return {"nome": nome, "valori": v, "bounds": b, "unita": unita, "vmin": vmin, "vmax": vmax, "cmap": cmap}
 
 
@@ -142,13 +146,69 @@ def rgba(ov, alpha=170):
     return out
 
 
-# ---------------------------------------------------------------- raccolta strati
-def prepara_strati(zones, strati=None, suolo=None, max_px=700):
-    """Normalizza gli strati raccolti da enrich_zones_complete (dict `strati`) e il consumo di suolo (suolo = SOIL['soil']).
-    Ritorna dict con chiavi: zone (4326), istat, funzioni, impermeabilizzazione, verde, suolo (None se mancano), errori (stringhe sugli strati non preparati). Non solleva eccezioni per strato."""
+# ---------------------------------------------------------------- impermeabilizzazione vera e ripiego
+CODICI_HRL_NON_VALIDI = (254, 255)   # HRL Imperviousness Density: 254 = non classificabile (nuvole, ombre, neve), 255 = fuori area; 0 = non impermeabile, 1-100 = % di impermeabilizzazione
+FONTE_PROXY = "consumo di suolo permanente 2024 (SNPA/ISPRA), non HRL Imperviousness"
+
+
+def carica_impermeabilizzazione(src, zones, crs=None, nodata_codes=CODICI_HRL_NON_VALIDI):
+    """Apre il raster di impermeabilizzazione indicato dall'utente (GeoTIFF, per esempio Copernicus HRL Imperviousness Density, oppure DataArray 2D con crs)
+    e lo ritaglia attorno alle zone. I codici in nodata_codes (predefinito 254 e 255 di HRL) diventano NaN. Ritorna (DataArray, crs); solleva se il file non si legge."""
+    import edh_open_data as O
+    return O.load_raster(src, zones, crs=crs, nodata_codes=nodata_codes)
+
+
+def stato_impermeabilizzazione(zones, strati=None):
+    """Da dove viene l'impermeabilizzazione mostrata e usata. `strati` = dict di prepara_strati (o quello grezzo di enrich_zones_complete).
+    Ritorna dict(stato, testo, origine) con stato in: 'raster' (colonna calcolata dal raster indicato), 'proxy' (colonna = consumo di suolo permanente, nessun raster),
+    'proxy_con_raster_visualizzato' (le zone usano il proxy ma nelle mappe c'e il raster), 'non_dichiarata' (colonna presente senza fonte dichiarata), 'assente'."""
     strati = strati or {}
+    attrs = getattr(zones, "attrs", None) or {}
+    fonti = attrs.get("fonti_dati_aperti") if isinstance(attrs.get("fonti_dati_aperti"), dict) else {}
+    ha_colonna = zones is not None and "impermeabilizzazione_pct" in getattr(zones, "columns", [])
+    ha_raster = strati.get("impermeabilizzazione") is not None
+    proxy = str(attrs.get("impermeabilizzazione_fonte") or "").startswith("proxy")
+    origine = strati.get("impermeabilizzazione_origine")
+    if proxy and ha_raster:
+        st = "proxy_con_raster_visualizzato"
+        t = ("Le zone usano come impermeabilizzazione il ripiego " + FONTE_PROXY + ", perche il raster non era stato indicato quando sono state arricchite; "
+             "nelle mappe il raster e mostrato, ma non entra nei calcoli. Per usarlo indicare il file in IMPERVIOUS_TIF_PATH e rieseguire le sezioni 5 e 5b.")
+    elif proxy:
+        st = "proxy"
+        t = ("Raster di impermeabilizzazione non indicato (IMPERVIOUS_TIF_PATH vuoto): l'impermeabilizzazione delle zone e il ripiego " + FONTE_PROXY + ". "
+             "Per l'indicatore vero scaricare Copernicus HRL Imperviousness Density (login CLMS o WEkEO) e indicarne il GeoTIFF.")
+    elif ha_raster or (ha_colonna and fonti.get("impermeabilizzazione")):
+        st = "raster"
+        t = ("Impermeabilizzazione dal raster indicato (Copernicus HRL Imperviousness Density, se e il file previsto): media dei pixel validi 0-100 per zona; "
+             "i codici 254 (non classificabile) e 255 (fuori area) sono esclusi. Il consumo di suolo e mostrato a parte e non entra nel calcolo.")
+    elif ha_colonna:
+        st = "non_dichiarata"
+        t = "La colonna impermeabilizzazione_pct e presente ma la sua fonte non e dichiarata nelle zone."
+    else:
+        st = "assente"
+        t = "Impermeabilizzazione non disponibile per queste zone."
+    return {"stato": st, "testo": t, "origine": origine}
+
+
+# ---------------------------------------------------------------- raccolta strati
+def prepara_strati(zones, strati=None, suolo=None, max_px=700, impermeabilizzazione_tif=None, crs_impermeabilizzazione=None):
+    """Normalizza gli strati raccolti da enrich_zones_complete (dict `strati`) e il consumo di suolo (suolo = SOIL['soil']).
+    Ritorna dict con chiavi: zone (4326), istat, funzioni, impermeabilizzazione, verde, suolo (None se mancano), errori (stringhe sugli strati non preparati),
+    impermeabilizzazione_stato (dict di stato_impermeabilizzazione). Non solleva eccezioni per strato.
+    impermeabilizzazione_tif: percorso del raster di impermeabilizzazione (o DataArray con crs_impermeabilizzazione), usato solo per le mappe se lo strato manca in `strati`;
+    se non si legge, l'errore va in `errori` e le mappe ripiegano sul consumo di suolo. I valori fuori 0-100 (254, 255) non sono mai dipinti."""
+    strati = dict(strati or {})
     err = []
     out = {"zone": zones.to_crs(4326) if zones is not None and len(zones) else None, "errori": err}
+    if strati.get("impermeabilizzazione") is None and impermeabilizzazione_tif is not None and zones is not None and len(zones):
+        try:
+            strati["impermeabilizzazione"] = carica_impermeabilizzazione(impermeabilizzazione_tif, zones, crs=crs_impermeabilizzazione)
+            strati["impermeabilizzazione_origine"] = "DataArray" if not isinstance(impermeabilizzazione_tif, (str, Path)) else str(impermeabilizzazione_tif)
+        except Exception as ex:
+            err.append(f"impermeabilizzazione (raster indicato): {type(ex).__name__}: {ex}; mappe e report ripiegano sul consumo di suolo")
+    stato = stato_impermeabilizzazione(zones, strati)
+    out["impermeabilizzazione_stato"] = stato
+    raster_usato = stato["stato"] == "raster"
 
     def prova(chiave, f):
         try:
@@ -159,10 +219,13 @@ def prepara_strati(zones, strati=None, suolo=None, max_px=700):
 
     prova("istat", lambda: sezioni_istat(strati.get("istat")))
     prova("funzioni", lambda: punti_funzioni(strati.get("funzioni_ufficiali"), strati.get("osm")))
-    for chiave, nome, cmap in (("impermeabilizzazione", "Impermeabilizzazione (%)", "magma_r"), ("verde", "Copertura arborea (%)", "Greens")):
+    nome_imp = "Impermeabilizzazione (%) - raster indicato" + ("" if raster_usato else ", non usato nei calcoli delle zone")
+    for chiave, nome, cmap, vr in (("impermeabilizzazione", nome_imp, "magma_r", (0, 100)), ("verde", "Copertura arborea (%)", "Greens", None)):
         s = strati.get(chiave)
-        prova(chiave, (lambda s=s, nome=nome, cmap=cmap: overlay_da(s[0], s[1], nome, "%", 0.0, 100.0, cmap, max_px)) if s is not None else (lambda: None))
+        prova(chiave, (lambda s=s, nome=nome, cmap=cmap, vr=vr: overlay_da(s[0], s[1], nome, "%", 0.0, 100.0, cmap, max_px, valid_range=vr)) if s is not None else (lambda: None))
     prova("suolo", (lambda: overlay_suolo(suolo, max_px)) if suolo is not None else (lambda: None))
+    if out.get("suolo") is not None and stato["stato"] in ("proxy", "proxy_con_raster_visualizzato"):
+        out["suolo"]["nome"] += " - usato come ripiego dell'impermeabilizzazione"
     return out
 
 
@@ -324,22 +387,28 @@ def png_esposizione(strati, path, dpi=150, titolo="Esposizione e vulnerabilita")
         ax.legend(handles=h, fontsize=7, loc="upper right", framealpha=0.85)
     else:
         assente(ax, "Funzioni sensibili")
-    for ax, k, t in ((axs[3], "impermeabilizzazione", "Impermeabilizzazione (%)"), (axs[4], "verde", "Copertura arborea (%)")):
+    stato_imp = (strati.get("impermeabilizzazione_stato") or {}).get("stato")
+    t_imp = "Impermeabilizzazione (%), raster indicato" + (", non usato nei calcoli" if stato_imp == "proxy_con_raster_visualizzato" else "")
+    for ax, k, t in ((axs[3], "impermeabilizzazione", t_imp), (axs[4], "verde", "Copertura arborea (%)")):
         ov = strati.get(k)
         if ov is None:
             assente(ax, t)
+            if k == "impermeabilizzazione":
+                ax.set_title("Impermeabilizzazione (%): raster non indicato", fontsize=10)
+                ax.texts[-1].set_text("raster non indicato:\nle zone usano il consumo di suolo" if stato_imp in ("proxy", "proxy_con_raster_visualizzato") else "dato non disponibile")
             continue
         ww, ss, ee, nn = ov["bounds"]
         im = ax.imshow(np.ma.masked_invalid(ov["valori"]), extent=(ww, ee, ss, nn), origin="upper", cmap=ov["cmap"], vmin=ov["vmin"], vmax=ov["vmax"], interpolation="nearest", aspect="auto")
         fig.colorbar(im, ax=ax, shrink=0.7)
         base(ax, t)
     ax, ov = axs[5], strati.get("suolo")
+    t_suolo = "Consumo di suolo 2024 (proxy dell'impermeabilizzazione)" if stato_imp in ("proxy", "proxy_con_raster_visualizzato", None) else "Consumo di suolo 2024 (SNPA/ISPRA), non usato come impermeabilizzazione"
     if ov is None:
-        assente(ax, "Consumo di suolo 2024 (proxy dell'impermeabilizzazione)")
+        assente(ax, t_suolo)
     else:
         ww, ss, ee, nn = ov["bounds"]
         ax.imshow(rgba(ov, 255), extent=(ww, ee, ss, nn), origin="upper", interpolation="nearest", aspect="auto")
-        base(ax, "Consumo di suolo 2024 (proxy dell'impermeabilizzazione)")
+        base(ax, t_suolo)
         ax.legend(handles=[Patch(color=c, label=nm) for nm, c in ov["classi"].values()], fontsize=7, loc="upper right", framealpha=0.85)
     fig.text(0.5, 0.005, AVVERTENZA_ZERO + " Bordo blu: zone di analisi.", ha="center", fontsize=8, color="#444444")
     fig.tight_layout(rect=(0, 0.02, 1, 0.96))
@@ -375,11 +444,12 @@ def salva_mappe(strati, outdir, nome="esposizione", dpi=150, screenshot=True):
 
 
 # ---------------------------------------------------------------- tabella e sezione del report
-def tabella_esposizione(zones):
-    """Tabella per zona con le colonne di esposizione e vulnerabilita presenti (testi gia formattati in italiano). DataFrame vuoto se non c'e nessuna colonna."""
+def tabella_esposizione(zones, con_consumo=False):
+    """Tabella per zona con le colonne di esposizione e vulnerabilita presenti (testi gia formattati in italiano). DataFrame vuoto se non c'e nessuna colonna.
+    con_consumo=True aggiunge la colonna del consumo di suolo permanente (se presente), da affiancare all'impermeabilizzazione vera."""
     import edh_report as R
     mappa = (("popolazione", "Popolazione", 0), ("densita_ab_km2", "Densita (ab/km2)", 0), ("anziani_pct", "Anziani 65+ (%)", 1),
-             ("impermeabilizzazione_pct", "Impermeab. (%)", 1), ("verde_pct", "Verde (%)", 1), ("funzioni_sensibili", "Funzioni sensibili (n)", 0))
+             ("impermeabilizzazione_pct", "Impermeab. (%)", 1), *((("consumo_permanente_pct", "Consumo di suolo perm. (%)", 1),) if con_consumo else ()), ("verde_pct", "Verde (%)", 1), ("funzioni_sensibili", "Funzioni sensibili (n)", 0))
     cols = [(c, t, nd) for c, t, nd in mappa if c in zones.columns]
     if not cols:
         return pd.DataFrame()
@@ -410,7 +480,9 @@ def add_section(doc, state, number, zones, png_paths, strati=None, max_rows=20):
         voci = [f"{k}: {v}" for k, v in fonti.items() if k in ("demografia", "impermeabilizzazione", "verde") and v]
         if voci:
             doc.add_paragraph("Fonti dichiarate dall'elaborazione: " + "; ".join(voci) + ".")
-    t = tabella_esposizione(zones) if zones is not None else pd.DataFrame()
+    stato = (strati or {}).get("impermeabilizzazione_stato") or stato_impermeabilizzazione(zones, strati)
+    doc.add_paragraph("Impermeabilizzazione: " + stato["testo"])
+    t = tabella_esposizione(zones, con_consumo=(stato["stato"] == "raster")) if zones is not None else pd.DataFrame()
     if len(t):
         R._table(doc, t.head(max_rows), size=8)
         if len(t) > max_rows:
@@ -428,5 +500,7 @@ def add_section(doc, state, number, zones, png_paths, strati=None, max_rows=20):
         doc.add_paragraph("Mappe non incluse: nessun PNG di esposizione disponibile in questa elaborazione.")
     for ln in LIMITI:
         doc.add_paragraph(ln, style="List Bullet")
-    doc.add_paragraph("Il consumo di suolo (SNPA/ISPRA) è un ripiego dell'impermeabilizzazione, non l'indicatore HRL Imperviousness; la mappa interattiva (file HTML collegato) permette di accendere e spegnere gli strati.").runs[0].font.size = Pt(9)
+    chiusa = ("Il consumo di suolo (SNPA/ISPRA) è mostrato a parte e non entra nel calcolo dell'impermeabilizzazione" if stato["stato"] == "raster"
+              else "Il consumo di suolo (SNPA/ISPRA) è un ripiego dell'impermeabilizzazione, non l'indicatore HRL Imperviousness")
+    doc.add_paragraph(chiusa + "; la mappa interattiva (file HTML collegato) permette di accendere e spegnere gli strati.").runs[0].font.size = Pt(9)
     return number
