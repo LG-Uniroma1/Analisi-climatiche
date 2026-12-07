@@ -54,6 +54,10 @@ Indici opzionali, calcolati da serie GIORNALIERE xarray (non da `indicators_year
 - Solo emisfero Nord per GSL, Huglin e Winkler. Non implementati: SPI/SPEI, bioclim, FWI, De Martonne/Lang/Emberger, bootstrap.
 - Test con valori calcolati a mano in `test_indici_nuovi.py` (dati sintetici); non provato su dati EDH reali ne in Colab.
 
+## Nel report Word
+
+`edh_report_layout.build_report(out, path, indici_nuovi=<dizionario di indici_nuovi_da_clim | "auto">, indici_nuovi_kw=...)` aggiunge la sezione «Indici climatici aggiuntivi» (modulo `edh_report_indici_nuovi.py`): periodo di base e durata Lancet dichiarati, sintesi, schede per famiglia con serie, tabella tra anni, mappa futuro - storico per cella e statistiche tra celle, formule e riferimenti in appendice. Senza il parametro il report non cambia; `out["climate"]` non e modificato. Statistiche tra celle sulla media di finestra, pesate con cos(lat) (mediana e quartili pesati): conteggi, durate, estremi e grandezze continue = min, mediana, media, max; percentuali e quantita su percentile = quartili, mediana, media (niente min e max); classi Winkler e UNEP = classe della media e frequenza tra celle. Tabella completa e scelte in `docs/PIANO_MAPPE_E_INDICI.md`. Nel notebook: `INDICI_NEL_REPORT` e CSV `indici_nuovi_statistiche_spaziali.csv` e `indici_nuovi_classi.csv`.
+
 ## Riferimenti
 
 - [ETCCDI, 27 indici](https://etccdi.pacificclimate.org/list_27_indices.shtml) e [climdex.pcic](https://rdrr.io/cran/climdex.pcic/src/R/climdex.r)
