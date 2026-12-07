@@ -27,9 +27,9 @@ def indicator_unit(name):
         return "ore/anno"
     if name in {"tmean", "TXx", "TNx", "TNn", "heat_index_max", "wbgt_shade_max"} or name.endswith("_max") and not name.startswith("wind"):
         return "degC"
-    if name in {"HDD", "CDD"}:
+    if name in {"HDD", "CDD", "HDD_eurostat", "CDD_eurostat"}:
         return "degC giorno"
-    if name in {"prcptot", "rx1day", "rx5day"}:
+    if name in {"prcptot", "prcptot_etccdi", "rx1day", "rx5day"}:
         return "mm"
     if name in {"rh_mean"}:
         return "%"

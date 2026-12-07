@@ -104,3 +104,27 @@ def test_senza_precipitazione_nessun_prcptot_etccdi():
     ind = E.indicators_year(_raw_hourly([10.0, 12.0]))
     assert "prcptot_etccdi" not in ind and "prcptot" not in ind
     assert float(ind["HDD_eurostat"].values.squeeze()) == pytest.approx(14.0, abs=1e-6)
+
+
+def test_nomi_unita_e_descrizioni_dei_nuovi_indicatori():
+    import edh_excel as X
+    import edh_labels as LB
+    import edh_report as R
+    import edh_report_layout as RL
+    import edh_report_vars as V
+    for k, unit in (("HDD_eurostat", "degC giorno"), ("CDD_eurostat", "degC giorno"), ("prcptot_etccdi", "mm")):
+        assert X.indicator_unit(k) == unit
+        assert LB.indicator_label(k) != k and R.label(k) != k and k in V.DESCR and k in RL.IND_ORDER
+    assert "15 °C" in LB.indicator_label("HDD_eurostat") and "24 °C" in LB.indicator_label("CDD_eurostat") and "1 mm" in LB.indicator_label("prcptot_etccdi")
+    assert "prcptot_etccdi" in V.RAIN
+    assert LB.indicator_label("HDD") == "Gradi-giorno di riscaldamento (base 18 °C)" and LB.indicator_label("prcptot") == "Precipitazione totale annua"
+    ind = list(RL.IND_ORDER)
+    assert ind.index("CDD") < ind.index("HDD_eurostat") < ind.index("CDD_eurostat") < ind.index("rh_mean")
+    assert ind.index("prcptot") < ind.index("prcptot_etccdi") < ind.index("rx1day")
+
+
+def test_nomi_in_chiaro_non_spezzano_le_chiavi_nuove():
+    import edh_plain as PL
+    assert PL.plain("HDD_eurostat").startswith("Gradi-giorno di riscaldamento, definizione Eurostat")
+    assert PL.plain("prcptot_etccdi").startswith("Precipitazione annua nei giorni piovosi")
+    assert "ETCCDI" in PL.ALLOWED

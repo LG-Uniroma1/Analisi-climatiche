@@ -27,7 +27,8 @@ HIGHLIGHT = ("tropical_nights", "very_hot_days", "heatwave_days", "TXx", "tmean"
 LABELS = {"tmean": "Temperatura media", "TXx": "Massima assoluta giornaliera (TXx)", "TNn": "Minima assoluta giornaliera (TNn)", "summer_days": "Giorni estivi (Tmax > 25 °C)",
           "hot_days": "Giorni caldi (Tmax > 30 °C)", "very_hot_days": "Giorni molto caldi (Tmax > 35 °C)", "tropical_nights": "Notti tropicali (Tmin > 20 °C)",
           "frost_days": "Giorni di gelo (Tmin < 0 °C)", "heatwave_days": "Giorni in ondata di calore", "HDD": "Gradi-giorno di riscaldamento", "CDD": "Gradi-giorno di raffrescamento",
-          "prcptot": "Precipitazione totale annua", "rx1day": "Massima precipitazione giornaliera", "rx5day": "Massima precipitazione su 5 giorni"}
+          "HDD_eurostat": "Gradi-giorno di riscaldamento (Eurostat)", "CDD_eurostat": "Gradi-giorno di raffrescamento (Eurostat)",
+          "prcptot": "Precipitazione totale annua", "prcptot_etccdi": "Precipitazione annua nei giorni piovosi (ETCCDI)", "rx1day": "Massima precipitazione giornaliera", "rx5day": "Massima precipitazione su 5 giorni"}
 FIG_SECTIONS = [("Temperature e stagionalità", ("radar_T_", "Anomalia_T_", "soglie_temperatura_")),
                 ("Stress termico", ("heat_index_", "humidex_", "temperatura_apparente")),
                 ("Vento e precipitazioni", ("rosa_venti_", "precipitazioni_medie_", "intensita_precipitazioni_"))]

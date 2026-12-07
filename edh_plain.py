@@ -49,7 +49,7 @@ _SPECIAL = ((re.compile(" *[(](?:H|E|V)[)]"), ""), (re.compile("(?<![A-Za-z])E/V
 _DYN = re.compile("(?<![A-Za-z0-9_])(?:h_[a-z0-9_]+_ge[0-9]+(?:[.][0-9]+)?|utci_h_[a-z_]+)(?![A-Za-z0-9_])")
 _RESIDUAL = re.compile(r"(?<![A-Za-z0-9_])(?:[A-Z][A-Za-z]*[A-Z][A-Za-z0-9]*|[a-z0-9]+_[a-z0-9_]+)(?![A-Za-z0-9_])")
 ALLOWED = {"ISTAT", "ISPRA", "SNPA", "PNG", "CSV", "GeoJSON", "CMCC", "HTML", "DestinE", "OpenStreetMap", "ERA5", "IFS", "NEMO", "DOCX", "WGS84", "EPSG", "Humidex",
-           "Esri", "NASA", "ESRI", "UTM", "DuckDB", "Overture", "Colab", "GitHub", "Excel", "Word", "Earth", "Data", "Hub", "Heat", "Index", "Nominatim", "Overpass"}
+           "Esri", "NASA", "ESRI", "UTM", "DuckDB", "Overture", "Colab", "GitHub", "Excel", "Word", "Earth", "Data", "Hub", "Heat", "Index", "Nominatim", "Overpass", "ETCCDI"}
 _NUMERIC_FMT = (mticker.ScalarFormatter, mticker.NullFormatter, mticker.LogFormatter, mticker.PercentFormatter, mticker.EngFormatter)
 RESIDUI = Counter()
 _ORIG = {}

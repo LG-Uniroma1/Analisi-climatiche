@@ -2,7 +2,8 @@
 
 I nomi e le soglie seguono edh_climate.THR (giorni estivi > 25 degC, caldi > 30, molto caldi > 35, notti tropicali Tmin > 20, gelo Tmin < 0, ondata di calore: almeno 3 giorni con Tmax > 35,
 giorno piovoso >= 1 mm, pioggia intensa >= 20 mm, gradi-giorno base 18 e 24 degC) e le convenzioni del progetto per gli indici 'h_<indice>_ge<soglia>' (ore all'anno sopra soglia).
-Le soglie scritte nei nomi sono quelle predefinite: se THR viene cambiato i nomi vanno aggiornati. Una chiave sconosciuta resta com'e (nessun nome inventato).
+Le soglie scritte nei nomi sono quelle predefinite: se THR viene cambiato i nomi vanno aggiornati. HDD_eurostat, CDD_eurostat e prcptot_etccdi
+seguono le definizioni ufficiali fisse (edh_climate.EUROSTAT_DD, ETCCDI_WET_DAY), non THR. Una chiave sconosciuta resta com'e (nessun nome inventato).
 Non verificato: i nomi degli indicatori con il sole prodotti da edh_risk_sun (h_utci_sun_*, h_wbgt_sun_*, h_tmr_*) sono ricavati dallo schema dei nomi, non dall'elenco reale.
 """
 import re
@@ -12,9 +13,12 @@ BASE = {
     "TNn": "Temperatura minima assoluta (minimo annuo di Tmin)", "summer_days": "Giorni estivi (Tmax > 25 °C)", "hot_days": "Giorni caldi (Tmax > 30 °C)",
     "very_hot_days": "Giorni molto caldi (Tmax > 35 °C)", "tropical_nights": "Notti tropicali (Tmin > 20 °C)", "frost_days": "Giorni di gelo (Tmin < 0 °C)",
     "HDD": "Gradi-giorno di riscaldamento (base 18 °C)", "CDD": "Gradi-giorno di raffrescamento (base 24 °C)",
+    "HDD_eurostat": "Gradi-giorno di riscaldamento, definizione Eurostat (18 °C − Tmedia nei giorni con Tmedia ≤ 15 °C)",
+    "CDD_eurostat": "Gradi-giorno di raffrescamento, definizione Eurostat (Tmedia − 21 °C nei giorni con Tmedia ≥ 24 °C)",
     "heatwave_events": "Ondate di calore: numero di eventi (Tmax > 35 °C per almeno 3 giorni)", "heatwave_days": "Giorni in ondata di calore",
     "heatwave_maxlen": "Durata massima delle ondate di calore", "rh_mean": "Umidità relativa media", "wind_mean": "Velocità media del vento a 10 m",
-    "wind_max": "Velocità massima oraria del vento a 10 m", "prcptot": "Precipitazione totale annua", "rx1day": "Precipitazione massima in 1 giorno",
+    "wind_max": "Velocità massima oraria del vento a 10 m", "prcptot": "Precipitazione totale annua",
+    "prcptot_etccdi": "Precipitazione annua nei giorni piovosi (almeno 1 mm, definizione ETCCDI)", "rx1day": "Precipitazione massima in 1 giorno",
     "rx5day": "Precipitazione massima in 5 giorni consecutivi", "wet_days": "Giorni piovosi (almeno 1 mm)", "heavy_rain_days": "Giorni di pioggia intensa (almeno 20 mm)",
     "cdd_dry": "Periodo secco massimo (giorni consecutivi con meno di 1 mm)", "heat_index_max": "Heat Index massimo", "wbgt_shade_max": "WBGT massimo all'ombra",
 }

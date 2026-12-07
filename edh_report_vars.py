@@ -18,13 +18,16 @@ import edh_export as IX
 import edh_report as R
 
 HOURLY = {"t2m_c": "Temperatura oraria", "rh": "Umidità relativa", "wind10": "Velocità del vento a 10 m", "pr_mm_h": "Precipitazione oraria"}
-RAIN = ("prcptot", "rx1day", "rx5day", "pr_mm_h", "wet_days", "heavy_rain_days", "cdd_dry")
+RAIN = ("prcptot", "prcptot_etccdi", "rx1day", "rx5day", "pr_mm_h", "wet_days", "heavy_rain_days", "cdd_dry")
 MESI = ["Gen", "Feb", "Mar", "Apr", "Mag", "Giu", "Lug", "Ago", "Set", "Ott", "Nov", "Dic"]
 DESCR = {"tmean": "Media annua della temperatura a 2 m.", "TXx": "Valore massimo annuo della temperatura massima giornaliera.", "TNn": "Valore minimo annuo della temperatura minima giornaliera.",
          "summer_days": "Giorni all'anno con temperatura massima superiore a 25 °C.", "hot_days": "Giorni all'anno con temperatura massima superiore a 30 °C.",
          "very_hot_days": "Giorni all'anno con temperatura massima superiore a 35 °C.", "tropical_nights": "Notti all'anno con temperatura minima superiore a 20 °C.",
          "frost_days": "Giorni all'anno con temperatura minima inferiore a 0 °C.", "heatwave_days": "Giorni all'anno inclusi in ondate di calore.",
-         "HDD": "Gradi-giorno di riscaldamento (base 18 °C).", "CDD": "Gradi-giorno di raffrescamento (base 24 °C).", "prcptot": "Precipitazione totale annua.",
+         "HDD": "Gradi-giorno di riscaldamento (base 18 °C).", "CDD": "Gradi-giorno di raffrescamento (base 24 °C).", "prcptot": "Precipitazione totale annua (tutti i giorni).",
+         "HDD_eurostat": "Gradi-giorno di riscaldamento secondo Eurostat: somma di (18 °C − Tmedia) nei soli giorni con Tmedia ≤ 15 °C.",
+         "CDD_eurostat": "Gradi-giorno di raffrescamento secondo Eurostat: somma di (Tmedia − 21 °C) nei soli giorni con Tmedia ≥ 24 °C.",
+         "prcptot_etccdi": "Precipitazione totale annua dei soli giorni con almeno 1 mm (PRCPTOT ETCCDI).",
          "rx1day": "Massima precipitazione giornaliera dell'anno.", "rx5day": "Massima precipitazione cumulata su 5 giorni nell'anno.",
          "t2m_c": "Serie oraria della temperatura a 2 m (media d'area).", "rh": "Serie oraria dell'umidità relativa (media d'area).",
          "wind10": "Serie oraria della velocità del vento a 10 m (media d'area).", "pr_mm_h": "Serie oraria dell'intensità di precipitazione (media d'area)."}

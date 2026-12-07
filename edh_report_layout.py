@@ -22,7 +22,7 @@ from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.shared import Cm, Pt
 
 IND_ORDER = ("tmean", "TXx", "TNx", "TNn", "summer_days", "hot_days", "very_hot_days", "tropical_nights", "frost_days", "heatwave_events", "heatwave_days",
-             "heatwave_maxlen", "HDD", "CDD", "rh_mean", "wind_mean", "wind_max", "prcptot", "rx1day", "rx5day", "wet_days", "heavy_rain_days", "cdd_dry")
+             "heatwave_maxlen", "HDD", "CDD", "HDD_eurostat", "CDD_eurostat", "rh_mean", "wind_mean", "wind_max", "prcptot", "prcptot_etccdi", "rx1day", "rx5day", "wet_days", "heavy_rain_days", "cdd_dry")
 BASE_ORDER = ("t2m_c", "rh", "wind10", "pr_mm_h")
 COMP_ORDER = ("heat_index", "humidex", "apparent_t", "wbgt", "utci", "tmr")
 THRESH_VARS = ("summer_days", "hot_days", "very_hot_days", "tropical_nights", "frost_days")
