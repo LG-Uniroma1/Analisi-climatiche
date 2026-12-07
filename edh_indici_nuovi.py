@@ -99,6 +99,16 @@ ETICHETTE = {
     "winkler_class": "Regione Winkler (1 = I, molto fresca; 5 = V, molto calda)",
     "huglin": "Indice eliotermico di Huglin (aprile-settembre)",
 }
+NOMI_BREVI = {
+    "ID": "ID: giorni di ghiaccio", "GSL": "GSL: stagione di crescita", "TXn": "TXn: Tmax più bassa", "TX10p": "TX10p: giorni freddi", "TN10p": "TN10p: notti fredde",
+    "TX90p": "TX90p: giorni caldi", "TN90p": "TN90p: notti calde", "WSDI": "WSDI: durata dei periodi caldi", "CSDI": "CSDI: durata dei periodi freddi",
+    "DTR": "DTR: escursione termica giornaliera", "R10mm": "R10mm: giorni con almeno 10 mm", "SDII": "SDII: intensità nei giorni piovosi", "CWD": "CWD: periodo piovoso massimo",
+    "R95pTOT": "R95pTOT: pioggia nei giorni molto piovosi", "R99pTOT": "R99pTOT: pioggia nei giorni estremamente piovosi", "EHF_max": "EHF: valore massimo annuo",
+    "EHF_giorni": "EHF: giorni in ondata di calore", "EHF_severi": "EHF: periodi con ondata severa", "EHF_estremi": "EHF: periodi con ondata estrema",
+    "lancet_giorni": "Lancet: giorni di ondata di calore", "lancet_eventi": "Lancet: ondate di calore (eventi)", "et0_hargreaves": "ET0 di Hargreaves-Samani",
+    "aridity_index": "Indice di aridità (P/ET0)", "cwb": "Bilancio idrico climatico (P − ET0)", "GDD_winkler": "Gradi-giorno di Winkler", "winkler_class": "Regione Winkler",
+    "huglin": "Indice di Huglin",
+}
 UNITA = {
     "ID": "giorni/anno", "GSL": "giorni/anno", "TXn": "degC", "TX10p": "%", "TN10p": "%", "TX90p": "%", "TN90p": "%",
     "WSDI": "giorni/anno", "CSDI": "giorni/anno", "DTR": "degC", "R10mm": "giorni/anno", "SDII": "mm/giorno", "CWD": "giorni/anno",

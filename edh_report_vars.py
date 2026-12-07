@@ -16,7 +16,7 @@ import edh_climate as E
 import edh_excel as X
 import edh_export as IX
 import edh_report as R
-from edh_indici_nuovi import DESCRIZIONI as _DESCR_NUOVI
+from edh_indici_nuovi import DESCRIZIONI as _DESCR_NUOVI, NOMI_BREVI as _NOMI_NUOVI
 
 HOURLY = {"t2m_c": "Temperatura oraria", "rh": "Umidità relativa", "wind10": "Velocità del vento a 10 m", "pr_mm_h": "Precipitazione oraria"}
 RAIN = ("prcptot", "prcptot_etccdi", "rx1day", "rx5day", "pr_mm_h", "wet_days", "heavy_rain_days", "cdd_dry",
@@ -34,6 +34,8 @@ DESCR = {"tmean": "Media annua della temperatura a 2 m.", "TXx": "Valore massimo
          "t2m_c": "Serie oraria della temperatura a 2 m (media d'area).", "rh": "Serie oraria dell'umidità relativa (media d'area).",
          "wind10": "Serie oraria della velocità del vento a 10 m (media d'area).", "pr_mm_h": "Serie oraria dell'intensità di precipitazione (media d'area)."}
 DESCR.update(_DESCR_NUOVI)   # nuovi indici giornalieri (edh_indici_nuovi, Fase C)
+for _k, _v in _NOMI_NUOVI.items():
+    R.LABELS.setdefault(_k, _v)   # nomi brevi nelle schede e nei grafici; non tocca gli indicatori esistenti
 
 
 def _slug(v):
@@ -108,9 +110,12 @@ def _card(clim, v, kind, zones, outdir, images_dir, reuse, basemap, basemap_sour
     c["table"] = pd.DataFrame(rows, columns=["Periodo", "Min", "Max", "Mediana", "Media", "Dev. std."])
     dm = float(sf.mean() - sh.mean()); pct = 100 * dm / sh.mean() if unit not in X.NO_PCT_UNITS and abs(sh.mean()) > 1e-12 else np.nan
     t = f"Media d'area {R.fnum(sh.mean())} → {R.fnum(sf.mean())} {c['unit_d']} (variazione {dm:+.1f}".replace(".", ",") + (f", {R.pct_txt(pct)})" if np.isfinite(pct) else ")")
-    if d["h"]["map"] is not None:
-        dl = (d["f"]["map"] - d["h"]["map"]).values
+    dl = (d["f"]["map"] - d["h"]["map"]).values if d["h"]["map"] is not None else None
+    con_valori = dl is not None and bool(np.isfinite(dl).any())   # mappa tutta NaN (indice non definito nell'area): niente mappa né intervallo
+    if con_valori:
         t += f". Tra le celle la variazione va da {R.fnum(np.nanmin(dl))} a {R.fnum(np.nanmax(dl))}"
+    elif dl is not None:
+        t += ". Indice non definito in nessuna cella (valori mancanti)"
     if kind == "annuale" and np.isfinite(sh.std()) and abs(dm) < sh.std():
         t += ". Variazione entro la variabilità interannua storica: da interpretare con cautela"
     c["text"] = t + "."
@@ -120,7 +125,7 @@ def _card(clim, v, kind, zones, outdir, images_dir, reuse, basemap, basemap_sour
         c["map_png"], c["map_src"] = Path(screens[v]), "screenshot GIS fornito"
     elif reuse and kind == "annuale" and _existing(images_dir, f"delta_{v}.png"):
         c["map_png"], c["map_src"] = _existing(images_dir, f"delta_{v}.png"), "riusata dall'elaborazione"
-    elif out is not None and d["h"]["map"] is not None:
+    elif out is not None and con_valori:
         out.mkdir(parents=True, exist_ok=True); c["map_png"], c["map_src"] = out / f"delta_{_slug(v)}.png", "generata"
         _make_map(c, c["map_png"], zones, basemap, basemap_source, dpi)
     if reuse and kind == "annuale" and _existing(images_dir, f"serie_{v}.png"):
