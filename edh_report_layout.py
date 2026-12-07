@@ -350,10 +350,13 @@ def section_cards(doc, state, cards, number, section, placement, windows, V):
 
 def build_report(out, path, location="Area di studio", figures=None, title="Analisi climatica e rischio da caldo", template=None,
                  map_vars=("tmean", "tropical_nights"), key_indicators=None, author=None, images_dir=None, reuse=True,
-                 per_variable=True, variables=None, screens=None, basemap=True, basemap_source="Esri.WorldImagery", png_dir=None, png_dpi=170, frame_png=None, esposizione_png=None, esposizione_strati=None):
+                 per_variable=True, variables=None, screens=None, basemap=True, basemap_source="Esri.WorldImagery", png_dir=None, png_dpi=170, frame_png=None, esposizione_png=None, esposizione_strati=None,
+                 indici_nuovi=None, indici_nuovi_kw=None):
     """Come edh_report.build_report, con inquadramento iniziale e grafici CMCC sotto le variabili inerenti. frame_png: schermata GIS dell'area (facoltativa).
     esposizione_png: PNG (o elenco di PNG) di edh_mappe_esposizione; se indicato aggiunge la sezione «Dati di esposizione e vulnerabilità» prima del rischio (default None: report invariato).
-    esposizione_strati: dict di edh_mappe_esposizione.prepara_strati per la tabella dei conteggi (facoltativo)."""
+    esposizione_strati: dict di edh_mappe_esposizione.prepara_strati per la tabella dei conteggi (facoltativo).
+    indici_nuovi: None (default: report invariato), dict di edh_indici_nuovi.indici_nuovi_da_clim oppure True/'auto' (calcolato qui con indici_nuovi_kw); aggiunge la sezione
+    «Indici climatici aggiuntivi» dopo gli indici composti, con schede, statistiche tra celle e metodo in appendice. out['climate'] e gli indicatori esistenti non cambiano."""
     import edh_report as R
     import edh_report_sections as S
     clim, zones, risk = out["climate"], out.get("zones"), (out.get("risk") or {}).get("risk") if out.get("risk") else None
@@ -456,6 +459,14 @@ def build_report(out, path, location="Area di studio", figures=None, title="Anal
     else:
         section_cards(doc, state, None, n, "comp", placement, windows, V)
 
+    cards_nuovi = []
+    if indici_nuovi is not None and indici_nuovi is not False:
+        import edh_report_indici_nuovi as RN
+        res_nuovi = RN.risultato(clim, indici_nuovi, **(indici_nuovi_kw or {}))
+        cards_nuovi = RN.schede(clim, res_nuovi, zones, outdir=png_dir, basemap=basemap, basemap_source=basemap_source, dpi=png_dpi)
+        n += 1
+        RN.add_section(doc, state, n, clim, res_nuovi, cards_nuovi)
+
     if esposizione_png:
         import edh_mappe_esposizione as ME
         n += 1
@@ -485,7 +496,7 @@ def build_report(out, path, location="Area di studio", figures=None, title="Anal
                           "Per includerla: arricchire le zone (edh_socio.py, enrich_zones_socio), impostare compute_risk_flag=True in run_pipeline e rigenerare il report. "
                           "Gli indicatori di pericolo climatico (sezioni precedenti) sono comunque completi.")
 
-    n = S.add_appendices(doc, n, tab, cards, risk, sens, out.get("outdir"), path, images_dir, png_dir, figures, ctx)
+    n = S.add_appendices(doc, n, tab, cards, risk, sens, out.get("outdir"), path, images_dir, png_dir, figures, ctx, **({"cards_extra": cards_nuovi} if cards_nuovi else {}))
 
     n += 1
     doc.add_heading(f"{n}. Allegati", 1)
