@@ -33,6 +33,21 @@ def test_user_agent_non_valido():
         with pytest.raises(ValueError):
             A.check_user_agent(ua)
     assert A.check_user_agent(UA) == UA
+    url_ua = "analisi-climatiche/1.0 (+https://github.com/LG-Uniroma1/Analisi-climatiche)"
+    assert A.check_user_agent(url_ua) == url_ua            # contatto identificabile anche con un indirizzo web
+
+
+def test_notebook_user_agent_predefinito_senza_email():
+    import json, re
+    from pathlib import Path
+    nb = Path(__file__).parent / "pipeline_unica_edh.ipynb"
+    testo = nb.read_text(encoding="utf-8")
+    cfg = next("".join(c["source"]) for c in json.loads(testo)["cells"] if c["id"] == "c00cfg001")
+    riga = next(r for r in cfg.splitlines() if r.startswith("USER_AGENT = "))
+    ua = re.search(r'"(.*?)"', riga).group(1)
+    assert ua == "analisi-climatiche/1.0 (+https://github.com/LG-Uniroma1/Analisi-climatiche)" and "@" not in ua
+    assert A.check_user_agent(ua) == ua
+    assert not re.search(r"[\w.+-]+@[\w-]+\.(it|com|org)", testo)   # nessuna e-mail nel notebook (neanche negli output)
 
 
 def test_geocode_parametri_e_risultato():

@@ -39,11 +39,11 @@ def basemap_specs(basemap="stradale"):
 
 
 def check_user_agent(ua):
-    """Il servizio pubblico richiede un User-Agent che identifichi l'applicazione (e un contatto)."""
+    """Il servizio pubblico richiede un User-Agent che identifichi l'applicazione (e un contatto identificabile: e-mail o indirizzo web)."""
     ua = (ua or "").strip()
     if len(ua) < 8 or _BAD_UA.match(ua) or any(x in ua.lower() for x in ("tua@", "example", "inserisci")):
-        raise ValueError("Indicare in USER_AGENT il nome dell'applicazione e un contatto reale, "
-                         "per esempio 'analisi-climatiche/1.0 (nome.cognome@ente.it)': il servizio pubblico lo richiede")
+        raise ValueError("Indicare in USER_AGENT il nome dell'applicazione e un contatto identificabile, "
+                         "per esempio 'analisi-climatiche/1.0 (nome.cognome@ente.it)' oppure 'analisi-climatiche/1.0 (+https://github.com/ente/progetto)': il servizio pubblico lo richiede")
     return ua
 
 
