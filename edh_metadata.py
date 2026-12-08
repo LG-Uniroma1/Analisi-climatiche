@@ -119,6 +119,31 @@ def _norm_text(spec):
     return "relativa tra le zone" + (" (inversa)" if spec.get("direction", 1) < 0 else "")
 
 
+def ev_diag_table(risk):
+    """Tabella lunga dei pesi effettivi di E e V (una riga per zona e componente: zone_id, componente, gruppo, punteggio, peso_configurato, peso_effettivo, stato)
+    da risk.attrs['ev_diag'] (edh_risk_norm.ev_diagnostics); None se il rischio non la contiene."""
+    d = (getattr(risk, "attrs", None) or {}).get("ev_diag")
+    if not d:
+        return None
+    t = pd.DataFrame({"gruppo": d["gruppo"], "punteggio": d["component_scores"], "peso_configurato": d["configured_weights"],
+                      "peso_effettivo": d["effective_weights"], "stato": d["quality_flags"]})
+    return t.reset_index()
+
+
+def pesi_effettivi_riepilogo(risk):
+    """Riepilogo per componente dei pesi effettivi: pesi configurati, zone usate ed escluse con il motivo, minimo, massimo e media del peso effettivo. None senza diagnostica."""
+    t = ev_diag_table(risk)
+    if t is None:
+        return None
+    out = {}
+    for k, g in t.groupby("componente", sort=False):
+        valide = g["punteggio"].notna()
+        out[k] = {"gruppo": g["gruppo"].iloc[0], "peso_configurato": float(g["peso_configurato"].iloc[0]), "zone": int(len(g)), "zone_usate": int(valide.sum()),
+                  "zone_escluse": int((~valide).sum()), "stati": {s: int(n) for s, n in g["stato"].value_counts().items()},
+                  "peso_effettivo_min": float(g["peso_effettivo"].min()), "peso_effettivo_max": float(g["peso_effettivo"].max()), "peso_effettivo_medio": float(g["peso_effettivo"].mean())}
+    return out
+
+
 def weights_dict(risk, sens_n=None, sens_spread=None):
     """Pesi e intervalli realmente usati da un rischio calcolato (da risk.attrs): dizionario serializzabile in JSON."""
     at = getattr(risk, "attrs", None) or {}
@@ -131,6 +156,11 @@ def weights_dict(risk, sens_n=None, sens_spread=None):
         tot = sum(float(ev[k]["weight"]) for k in ks) or 1.0
         for k in ks:
             out["esposizione_vulnerabilita"][k] = {"gruppo": g, "peso_inserito": float(ev[k]["weight"]), "peso_usato": float(ev[k]["weight"]) / tot, "normalizzazione": _norm_text(ev[k])}
+    eff = pesi_effettivi_riepilogo(risk)
+    if eff is not None:
+        out["pesi_effettivi"] = eff
+        out["pesi_effettivi_nota"] = ("peso_usato sopra e il riparto teorico del gruppo; il peso applicato in ogni zona e il peso effettivo (rinormalizzato sulle componenti valide della zona), "
+                                      "per zona in pesi_effettivi_zone.csv")
     if at.get("modello") == "multi":
         import edh_report_sottoindici as RS
         out["modello"] = "multi"

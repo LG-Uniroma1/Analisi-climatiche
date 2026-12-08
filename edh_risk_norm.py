@@ -74,9 +74,56 @@ def norm_component(s, spec):
     return (z if spec["direction"] > 0 else 1 - z), info
 
 
-def ev_scores(attrs, ev_spec=None):
+QUALITY_OK = "ok"
+
+
+def ev_diagnostics(attrs, ev_spec=None, Z=None):
+    """Tracciabilita di E e V per zona e componente, senza cambiare i valori: dizionario di Series con indice (zone_id, componente).
+
+    component_scores: punteggio 0-1 della componente (NaN se esclusa). valid_mask: la componente entra nel calcolo di quella zona.
+    configured_weights: peso configurato (grezzo). effective_weights: peso realmente applicato nella zona (rinormalizzato sulle componenti valide del gruppo:
+    la somma di un gruppo con componenti valide e 1, 0 se escluse). quality_flags: ok | colonna_assente | valore_mancante | normalizzazione_non_calcolabile |
+    peso_zero | fuori_range (saturato a 0/1, ma usato). Un gruppo senza componenti valide in una zona ha somma dei pesi effettivi 0 (gruppo_somma_pesi).
+    Z: punteggi gia calcolati (colonne = componenti presenti), altrimenti calcolati qui. I valori E e V restano quelli di ev_scores."""
+    spec = ev_spec or EV_SPEC
+    idx = attrs.index
+    cols = {k: v for k, v in spec.items() if k in attrs.columns}
+    if Z is None:
+        Z = pd.DataFrame({k: norm_component(attrs[k], v)[0] for k, v in cols.items()}, index=idx)
+    den = {}
+    for g in ("E", "V"):
+        ks = [k for k, v in cols.items() if v["group"] == g]
+        w = pd.Series({k: float(cols[k]["weight"]) for k in ks}, dtype=float)
+        den[g] = (Z[ks].notna() * w).sum(axis=1) if ks else pd.Series(0.0, index=idx)
+    parts = []
+    for k, v in spec.items():
+        g, wk = v["group"], float(v["weight"])
+        if k not in cols:
+            sc = pd.Series(np.nan, index=idx)
+            flag = pd.Series("colonna_assente", index=idx)
+        else:
+            sc = Z[k].astype(float)
+            raw = pd.to_numeric(attrs[k], errors="coerce")
+            flag = pd.Series(QUALITY_OK, index=idx)
+            if v["norm"] == "absolute":
+                flag[(raw < float(v["lo"])) | (raw > float(v["hi"]))] = "fuori_range"
+            if wk == 0.0:
+                flag[sc.notna()] = "peso_zero"
+            flag[raw.notna() & sc.isna()] = "normalizzazione_non_calcolabile"
+            flag[raw.isna()] = "valore_mancante"
+        ok = sc.notna()
+        eff = (wk / den[g]).where(ok & (den[g] > 0), 0.0)
+        parts.append(pd.DataFrame({"zone_id": idx, "componente": k, "gruppo": g, "score": sc.values, "valido": ok.values, "peso_configurato": wk, "peso_effettivo": eff.values, "flag": flag.values}))
+    df = pd.concat(parts).set_index(["zone_id", "componente"])
+    somma = df.groupby(["zone_id", "gruppo"])["peso_effettivo"].sum().unstack("gruppo")
+    return {"component_scores": df["score"], "valid_mask": df["valido"], "configured_weights": df["peso_configurato"], "effective_weights": df["peso_effettivo"],
+            "quality_flags": df["flag"], "gruppo": df["gruppo"], "gruppo_somma_pesi": somma}
+
+
+def ev_scores(attrs, ev_spec=None, diagnostics=True):
     """E e V per zona come media pesata dei punteggi disponibili. Componenti NaN sono escluse zona per zona (E_n/V_n = componenti usate).
-    Errore se una zona non ha nessuna componente per E o per V."""
+    Errore se una zona non ha nessuna componente per E o per V. Con diagnostics=True (predefinito) la tracciabilita per zona e componente
+    (component_scores, valid_mask, configured_weights, effective_weights, quality_flags: vedi ev_diagnostics) e in out.attrs['ev_diag']; i valori non cambiano."""
     spec = ev_spec or EV_SPEC
     cols = {k: v for k, v in spec.items() if k in attrs.columns}
     absent = sorted(set(spec) - set(cols))
@@ -102,6 +149,8 @@ def ev_scores(attrs, ev_spec=None):
     for k, v in cols.items():
         if prov[k]["fuori_range"]:
             warnings.warn(f"{k}: {prov[k]['fuori_range']} valori fuori dal range assoluto (saturati a 0/1)")
+    if diagnostics:
+        out.attrs["ev_diag"] = ev_diagnostics(attrs, spec, Z)
     return out, prov
 
 
@@ -136,7 +185,8 @@ def compute_risk_abs(zones, res, hazard="caldo_sole", hazard_cfg=None, ev_spec=N
     out["ombra_frac"] = s.reindex(out.index).values
     res_gdf = gpd.GeoDataFrame(attrs[["geometry"]].join(out).reset_index(), geometry="geometry", crs=zones.crs)
     res_gdf.attrs.update(tables=tables, hazard_used={k: round(v[0] / tw, 4) for k, v in hz_p.items()},
-                         hazard_missing=missing, ev_provenance=prov, ev_spec=ev_spec or EV_SPEC, hazard_cfg=hz_p, method=method)
+                         hazard_missing=missing, ev_provenance=prov, ev_spec=ev_spec or EV_SPEC, hazard_cfg=hz_p, method=method,
+                         ev_diag=ev.attrs.get("ev_diag"))
     return res_gdf
 
 
@@ -157,7 +207,7 @@ def sensitivity_abs(zones, risk, n=500, spread=0.4, seed=0):
         sp = {k: {**v, "weight": v["weight"] * rng.lognormal(0, spread)} for k, v in spec.items()}
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            ev, _ = ev_scores(attrs, sp)
+            ev, _ = ev_scores(attrs, sp, diagnostics=False)
         h = E._hazard_score(tables["futuro"], hz_p).reindex(ev.index)
         r = E.risk_index(h, ev["E"], ev["V"], method)
         R.append(r); RK.append(r.rank(ascending=False))

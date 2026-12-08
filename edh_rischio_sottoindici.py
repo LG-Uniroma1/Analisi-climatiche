@@ -339,7 +339,7 @@ def valuta(ctx, cfg=None, method=None, ridotto=False):
         attrs["funzioni_sensibili"] = fs
     with warnings.catch_warnings(record=True) as wl:
         warnings.simplefilter("always")
-        ev, prov = N.ev_scores(attrs, cfg["ev"])
+        ev, prov = N.ev_scores(attrs, cfg["ev"], diagnostics=not ridotto)
     avvisi += [str(w.message) for w in wl]
     tab["E"], tab["V"], tab["E_n"], tab["V_n"] = ev["E"], ev["V"], ev["E_n"], ev["V_n"]
     for sc in ("storico", "futuro"):
@@ -356,7 +356,7 @@ def valuta(ctx, cfg=None, method=None, ridotto=False):
             tab[f"Z_{k}"] = Z[k]
     if ridotto:
         return {"tab": tab, "info": info, "avvisi": avvisi, "ev_prov": prov, "ev_spec": cfg["ev"], "cfg": cfg, "metodo": method, "attive": attive, "Zind": Zi,
-                "prov_categorie": prov_cat, "attrs_ev": attrs}
+                "prov_categorie": prov_cat, "attrs_ev": attrs, "ev_diag": ev.attrs.get("ev_diag")}
     for sub in SOTTOINDICI:
         for sc in ("storico", "futuro"):
             tab[f"SI_{sub}_{sc}"] = si[(sub, sc)]
@@ -377,7 +377,7 @@ def valuta(ctx, cfg=None, method=None, ridotto=False):
         tab["ombra_frac"] = ctx["ombra"].reindex(idx).values
     tab["funzioni_sensibili_pesate"] = fs
     return {"tab": tab, "info": info, "avvisi": avvisi, "ev_prov": prov, "ev_spec": cfg["ev"], "cfg": cfg, "metodo": method, "prov_categorie": prov_cat,
-            "attive": attive, "attrs_ev": attrs, "Zind": Zi}
+            "attive": attive, "attrs_ev": attrs, "Zind": Zi, "ev_diag": ev.attrs.get("ev_diag")}
 
 
 def _hazard_cfg_piatto(info, cfg, attive):
@@ -409,7 +409,7 @@ def calcola_rischio_multi(zones, res, indici_nuovi=None, config=None, method=Non
     perdute = [k for s in CALDO for k, m in v["info"][s]["esclusi"].items()]
     gdf.attrs.update(modello="multi", config=cfg, sottoindici=v["info"], hazard_cfg=hz, hazard_used={k: round(x[0], 4) for k, x in hz.items()},
                      hazard_missing=perdute, ev_spec=cfg["ev"], ev_provenance=v["ev_prov"], method=v["metodo"], tables=C["tabelle"],
-                     avvisi=v["avvisi"], motivazione=MOTIVAZIONE, pesi_H_caldo_usati=v["attive"], ctx=C, attrs_ev=v["attrs_ev"])
+                     avvisi=v["avvisi"], motivazione=MOTIVAZIONE, pesi_H_caldo_usati=v["attive"], ctx=C, attrs_ev=v["attrs_ev"], ev_diag=v.get("ev_diag"))
     for w in v["avvisi"]:
         warnings.warn(w)
     return gdf

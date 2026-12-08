@@ -55,6 +55,48 @@ def _default_ranges_differ(risk):
     return any(k in base and tuple(map(float, base[k][1])) != tuple(map(float, v[1])) for k, v in hz.items())
 
 
+_MOTIVI = {"valore_mancante": "valore mancante", "colonna_assente": "colonna assente", "normalizzazione_non_calcolabile": "normalizzazione relativa non calcolabile (meno di 2 zone distinte)",
+           "peso_zero": "peso zero", "fuori_range": "fuori dal range (saturato)"}
+
+
+def _righe_pesi_effettivi(risk):
+    """Frasi sui pesi effettivi per zona: dichiarano le componenti escluse e non presentano il riparto teorico come applicato."""
+    eff = MD.pesi_effettivi_riepilogo(risk)
+    if not eff:
+        return []
+    righe = ["I pesi della colonna «Peso configurato normalizzato» sono il riparto teorico del gruppo; in ogni zona il peso applicato e il peso effettivo, rinormalizzato sulle componenti valide "
+             "della zona (la somma del gruppo e 1). I pesi effettivi per zona sono in pesi_effettivi_zone.csv."]
+    for k, v in eff.items():
+        if v["zone_escluse"]:
+            motivi = ", ".join(f"{_MOTIVI.get(s, s)}: {n}" for s, n in v["stati"].items() if s not in ("ok", "fuori_range", "peso_zero"))
+            righe.append(f"Componente {k}: esclusa in {v['zone_escluse']} zone su {v['zone']} ({motivi}); il suo peso passa alle altre componenti del gruppo (peso effettivo medio {_num(v['peso_effettivo_medio'])}).")
+        elif v["peso_configurato"] == 0:
+            righe.append(f"Componente {k}: peso configurato zero, non contribuisce.")
+    return righe
+
+
+def _tabella_pesi_effettivi(doc, risk, max_righe=30):
+    """Tabella dei pesi effettivi solo per le righe in cui una componente e esclusa o ha peso zero (le altre sono nel CSV)."""
+    from docx.shared import Pt
+    t = MD.ev_diag_table(risk)
+    if t is None:
+        return
+    t = t[t["stato"].isin(["valore_mancante", "colonna_assente", "normalizzazione_non_calcolabile", "peso_zero"])]
+    if t.empty:
+        return
+    tab = doc.add_table(rows=1, cols=5)
+    tab.style = "Table Grid"
+    for c, h in zip(tab.rows[0].cells, ("Zona", "Componente", "Peso configurato", "Peso effettivo", "Stato")):
+        c.text = ""
+        r = c.paragraphs[0].add_run(h); r.bold = True; r.font.size = Pt(8)
+    for _, r in t.head(max_righe).iterrows():
+        for c, v in zip(tab.add_row().cells, (r["zone_id"], r["componente"], _num(r["peso_configurato"]), _num(r["peso_effettivo"]), _MOTIVI.get(r["stato"], r["stato"]))):
+            c.text = ""
+            c.paragraphs[0].add_run(str(v)).font.size = Pt(8)
+    if len(t) > max_righe:
+        doc.add_paragraph(f"Mostrate {max_righe} righe su {len(t)}; l'elenco completo e in pesi_effettivi_zone.csv.")
+
+
 def add_weights_section(doc, n, risk, sens_n=None, sens_spread=None):
     """Aggiunge a un documento python-docx la sezione numerata n con la tabella dei pesi. Ritorna il numero usato."""
     from docx.shared import Pt
@@ -63,7 +105,7 @@ def add_weights_section(doc, n, risk, sens_n=None, sens_spread=None):
     doc.add_paragraph(NOTE)
     t = doc.add_table(rows=1, cols=5)
     t.style = "Table Grid"
-    for c, h in zip(t.rows[0].cells, ("Gruppo", "Componente", "Peso inserito", "Peso usato (normalizzato)", "Intervallo o normalizzazione")):
+    for c, h in zip(t.rows[0].cells, ("Gruppo", "Componente", "Peso inserito", "Peso configurato normalizzato (riparto teorico)", "Intervallo o normalizzazione")):
         c.text = ""
         r = c.paragraphs[0].add_run(h); r.bold = True; r.font.size = Pt(8)
     for row in _rows(d):
@@ -79,8 +121,10 @@ def add_weights_section(doc, n, risk, sens_n=None, sens_spread=None):
         lines.append("Gli intervalli del pericolo sono diversi da quelli predefiniti (calibrati nella sezione 6b o modificati).")
     if sens_n is not None and sens_spread is not None:
         lines.append(f"Analisi di sensibilita: {int(sens_n)} estrazioni, scarto lognormale {_num(sens_spread, 2)} sui pesi di H e delle componenti E e V; non copre intervalli, soglie e dati climatici.")
+    lines += _righe_pesi_effettivi(risk)
     for s in lines:
         doc.add_paragraph(s)
+    _tabella_pesi_effettivi(doc, risk)
     return n
 
 

@@ -264,6 +264,9 @@ def save_all(outdir, res, risk_out=None, env_checks=None, run_id=None, params=No
     E.save_outputs(res, outdir=out)
     if risk_out is not None and risk_out.get("risk") is not None:
         E.save_risk(risk_out["risk"], sens=risk_out.get("sensitivity"), outdir=out)
+        pe = MD.ev_diag_table(risk_out["risk"])
+        if pe is not None:
+            pe.to_csv(out / "pesi_effettivi_zone.csv", index=False)
     files = sorted(f.name for f in out.iterdir() if f.is_file() and f.name != "pipeline_manifest.json" and not f.name.endswith(".tmp"))
     man = MD.build_manifest(res, risk_out=risk_out, env_checks=env_checks, run_id=run_id, params=params, contract=C.manifest(), artifacts=files)
     MD.write_json_atomic(out / "pipeline_manifest.json", man)
