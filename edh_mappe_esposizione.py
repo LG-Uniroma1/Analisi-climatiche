@@ -227,6 +227,10 @@ def prepara_strati(zones, strati=None, suolo=None, max_px=700, impermeabilizzazi
 
     prova("istat", lambda: sezioni_istat(strati.get("istat")))
     prova("funzioni", lambda: punti_funzioni(strati.get("funzioni_ufficiali"), strati.get("osm"), strati.get("dedupe_m", 50)))
+    mob = strati.get("mobilita")   # punti di mobilita (edh_mobilita.strati_mappa): solo per la mappa interattiva 7c, gruppo «Mobilita»
+    if mob is not None and len(mob):
+        out["mobilita"] = None
+        prova("mobilita", lambda: mob.to_crs(4326))
     nome_imp = "Impermeabilizzazione (%) - raster indicato" + ("" if raster_usato else ", non usato nei calcoli delle zone")
     for chiave, nome, cmap, vr in (("impermeabilizzazione", nome_imp, "magma_r", (0, 100)), ("verde", "Copertura arborea (%)", "Greens", None)):
         s = strati.get(chiave)
@@ -249,7 +253,7 @@ def conteggi(strati):
 
 def disponibilita(strati):
     """Dict strato -> True se presente (per le didascalie e i messaggi)."""
-    return {k: strati.get(k) is not None for k in ("istat", "funzioni", "impermeabilizzazione", "verde", "suolo")}
+    return {k: strati.get(k) is not None for k in ("istat", "funzioni", "impermeabilizzazione", "verde", "suolo") + (("mobilita",) if "mobilita" in strati else ())}
 
 
 # ---------------------------------------------------------------- mappa interattiva
@@ -356,7 +360,7 @@ def spec_mappa(strati, opacita=0.65, semplifica_m=2.0):
     import edh_mappa_web as W
     zone = strati.get("zone")
     bb = []
-    for k in ("zone", "istat", "funzioni"):
+    for k in ("zone", "istat", "funzioni", "mobilita"):
         g = strati.get(k)
         if g is not None and len(g):
             bb.append(g.total_bounds)
@@ -409,6 +413,15 @@ def spec_mappa(strati, opacita=0.65, semplifica_m=2.0):
                 continue
             righe = [(g.y, g.x, nm, fonte, fonte, d) for g, nm, fonte, d in zip(sub.geometry, sub["nome"], sub["fonte_dato"], sub["_d"])]
             spec["categorie"].append(W.categoria_punti(cat, nome, col, righe, gruppo="Funzioni sensibili"))
+    mob = strati.get("mobilita")
+    if mob is not None and len(mob):
+        import edh_mobilita as MOB
+        dm = mob.assign(_d=_distanze_dalle_zone(mob, zone))
+        for cat, (nome, col) in MOB.CATEGORIE.items():
+            sub = dm[dm["categoria"] == cat]
+            if len(sub):
+                righe = [(g.y, g.x, nm, tp, fonte, d) for g, nm, tp, fonte, d in zip(sub.geometry, sub["nome"], sub["tipo"], sub["fonte"], sub["_d"])]
+                spec["categorie"].append(W.categoria_punti("mob_" + cat, nome, col, righe, gruppo="Mobilità"))
     if zone is not None and len(zone):
         cols = [c for c in ("zone_id", "popolazione", "densita_ab_km2", "anziani_pct", "impermeabilizzazione_pct", "verde_pct", "funzioni_sensibili") if c in zone.columns]
         z = zone[cols + ["geometry"]].copy()
