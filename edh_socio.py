@@ -131,6 +131,20 @@ def points_from_table(df, lat_col, lon_col, crs=4326, category=None):
     return g
 
 
+def osm_duplicati(osm, official, dedupe_m=50, category_col="categoria"):
+    """Maschera (array booleano) dei punti OSM entro dedupe_m metri da un punto ufficiale della stessa categoria. Regola unica di deduplicazione: la usano sia
+    merge_sensitive (punti contati) sia edh_mappe_esposizione.punti_funzioni (punti mostrati), cosi punti mostrati e punti contati coincidono."""
+    crs = official.estimate_utm_crs()
+    ou, fu = osm.to_crs(crs), official.to_crs(crs)
+    drop = np.zeros(len(osm), bool)
+    for cat in osm[category_col].unique():
+        idx = np.where(ou[category_col].values == cat)[0]
+        ref = fu[fu[category_col] == cat]
+        if len(ref):
+            drop[idx] = ou.iloc[idx].geometry.apply(lambda g: bool((ref.distance(g) <= dedupe_m).any())).values
+    return drop
+
+
 def merge_sensitive(official=None, osm=None, dedupe_m=50, category_col="categoria"):
     """Unisce punti ufficiali e OSM (ripiego dichiarato): un punto OSM entro dedupe_m da uno ufficiale della stessa categoria e scartato.
     Ritorna (GeoDataFrame con colonna 'fonte', report) oppure (None, {}) se non ci sono dati."""
@@ -147,15 +161,7 @@ def merge_sensitive(official=None, osm=None, dedupe_m=50, category_col="categori
         o = osm[[category_col, "geometry"]].copy()
         o["fonte"] = "OSM"
         if off is not None and len(off) and len(o):
-            crs = off.estimate_utm_crs()
-            ou, fu = o.to_crs(crs), off.to_crs(crs)
-            drop = np.zeros(len(o), bool)
-            for cat in o[category_col].unique():
-                idx = np.where(ou[category_col].values == cat)[0]
-                ref = fu[fu[category_col] == cat]
-                if len(ref):
-                    tree_hit = ou.iloc[idx].geometry.apply(lambda g: bool((ref.distance(g) <= dedupe_m).any())).values
-                    drop[idx] = tree_hit
+            drop = osm_duplicati(o, off, dedupe_m, category_col)
             rep["OSM_duplicati_scartati"] = int(drop.sum())
             o = o[~drop]
         rep["OSM"] = len(o)
@@ -176,6 +182,8 @@ def sensitive_counts(zones, sens, id_col="zone_id", category_weights=None, categ
     out["funzioni_sensibili"] = j.groupby(id_col)["_w"].sum()
     for f in ("ufficiale", "OSM"):
         out[f"n_{f}"] = j[j["fonte"] == f].groupby(id_col).size() if "fonte" in j else 0
+    for c in sorted(pd.unique(s[category_col].dropna())) if category_col in s else []:   # conteggi non pesati per categoria (n_ospedale, n_scuola, n_struttura_anziani): servono al modello multi-sotto-indice
+        out[f"n_{c}"] = j[j[category_col] == c].groupby(id_col).size()
     return out.fillna(0.0)
 
 
@@ -194,6 +202,9 @@ def build_zone_table(zones, demography, impervious=None, tree_cover=None, sensit
         t["verde_pct"] = tree_cover["media"]; fonti["verde_pct"] = "copertura arborea (chioma), non include prati"
     if sensitive is not None:
         t["funzioni_sensibili"] = sensitive["funzioni_sensibili"]; fonti["funzioni_sensibili"] = "conteggio punti (ufficiali + OSM dichiarati)"
+        for c in sensitive.columns:   # conteggi per categoria (non pesati), se presenti
+            if c.startswith("n_") and c not in ("n_ufficiale", "n_OSM"):
+                t[c] = sensitive[c]
     out = gpd.GeoDataFrame(t.reset_index(), geometry="geometry", crs=zones.crs)
     out.attrs["fonti"] = fonti
     return out

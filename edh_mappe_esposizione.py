@@ -44,8 +44,10 @@ def sezioni_istat(census, id_cols=("pop_tot", "pop_65p")):
     return gpd.GeoDataFrame(g[cols], geometry=g.geometry, crs=g.crs).to_crs(4326)
 
 
-def punti_funzioni(ufficiali=None, osm=None):
-    """Punti delle funzioni sensibili (EPSG:4326): colonne categoria, nome, fonte_dato, geometry. Ufficiali (e Overture) piu OSM. None se vuoto."""
+def punti_funzioni(ufficiali=None, osm=None, dedupe_m=50):
+    """Punti delle funzioni sensibili (EPSG:4326): colonne categoria, nome, fonte_dato, geometry. Ufficiali (e Overture) piu OSM. None se vuoto.
+    dedupe_m (default 50, come edh_pipeline.enrich_zones_socio): un punto OSM entro dedupe_m metri da un punto ufficiale della stessa categoria non e mostrato, con la stessa regola
+    (edh_socio.osm_duplicati) con cui non e contato nelle zone: punti mostrati e punti contati coincidono. dedupe_m=None: nessuna deduplicazione (comportamento precedente)."""
     parti = []
     if ufficiali is not None and len(ufficiali):
         u = ufficiali.to_crs(4326) if ufficiali.crs is not None else ufficiali.set_crs(4326)
@@ -55,6 +57,12 @@ def punti_funzioni(ufficiali=None, osm=None):
         parti.append(gpd.GeoDataFrame(d, geometry=u.geometry.values, crs=4326))
     if osm is not None and len(osm):
         o = osm.to_crs(4326) if osm.crs is not None else osm.set_crs(4326)
+        if dedupe_m and parti:
+            import edh_socio as SO
+            uf = pd.concat([p[["categoria", "geometry"]] for p in parti], ignore_index=True)
+            uf = gpd.GeoDataFrame({"categoria": uf["categoria"].astype(object).values}, geometry=uf.geometry.values, crs=4326)
+            oo = gpd.GeoDataFrame({"categoria": o["categoria"].astype(object).values}, geometry=o.geometry.values, crs=4326)
+            o = o[~SO.osm_duplicati(oo, uf, dedupe_m)].reset_index(drop=True)
         d = pd.DataFrame({"categoria": o["categoria"].astype("string"),
                           "nome": o["nome"].astype("string") if "nome" in o.columns else pd.Series([pd.NA] * len(o), dtype="string"),
                           "fonte_dato": pd.Series(["OpenStreetMap"] * len(o), dtype="string")})
@@ -218,7 +226,7 @@ def prepara_strati(zones, strati=None, suolo=None, max_px=700, impermeabilizzazi
             err.append(f"{chiave}: {type(ex).__name__}: {ex}")
 
     prova("istat", lambda: sezioni_istat(strati.get("istat")))
-    prova("funzioni", lambda: punti_funzioni(strati.get("funzioni_ufficiali"), strati.get("osm")))
+    prova("funzioni", lambda: punti_funzioni(strati.get("funzioni_ufficiali"), strati.get("osm"), strati.get("dedupe_m", 50)))
     nome_imp = "Impermeabilizzazione (%) - raster indicato" + ("" if raster_usato else ", non usato nei calcoli delle zone")
     for chiave, nome, cmap, vr in (("impermeabilizzazione", nome_imp, "magma_r", (0, 100)), ("verde", "Copertura arborea (%)", "Greens", None)):
         s = strati.get(chiave)
