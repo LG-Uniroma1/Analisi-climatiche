@@ -118,8 +118,10 @@ def _attach_radiation(res, bbox, windows, token=None, cache_dir="/content/edh_ca
 def run_climate(zones, hist_window=(1995, 2014), fut_window=(2030, 2049), variables=None, mode="auto",
                 token=None, cache_dir="/content/edh_cache", with_utci=False, with_radiation=False,
                 offset_min=None, svf_shade=0.5, thr=E.THR, land_only=False, max_gb=3.0, pad_cells=1,
-                ds_hist=None, ds_fut=None, ds_std_hist=None, ds_std_fut=None, today=None, recorder=None):
+                ds_hist=None, ds_fut=None, ds_std_hist=None, ds_std_fut=None, today=None, recorder=None, retain_raw=True):
     """Valida le finestre, estrae su bbox di copertura (AREA), calcola indicatori (e opzionalmente radiazione) e verifica il contratto.
+    retain_raw=True (predefinito, contratto legacy): res['raw_h'] e res['raw_f'] sono Dataset in RAM. retain_raw=False (basso consumo, AC-11): sono edh_raw.RawAnnuale,
+    riferimenti ai file annuali della cache letti un anno alla volta; gli indicatori sono identici e i consumatori (CMCC, Excel, report, mappe) leggono dal disco.
 
     with_utci=True: senza radiazione edh_climate calcola l'UTCI all'ombra (Tmr = T: h_utci_shade_ge*, utci_h_*); con
     with_radiation=True l'UTCI e calcolato solo con la Tmr da radiazione (h_utci_sun_*, h_utci_shade_tmr_*), per non
@@ -132,6 +134,7 @@ def run_climate(zones, hist_window=(1995, 2014), fut_window=(2030, 2049), variab
         bbox, hist_window=windows[0], fut_window=windows[1], variables=variables, mode=mode,
         token=token, cache_dir=cache_dir, with_utci=(with_utci and not with_radiation), thr=thr, land_only=land_only,
         max_gb=max_gb, ds_hist=ds_hist, ds_fut=ds_fut, **({"recorder": recorder} if recorder is not None else {}),
+        **({} if retain_raw else {"retain_raw": False}),
     )
     if with_radiation:
         res = _attach_radiation(
@@ -198,8 +201,11 @@ def run_risk_multi(zones, res, indici_nuovi=None, config=None, pesi_metodo="prei
 
 def run_era5_validation(zones, hist_window=(1995, 2014), fut_window=(2030, 2049), token=None,
                         cache_dir="/content/edh_cache", hour_blocks=1, ds_hist=None, ds_fut=None,
-                        ds_era5=None, thr=E.THR, pad_cells=1, today=None):
-    """Esegue il confronto storico modello vs ERA5 e la correzione QDM tramite era5_compare."""
+                        ds_era5=None, thr=E.THR, pad_cells=1, today=None, retain_raw=True, completo=True):
+    """Esegue il confronto storico modello vs ERA5 e la correzione QDM tramite era5_compare.
+    retain_raw=False (basso consumo, AC-11): i dati orari restano su disco e sono letti un anno alla volta (stessi risultati).
+    completo=False (AC-11): SOLA validazione storica sull'area d'analisi: non estrae il futuro ne calcola la correzione QDM (restano None correction_effect/validation/raw_*);
+    con la finestra storica identica i numeri di fields_m, fields_o, diag e indicator_bias sono quelli del confronto completo."""
     import era5_compare as EC
     C.check_zones(zones)
     windows, win_info = N.make_windows(hist_window, fut_window, today=today)
@@ -207,6 +213,7 @@ def run_era5_validation(zones, hist_window=(1995, 2014), fut_window=(2030, 2049)
     out = EC.run_era5_comparison(
         bbox, hist_window=windows[0], fut_window=windows[1], token=token, cache_dir=cache_dir,
         hour_blocks=hour_blocks, ds_hist=ds_hist, ds_fut=ds_fut, ds_era5=ds_era5, thr=thr,
+        **({} if retain_raw else {"retain_raw": False}), **({} if completo else {"completo": False}),
     )
     out["windows_info"] = win_info
     return out

@@ -25,23 +25,38 @@ def open_era5(token=None):
 
 
 def era5_raw(gdf, start="1990-01-01", end="2014-12-31", token=None, cache_dir="/content/edh_cache", ds=None,
-             land_only=False):
-    """Estrae ERA5 con lo stesso formato del modello (t2m, d2m, u10, v10, avg_tprate in kg m-2 s-1)."""
+             land_only=False, lazy=False):
+    """Estrae ERA5 con lo stesso formato del modello (t2m, d2m, u10, v10, avg_tprate in kg m-2 s-1).
+    lazy=True (basso consumo): ritorna un edh_raw.RawAnnuale che converte tp in avg_tprate a ogni anno letto."""
     ds = ds if ds is not None else open_era5(token)
     raw, mask, _ = E.extract("ERA5", gdf, variables=ERA5_VARS, start=start, end=end, mode="timeseries",
-                             cache_dir=cache_dir, ds=ds, land_only=land_only)
+                             cache_dir=cache_dir, ds=ds, land_only=land_only, **(dict(lazy=True) if lazy else {}))
+    if lazy:
+        raw.post = _tp_a_tprate
+        raw.variabili = [("avg_tprate" if v == "tp" else v) for v in (raw.variabili or [])]
+        return raw, mask
     raw = raw.assign(avg_tprate=raw["tp"] * 1000.0 / 3600.0).drop_vars("tp")
     return raw, mask
 
 
+def _tp_a_tprate(d):
+    return d.assign(avg_tprate=d["tp"] * 1000.0 / 3600.0).drop_vars("tp")
+
+
 def reduce_fields(raw, mask=None):
     """Campi orari ridotti ad una serie (media d'area pesata) o per sito: t2m_c, rh, wind10, pr_mm_h."""
+    import edh_raw as RAW
+    if RAW.e_lazy(raw):      # basso consumo: un anno alla volta (la media d'area e per istante)
+        return RAW.riduci_per_anno(raw, lambda g: reduce_fields(g, mask))
     d = E.derive(raw)
     return xr.Dataset({v: E.area_mean(d[v], mask) for v in FIELDS if v in d})
 
 
 def reduce_raw(raw, mask=None):
     """Variabili grezze ridotte (per la correzione del bias)."""
+    import edh_raw as RAW
+    if RAW.e_lazy(raw):
+        return RAW.riduci_per_anno(raw, lambda g: reduce_raw(g, mask))
     return xr.Dataset({v: E.area_mean(raw[v], mask) for v in RAW_VARS if v in raw})
 
 
@@ -237,19 +252,46 @@ def reduce_fields_from_raw(red):
 
 
 # ---------------------------- pipeline ----------------------------
-def run_era5_comparison(gdf, hist_window=(1990, 2014), fut_window=(2030, 2049), token=None,
-                        cache_dir="/content/edh_cache", hour_blocks=1, ds_hist=None, ds_fut=None, ds_era5=None,
-                        thr=E.THR):
-    """Storico modello vs ERA5, correzione QDM del futuro e confronto degli indicatori prima/dopo."""
+def _confronto_storico(gdf, hist_window, token, cache_dir, ds_hist, ds_era5, thr, lz):
+    """Parte comune: storico modello e ERA5 sulla STESSA area e finestra; campi ridotti, diagnostica e scarti degli indicatori. Il futuro non e toccato."""
     s0, s1 = f"{hist_window[0]}-01-01", f"{hist_window[1]}-12-31"
-    raw_m, mask_m, _ = E.extract("historical", gdf, start=s0, end=s1, cache_dir=cache_dir, token=token, ds=ds_hist)
-    raw_o, mask_o = era5_raw(gdf, s0, s1, token, cache_dir, ds_era5)
-    raw_f, _, _ = E.extract("SSP3-7.0", gdf, start=f"{fut_window[0]}-01-01", end=f"{fut_window[1]}-12-31",
-                            cache_dir=cache_dir, token=token, ds=ds_fut)
+    raw_m, mask_m, _ = E.extract("historical", gdf, start=s0, end=s1, cache_dir=cache_dir, token=token, ds=ds_hist, **lz)
+    raw_o, mask_o = era5_raw(gdf, s0, s1, token, cache_dir, ds_era5, **lz)
     fm, fo = reduce_fields(raw_m, mask_m), reduce_fields(raw_o, mask_o)
     sites = list(fm.site.values) if "site" in fm.dims else [None]
     diag = {s or "area": diagnostics(fm, fo, s) for s in sites}
     ind_bias = indicator_bias(raw_m, raw_o, mask_m, mask_o, thr)
+    return raw_m, mask_m, raw_o, mask_o, fm, fo, diag, ind_bias
+
+
+def run_era5_validazione(gdf, hist_window=(1990, 2014), token=None, cache_dir="/content/edh_cache", ds_hist=None, ds_era5=None,
+                         thr=E.THR, retain_raw=False):
+    """SOLA validazione: storico del modello contro ERA5 sull'area d'analisi e sulla finestra storica (AC-11, cella 13 del notebook).
+    NON estrae il futuro, non calcola la correzione QDM ne gli indicatori futuri. Ritorna diag, indicator_bias, fields_m, fields_o (gli unici
+    ingressi di edh_validazione.valida_da_confronto); correction_effect, validation, raw_corrected e raw_future sono None.
+    retain_raw=False (predefinito): estrazione per anno su disco e riduzione immediata a serie d'area, nessun raw orario intero in RAM.
+    Stessi numeri di run_era5_comparison sulla finestra storica."""
+    lz = {} if retain_raw else dict(lazy=True)
+    raw_m, _, raw_o, _, fm, fo, diag, ind_bias = _confronto_storico(gdf, hist_window, token, cache_dir, ds_hist, ds_era5, thr, lz)
+    del raw_m, raw_o
+    import gc
+    gc.collect()
+    return dict(diag=diag, indicator_bias=ind_bias, correction_effect=None, validation=None, fields_m=fm, fields_o=fo,
+                raw_corrected=None, raw_future=None, completo=False)
+
+
+def run_era5_comparison(gdf, hist_window=(1990, 2014), fut_window=(2030, 2049), token=None,
+                        cache_dir="/content/edh_cache", hour_blocks=1, ds_hist=None, ds_fut=None, ds_era5=None,
+                        thr=E.THR, retain_raw=True, completo=True):
+    """Storico modello vs ERA5, correzione QDM del futuro e confronto degli indicatori prima/dopo.
+    retain_raw=False (basso consumo, AC-11): i tre raw (modello storico, ERA5, modello futuro) restano su disco e sono letti un anno alla volta; stessi risultati.
+    completo=False: solo la validazione storica (vedi run_era5_validazione): nessuna estrazione del futuro ne correzione."""
+    if not completo:
+        return run_era5_validazione(gdf, hist_window, token, cache_dir, ds_hist, ds_era5, thr, retain_raw)
+    lz = {} if retain_raw else dict(lazy=True)
+    raw_m, mask_m, raw_o, mask_o, fm, fo, diag, ind_bias = _confronto_storico(gdf, hist_window, token, cache_dir, ds_hist, ds_era5, thr, lz)
+    raw_f, _, _ = E.extract("SSP3-7.0", gdf, start=f"{fut_window[0]}-01-01", end=f"{fut_window[1]}-12-31",
+                            cache_dir=cache_dir, token=token, ds=ds_fut, **lz)
     rm, ro, rf = reduce_raw(raw_m, mask_m), reduce_raw(raw_o, mask_o), reduce_raw(raw_f, mask_m)
     rf_cor = correct_raw(ro, rm, rf, hour_blocks)
     ind_f_raw, ind_f_cor = E.compute_indicators(rf, thr), E.compute_indicators(rf_cor, thr)
