@@ -32,6 +32,9 @@ def _valori_notebook():
 
 def test_variabili_e_valori_predefiniti_del_notebook_coincidono_con_il_codice():
     vals, s = _valori_notebook()
+    multi = {k for k in vals if k.startswith(("PESO_SI_", "PESO_CAT_"))}                      # pesi del modello a sotto-indici (opt-in): testati in test_rischio_sottoindici.py
+    assert multi == {"PESO_SI_CALDO_DIURNO", "PESO_SI_CALDO_NOTTURNO", "PESO_CAT_OSPEDALE", "PESO_CAT_SCUOLA", "PESO_CAT_STRUTTURA_ANZIANI"}
+    vals = {k: v for k, v in vals.items() if k not in multi}
     assert set(vals) == set(W.HAZARD_VARS) | set(W.EV_VARS)
     assert set(W.HAZARD_VARS.values()) == set(HZ) and set(W.EV_VARS.values()) == set(N.EV_SPEC)
     for var, k in W.HAZARD_VARS.items():
@@ -129,3 +132,14 @@ def test_sensibilita_con_scarto_diverso(monkeypatch):
         W.recompute_sensitivity(out, spread=0)
     with pytest.raises(ValueError, match="assente"):
         W.recompute_sensitivity({"zones": "Z", "risk": None})
+
+
+def test_valori_notebook_del_modello_multi_coincidono_con_il_codice():
+    import edh_rischio_sottoindici as RS
+    vals, _ = _valori_notebook()
+    cfg = RS.config_predefinita()
+    assert vals["PESO_SI_CALDO_DIURNO"] == pytest.approx(cfg["pesi_H_caldo"]["caldo_diurno"])
+    assert vals["PESO_SI_CALDO_NOTTURNO"] == pytest.approx(cfg["pesi_H_caldo"]["caldo_notturno"])
+    for var, cat in (("PESO_CAT_OSPEDALE", "ospedale"), ("PESO_CAT_SCUOLA", "scuola"), ("PESO_CAT_STRUTTURA_ANZIANI", "struttura_anziani")):
+        assert vals[var] == pytest.approx(cfg["category_weights"][cat]), var
+
