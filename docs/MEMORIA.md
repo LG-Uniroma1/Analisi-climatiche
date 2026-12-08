@@ -63,8 +63,41 @@ Altri punti: DuckDB (GBA LOD1) ora imposta `memory_limit` pari al 35% della RAM 
 
 ## Notebook
 
-Parametri nella configurazione (sezione Memoria): `RISPARMIA_RAM` (default True: risultati invariati, verificati dai test), `EXCEL_ORARIO` ("automatico", "sì", "no"), `IMG_MAX_INDICATORI` (0 = tutti), `ERA5_COMPLETA` (False). La pipeline stampa righe `[RAM] fase ...` con RSS iniziale, picco e finale; prima della pipeline, della cella 13 e delle celle pesanti stima il picco da anni x celle x variabili (`edh_memoria.stima_pipeline_mb`, regola empirica prudente) e avvisa se supera il 70% della RAM disponibile, suggerendo di ridurre `BUFFER_KM`, le finestre o `PAD_CELLS`, oppure di attivare RAM elevata. Le righe sono anche in `/content/ram_log.txt`; i tempi e i picchi per fase in `performance.json`.
+Parametri nella configurazione (sezione Memoria): `RISPARMIA_RAM` (default True: risultati invariati, verificati dai test), `EXCEL_ORARIO` ("automatico", "sì", "no"), `IMG_MAX_INDICATORI` (0 = tutti), `ERA5_COMPLETA` (False), `ERA5_ANNI_MAX` (10, None = tutti), `ERA5_BLOCCO_ANNI` (None = automatico), `ERA5_WORKERS` (1). La pipeline stampa righe `[RAM] fase ...` con RSS iniziale, picco e finale; prima della pipeline, della cella 13 e delle celle pesanti stima il picco da anni x celle x variabili (`edh_memoria.stima_pipeline_mb`, regola empirica prudente) e avvisa se supera il 70% della RAM disponibile, suggerendo di ridurre `BUFFER_KM`, le finestre o `PAD_CELLS`, oppure di attivare RAM elevata. Le righe sono anche in `/content/ram_log.txt`; i tempi e i picchi per fase in `performance.json`.
 
 ## Cella diagnostica 13a (da far eseguire al proprietario in Colab)
 
-Impostare `DIAGNOSTICA_ERA5=True` ed eseguire la cella 13a: stampa dimensioni del dataset ERA5, `ds.chunks`, area selezionata, byte stimati e decompressi per anno, e la RAM prima e dopo ogni anno. Incollare le righe `[RAM]` e il contenuto di `/content/ram_log.txt`. Serve a confermare il layout reale dei chunk (lunghi in tempo o no) e quindi se il picco dipende dalla lettura.
+Impostare `DIAGNOSTICA_ERA5=True` ed eseguire la cella 13a **prima della 13**: dal Blocco 1 legge solo metadati (nessun valore) e stampa, per ERA5 e per il Climate DT storico, nome, dimensioni, tipo e chunk di ogni variabile, l'area ritagliata, i chunk da leggere per un anno, il chunk piu lungo nel tempo (in anni), il blocco automatico e la RAM stimata per un anno. Una lettura vera e opzionale (`DIAGNOSTICA_LETTURA_ANNI` = N anni, uno alla volta, con la RAM prima e dopo). Incollare l'output e il contenuto di `/content/ram_log.txt`. Serve a confermare il layout reale dei chunk (lunghi in tempo o no).
+
+## Blocco 1: validazione ERA5 con 25 anni (dato reale di Colab)
+
+Caso reale del proprietario: finestra storica 1990-2014 (25 anni) piu 24 futuri; prima della cella 13 il processo occupava 1.629 MB con 10.624 su 13.287 MB disponibili, poi la RAM si esauriva con `RISPARMIA_RAM=True` e `ERA5_COMPLETA=False`. La causa non e stata riprodotta (nessun accesso ai dati EDH reali): il layout dei chunk di ERA5 in Colab non e noto e la cella 13a lo mostra. Gli interventi sono quindi difensivi e verificati su zarr sintetici con chunk lunghi nel tempo.
+
+| Intervento | Dove | Effetto |
+|---|---|---|
+| `ERA5_ANNI_MAX` (default 10, `None` = tutti) | `edh_era5_memoria.finestra_ridotta`, `run_era5_validazione` | usa gli ultimi N anni della finestra storica; la finestra validata e il numero di anni sono scritti nel rapporto di validazione (etichette `finestra_validata`, `anni_validati` e nota) |
+| ritaglio spaziale prima di ogni lettura | `era5_compare.open_era5(gdf=...)`, `edh_era5_memoria.sottoseleziona` | `isel` su indici sulla griglia globale PRIMA di `standardize`/`sortby` (che su una griglia globale dask lavorerebbero sull'intero globo); celle scelte identiche (test) |
+| scheduler sincrono | `ERA5_WORKERS=1`, `edh_climate.carica_anno` | un chunk alla volta, nessun thread; 2 = pool di 2 thread |
+| lettura per blocchi di anni | `ERA5_BLOCCO_ANNI` (None = automatico), `edh_climate.extract(blocco_anni=)` | un blocco allineato ai chunk legge il chunk una volta (chunk di 10 anni: blocco 5 al massimo) invece di una per anno; i file annuali su disco sono identici |
+| controllo preventivo | `edh_era5_memoria.preflight` | prima di qualsiasi download stima RAM dai chunk reali (`ds.chunks`) e disco della cache annuale; MemoryError con messaggio che propone `ERA5_ANNI_MAX` (e blocco 1, workers 1, area minore) |
+| riduzione immediata | `reduce_fields`, `compute_indicators` (gia in AC-11) | un anno alla volta, serie d'area in RAM (circa 0,6 MB per anno e per serie) |
+
+Con `ERA5_COMPLETA=True` (correzione QDM) la finestra storica resta intera e `ERA5_ANNI_MAX` e ignorato: la correzione usa tutti gli anni.
+
+### Misura su zarr sintetico (25 anni, chunk di 10 anni, griglia 5x5, 5 variabili: 110 MB di dati orari)
+
+Picco di memoria Python (tracemalloc) della sola estrazione per anno, scheduler sincrono; soglia dichiarata nel test = 12 MB di base (indice temporale pandas, NetCDF) + 2,5 x la stima dai chunk reali per il blocco:
+
+| finestra | blocco | picco misurato | stima chunk reali | soglia del test |
+|---|---|---|---|---|
+| 1990-2001 (12 anni) | 1 anno | 29,6 MB | 21,9 MB | 66,8 MB |
+| 1990-2014 (25 anni) | 1 anno | 20,7 MB | 21,9 MB | 66,8 MB |
+| 1990-2014 (25 anni) | 3 anni | 29,4 MB | 30,7 MB | 88,7 MB |
+
+Il picco non cresce con la finestra (test: 25 anni <= 1,25 x 12 anni + 2 MB), cresce con gli anni del blocco ed e meno di un quinto dei dati orari totali (110 MB). La stima dai chunk reali e prudente. Le serie d'area ridotte restano in RAM e crescono con la finestra, ma sono piccole (circa 0,6 MB per anno e per serie).
+
+### Limiti dichiarati
+
+- Non provato in Colab ne con dati EDH reali: la causa reale dell'esaurimento non e confermata. Se anche dopo il Blocco 1 la cella 13 esaurisce la RAM, servono l'output della cella 13a e `/content/ram_log.txt`.
+- La stima del picco e una regola empirica (chunk x 2 per variabile e thread, piu i risultati del blocco); un singolo chunk piu grande della RAM non si risolve con `ERA5_ANNI_MAX`: serve ridurre l'area o avere piu RAM.
+- Nel notebook `edh_cache.apply()` sostituisce `extract`: la cartella di cache non dipende dalle date, quindi ridurre la finestra con `ERA5_ANNI_MAX` rilegge dalla cache gli anni gia scaricati dalla sezione 6 (test `test_con_cache_condivisa_blocchi_e_finestre_diverse`). La chiave dipende ancora da area (rettangolo) e insieme ordinato di variabili: cambiare `BUFFER_KM`/`PAD_CELLS` riscarica. Il Blocco 2 introduce la cache per anno indipendente anche da area e ordine delle variabili, con indice.
