@@ -37,7 +37,7 @@ def test_rx5day_continuo_a_mano_a_cavallo_d_anno(dati):
     _, rr = dati
     r = B.rx5day_continuo(rr)
     # 28 dic .. 2 gen = 6 giorni di 40 mm: la finestra migliore (5 giorni) vale 200 mm ed e attribuita all'anno dell'ultimo giorno (2005 o 2006)
-    assert float(r.sel(year=2005)) >= 160.0 and float(r.sel(year=2006)) == 200.0
+    assert float(r.sel(year=2005)) >= 160.0 - 1e-9 and float(r.sel(year=2006)) == pytest.approx(200.0)
     assert bool(np.isnan(rr.rolling(time=5).sum().isel(time=slice(0, 4))).all())
 
 
