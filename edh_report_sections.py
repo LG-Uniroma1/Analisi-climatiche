@@ -321,7 +321,8 @@ def add_appendices(doc, n, tab, cards, risk, sens, outdir, report_path, images_d
     ctx = ctx or {}
     names = list(tab.index) + [c["var"] for c in (cards or []) if c["kind"] == "oraria"] + [c["var"] for c in (cards_extra or [])]
     has_risk = risk is not None and len(risk)
-    groups = [g for g in M.GROUPS if g["always"] or (g["risk"] and has_risk) or (not g["risk"] and M._present(g, names))]
+    multi = bool(has_risk) and (getattr(risk, "attrs", None) or {}).get("modello") == "multi"
+    groups = [g for g in M.GROUPS if (not g.get("multi") or multi) and (g["always"] or (g["risk"] and has_risk) or (not g["risk"] and M._present(g, names)))]
     order = []
     for g in groups:
         for r in g["refs"]:

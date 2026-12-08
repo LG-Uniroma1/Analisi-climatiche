@@ -37,17 +37,26 @@ Nota: esiste una vecchia configurazione di pericolo per precipitazione intensa, 
 | Verde | `verde_pct` (0,30, direzione inversa) | copertura arborea | sì, V |
 | Ombra | `ombra_pct` da edifici GBA LoD1: non è in V ma modifica H (miscela sole/ombra) | GBA | indiretto |
 
-## Proposta di sotto-indici
-Ogni sotto-indice è un punteggio 0-1 con pesi e range propri, riportato con mappa e tabella; il rischio complessivo resta come oggi finché non decidi altrimenti.
+## Modello implementato (8/12/2026)
 
-1. **Caldo diurno e comfort** (H): UTCI, WBGT, heat index, `tmr_sun`.
-2. **Caldo notturno e ondate** (H): `tropical_nights`, `heatwave_days`, `EHF`, `lancet_giorni`, `TN90p`.
-3. **Precipitazioni intense** (H): `rx1day`, `rx5day`, `heavy_rain_days`, `R95pTOT`.
-4. **Siccità e aridità** (H): `cdd_dry`, `prcptot_etccdi`, `aridity_index`, `cwb`.
-5. **Vento** (H): `wind_max`.
-6. **Popolazione** (E/V): `densita_ab_km2`, `anziani_pct`.
-7. **Servizi sensibili** (E): `funzioni_sensibili` suddiviso in ospedali, scuole, anziani.
-8. **Suolo e verde** (V): `impermeabilizzazione_pct`, `verde_pct`, `ombra_pct`.
-9. **Energia** (non rischio): `HDD`, `CDD`, Eurostat, come indicatori informativi.
+Questa sezione sostituisce la proposta iniziale: il modello e stato implementato come opt-in (`MODELLO_RISCHIO = "multi"`; predefinito `"legacy"`, risultati invariati) e approvato dal proprietario con le risposte del 8/12/2026. Formule: `docs/FORMULE.md` sezione 13. Pesi e range sono scelte non validate.
 
-Decisioni da prendere: pesi dentro ogni sotto-indice, se i pericoli diversi dal caldo entrano nel rischio, se i sotto-indici si combinano con lo stesso metodo (media geometrica) e quali range assoluti usare. Gli indici agroclimatici restano fuori dal rischio.
+| N. | Sotto-indice | Ruolo | Indicatori e pesi preimpostati |
+|---|---|---|---|
+| 1 | Caldo diurno e comfort | H del rischio complessivo (peso 0,60) | `h_utci_ge32` 0,25; `h_utci_ge38` 0,15; `h_wbgt_ge28` 0,20; `h_wbgt_ge31` 0,10; `heat_index_ge32` 0,10; `h_tmr_sun_ge60` 0,10; `heat_index_max` 0,05 e `wbgt_shade_max` 0,05 se disponibili |
+| 2 | Caldo notturno e ondate | H del rischio complessivo (peso 0,40) | `tropical_nights` 0,30; `heatwave_days` 0,25; `EHF_giorni` 0,15; `lancet_giorni` 0,15; `TN90p` 0,15 |
+| 3 | Precipitazioni intense | pericolo a parte: H_sub e R_sub = H_sub x E x V, fuori dal rischio complessivo | `rx1day` 0,30; `rx5day` 0,20; `heavy_rain_days` 0,25; `R95pTOT` 0,25 |
+| 4 | Siccita e aridita | come sopra | `cdd_dry` 0,40; `prcptot_etccdi` 0,20 (basso = peggio); `aridity_index` 0,25 (basso = peggio); `cwb` 0,15 (basso = peggio) |
+| 5 | Vento | come sopra | `wind_max` 1,0 (`wind_mean` e `rh_mean` esclusi) |
+| 6 | Popolazione | E e V | densita 0,50 (E); anziani 0,35 (V) |
+| 7 | Servizi sensibili | E | conteggi separati per categoria, peso per punto: ospedali 1,5, strutture per anziani 1,5, scuole 1,0; E = 0,50 densita + 0,50 funzioni |
+| 8 | Suolo e verde | V | impermeabilizzazione 0,35; verde (inverso) 0,30; l'ombra resta in H |
+| 9 | Energia | solo informativo | `HDD`, `CDD`, Eurostat |
+
+Motivazione dei pesi: le soglie di maggiore diffusione (UTCI >= 32, WBGT >= 28) pesano piu delle soglie estreme (>= 38, >= 31) per evitare che pochi episodi dominino; il caldo notturno e le ondate sono in un sotto-indice distinto per non mescolare esposizione diurna all'aperto e carico notturno; `rx1day` pesa piu di `rx5day` per l'allagamento urbano; `cdd_dry` e l'indicatore piu diretto di siccita e prevale su aridita e bilancio idrico (derivati con altri input). La motivazione e di progetto, non un risultato empirico.
+
+Il rischio complessivo del modello `multi` e solo caldo (H caldo x E x V); precipitazioni, siccita e vento hanno H_sub e R_sub con mappe e tabelle in una sezione distinta del report e non sono mai mediati tra pericoli. Ogni sotto-indice ha mappa e tabella per zona (H per sotto-indice, E, V, R), valori grezzi, indicatori usati ed esclusi, pesi.
+
+Doppio conteggio dichiarato (>= 38 dentro >= 32, UTCI e WBGT correlati, ombra in H e non in V). Bande disgiunte: non implementate, documentate come alternativa. Servizi: capacita e occupazione non sono stimate; dato mancante non e zero; i punti mostrati nelle mappe sono deduplicati come quelli contati.
+
+Pesi opzionali ottimizzati (`PESI_METODO`: preimpostati, uguali, entropia, critic, monte_carlo): mai applicati senza dichiararlo e sempre affiancati ai preimpostati; con meno di 5 zone distinte si torna ai preimpostati con avviso.

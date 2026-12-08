@@ -259,3 +259,32 @@ densita_sezione [ab/km2] = pop_tot / area(sezione in EPSG:3035) [km2]      (equi
 anziani_pct              = 100 * pop_65p / pop_tot                          (sezioni con pop_tot = 0: senza valore)
 ```
 I raster (impermeabilizzazione, copertura arborea, consumo di suolo ISPRA) sono ricampionati con il vicino piu prossimo su una griglia lon/lat di al piu 700 pixel per lato, solo per mostrarli. Impermeabilizzazione: con il raster indicato (`IMPERVIOUS_TIF_PATH`, Copernicus HRL Imperviousness Density: 0 = non impermeabile, 1-100 = %, 254 = non classificabile, 255 = fuori area, secondo il [manuale d'uso HRL Imperviousness](https://land.copernicus.eu/en/technical-library/hrl-imperviousness-2018-user-manual/@@download/file)) la colonna `impermeabilizzazione_pct` e la media dei pixel validi 0-100 per zona (calcolo gia esistente, `raster_zonal_mean`; una zona con meno dell'80 % di pixel validi resta senza valore) e le mappe mostrano il raster con 254 e 255 trasparenti. Senza raster, `impermeabilizzazione_pct` e il consumo di suolo permanente 2024 (SNPA/ISPRA), un ripiego che non e l'indicatore HRL Imperviousness; mappa, PNG e report lo dichiarano. Con il raster il consumo di suolo e mostrato a parte (colonna `consumo_permanente_pct` nel report). Un conteggio zero di strutture non prova l'assenza di strutture. Provato solo con dati sintetici.
+
+## 13. Rischio a sotto-indici (modello `multi`, opt-in)
+
+Moduli `edh_rischio_sottoindici.py`, `edh_pesi_ottimizzazione.py`, `edh_report_sottoindici.py`; selezione con `MODELLO_RISCHIO = "multi"` (predefinito `"legacy"`, modello della sezione 9 invariato). Pesi, range e metodo sono scelte non validate; i range dei nuovi indici sono segnaposto dichiarati.
+
+```
+n_i = min(1, max(0, (x_i - lo_i) / (hi_i - lo_i)))          lo > hi: "valore basso e peggio" (prcptot_etccdi, aridity_index, cwb)
+S_k = somma_i( w_ki * n_i ) / somma_i( w_ki )                somma sugli indicatori presenti e con valore; gli altri sono esclusi e i pesi rinormalizzati (avviso)
+H_caldo = (0,60 * S_diurno + 0,40 * S_notturno) / somma dei pesi presenti
+R = combina(H_caldo, E, V)    metodo geometric | product | sum, come nella sezione 9
+R_k = combina(S_k, E, V)      per precipitazioni intense, siccita e aridita, vento: a parte, NON nel rischio complessivo, nessuna media tra pericoli
+E = 0,50 * densita + 0,50 * funzioni sensibili;   V = 0,35 * anziani + 0,35 * impermeabilizzazione + 0,30 * (1 - verde)
+funzioni = min-max tra le zone di somma_c( n_c * p_c )       p: ospedali 1,5, strutture per anziani 1,5, scuole 1,0 (n_c conteggi separati per categoria)
+```
+Pesi preimpostati (proposta del proprietario, 8/12/2026): caldo diurno `h_utci_ge32` 0,25, `h_utci_ge38` 0,15, `h_wbgt_ge28` 0,20, `h_wbgt_ge31` 0,10, `heat_index_ge32` 0,10, `h_tmr_sun_ge60` 0,10, `heat_index_max` e `wbgt_shade_max` 0,05 ciascuno se disponibili; caldo notturno `tropical_nights` 0,30, `heatwave_days` 0,25, `EHF_giorni` 0,15, `lancet_giorni` 0,15, `TN90p` 0,15; precipitazioni `rx1day` 0,30, `rx5day` 0,20, `heavy_rain_days` 0,25, `R95pTOT` 0,25; siccita `cdd_dry` 0,40, `prcptot_etccdi` 0,20, `aridity_index` 0,25, `cwb` 0,15; vento `wind_max` 1,0. Range legacy dove esistono (sezione 9); segnaposto: `h_tmr_sun_ge60` 0-600, `heat_index_max` 30-55, `wbgt_shade_max` 22-34, `EHF_giorni` e `lancet_giorni` 0-60, `TN90p` 10-60, `R95pTOT` 0-400, `aridity_index` 0,65 -> 0,05, `cwb` 0 -> -800, `prcptot_etccdi` 1200 -> 300, CDD 0-700, HDD 0-3000. Energia (HDD/CDD), agroclimatici e freddo sono descrittivi e fuori dal rischio.
+
+Dato mancante non e zero: una categoria di servizi senza dato non vale 0 strutture; se mancano tutte le categorie la zona non ha valore.
+
+Metodi di ottimizzazione (`PESI_METODO`), applicati ai punteggi n_i delle zone e sempre mostrati accanto ai preimpostati:
+```
+uguali:    w = 1/m nel gruppo
+entropia:  p_ij = n_ij / somma_i n_ij;  e_j = -(1/ln N) somma_i p_ij ln p_ij;  w_j = (1 - e_j) / somma_j (1 - e_j)     (Shannon 1948; uso come pesi multicriterio: Hwang e Yoon 1981)
+critic:    C_j = sigma_j * somma_k (1 - r_jk);  w_j = C_j / somma C                                                         (Diakoulaki, Mavrotas, Papayannakis 1995, https://doi.org/10.1016/0305-0548(94)00059-H)
+monte_carlo: pesi * fattori lognormali (limite +-50 % per la proposta); si propone l'estrazione con la correlazione di Spearman media piu alta tra i ranghi di zone
+```
+Con meno di 5 zone distinte entropia, CRITIC e Monte Carlo ricadono sui preimpostati con avviso. Il Monte Carlo propone pesi che stabilizzano la graduatoria: non e una validazione. I pesi effettivi usati sono quelli registrati in `pesi_rischio.json`, nel manifest e nell'appendice del report.
+
+Doppio conteggio dichiarato: le ore >= 38 sono comprese nelle ore >= 32; UTCI e WBGT sono correlati; heat index e WBGT massimi si sovrappongono alle soglie orarie; l'ombra modifica H e non e in V. Alternativa non implementata: bande disgiunte (32-38 e >= 38).
+

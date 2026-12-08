@@ -34,6 +34,8 @@ REFS = {
     "oiv": "OIV (2012), Resolution OIV-VITI 423-2012, Huglin heliothermal index (https://www.oiv.int/public/medias/400/viti-2012-1-en.pdf); Huglin P. (1978), Nouveau mode d'évaluation des possibilités héliothermiques d'un milieu viticole, C. R. Acad. Agric. France 64, 1117-1126.",
     "winkler": "Amerine M.A., Winkler A.J. (1944), Composition and quality of musts and wines of California grapes, Hilgardia 15, 493-675; regioni in gradi-giorno F riportate in https://pubs.nmsu.edu/_h/H338/.",
     "xclim": "xclim, indicatori atmosferici (agro e temperatura), usati come confronto di definizione (https://xclim.readthedocs.io/en/stable/apidoc/xclim.indicators.atmos.html).",
+    "critic": "Diakoulaki D., Mavrotas G., Papayannakis L. (1995), Determining objective weights in multiple criteria problems: the CRITIC method, Computers & Operations Research 22(7), 763-770 (https://doi.org/10.1016/0305-0548(94)00059-H).",
+    "entropia": "Shannon C.E. (1948), A mathematical theory of communication, Bell System Technical Journal 27, 379-423 (https://doi.org/10.1002/j.1538-7305.1948.tb01338.x); pesi di entropia nell'analisi multicriterio: Hwang C.L., Yoon K. (1981), Multiple attribute decision making, Springer.",
     "ipcc": "IPCC (2014), Climate Change 2014: Impacts, Adaptation, and Vulnerability (AR5, WGII): quadro concettuale del rischio come interazione di pericolo, esposizione e vulnerabilità.",
 }
 GEN = ["Cella del modello di circa 5 km (0,044 gradi), media di cella: non rappresenta il microclima del sito (edifici, alberi, superfici).",
@@ -45,8 +47,8 @@ DAILY = ["Massimi e minimi giornalieri derivano da 24 valori istantanei orari: s
          "Il giorno è il giorno UTC, non quello locale (scarto di 1-2 ore per l'Italia)."]
 
 
-def _g(name, exact, prefix, formulas, refs, limits, daily=False, always=False, risk=False):
-    return dict(name=name, exact=set(exact), prefix=tuple(prefix), formulas=formulas, refs=refs, limits=limits, daily=daily, always=always, risk=risk)
+def _g(name, exact, prefix, formulas, refs, limits, daily=False, always=False, risk=False, multi=False):
+    return dict(name=name, exact=set(exact), prefix=tuple(prefix), formulas=formulas, refs=refs, limits=limits, daily=daily, always=always, risk=risk, multi=multi)
 
 
 GROUPS = [
@@ -107,6 +109,20 @@ GROUPS = [
     _g("Rischio da caldo (H × E × V)", (), (),
        ["H = Σ_i (w_i/Σw) · n_i,  n_i = min(1, max(0, (x_i − lo_i)/(hi_i − lo_i)));  x_i = indicatore di pericolo medio sulla zona (media pesata per area delle celle), lo/hi = intervalli fissi, w_i = pesi; indicatori mancanti esclusi con avviso e pesi rinormalizzati", "E e V = media pesata dei punteggi delle componenti disponibili (normalizzazione assoluta [lo, hi] oppure min-max tra le zone, con direzione ±1)", "R = [max(0,02; H) · max(0,02; E) · max(0,02; V)]^{1/3}  (media geometrica con esponenti uguali e pavimento 0,02);  dR = R_futuro − R_storico", "Classi di R: (0; 0,2], (0,2; 0,4], (0,4; 0,6], (0,6; 0,8], (0,8; 1] = molto basso, basso, medio, alto, molto alto", "Predefiniti (segnaposto): H = 0,25 h_utci_ge32 [0-900 h] + 0,15 h_utci_ge38 [0-300] + 0,20 h_wbgt_ge28 [0-400] + 0,10 h_wbgt_ge31 [0-100] + 0,15 tropical_nights [0-60] + 0,15 heatwave_days [0-40]; E = densità 0,5 [0-10000 ab/km²] + funzioni sensibili 0,5 (relativa); V = anziani 0,35 [0-40%] + impermeabilizzazione 0,35 [0-100%] + verde 0,30 [0-100%, direzione inversa]", "Sensibilità: pesi di H e delle componenti E/V moltiplicati per fattori lognormali (σ = 0,4), 500 estrazioni; per zona media, 5° e 95° percentile di R futuro e rango mediano", "Valori effettivi in edh_risk_sun.HAZARD_SUN_CFG, edh_risk_norm.EV_SPEC ed eventuali configurazioni passate a run_risk"],
        ["ipcc"], ["Pesi, intervalli e normalizzazioni sono segnaposto non calibrati: l'ordinamento delle zone dipende da queste scelte.", "E e V sono costanti nel tempo: dR riflette solo la variazione del pericolo.", "Le funzioni sensibili usano la normalizzazione min-max tra zone: non calcolabile con una sola zona.", "Indice di screening relativo, non una probabilità né un danno atteso."], risk=True),
+    _g("Rischio a sotto-indici (modello multi)", (), (),
+       ["Punteggio di un indicatore: n_i = min(1, max(0, (x_i − lo_i)/(hi_i − lo_i))) con range assoluti; lo > hi = «valore basso è peggio» (precipitazione totale, indice di aridità, bilancio idrico)",
+        "Sotto-indice di pericolo: S_k = Σ_i (w_ki/Σ_presenti w_k) · n_i; indicatori assenti o senza valori esclusi, pesi rinormalizzati sugli altri (con avviso)",
+        "H del rischio complessivo = (0,60 S_caldo diurno + 0,40 S_caldo notturno) / somma dei pesi presenti: SOLO il caldo; R = H · E · V con il metodo scelto (geometrico, prodotto o somma), come nel modello standard",
+        "Pericoli a parte: H_k = S_k e R_k = H_k · E · V per precipitazioni intense, siccità e aridità, vento; NON entrano in R complessivo e non sono mediati tra pericoli",
+        "Funzioni sensibili = Σ_c n_c · p_c (n_c = punti della categoria c nella zona, p_c = peso per punto: ospedali 1,5, strutture per anziani 1,5, scuole 1,0), poi normalizzazione min-max tra le zone; un conteggio mancante non vale zero",
+        "Popolazione, servizi sensibili, suolo e verde, energia (CDD/HDD): punteggi 0-1 descrittivi, fuori dal rischio",
+        "Pesi ottimizzati (opzionali, sempre accanto ai preimpostati): uguali = 1/n nel gruppo; entropia: e_j = −(1/ln m) Σ_i p_ij ln p_ij, p_ij = x_ij/Σ_i x_ij, w_j = (1 − e_j)/Σ_j(1 − e_j); CRITIC: C_j = σ_j Σ_k (1 − r_jk), w_j = C_j/Σ C; Monte Carlo: pesi moltiplicati per fattori lognormali (limite ±50%), proposta = estrazione con il rango delle zone più stabile (correlazione di Spearman media)"],
+       ["critic", "entropia", "ipcc", "etccdi27", "nairn", "lancet", "unccd", "fao56", "eurostat_dd"],
+       ["Pesi e range sono scelte non validate (impostazione proposta dal proprietario, 8/12/2026); i range dei nuovi indici sono segnaposto.",
+        "Doppio conteggio: le ore ≥ 38 sono comprese nelle ore ≥ 32, UTCI e WBGT sono correlati, heat index e WBGT massimi si sovrappongono alle soglie; l'ombra è in H e non in V. Alternativa non implementata: bande disgiunte (32-38 e ≥ 38).",
+        "Entropia e CRITIC dipendono dalla dispersione tra le zone: con poche zone distinte (meno di 5) restano i pesi preimpostati; i punteggi con molti zeri deformano l'entropia.",
+        "Il Monte Carlo propone pesi che stabilizzano la graduatoria, non pesi corretti: nessuna validazione; i pesi ottimizzati non sono mai applicati senza essere dichiarati.",
+        "Capacità e occupazione delle strutture non sono note e non sono stimate; i conteggi dipendono dalla completezza di elenchi ufficiali e OpenStreetMap."], risk=True, multi=True),
     _g("Indici ETCCDI aggiuntivi: temperatura", ("ID", "GSL", "TXn", "TX10p", "TN10p", "TX90p", "TN90p", "WSDI", "CSDI", "DTR"), (),
        ["ID = #{d : Tmax,d < 0 °C};  TXn = min_d Tmax,d;  DTR = media_d (Tmax,d − Tmin,d)",
         "GSL (emisfero Nord) = giorni tra l'inizio del primo periodo di almeno 6 giorni con Tmedia > 5 °C e il primo periodo di almeno 6 giorni con Tmedia < 5 °C dal 1 luglio",
@@ -282,7 +298,8 @@ def add_method_sections(doc, n, tab, cards, risk, sens, outdir, report_path, ima
     """Aggiunge copertura, formule, riferimenti, limiti, output grafici e output dati; restituisce l'ultimo numero di sezione usato."""
     names = list(tab.index) + [c["var"] for c in (cards or []) if c["kind"] == "oraria"] + [c["var"] for c in (cards_extra or [])]
     has_risk = risk is not None and len(risk)
-    groups = [g for g in GROUPS if g["always"] or (g["risk"] and has_risk) or (not g["risk"] and _present(g, names))]
+    multi = has_risk and (getattr(risk, "attrs", None) or {}).get("modello") == "multi"
+    groups = [g for g in GROUPS if (not g.get("multi") or multi) and (g["always"] or (g["risk"] and has_risk) or (not g["risk"] and _present(g, names)))]
     order = []
     for g in groups:
         for r in g["refs"]:
