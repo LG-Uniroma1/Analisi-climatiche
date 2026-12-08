@@ -550,17 +550,22 @@ def make_map(da, gdf_user=None, title="", cmap="YlOrRd", vmin=None, vmax=None, s
 
 def run_analysis(gdf, hist_window=(1995, 2014), fut_window=(2030, 2049), variables=None, mode="auto",
                  token=None, cache_dir="/content/edh_cache", with_utci=False, thr=THR, land_only=False,
-                 max_gb=3.0, ds_hist=None, ds_fut=None):
-    """Pipeline completa: estrazione storico+futuro, indicatori, delta, tabella di sintesi."""
+                 max_gb=3.0, ds_hist=None, ds_fut=None, recorder=None):
+    """Pipeline completa: estrazione storico+futuro, indicatori, delta, tabella di sintesi.
+    recorder: ExecutionRecorder facoltativo (edh_performance); registra le fasi 'estrazione' e 'indicatori' senza cambiare il risultato."""
+    from contextlib import nullcontext
+    fase = (lambda n, **i: recorder.fase(n, **i)) if recorder is not None else (lambda n, **i: nullcontext())
     kw = dict(variables=variables, mode=mode, token=token, cache_dir=cache_dir, max_gb=max_gb, land_only=land_only)
-    raw_h, mask, plan_h = extract("historical", gdf, start=f"{hist_window[0]}-01-01", end=f"{hist_window[1]}-12-31",
-                                  ds=ds_hist, **kw)
-    raw_f, _, plan_f = extract("SSP3-7.0", gdf, start=f"{fut_window[0]}-01-01", end=f"{fut_window[1]}-12-31",
-                               ds=ds_fut, **kw)
-    ind_h = compute_indicators(raw_h, thr, with_utci)
-    ind_f = compute_indicators(raw_f, thr, with_utci)
-    delta = window_mean(ind_f, *fut_window) - window_mean(ind_h, *hist_window)
-    table = summary_table(ind_h, ind_f, mask, hist_window, fut_window)
+    with fase("estrazione", anni_storico=int(hist_window[1]) - int(hist_window[0]) + 1, anni_futuro=int(fut_window[1]) - int(fut_window[0]) + 1):
+        raw_h, mask, plan_h = extract("historical", gdf, start=f"{hist_window[0]}-01-01", end=f"{hist_window[1]}-12-31",
+                                      ds=ds_hist, **kw)
+        raw_f, _, plan_f = extract("SSP3-7.0", gdf, start=f"{fut_window[0]}-01-01", end=f"{fut_window[1]}-12-31",
+                                   ds=ds_fut, **kw)
+    with fase("indicatori"):
+        ind_h = compute_indicators(raw_h, thr, with_utci)
+        ind_f = compute_indicators(raw_f, thr, with_utci)
+        delta = window_mean(ind_f, *fut_window) - window_mean(ind_h, *hist_window)
+        table = summary_table(ind_h, ind_f, mask, hist_window, fut_window)
     return dict(raw_h=raw_h, raw_f=raw_f, mask=mask, ind_h=ind_h, ind_f=ind_f, delta=delta, table=table,
                 plan_h=plan_h, plan_f=plan_f, gdf=gdf, windows=(hist_window, fut_window))
 

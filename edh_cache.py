@@ -26,6 +26,17 @@ import edh_climate as E
 
 _DS = {}
 _ORIGINAL = {}
+_STATS = {"anni_hit": 0, "anni_miss": 0, "statiche_hit": 0, "statiche_miss": 0, "dataset_hit": 0, "dataset_miss": 0}
+
+
+def stats():
+    """Copia dei contatori di cache dall'ultimo reset: anni letti da disco (hit) o scaricati (miss), variabili statiche, apertura del dataset (hit = gia aperto nella sessione)."""
+    return dict(_STATS)
+
+
+def reset_stats():
+    for k in _STATS:
+        _STATS[k] = 0
 
 
 def cache_key(experiment, mode, variables, gdf):
@@ -37,7 +48,10 @@ def cache_key(experiment, mode, variables, gdf):
 def _open(experiment, mode, token):
     k = (experiment, mode, bool(token or os.environ.get("EDH_TOKEN")))
     if k not in _DS:
+        _STATS["dataset_miss"] += 1
         _DS[k] = E.open_edh(experiment, mode, token)
+    else:
+        _STATS["dataset_hit"] += 1
     return _DS[k]
 
 
@@ -64,9 +78,11 @@ def extract(experiment, gdf, variables=None, start=None, end=None, mode="auto", 
         ys, ye = max(start, f"{y}-01-01"), min(end, f"{y}-12-31")
         f = _year_file(folder, y, ys, ye)
         if f.exists():
+            _STATS["anni_hit"] += 1
             with xr.open_dataset(f) as d:
                 parts.append(d.load())
             continue
+        _STATS["anni_miss"] += 1
         chunk = sub[variables].sel(time=slice(ys, ye)).load()
         tmp = f.with_suffix(".tmp")
         chunk.to_netcdf(tmp)
@@ -76,9 +92,11 @@ def extract(experiment, gdf, variables=None, start=None, end=None, mode="auto", 
     if static:
         sf = folder / "static.nc"
         if sf.exists():
+            _STATS["statiche_hit"] += 1
             with xr.open_dataset(sf) as d:
                 st = d.load()
         else:
+            _STATS["statiche_miss"] += 1
             st = sub[static]
             st = (st.isel(time=0, drop=True) if "time" in st.dims else st).load()
             tmp = sf.with_suffix(".tmp")

@@ -1,0 +1,106 @@
+"""Profilazione della pipeline: ExecutionRecorder registra durata, stato e cache hit/miss per fase e scrive performance.json associato al run_id.
+
+Non e un gancio permanente: si passa un recorder (o lo crea run_pipeline) e le funzioni lo usano solo se presente. Le fasi sono nidificabili e ogni fase conserva
+la durata, l'esito ('ok' o 'errore' con il solo tipo e un messaggio ripulito), le variazioni dei contatori di edh_cache (anni letti da disco = hit, scaricati = miss)
+e le informazioni semplici passate dal chiamante (anni, celle). Il messaggio d'errore e i parametri non contengono token: chiavi sospette sono scartate, le
+query degli URL e le coppie chiave=valore di tipo token/password sono sostituite da <omesso>. Nessun tempo e un benchmark: sono misure di una singola esecuzione.
+"""
+import contextlib
+import re
+import time
+from pathlib import Path
+from datetime import datetime, timezone
+
+import edh_metadata as MD
+
+SCHEMA_VERSION = 1
+FASI = ("zone", "estrazione", "indicatori", "radiazione", "rischio", "sensibilita", "export")
+_SEGRETO = re.compile(r"(?i)\b(token|secret|password|passwd|api[_-]?key|apikey|authorization|bearer)\b\s*[=:]?\s*\S+")
+_QUERY = re.compile(r"\?[^\s\"']+")
+
+
+def pulisci(testo, max_len=200):
+    """Rimuove da un messaggio coppie chiave=valore sospette e le query degli URL; tronca a max_len caratteri."""
+    t = _QUERY.sub("?<omesso>", str(testo))
+    t = _SEGRETO.sub(lambda m: m.group(1) + "=<omesso>", t)
+    return t[:max_len]
+
+
+def _cache_stats():
+    try:
+        import edh_cache
+        return edh_cache.stats()
+    except Exception:
+        return None
+
+
+class ExecutionRecorder:
+    """Registra le fasi di un'esecuzione. Uso: with rec.fase('estrazione', anni=40): ...; rec.salva(cartella)."""
+
+    def __init__(self, run_id=None, clock=time.perf_counter):
+        self.run_id = run_id or MD.new_run_id()
+        self._clock = clock
+        self._t0 = clock()
+        self.creato_il = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        self.fasi = []
+        self.note = {}
+        self._livello = 0
+
+    @contextlib.contextmanager
+    def fase(self, nome, **info):
+        inizio = self._clock()
+        c0 = _cache_stats()
+        voce = {"fase": str(nome), "inizio_s": round(inizio - self._t0, 6), "livello": self._livello, "stato": "ok"}
+        voce.update(MD.parametri_sicuri(info))
+        self.fasi.append(voce)
+        self._livello += 1
+        try:
+            yield voce
+        except BaseException as e:
+            voce["stato"] = "errore"
+            voce["errore"] = {"tipo": type(e).__name__, "messaggio": pulisci(e)}
+            raise
+        finally:
+            self._livello -= 1
+            voce["durata_s"] = round(self._clock() - inizio, 6)
+            c1 = _cache_stats()
+            if c0 is not None and c1 is not None:
+                d = {k: c1[k] - c0[k] for k in c1}
+                if any(d.values()):
+                    voce["cache"] = d
+
+    def nota(self, chiave, valore):
+        """Informazione libera sull'esecuzione (valori semplici; chiavi sospette scartate)."""
+        self.note.update(MD.parametri_sicuri({chiave: valore}))
+
+    def tempi_per_fase(self):
+        """Somma delle durate per nome di fase (solo le fasi concluse)."""
+        out = {}
+        for f in self.fasi:
+            if "durata_s" in f:
+                out[f["fase"]] = round(out.get(f["fase"], 0.0) + f["durata_s"], 6)
+        return out
+
+    def cache_totale(self):
+        """Somma delle variazioni dei contatori di cache delle fasi di livello 0 (le fasi annidate sono gia incluse nella fase che le contiene)."""
+        tot = {}
+        for f in self.fasi:
+            if f["livello"] == 0:
+                for k, v in (f.get("cache") or {}).items():
+                    tot[k] = tot.get(k, 0) + v
+        return tot
+
+    def to_dict(self):
+        errori = [f for f in self.fasi if f["stato"] == "errore"]
+        return {"schema_version": SCHEMA_VERSION, "run_id": self.run_id, "creato_il": self.creato_il, "durata_totale_s": round(self._clock() - self._t0, 6),
+                "stato": "errore" if errori else "ok", "tempi_per_fase_s": self.tempi_per_fase(), "cache": self.cache_totale(), "fasi": self.fasi, "note": self.note,
+                "avvertenza": "misure di una sola esecuzione, non un benchmark"}
+
+    def salva(self, outdir, name="performance.json"):
+        """Scrive performance.json (scrittura atomica, senza NaN) nella cartella; ritorna il percorso."""
+        return MD.write_json_atomic(Path(outdir) / name, self.to_dict())
+
+
+def fase(rec, nome, **info):
+    """Fase del recorder se presente, altrimenti un contesto che non fa nulla (le funzioni accettano recorder=None)."""
+    return rec.fase(nome, **info) if rec is not None else contextlib.nullcontext()

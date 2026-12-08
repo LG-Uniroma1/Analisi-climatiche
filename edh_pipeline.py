@@ -13,6 +13,7 @@ from shapely.geometry import Point
 
 import edh_contract as C
 import edh_metadata as MD
+import edh_performance as PF
 import edh_climate as E
 import edh_risk_norm as N
 import edh_risk_sun as S
@@ -92,31 +93,32 @@ def calibrate_hazard(table, ahp_matrix=None, names=None, weights=None, lo_q=0.05
 
 
 def _attach_radiation(res, bbox, windows, token=None, cache_dir="/content/edh_cache", land_only=False,
-                      with_utci=False, offset_min=None, svf_shade=0.5, ds_std_hist=None, ds_std_fut=None):
+                      with_utci=False, offset_min=None, svf_shade=0.5, ds_std_hist=None, ds_std_fut=None, recorder=None):
     """Estrae i campi radiativi dal dataset standard, calcola gli indicatori con il sole ANNO PER ANNO
     (edh_risk_sun.compute_sun_indicators: errore se i dati di radiazione validi sono meno del 99%, nessun NaN contato
     come 'sotto soglia') e li fonde in ind_h/ind_f con allineamento esatto (edh_risk_sun.merge_sun).
     Con with_utci=True l'UTCI e calcolato con la Tmr da radiazione (h_utci_sun_*, h_utci_shade_tmr_*).
     offset_min=None: +30 min per il Climate DT (edh_radiation.OFFSET_CLIMATE_DT)."""
     import edh_radiation as R
-    (h0, h1), (f0, f1) = windows
-    rs_h, _ = R.extract_standard("historical", bbox, f"{h0}-01-01", f"{h1}-12-31", token=token,
-                                 cache_dir=cache_dir, ds=ds_std_hist, land_only=land_only)
-    rs_f, _ = R.extract_standard("SSP3-7.0", bbox, f"{f0}-01-01", f"{f1}-12-31", token=token,
-                                 cache_dir=cache_dir, ds=ds_std_fut, land_only=land_only)
-    kw = dict(with_utci=with_utci, offset_min=offset_min, svf_shade=svf_shade)
-    sun_h = S.compute_sun_indicators(res["raw_h"], rs_h, **kw)
-    sun_f = S.compute_sun_indicators(res["raw_f"], rs_f, **kw)
-    res = S.merge_sun(res, sun_h, sun_f)
-    res["delta"] = E.window_mean(res["ind_f"], f0, f1) - E.window_mean(res["ind_h"], h0, h1)
-    res["table"] = E.summary_table(res["ind_h"], res["ind_f"], res["mask"], (h0, h1), (f0, f1))
-    return res
+    with PF.fase(recorder, "radiazione", with_utci=with_utci):
+        (h0, h1), (f0, f1) = windows
+        rs_h, _ = R.extract_standard("historical", bbox, f"{h0}-01-01", f"{h1}-12-31", token=token,
+                                     cache_dir=cache_dir, ds=ds_std_hist, land_only=land_only)
+        rs_f, _ = R.extract_standard("SSP3-7.0", bbox, f"{f0}-01-01", f"{f1}-12-31", token=token,
+                                     cache_dir=cache_dir, ds=ds_std_fut, land_only=land_only)
+        kw = dict(with_utci=with_utci, offset_min=offset_min, svf_shade=svf_shade)
+        sun_h = S.compute_sun_indicators(res["raw_h"], rs_h, **kw)
+        sun_f = S.compute_sun_indicators(res["raw_f"], rs_f, **kw)
+        res = S.merge_sun(res, sun_h, sun_f)
+        res["delta"] = E.window_mean(res["ind_f"], f0, f1) - E.window_mean(res["ind_h"], h0, h1)
+        res["table"] = E.summary_table(res["ind_h"], res["ind_f"], res["mask"], (h0, h1), (f0, f1))
+        return res
 
 
 def run_climate(zones, hist_window=(1995, 2014), fut_window=(2030, 2049), variables=None, mode="auto",
                 token=None, cache_dir="/content/edh_cache", with_utci=False, with_radiation=False,
                 offset_min=None, svf_shade=0.5, thr=E.THR, land_only=False, max_gb=3.0, pad_cells=1,
-                ds_hist=None, ds_fut=None, ds_std_hist=None, ds_std_fut=None, today=None):
+                ds_hist=None, ds_fut=None, ds_std_hist=None, ds_std_fut=None, today=None, recorder=None):
     """Valida le finestre, estrae su bbox di copertura (AREA), calcola indicatori (e opzionalmente radiazione) e verifica il contratto.
 
     with_utci=True: senza radiazione edh_climate calcola l'UTCI all'ombra (Tmr = T: h_utci_shade_ge*, utci_h_*); con
@@ -129,13 +131,13 @@ def run_climate(zones, hist_window=(1995, 2014), fut_window=(2030, 2049), variab
     res = E.run_analysis(
         bbox, hist_window=windows[0], fut_window=windows[1], variables=variables, mode=mode,
         token=token, cache_dir=cache_dir, with_utci=(with_utci and not with_radiation), thr=thr, land_only=land_only,
-        max_gb=max_gb, ds_hist=ds_hist, ds_fut=ds_fut,
+        max_gb=max_gb, ds_hist=ds_hist, ds_fut=ds_fut, **({"recorder": recorder} if recorder is not None else {}),
     )
     if with_radiation:
         res = _attach_radiation(
             res, bbox, windows, token=token, cache_dir=cache_dir, land_only=land_only,
             with_utci=with_utci, offset_min=offset_min, svf_shade=svf_shade,
-            ds_std_hist=ds_std_hist, ds_std_fut=ds_std_fut,
+            ds_std_hist=ds_std_hist, ds_std_fut=ds_std_fut, **({"recorder": recorder} if recorder is not None else {}),
         )
     C.check_res(res)
     C.check_extraction(zones, res["ind_h"])
@@ -146,23 +148,25 @@ def run_climate(zones, hist_window=(1995, 2014), fut_window=(2030, 2049), variab
 
 def run_risk(zones, res, hazard="caldo_sole", hazard_cfg=None, ev_spec=None, method="geometric",
              shade_col="ombra_pct", shade_default=0.0, shade_override=None,
-             with_sensitivity=False, sens_n=500, sens_spread=0.4, sens_seed=0):
-    """Calcola il rischio H x E x V normalizzato per zona e, se richiesto, la sensibilita Monte Carlo."""
+             with_sensitivity=False, sens_n=500, sens_spread=0.4, sens_seed=0, recorder=None):
+    """Calcola il rischio H x E x V normalizzato per zona e, se richiesto, la sensibilita Monte Carlo. recorder: ExecutionRecorder facoltativo (fasi 'rischio' e 'sensibilita')."""
     C.check_zones(zones)
     C.check_res(res)
     C.check_extraction(zones, res["ind_h"])
-    risk = N.compute_risk_abs(
-        zones, res, hazard=hazard, hazard_cfg=hazard_cfg, ev_spec=ev_spec, method=method,
-        shade_col=shade_col, shade_default=shade_default, shade_override=shade_override,
-    )
+    with PF.fase(recorder, "rischio", hazard=hazard, zone=int(len(zones))):
+        risk = N.compute_risk_abs(
+            zones, res, hazard=hazard, hazard_cfg=hazard_cfg, ev_spec=ev_spec, method=method,
+            shade_col=shade_col, shade_default=shade_default, shade_override=shade_override,
+        )
     sens = None
     if with_sensitivity:
-        sens = N.sensitivity_abs(zones, risk, n=sens_n, spread=sens_spread, seed=sens_seed)
+        with PF.fase(recorder, "sensibilita", n=sens_n, spread=sens_spread, seed=sens_seed):
+            sens = N.sensitivity_abs(zones, risk, n=sens_n, spread=sens_spread, seed=sens_seed)
     return {"risk": risk, "sensitivity": sens}
 
 
 def run_risk_multi(zones, res, indici_nuovi=None, config=None, pesi_metodo="preimpostati", method=None, shade_col="ombra_pct", shade_default=0.0,
-                   shade_override=None, with_sensitivity=False, sens_n=500, sens_spread=0.4, sens_seed=0, n_min_zone=5, limite_mc=0.5):
+                   shade_override=None, with_sensitivity=False, sens_n=500, sens_spread=0.4, sens_seed=0, n_min_zone=5, limite_mc=0.5, recorder=None):
     """Rischio del modello multi-sotto-indice (edh_rischio_sottoindici; rischio complessivo = solo caldo, pericoli diversi dal caldo a parte).
     config: configurazione dei pesi (edh_rischio_sottoindici.config_predefinita / da_namespace); pesi_metodo: preimpostati | uguali | entropia | critic | monte_carlo
     (edh_pesi_ottimizzazione). I pesi ottimizzati sono dichiarati in risk.attrs['pesi_metodo'] accanto ai preimpostati e, se il metodo li ha cambiati, il rischio con i soli
@@ -174,19 +178,21 @@ def run_risk_multi(zones, res, indici_nuovi=None, config=None, pesi_metodo="prei
     C.check_res(res)
     C.check_extraction(zones, res["ind_h"])
     cfg_pre = RM.valida_config(config if config is not None else RM.config_predefinita())
-    ctx = RM.prepara_contesto(zones, res, indici_nuovi, shade_col, shade_default, shade_override)
-    cfg_usata, rap = OP.ottimizza(ctx, cfg_pre, pesi_metodo, method=method, n_min_zone=n_min_zone, n=sens_n, spread=sens_spread, seed=sens_seed, limite=limite_mc)
-    for w in rap["avvisi"]:
-        warnings.warn(w)
-    risk = RM.calcola_rischio_multi(zones, res, indici_nuovi, config=cfg_usata, method=method, ctx=ctx)
-    risk.attrs["pesi_metodo"] = rap
-    risk.attrs["config_preimpostata"] = cfg_pre
-    risk_pre = None
-    if rap["applicato"]:
-        risk_pre = RM.calcola_rischio_multi(zones, res, indici_nuovi, config=cfg_pre, method=method, ctx=ctx)
+    with PF.fase(recorder, "rischio", modello="multi", pesi_metodo=pesi_metodo, zone=int(len(zones))):
+        ctx = RM.prepara_contesto(zones, res, indici_nuovi, shade_col, shade_default, shade_override)
+        cfg_usata, rap = OP.ottimizza(ctx, cfg_pre, pesi_metodo, method=method, n_min_zone=n_min_zone, n=sens_n, spread=sens_spread, seed=sens_seed, limite=limite_mc)
+        for w in rap["avvisi"]:
+            warnings.warn(w)
+        risk = RM.calcola_rischio_multi(zones, res, indici_nuovi, config=cfg_usata, method=method, ctx=ctx)
+        risk.attrs["pesi_metodo"] = rap
+        risk.attrs["config_preimpostata"] = cfg_pre
+        risk_pre = None
+        if rap["applicato"]:
+            risk_pre = RM.calcola_rischio_multi(zones, res, indici_nuovi, config=cfg_pre, method=method, ctx=ctx)
     sens = None
     if with_sensitivity:
-        sens = OP.monte_carlo(ctx, cfg_usata, method, n=sens_n, spread=sens_spread, seed=sens_seed, limite=None)["sens"]
+        with PF.fase(recorder, "sensibilita", n=sens_n, spread=sens_spread, seed=sens_seed):
+            sens = OP.monte_carlo(ctx, cfg_usata, method, n=sens_n, spread=sens_spread, seed=sens_seed, limite=None)["sens"]
     return {"risk": risk, "sensitivity": sens, "pesi": rap, "risk_preimpostati": risk_pre, "config_preimpostata": cfg_pre}
 
 
@@ -257,7 +263,7 @@ def run_epw(raw_site, rad_site, site, outdir, selection="typical", offset_min=No
     return {"epw_path": epw_path, "weather_frame": wf, "year_frame": year_df, "details": details}
 
 
-def save_all(outdir, res, risk_out=None, env_checks=None, run_id=None, params=None):
+def save_all(outdir, res, risk_out=None, env_checks=None, run_id=None, params=None, extra_artifacts=None):
     """Salva indicatori climatici, griglia delta, risultati di rischio e il manifest unico (edh_metadata.build_manifest: schema_version, run_id, parametri senza token,
     risk_status, pesi del rischio e sensibilita se calcolati). Il manifest e nuovo a ogni chiamata (nessun dato ereditato) e si scrive in modo atomico."""
     out = Path(outdir)
@@ -269,7 +275,7 @@ def save_all(outdir, res, risk_out=None, env_checks=None, run_id=None, params=No
         if pe is not None:
             pe.to_csv(out / "pesi_effettivi_zone.csv", index=False)
     files = sorted(f.name for f in out.iterdir() if f.is_file() and f.name != "pipeline_manifest.json" and not f.name.endswith(".tmp"))
-    man = MD.build_manifest(res, risk_out=risk_out, env_checks=env_checks, run_id=run_id, params=params, contract=C.manifest(), artifacts=files)
+    man = MD.build_manifest(res, risk_out=risk_out, env_checks=env_checks, run_id=run_id, params=params, contract=C.manifest(), artifacts=sorted(set(files) | set(extra_artifacts or [])))
     MD.write_json_atomic(out / "pipeline_manifest.json", man)
     return out
 
@@ -292,10 +298,11 @@ def _check_params(sens_seed, sens_n, sens_spread, climate_kw):
 def run_pipeline(zones_or_point, hist_window=(1995, 2014), fut_window=(2030, 2049), hazard="caldo_sole",
                  hazard_cfg=None, ev_spec=None, method="geometric", shade_col="ombra_pct",
                  shade_default=0.0, shade_override=None, with_sensitivity=False, sens_n=500,
-                 compute_risk_flag=True, outdir=None, id_col="name", buffer_km=1.0, sens_spread=0.4, sens_seed=0, **climate_kw):
+                 compute_risk_flag=True, outdir=None, id_col="name", buffer_km=1.0, sens_spread=0.4, sens_seed=0, recorder=None, **climate_kw):
     """Flusso completo end-to-end: verifica contratto -> zone -> clima (+ radiazione) -> rischio -> salvataggio.
     sens_n, sens_spread (scarto della lognormale sui pesi, predefinito 0.4) e sens_seed (seme del generatore, predefinito 0) valgono solo con with_sensitivity=True e arrivano
-    solo al rischio (mai al clima); il seed e registrato nel manifest. Gli altri argomenti (climate_kw) vanno a run_climate: i nomi sconosciuti sono rifiutati prima di ogni download."""
+    solo al rischio (mai al clima); il seed e registrato nel manifest. recorder: ExecutionRecorder facoltativo; senza, ne viene creato uno e, con outdir, scritto performance.json
+    (run_id, tempi per fase, cache hit/miss, senza token; scritto anche se l'esecuzione fallisce). Gli altri argomenti (climate_kw) vanno a run_climate: i nomi sconosciuti sono rifiutati prima di ogni download."""
     _check_params(sens_seed, sens_n, sens_spread, climate_kw)
     env_checks = check_environment()
     errors = [x for x in env_checks if x["livello"] == "errore"]
@@ -304,18 +311,31 @@ def run_pipeline(zones_or_point, hist_window=(1995, 2014), fut_window=(2030, 204
     for w in env_checks:
         if w["livello"] == "avviso":
             warnings.warn(w["messaggio"])
-    run_id = MD.new_run_id()
+    rec = recorder if recorder is not None else PF.ExecutionRecorder()
+    run_id = rec.run_id
     params = dict(hist_window=hist_window, fut_window=fut_window, hazard=hazard, method=method, shade_col=shade_col, shade_default=shade_default,
                   shade_override=shade_override, with_sensitivity=with_sensitivity, sens_n=sens_n, sens_spread=sens_spread, sens_seed=sens_seed,
                   compute_risk_flag=compute_risk_flag, id_col=id_col, buffer_km=buffer_km, hazard_cfg=hazard_cfg, ev_spec=ev_spec, climate=climate_kw)
-    zones = prepare_zones(zones_or_point, id_col=id_col, buffer_km=buffer_km)
-    res = run_climate(zones, hist_window=hist_window, fut_window=fut_window, **climate_kw)
-    risk_out = None
-    if compute_risk_flag:
-        risk_out = run_risk(
-            zones, res, hazard=hazard, hazard_cfg=hazard_cfg, ev_spec=ev_spec, method=method,
-            shade_col=shade_col, shade_default=shade_default, shade_override=shade_override,
-            with_sensitivity=with_sensitivity, sens_n=sens_n, sens_spread=sens_spread, sens_seed=sens_seed,
-        )
-    saved = save_all(outdir, res, risk_out=risk_out, env_checks=env_checks, run_id=run_id, params=params) if outdir else None
+    try:
+        with rec.fase("zone"):
+            zones = prepare_zones(zones_or_point, id_col=id_col, buffer_km=buffer_km)
+        res = run_climate(zones, hist_window=hist_window, fut_window=fut_window, recorder=rec, **climate_kw)
+        risk_out = None
+        if compute_risk_flag:
+            risk_out = run_risk(
+                zones, res, hazard=hazard, hazard_cfg=hazard_cfg, ev_spec=ev_spec, method=method,
+                shade_col=shade_col, shade_default=shade_default, shade_override=shade_override,
+                with_sensitivity=with_sensitivity, sens_n=sens_n, sens_spread=sens_spread, sens_seed=sens_seed, recorder=rec,
+            )
+        with rec.fase("export"):
+            saved = save_all(outdir, res, risk_out=risk_out, env_checks=env_checks, run_id=run_id, params=params, extra_artifacts=["performance.json"]) if outdir else None
+        if outdir:
+            rec.salva(outdir)
+    except BaseException:
+        if outdir:
+            try:
+                rec.salva(outdir)
+            except Exception:
+                pass
+        raise
     return {"zones": zones, "climate": res, "risk": risk_out, "env_checks": env_checks, "outdir": saved, "run_id": run_id}
