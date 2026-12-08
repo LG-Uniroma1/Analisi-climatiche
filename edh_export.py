@@ -5,6 +5,7 @@ e richiede internet: se manca o fallisce, la mappa viene salvata senza sfondo co
 "Esri.WorldImagery" (OpenStreetMap non e piu il predefinito: i suoi server possono bloccare le richieste senza identificazione).
 La scala di colore e in alto a sinistra su un riquadro bianco semitrasparente, con minimo, valore centrale e massimo (edh_maplegend).
 """
+import gc
 import warnings
 from pathlib import Path
 import numpy as np
@@ -34,13 +35,54 @@ def save_map_html(m, path):
     return p
 
 
+def _libera(fig):
+    """Chiude la figura e raccoglie i rifiuti: nessuna figura resta registrata in pyplot (AC-11)."""
+    plt.close(fig)
+    gc.collect()
+
+
+_BASEMAP_CACHE = {}          # (sorgente, estensione) -> (immagine, estensione): UNA sola richiesta di tessere per area e sorgente (AC-11)
+_BASEMAP_CACHE_MAX = 3
+_BASEMAP_STATS = {"richieste": 0, "riusi": 0}
+
+
+def basemap_cache_clear():
+    """Svuota la cache in memoria dello sfondo cartografico (liberare RAM dopo le immagini)."""
+    _BASEMAP_CACHE.clear()
+
+
+def _basemap_image(cx, provider, source, x0, x1, y0, y1):
+    """(immagine, estensione) dello sfondo in EPSG:4326 per l'area: scaricata una volta sola e riusata dalle mappe con la stessa estensione e sorgente."""
+    key = (source, round(float(x0), 5), round(float(x1), 5), round(float(y0), 5), round(float(y1), 5))
+    hit = _BASEMAP_CACHE.get(key)
+    if hit is not None:
+        _BASEMAP_STATS["riusi"] += 1
+        return hit
+    _BASEMAP_STATS["richieste"] += 1
+    img, ext = cx.bounds2img(x0, y0, x1, y1, ll=True, source=provider)
+    img, ext = cx.warp_tiles(img, ext, "EPSG:4326")
+    while len(_BASEMAP_CACHE) >= _BASEMAP_CACHE_MAX:
+        _BASEMAP_CACHE.pop(next(iter(_BASEMAP_CACHE)))
+    _BASEMAP_CACHE[key] = (img, ext)
+    return img, ext
+
+
 def _add_basemap(ax, crs=4326, source=DEFAULT_BASEMAP):
     try:
         import contextily as cx
         provider = cx.providers
         for part in source.split("."):
             provider = provider[part]
-        cx.add_basemap(ax, crs=crs, source=provider, attribution_size=6)
+        if crs != 4326:
+            cx.add_basemap(ax, crs=crs, source=provider, attribution_size=6)
+            return True
+        x0, x1 = ax.get_xlim()
+        y0, y1 = ax.get_ylim()
+        img, ext = _basemap_image(cx, provider, source, x0, x1, y0, y1)
+        ax.imshow(img, extent=ext, interpolation="bilinear", zorder=0)
+        ax.set_xlim(x0, x1)
+        ax.set_ylim(y0, y1)
+        cx.add_attribution(ax, text=getattr(provider, "attribution", None) or provider.get("attribution", ""), font_size=6)
         return True
     except Exception as ex:
         warnings.warn(f"Sfondo cartografico non disponibile ({ex}): mappa salvata senza sfondo.")
@@ -115,6 +157,9 @@ def export_images(out, outdir, indicators=None, fmt="png", dpi=200, basemap=Fals
     Ritorna l'elenco dei file creati."""
     outdir = Path(outdir) / "immagini"
     outdir.mkdir(parents=True, exist_ok=True)
+    if dpi is not None and dpi > 150 and (max_indicators is None or max_indicators > 12) and not indicators:
+        warnings.warn(f"export_images con dpi={dpi} e {'tutti gli' if max_indicators is None else max_indicators} indicatori: ogni mappa con sfondo occupa temporaneamente "
+                      "oltre 100 MB di RAM e molto tempo. Con poca RAM riduci dpi (es. 120) o max_indicators (es. 12).")
     clim, zones = out["climate"], out.get("zones")
     created = []
     delta = clim.get("delta")
@@ -129,7 +174,7 @@ def export_images(out, outdir, indicators=None, fmt="png", dpi=200, basemap=Fals
                                 vmin=-float(np.nanmax(np.abs(delta[v].values))) or None,
                                 vmax=float(np.nanmax(np.abs(delta[v].values))) or None,
                                 basemap=basemap, path=p, dpi=dpi, label=v, basemap_source=basemap_source)
-            plt.close(fig); created.append(p)
+            _libera(fig); created.append(p)
             if html:
                 f = _try_html(lambda: E.make_map(delta[v], zones, title=v, cmap="RdBu_r"), outdir / f"delta_{v}.html")
                 if f:
@@ -138,7 +183,7 @@ def export_images(out, outdir, indicators=None, fmt="png", dpi=200, basemap=Fals
             if v in clim["ind_h"].data_vars and v in clim["ind_f"].data_vars:
                 ax = E.plot_annual(clim["ind_h"], clim["ind_f"], v, mask=clim.get("mask"))
                 p = save_figure(ax, outdir / f"serie_{v}.{fmt}", dpi)
-                plt.close(ax.figure); created.append(p)
+                _libera(ax.figure); created.append(p)
     risk = out.get("risk")
     if risk is not None and risk.get("risk") is not None:
         rg, sens = risk["risk"], risk.get("sensitivity")
@@ -151,12 +196,20 @@ def export_images(out, outdir, indicators=None, fmt="png", dpi=200, basemap=Fals
                 fig, _ = static_risk_map(lo, col, title=f"Rischio ({col}" + (": variazione futuro - storico)" if col == "dR" else ")"),
                                          basemap=basemap, path=p, dpi=dpi, basemap_source=basemap_source,
                                          scale_labels=(-1, 1) if col == "dR" else None)
-                plt.close(fig); created.append(p)
+                _libera(fig); created.append(p)
         ax = E.plot_risk_ranking(rg, sens=sens)
         p = save_figure(ax, outdir / f"classifica_rischio.{fmt}", dpi)
-        plt.close(ax.figure); created.append(p)
+        _libera(ax.figure); created.append(p)
         if html:
             f = _try_html(lambda: E.make_risk_map(rg, column="R_futuro", title="Rischio futuro"), outdir / "rischio_futuro.html")
             if f:
                 created.append(f)
+    plt.close("all")          # nessuna figura trattenuta; sfondo in memoria rilasciato (le immagini sono su disco, si restituiscono solo i percorsi)
+    basemap_cache_clear()
+    try:
+        import edh_memoria as MEM
+        MEM.rilascia()
+    except Exception:
+        gc.collect()
     return created
+
