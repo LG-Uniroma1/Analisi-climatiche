@@ -154,6 +154,10 @@ def ev_scores(attrs, ev_spec=None, diagnostics=True):
     return out, prov
 
 
+HAZARD_REASONS = {"non_richiesto": "indicatore previsto dalla configurazione predefinita ma non richiesto", "input_assente": "indicatore richiesto ma assente dai dati (o dalla coppia sole/ombra)",
+                  "dominio_non_valido": "indicatore usato ma senza alcun valore valido nelle zone (H non calcolabile, mai zero)", "errore": "calcolo fallito (riservato: oggi l'errore interrompe il calcolo)"}
+
+
 def compute_risk_abs(zones, res, hazard="caldo_sole", hazard_cfg=None, ev_spec=None, method="geometric",
                      shade_col="ombra_pct", shade_default=0.0, shade_override=None):
     """Rischio = H x E x V con H dagli indicatori al sole/ombra (range assoluti del hazard_cfg) ed E/V con normalizzazione per componente.
@@ -184,7 +188,19 @@ def compute_risk_abs(zones, res, hazard="caldo_sole", hazard_cfg=None, ev_spec=N
     out["hazard"] = hazard
     out["ombra_frac"] = s.reindex(out.index).values
     res_gdf = gpd.GeoDataFrame(attrs[["geometry"]].join(out).reset_index(), geometry="geometry", crs=zones.crs)
+    req = {k: {"peso": float(v[0]), "intervallo": [float(v[1][0]), float(v[1][1])]} for k, v in hz.items()}
+    eff = {k: {"peso_inserito": float(v[0]), "peso_effettivo": float(v[0]) / tw, "intervallo": [float(v[1][0]), float(v[1][1])]} for k, v in hz_p.items()}
+    quality = {}
+    for k in present:
+        for sc, t in tables.items():
+            nn = int(t[k].isna().sum())
+            if nn:
+                quality.setdefault(k, {})[sc] = {"zone_senza_valore": nn, "zone": int(len(t)), "stato": "dominio_non_valido" if nn == len(t) else "valori_mancanti"}
     res_gdf.attrs.update(tables=tables, hazard_used={k: round(v[0] / tw, 4) for k, v in hz_p.items()},
+                         hazard_requested=req, hazard_effective=eff, hazard_used_exact={k: float(v[0]) / tw for k, v in hz_p.items()},
+                         hazard_missing_detail={k: {"motivo": "input_assente", **req[k]} for k in missing},
+                         hazard_not_requested=sorted(set(S.HAZARD_SUN_CFG.get(hazard, {})) - set(hz)) if hazard in S.HAZARD_SUN_CFG else [],
+                         hazard_quality=quality,
                          hazard_missing=missing, ev_provenance=prov, ev_spec=ev_spec or EV_SPEC, hazard_cfg=hz_p, method=method,
                          ev_diag=ev.attrs.get("ev_diag"))
     return res_gdf
