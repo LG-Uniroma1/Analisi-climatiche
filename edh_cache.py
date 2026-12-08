@@ -61,9 +61,10 @@ def _year_file(folder, y, ys, ye):
 
 
 def extract(experiment, gdf, variables=None, start=None, end=None, mode="auto", token=None,
-            cache_dir="/content/edh_cache", ds=None, max_gb=3.0, land_only=False, lazy=False):
+            cache_dir="/content/edh_cache", ds=None, max_gb=3.0, land_only=False, lazy=False, blocco_anni=1, workers=None):
     """Come edh_climate.extract (stessi argomenti e risultato: raw, mask, plan), con cache per anno condivisa tra richieste con date diverse.
-    lazy=True (basso consumo, AC-11): scrive/legge solo i file annuali e ritorna un edh_raw.RawAnnuale invece del Dataset in RAM."""
+    lazy=True (basso consumo, AC-11): scrive/legge solo i file annuali e ritorna un edh_raw.RawAnnuale invece del Dataset in RAM.
+    blocco_anni, workers (Blocco 1): come in edh_climate.extract (anni consecutivi mancanti letti con una sola richiesta; 1 worker = scheduler sincrono)."""
     variables = list(variables or E.CORE_VARS)
     p0, p1 = E.PERIODS[experiment]
     start, end = start or p0, end or p1
@@ -72,10 +73,10 @@ def extract(experiment, gdf, variables=None, start=None, end=None, mode="auto", 
         ds = _open(experiment, plan["mode"], token)
     static = [v for v in E.STATIC_VARS if v in ds.data_vars]
     sub, mask = E.select_region(ds[variables + static], gdf, land_only)
-    E.controllo_volume(sub, variables, start, end, lazy=lazy, max_gb=max_gb)
+    E.controllo_volume(sub, variables, start, end, lazy=lazy, max_gb=max_gb, anni_blocco=blocco_anni)
     folder = Path(cache_dir) / cache_key(experiment, plan["mode"], variables, gdf)
     folder.mkdir(parents=True, exist_ok=True)
-    parts, files = [], {}
+    parts, files, da_leggere = [], {}, []
     for y in range(int(start[:4]), int(end[:4]) + 1):
         ys, ye = max(start, f"{y}-01-01"), min(end, f"{y}-12-31")
         f = _year_file(folder, y, ys, ye)
@@ -84,16 +85,32 @@ def extract(experiment, gdf, variables=None, start=None, end=None, mode="auto", 
             _STATS["anni_hit"] += 1
             if not lazy:
                 with xr.open_dataset(f) as d:
-                    parts.append(d.load())
+                    parts.append((y, d.load()))
             continue
-        _STATS["anni_miss"] += 1
-        chunk = E.carica_anno(sub, variables, ys, ye, ds=ds)
-        tmp = f.with_suffix(".tmp")
-        chunk.to_netcdf(tmp)
-        os.replace(tmp, f)
-        if not lazy:
-            parts.append(chunk)
-        del chunk
+        da_leggere.append(y)
+    B = max(1, int(blocco_anni or 1))
+    gruppi, corrente = [], []
+    for y in da_leggere:                      # blocchi di anni consecutivi mancanti, lunghi al piu B
+        if corrente and (y != corrente[-1] + 1 or len(corrente) >= B):
+            gruppi.append(corrente)
+            corrente = []
+        corrente.append(y)
+    if corrente:
+        gruppi.append(corrente)
+    for g in gruppi:
+        bs, be = max(start, f"{g[0]}-01-01"), min(end, f"{g[-1]}-12-31")
+        blocco = E.carica_anno(sub, variables, bs, be, ds=ds, workers=workers)
+        for y in g:
+            _STATS["anni_miss"] += 1
+            anno = blocco.sel(time=slice(max(start, f"{y}-01-01"), min(end, f"{y}-12-31")))
+            tmp = files[y].with_suffix(".tmp")
+            anno.to_netcdf(tmp)
+            os.replace(tmp, files[y])
+            if not lazy:
+                parts.append((y, anno))
+            del anno
+        del blocco
+    parts = [p for _, p in sorted(parts, key=lambda t: t[0])]
     if lazy:
         sf = folder / "static.nc"
         if static:

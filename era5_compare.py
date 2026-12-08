@@ -17,20 +17,27 @@ FIELDS = {"t2m_c": ("Temperatura 2 m", "degC"), "rh": ("Umidita relativa", "%"),
 
 
 # ---------------------------- accesso ERA5 ----------------------------
-def open_era5(token=None):
+def open_era5(token=None, gdf=None, margine_celle=2):
+    """Apre ERA5 (lazy, chunk NATIVI dello zarr: chunks={} non li cambia ne li carica). Con gdf il dataset e ritagliato all'area (piu `margine_celle`)
+    PRIMA di standardize/sortby, che altrimenti lavorerebbero sull'intera griglia globale (Blocco 1)."""
     token = token or os.environ.get("EDH_TOKEN")
     if not token:
         raise ValueError("Token EDH mancante (EDH_TOKEN).")
-    return E.standardize(xr.open_dataset(ERA5_URL.format(token=token), chunks={}, engine="zarr"))
+    ds = xr.open_dataset(ERA5_URL.format(token=token), chunks={}, engine="zarr")
+    if gdf is not None:
+        import edh_era5_memoria as EM
+        ds = EM.sottoseleziona(ds, gdf, margine_celle)
+    return E.standardize(ds)
 
 
 def era5_raw(gdf, start="1990-01-01", end="2014-12-31", token=None, cache_dir="/content/edh_cache", ds=None,
-             land_only=False, lazy=False):
+             land_only=False, lazy=False, blocco_anni=1, workers=None):
     """Estrae ERA5 con lo stesso formato del modello (t2m, d2m, u10, v10, avg_tprate in kg m-2 s-1).
     lazy=True (basso consumo): ritorna un edh_raw.RawAnnuale che converte tp in avg_tprate a ogni anno letto."""
-    ds = ds if ds is not None else open_era5(token)
+    ds = ds if ds is not None else open_era5(token, gdf=gdf)
     raw, mask, _ = E.extract("ERA5", gdf, variables=ERA5_VARS, start=start, end=end, mode="timeseries",
-                             cache_dir=cache_dir, ds=ds, land_only=land_only, **(dict(lazy=True) if lazy else {}))
+                             cache_dir=cache_dir, ds=ds, land_only=land_only, blocco_anni=blocco_anni, workers=workers,
+                             **(dict(lazy=True) if lazy else {}))
     if lazy:
         raw.post = _tp_a_tprate
         raw.variabili = [("avg_tprate" if v == "tp" else v) for v in (raw.variabili or [])]
@@ -252,11 +259,12 @@ def reduce_fields_from_raw(red):
 
 
 # ---------------------------- pipeline ----------------------------
-def _confronto_storico(gdf, hist_window, token, cache_dir, ds_hist, ds_era5, thr, lz):
+def _confronto_storico(gdf, hist_window, token, cache_dir, ds_hist, ds_era5, thr, lz, blocco_anni=1, workers=None):
     """Parte comune: storico modello e ERA5 sulla STESSA area e finestra; campi ridotti, diagnostica e scarti degli indicatori. Il futuro non e toccato."""
     s0, s1 = f"{hist_window[0]}-01-01", f"{hist_window[1]}-12-31"
-    raw_m, mask_m, _ = E.extract("historical", gdf, start=s0, end=s1, cache_dir=cache_dir, token=token, ds=ds_hist, **lz)
-    raw_o, mask_o = era5_raw(gdf, s0, s1, token, cache_dir, ds_era5, **lz)
+    kw = dict(blocco_anni=blocco_anni, workers=workers) if lz else {}
+    raw_m, mask_m, _ = E.extract("historical", gdf, start=s0, end=s1, cache_dir=cache_dir, token=token, ds=ds_hist, **lz, **kw)
+    raw_o, mask_o = era5_raw(gdf, s0, s1, token, cache_dir, ds_era5, **lz, **kw)
     fm, fo = reduce_fields(raw_m, mask_m), reduce_fields(raw_o, mask_o)
     sites = list(fm.site.values) if "site" in fm.dims else [None]
     diag = {s or "area": diagnostics(fm, fo, s) for s in sites}
@@ -265,29 +273,51 @@ def _confronto_storico(gdf, hist_window, token, cache_dir, ds_hist, ds_era5, thr
 
 
 def run_era5_validazione(gdf, hist_window=(1990, 2014), token=None, cache_dir="/content/edh_cache", ds_hist=None, ds_era5=None,
-                         thr=E.THR, retain_raw=False):
-    """SOLA validazione: storico del modello contro ERA5 sull'area d'analisi e sulla finestra storica (AC-11, cella 13 del notebook).
+                         thr=E.THR, retain_raw=False, anni_max=10, blocco_anni=None, workers=1, controllo=True):
+    """SOLA validazione: storico del modello contro ERA5 sull'area d'analisi (AC-11, cella 13 del notebook).
     NON estrae il futuro, non calcola la correzione QDM ne gli indicatori futuri. Ritorna diag, indicator_bias, fields_m, fields_o (gli unici
     ingressi di edh_validazione.valida_da_confronto); correction_effect, validation, raw_corrected e raw_future sono None.
-    retain_raw=False (predefinito): estrazione per anno su disco e riduzione immediata a serie d'area, nessun raw orario intero in RAM.
-    Stessi numeri di run_era5_comparison sulla finestra storica."""
+    anni_max (ERA5_ANNI_MAX, predefinito 10; None = tutti): si usano gli ULTIMI anni della finestra storica; la scelta e in `anni_validazione` e nel rapporto.
+    blocco_anni: anni letti insieme (None = automatico: allineato al chunk in tempo di ERA5, al piu 5); workers: thread dask (1 = sincrono).
+    controllo=True: prima di qualsiasi download stima RAM (chunk reali) e disco e rifiuta con un messaggio che propone ERA5_ANNI_MAX (edh_era5_memoria.preflight).
+    Con retain_raw=False (predefinito) anno per anno su disco e riduzione immediata a serie d'area. Stessi numeri di run_era5_comparison sulla finestra usata."""
+    import edh_era5_memoria as EM
+    finestra, dich = EM.finestra_ridotta(hist_window, anni_max)
+    if ds_era5 is None:
+        ds_era5 = open_era5(token, gdf=gdf)
+    blocco = blocco_anni if blocco_anni else EM.blocco_automatico(ds_era5, ERA5_VARS)
+    blocco = max(1, min(int(blocco), finestra[1] - finestra[0] + 1))
+    if controllo:
+        sub, _ = E.select_region(ds_era5[[v for v in ERA5_VARS if v in ds_era5.data_vars]], gdf)
+        dich["stima"] = EM.preflight(sub, [v for v in ERA5_VARS if v in sub.data_vars], finestra, blocco, workers, cartella=_cartella_esistente(cache_dir),
+                                     anni_max=anni_max)
+    dich.update(blocco_anni=blocco, workers=int(workers))
     lz = {} if retain_raw else dict(lazy=True)
-    raw_m, _, raw_o, _, fm, fo, diag, ind_bias = _confronto_storico(gdf, hist_window, token, cache_dir, ds_hist, ds_era5, thr, lz)
+    raw_m, _, raw_o, _, fm, fo, diag, ind_bias = _confronto_storico(gdf, finestra, token, cache_dir, ds_hist, ds_era5, thr, lz, blocco, workers)
     del raw_m, raw_o
     import gc
     gc.collect()
     return dict(diag=diag, indicator_bias=ind_bias, correction_effect=None, validation=None, fields_m=fm, fields_o=fo,
-                raw_corrected=None, raw_future=None, completo=False)
+                raw_corrected=None, raw_future=None, completo=False, anni_validazione=dich)
+
+
+def _cartella_esistente(p):
+    from pathlib import Path
+    q = Path(p)
+    while not q.exists() and q != q.parent:
+        q = q.parent
+    return str(q)
 
 
 def run_era5_comparison(gdf, hist_window=(1990, 2014), fut_window=(2030, 2049), token=None,
                         cache_dir="/content/edh_cache", hour_blocks=1, ds_hist=None, ds_fut=None, ds_era5=None,
-                        thr=E.THR, retain_raw=True, completo=True):
+                        thr=E.THR, retain_raw=True, completo=True, anni_max=10, blocco_anni=None, workers=1):
     """Storico modello vs ERA5, correzione QDM del futuro e confronto degli indicatori prima/dopo.
     retain_raw=False (basso consumo, AC-11): i tre raw (modello storico, ERA5, modello futuro) restano su disco e sono letti un anno alla volta; stessi risultati.
-    completo=False: solo la validazione storica (vedi run_era5_validazione): nessuna estrazione del futuro ne correzione."""
+    completo=False: solo la validazione storica (vedi run_era5_validazione, che usa anni_max/blocco_anni/workers): nessuna estrazione del futuro ne correzione.
+    Con completo=True la finestra storica resta INTERA (la correzione QDM la richiede): anni_max e ignorato."""
     if not completo:
-        return run_era5_validazione(gdf, hist_window, token, cache_dir, ds_hist, ds_era5, thr, retain_raw)
+        return run_era5_validazione(gdf, hist_window, token, cache_dir, ds_hist, ds_era5, thr, retain_raw, anni_max, blocco_anni, workers)
     lz = {} if retain_raw else dict(lazy=True)
     raw_m, mask_m, raw_o, mask_o, fm, fo, diag, ind_bias = _confronto_storico(gdf, hist_window, token, cache_dir, ds_hist, ds_era5, thr, lz)
     raw_f, _, _ = E.extract("SSP3-7.0", gdf, start=f"{fut_window[0]}-01-01", end=f"{fut_window[1]}-12-31",

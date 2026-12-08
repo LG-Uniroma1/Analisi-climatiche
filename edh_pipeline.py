@@ -233,11 +233,14 @@ def run_risk_multi(zones, res, indici_nuovi=None, config=None, pesi_metodo="prei
 
 def run_era5_validation(zones, hist_window=(1995, 2014), fut_window=(2030, 2049), token=None,
                         cache_dir="/content/edh_cache", hour_blocks=1, ds_hist=None, ds_fut=None,
-                        ds_era5=None, thr=E.THR, pad_cells=1, today=None, retain_raw=True, completo=True):
+                        ds_era5=None, thr=E.THR, pad_cells=1, today=None, retain_raw=True, completo=True,
+                        anni_max=10, blocco_anni=None, workers=1):
     """Esegue il confronto storico modello vs ERA5 e la correzione QDM tramite era5_compare.
     retain_raw=False (basso consumo, AC-11): i dati orari restano su disco e sono letti un anno alla volta (stessi risultati).
     completo=False (AC-11): SOLA validazione storica sull'area d'analisi: non estrae il futuro ne calcola la correzione QDM (restano None correction_effect/validation/raw_*);
-    con la finestra storica identica i numeri di fields_m, fields_o, diag e indicator_bias sono quelli del confronto completo."""
+    con la finestra storica identica i numeri di fields_m, fields_o, diag e indicator_bias sono quelli del confronto completo.
+    Blocco 1: con completo=False anni_max (ERA5_ANNI_MAX, predefinito 10, None = tutti) limita la validazione agli ULTIMI anni della finestra storica (dichiarato in out['anni_validazione']);
+    blocco_anni (None = automatico, allineato ai chunk) e workers (1 = scheduler sincrono) governano la lettura; prima di scaricare si stimano RAM (chunk reali) e disco."""
     import era5_compare as EC
     C.check_zones(zones)
     windows, win_info = N.make_windows(hist_window, fut_window, today=today)
@@ -245,7 +248,7 @@ def run_era5_validation(zones, hist_window=(1995, 2014), fut_window=(2030, 2049)
     out = EC.run_era5_comparison(
         bbox, hist_window=windows[0], fut_window=windows[1], token=token, cache_dir=cache_dir,
         hour_blocks=hour_blocks, ds_hist=ds_hist, ds_fut=ds_fut, ds_era5=ds_era5, thr=thr,
-        **({} if retain_raw else {"retain_raw": False}), **({} if completo else {"completo": False}),
+        **({} if retain_raw else {"retain_raw": False}), **({} if completo else {"completo": False, "anni_max": anni_max, "blocco_anni": blocco_anni, "workers": workers}),
     )
     out["windows_info"] = win_info
     return out

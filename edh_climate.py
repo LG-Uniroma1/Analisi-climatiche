@@ -202,12 +202,17 @@ def carica_anno(sub, variables, ys, ye, ds=None, workers=None):
     parti = {}
     for v in variables:
         da = sel[v]
-        parti[v] = da.compute(scheduler="threads", num_workers=w) if hasattr(da.data, "dask") else da.load()
+        if not hasattr(da.data, "dask"):
+            parti[v] = da.load()
+        elif int(w) <= 1:
+            parti[v] = da.compute(scheduler="synchronous")      # un solo chunk alla volta, nessun thread: picco minimo (Blocco 1)
+        else:
+            parti[v] = da.compute(scheduler="threads", num_workers=int(w))
         gc.collect()
     return xr.Dataset(parti, attrs=sel.attrs)
 
 
-def controllo_volume(sub, variables, start, end, lazy=False, max_gb=3.0):
+def controllo_volume(sub, variables, start, end, lazy=False, max_gb=3.0, anni_blocco=1):
     """Limite EFFETTIVO sul volume (AC-11): usa le celle REALI della regione scelta (anche ERA5 a 0,25 gradi, non la risoluzione fine ipotizzata da plan_request)
     per stimare i byte orari e il picco di RAM (legacy ~2,5x i dati: liste di anni + concatenazione; basso consumo ~3x un anno). Avviso oltre 70% della RAM
     disponibile, MemoryError chiaro se la stima supera la RAM disponibile; avviso anche oltre max_gb nel caso legacy. Ritorna il dict di controlla_ram."""
@@ -220,7 +225,7 @@ def controllo_volume(sub, variables, start, end, lazy=False, max_gb=3.0):
     ore = int((pd.Timestamp(end) - pd.Timestamp(start)).total_seconds() / 3600) + 24
     anni = max(1, int(end[:4]) - int(start[:4]) + 1)
     tot_mb = celle * ore * len(variables) * 4 / 1e6
-    picco = tot_mb * 3 / anni if lazy else tot_mb * 2.5
+    picco = tot_mb * 3 * min(max(1, int(anni_blocco)), anni) / anni if lazy else tot_mb * 2.5
     ris = MEM.controlla_ram(picco, f"estrazione {start[:4]}-{end[:4]} ({celle} celle, {len(variables)} variabili, {tot_mb:,.0f} MB di dati orari)")
     ris["celle_reali"], ris["dati_mb"] = celle, tot_mb
     if not lazy and tot_mb / 1e3 > max_gb:
@@ -236,9 +241,12 @@ def _key(*parts):
 
 
 def extract(experiment, gdf, variables=None, start=None, end=None, mode="auto", token=None,
-            cache_dir="/content/edh_cache", ds=None, max_gb=3.0, land_only=False, lazy=False):
+            cache_dir="/content/edh_cache", ds=None, max_gb=3.0, land_only=False, lazy=False, blocco_anni=1, workers=None):
     """Estrae (con cache annuale) le variabili orarie per punti/area. Ritorna (raw, mask, plan).
-    lazy=True (basso consumo, AC-11): scrive la cache per anno e ritorna un edh_raw.RawAnnuale (riferimento ai file, senza valori in RAM) al posto del Dataset."""
+    lazy=True (basso consumo, AC-11): scrive la cache per anno e ritorna un edh_raw.RawAnnuale (riferimento ai file, senza valori in RAM) al posto del Dataset.
+    blocco_anni (Blocco 1): anni consecutivi MANCANTI letti con una sola richiesta e poi scritti un file per anno e liberati (1 = un anno alla volta).
+    Con chunk lunghi nel tempo un blocco allineato ai chunk evita di rileggere lo stesso chunk a ogni anno; il picco di RAM e proporzionale agli anni del blocco, non alla finestra.
+    workers: thread della lettura dask (1 = scheduler sincrono); None = LETTURA_WORKERS."""
     variables = list(variables or CORE_VARS)
     p0, p1 = PERIODS[experiment]
     start, end = start or p0, end or p1
@@ -247,26 +255,43 @@ def extract(experiment, gdf, variables=None, start=None, end=None, mode="auto", 
         ds = open_edh(experiment, plan["mode"], token)
     static = [v for v in STATIC_VARS if v in ds.data_vars]
     sub, mask = select_region(ds[variables + static], gdf, land_only)
-    controllo_volume(sub, variables, start, end, lazy=lazy, max_gb=max_gb)
+    controllo_volume(sub, variables, start, end, lazy=lazy, max_gb=max_gb, anni_blocco=blocco_anni)
     key = _key(experiment, plan["mode"], variables, [round(float(x), 4) for x in gdf.total_bounds],
                list(gdf.geom_type), start, end)
     folder = Path(cache_dir) / key
     folder.mkdir(parents=True, exist_ok=True)
-    parts, files = [], {}
+    parts, files, da_leggere = [], {}, []
     for y in range(int(start[:4]), int(end[:4]) + 1):
         f = folder / f"{y}.nc"
         files[y] = f
         if f.exists():
             if not lazy:
                 with xr.open_dataset(f) as d:
-                    parts.append(d.load())
+                    parts.append((y, d.load()))
             continue
-        ys, ye = max(start, f"{y}-01-01"), min(end, f"{y}-12-31")
-        chunk = carica_anno(sub, variables, ys, ye, ds=ds)
-        chunk.to_netcdf(f)
-        if not lazy:
-            parts.append(chunk)
-        del chunk
+        da_leggere.append(y)
+    B = max(1, int(blocco_anni or 1))
+    gruppi, corrente = [], []
+    for y in da_leggere:                      # blocchi di anni consecutivi mancanti, lunghi al piu B
+        if corrente and (y != corrente[-1] + 1 or len(corrente) >= B):
+            gruppi.append(corrente)
+            corrente = []
+        corrente.append(y)
+    if corrente:
+        gruppi.append(corrente)
+    for g in gruppi:
+        ys, ye = max(start, f"{g[0]}-01-01"), min(end, f"{g[-1]}-12-31")
+        blocco = carica_anno(sub, variables, ys, ye, ds=ds, workers=workers)
+        for y in g:
+            anno = blocco.sel(time=slice(max(start, f"{y}-01-01"), min(end, f"{y}-12-31")))
+            tmp = files[y].with_suffix(".tmp")
+            anno.to_netcdf(tmp)
+            os.replace(tmp, files[y])
+            if not lazy:
+                parts.append((y, anno.load()))
+            del anno
+        del blocco
+    parts = [p for _, p in sorted(parts, key=lambda t: t[0])]
     if lazy:
         return _raw_lazy(files, sub, static, folder / "static.nc", variables, dict(experiment=experiment, mode=plan["mode"], start=start, end=end)), mask, plan
     raw = xr.concat(parts, dim="time")

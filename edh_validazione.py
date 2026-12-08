@@ -387,6 +387,11 @@ def valida_da_confronto(confronto, etichette=None, tolleranze=None):
             raise ValueError(f"il confronto non contiene '{k}': serve il risultato di run_era5_validation")
     et = {"modello": "Climate DT historical (IFS-NEMO)", "riferimento": "ERA5 (rianalisi)"}
     et.update(etichette or {})
+    av = confronto.get("anni_validazione")      # Blocco 1: anni effettivamente validati (ERA5_ANNI_MAX), dichiarati nel rapporto
+    if av:
+        et["finestra_validata"] = f"{av['finestra_validata'][0]}-{av['finestra_validata'][1]}"
+        et["anni_validati"] = av["anni_validati"]
+        et["note"] = (str(et.get("note") or "").rstrip(". ") + ". " if et.get("note") else "") + av["testo"]
     return valida(confronto["fields_m"], confronto["fields_o"], et, tolleranze)
 
 
