@@ -11,7 +11,9 @@ import warnings
 from datetime import datetime, timezone
 import numpy as np
 import pandas as pd
+import xarray as xr
 import edh_climate as E
+import edh_raw as RAW
 from edh_indici_nuovi import UNITA as _UNITA_NUOVI
 
 MAX_ROWS = 1_000_000
@@ -106,6 +108,10 @@ def delta_table(stats, hist_label, fut_label):
 
 def _hourly_series(raw, mask, variables):
     """Serie orarie ridotte (media d'area pesata cos(lat), oppure per sito): DataFrame con indice tempo e colonne variabile[__sito]."""
+    import edh_raw as RAW
+    if RAW.e_lazy(raw):      # basso consumo: un anno alla volta, la media d'area e per istante quindi il risultato e lo stesso
+        parti = [_hourly_series(g, mask, variables) for _, g in RAW.per_anno(raw)]
+        return pd.concat(parti) if len(parti) > 1 else parti[0]
     d = E.derive(raw)
     cols = {}
     for v in variables:
@@ -189,9 +195,69 @@ def _readme(meta):
     return pd.DataFrame(rows, columns=["voce", "valore"])
 
 
+SOGLIA_CELLE_STREAMING = 2_000_000       # oltre questo numero di celle totali il file e scritto riga per riga (xlsxwriter constant_memory)
+SOGLIA_RIGHE_ORARIE = 100_000            # include_hourly="auto": oltre queste righe orarie totali i fogli orari sono omessi (avviso)
+
+
+def _valore_cella(v):
+    """Stesso trattamento di pandas.to_excel per i valori scritti riga per riga: mancanti = cella vuota, inf come testo, tipi numpy -> Python."""
+    if v is None or v is pd.NaT or v is pd.NA:
+        return None
+    if isinstance(v, (float, np.floating)):
+        if np.isnan(v):
+            return None
+        if np.isinf(v):
+            return "inf" if v > 0 else "-inf"
+        return float(v)
+    if isinstance(v, (bool, np.bool_)):
+        return bool(v)
+    if isinstance(v, (int, np.integer)):
+        return int(v)
+    return v
+
+
+def _scrivi_foglio_streaming(w, name, df):
+    """Scrive `df` riga per riga (compatibile con constant_memory: nessuna riga e riscritta dopo). Intestazione in grassetto e colonne come _fmt."""
+    ws = w.book.add_worksheet(name)
+    w.sheets[name] = ws
+    bold = w.book.add_format({"bold": True, "bg_color": "#DDEBF7", "border": 1})
+    datefmt = w.book.add_format({"num_format": "yyyy-mm-dd hh:mm:ss"})
+    for j, c in enumerate(df.columns):
+        ws.write(0, j, str(c), bold)
+        ws.set_column(j, j, max(10, min(40, int(max([len(str(c))] + [len(str(x)) for x in df[c].head(200)]) + 2))))
+    ws.freeze_panes(1, 0)
+    r = 1
+    for a in range(0, len(df), 20_000):
+        blocco = df.iloc[a:a + 20_000]
+        for row in blocco.itertuples(index=False, name=None):
+            for j, v in enumerate(row):
+                v = _valore_cella(v)
+                if v is None:
+                    continue
+                if isinstance(v, (pd.Timestamp, datetime)):
+                    ws.write_datetime(r, j, v.to_pydatetime() if isinstance(v, pd.Timestamp) else v, datefmt)
+                else:
+                    ws.write(r, j, v)
+            r += 1
+        del blocco
+
+
+def _scrivi_foglio(w, name, df, engine, streaming):
+    name = name[:31]
+    if streaming and engine == "xlsxwriter":
+        _scrivi_foglio_streaming(w, name, df)
+    else:
+        df.to_excel(w, sheet_name=name, index=False)
+        _fmt(w, name, df, engine)
+
+
 def export_excel(out, path, include_annual=True, include_hourly=True, include_cells=False, variables=HOURLY_VARS,
-                 hist_label="storico", fut_label="futuro"):
-    """Scrive un file Excel dai risultati di run_pipeline (out) o da un dict con 'climate' e 'zones'. Ritorna il percorso."""
+                 hist_label="storico", fut_label="futuro", streaming="auto"):
+    """Scrive un file Excel dai risultati di run_pipeline (out) o da un dict con 'climate' e 'zones'. Ritorna il percorso.
+    AC-11: i fogli sono scritti UNO alla volta nell'ordine di sempre e ciascun DataFrame orario e rilasciato (del + gc) subito dopo la scrittura.
+    include_hourly: True | False | "auto" (omette i fogli orari, con avviso, oltre SOGLIA_RIGHE_ORARIE righe totali).
+    streaming: False | True | "auto" (True oltre SOGLIA_CELLE_STREAMING celle totali): scrittura riga per riga con xlsxwriter constant_memory, contenuto dei fogli identico."""
+    import gc
     clim, zones = out["climate"], out.get("zones")
     (h0, h1), (f0, f1) = clim["windows"]
     hl, fl = f"{hist_label} {h0}-{h1}", f"{fut_label} {f0}-{f1}"
@@ -199,6 +265,7 @@ def export_excel(out, path, include_annual=True, include_hourly=True, include_ce
     long_h = indicators_long(clim["ind_h"], (h0, h1), hl, zones, mask)
     long_f = indicators_long(clim["ind_f"], (f0, f1), fl, zones, mask)
     annual = pd.concat([long_h, long_f], ignore_index=True)
+    del long_h, long_f
     stats = indicator_stats(annual)
     delta = delta_table(stats, hl, fl)
     sheets = {}
@@ -210,41 +277,101 @@ def export_excel(out, path, include_annual=True, include_hourly=True, include_ce
     if include_annual:
         wide = annual.pivot_table(index=["periodo", "tipo", "unita_spaziale", "anno"], columns="indicatore", values="valore", sort=False).reset_index()
         sheets["Indicatori_annuali"] = wide
+    del annual
     risk = out.get("risk")
     if risk is not None and risk.get("risk") is not None:
         sheets["Rischio"] = pd.DataFrame(risk["risk"].drop(columns="geometry", errors="ignore")).astype({c: str for c in risk["risk"].columns if str(risk["risk"][c].dtype) == "category"})
         if risk.get("sensitivity") is not None:
             sheets["Rischio_sensibilita"] = risk["sensitivity"].reset_index()
-    hourly_parts, tmm_parts = [], []
-    for raw, lab in ((clim.get("raw_h"), hl), (clim.get("raw_f"), fl)):
-        if raw is None:
-            continue
-        ser = _hourly_series(raw, mask, tuple(dict.fromkeys(("t2m_c",) + tuple(variables))))
-        hourly_parts.append(hourly_stats(ser[[c for c in ser.columns if c.partition("__")[0] in variables]], lab))
-        tmm_parts.append(tmin_tmax_stats(ser, lab))
-        if include_hourly:
-            ser_out = ser[[c for c in ser.columns if c.partition("__")[0] in variables]]
-            for i, ch in enumerate(_chunks(ser_out.reset_index().rename(columns={"time": "time_utc"}))):
-                key = f"Serie_orarie_{'storico' if lab == hl else 'futuro'}" + (f"_{i + 1}" if len(ser) > MAX_ROWS else "")
-                sheets[key] = ch
-        if include_cells:
-            d = E.derive(raw)[[v for v in variables if v in E.derive(raw)]]
-            if "latitude" in d.dims and d.sizes["time"] * d.sizes["latitude"] * d.sizes["longitude"] <= MAX_ROWS:
-                sheets[f"Celle_orarie_{'storico' if lab == hl else 'futuro'}"] = d.to_dataframe().reset_index()
-            else:
-                warnings.warn("Dati per cella troppo grandi per Excel (o senza griglia): usare i file NetCDF di save_outputs")
-    if hourly_parts:
-        sheets["Stat_orarie"] = pd.concat(hourly_parts, ignore_index=True)
-    tmm = [t for t in tmm_parts if len(t)]
-    if tmm:
-        sheets["Stat_Tmin_Tmax"] = pd.concat(tmm, ignore_index=True)
+    if include_hourly == "auto":
+        ore = 0
+        for raw in (clim.get("raw_h"), clim.get("raw_f")):
+            if raw is not None:
+                ore += (int(raw.sizes["time"]) if not RAW.e_lazy(raw) else int(len(raw.anni)) * 8760)
+        include_hourly = ore <= SOGLIA_RIGHE_ORARIE
+        if not include_hourly:
+            warnings.warn(f"Fogli orari omessi: {ore:,} righe > {SOGLIA_RIGHE_ORARIE:,} (include_hourly='auto'). Usa include_hourly=True per forzarli o i file NetCDF.")
     engine = "xlsxwriter"
     try:
         import xlsxwriter  # noqa: F401
     except ImportError:
         engine = "openpyxl"
-    with pd.ExcelWriter(path, engine=engine) as w:
-        for name, df in sheets.items():
-            df.to_excel(w, sheet_name=name[:31], index=False)
-            _fmt(w, name[:31], df, engine)
+    celle_tot = sum(int(df.shape[0]) * int(df.shape[1]) for df in sheets.values())
+    if include_cells:
+        celle_tot += SOGLIA_CELLE_STREAMING + 1       # fogli per cella: potenzialmente enormi, scrittura riga per riga
+    path = str(path)
+    w = None
+
+    def apri(stream):
+        kw = {"engine_kwargs": {"options": {"constant_memory": True}}} if (stream and engine == "xlsxwriter") else {}
+        return pd.ExcelWriter(path, engine=engine, **kw)
+
+    pending = []        # fogli gia pronti ma non ancora scritti (piccoli); i fogli orari sono scritti appena costruiti
+    hourly_parts, tmm_parts = [], []
+    stream = None
+
+    def scrivi(name, df):
+        nonlocal w, stream
+        if w is None:
+            stream = (celle_tot > SOGLIA_CELLE_STREAMING) if streaming == "auto" else bool(streaming)
+            w = apri(stream)
+            for n, d in pending:
+                _scrivi_foglio(w, n, d, engine, stream)
+            pending.clear()
+        _scrivi_foglio(w, name, df, engine, stream)
+
+    try:
+        # i fogli piccoli gia pronti sono accodati; la modalita (streaming) si decide quando si conosce la dimensione dei fogli orari
+        for n, d in sheets.items():
+            pending.append((n, d))
+        sheets.clear()
+        for raw, lab in ((clim.get("raw_h"), hl), (clim.get("raw_f"), fl)):
+            if raw is None:
+                continue
+            ser = _hourly_series(raw, mask, tuple(dict.fromkeys(("t2m_c",) + tuple(variables))))
+            hourly_parts.append(hourly_stats(ser[[c for c in ser.columns if c.partition("__")[0] in variables]], lab))
+            tmm_parts.append(tmin_tmax_stats(ser, lab))
+            if include_hourly:
+                if streaming == "auto" and w is None:
+                    celle_tot += int(ser.shape[0]) * (int(ser.shape[1]) + 1) * 2       # stima: storico + futuro
+                ser_out = ser[[c for c in ser.columns if c.partition("__")[0] in variables]]
+                for i, ch in enumerate(_chunks(ser_out.reset_index().rename(columns={"time": "time_utc"}))):
+                    key = f"Serie_orarie_{'storico' if lab == hl else 'futuro'}" + (f"_{i + 1}" if len(ser) > MAX_ROWS else "")
+                    scrivi(key, ch)
+                    del ch
+                del ser_out
+                gc.collect()
+            if include_cells:
+                if RAW.e_lazy(raw):     # basso consumo: stima la dimensione dal primo anno prima di leggere tutto
+                    p1 = RAW.primo_anno(raw)
+                    ok = "latitude" in p1.dims and p1.sizes["time"] * len(raw.anni) * p1.sizes["latitude"] * p1.sizes["longitude"] <= MAX_ROWS
+                    d = xr.Dataset(RAW.serie_variabili(raw, list(variables))) if ok else None
+                    del p1
+                    ok = ok and d.sizes["time"] * d.sizes["latitude"] * d.sizes["longitude"] <= MAX_ROWS
+                else:
+                    d = E.derive(raw)[[v for v in variables if v in E.derive(raw)]]
+                    ok = "latitude" in d.dims and d.sizes["time"] * d.sizes["latitude"] * d.sizes["longitude"] <= MAX_ROWS
+                if ok:
+                    celle_df = d.to_dataframe().reset_index()
+                    del d
+                    scrivi(f"Celle_orarie_{'storico' if lab == hl else 'futuro'}", celle_df)
+                    del celle_df
+                else:
+                    warnings.warn("Dati per cella troppo grandi per Excel (o senza griglia): usare i file NetCDF di save_outputs")
+            del ser
+            gc.collect()
+        if hourly_parts:
+            scrivi("Stat_orarie", pd.concat(hourly_parts, ignore_index=True))
+        tmm = [t for t in tmm_parts if len(t)]
+        if tmm:
+            scrivi("Stat_Tmin_Tmax", pd.concat(tmm, ignore_index=True))
+    finally:
+        if w is None and pending:        # nessun foglio orario: scrive i fogli rimasti
+            stream = (celle_tot > SOGLIA_CELLE_STREAMING) if streaming == "auto" else bool(streaming)
+            w = apri(stream)
+            for n, d in pending:
+                _scrivi_foglio(w, n, d, engine, stream)
+            pending.clear()
+        if w is not None:
+            w.close()
     return path
