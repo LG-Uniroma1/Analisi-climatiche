@@ -161,18 +161,20 @@ def _assumptions(key, ctx=None):
 def _add_appendices(*args, **kwargs):
     orig = _state["orig_appendices"]
     n = orig(*args, **kwargs)
+    bound = inspect.signature(orig).bind(*args, **kwargs).arguments
+    passato = bound.get("risk")                     # il rischio di QUESTO report: senza rischio nessuna sezione, anche se un report precedente ha lasciato lo stato
     risk = _state["risk"]
-    if risk is None or len(risk) == 0:
+    if risk is None or len(risk) == 0 or passato is None or len(passato) == 0:
         return n
-    doc = inspect.signature(orig).bind(*args, **kwargs).arguments["doc"]
-    return add_weights_section(doc, n + 1, risk, _state["sens_n"], _state["sens_spread"])
+    return add_weights_section(bound["doc"], n + 1, risk, _state["sens_n"], _state["sens_spread"])
 
 
 def apply(out, sens_n=None, sens_spread=None):
     """Registra il rischio di out['risk']['risk'] (quello che andra nel report) e installa i ganci in edh_report_sections. Ritorna True se ha installato i ganci, False se erano gia attivi.
-    Se il rischio non c'e (out['risk'] vuoto) non installa nulla."""
+    Se il rischio non c'e (out['risk'] vuoto) non installa nulla e toglie i ganci e lo stato di un report precedente (restore)."""
     r = (out.get("risk") or {}).get("risk") if out.get("risk") else None
     if r is None or len(r) == 0:
+        restore()               # nessun rischio in questo report: i ganci e il rischio di un report precedente non devono restare attivi
         return False
     if (out["risk"] or {}).get("sensitivity") is None:   # per esempio rischio calibrato sostituito senza sensibilita: non dichiarare estrazioni e scarto
         sens_n = sens_spread = None
