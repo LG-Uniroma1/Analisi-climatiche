@@ -51,11 +51,13 @@ Scelte e limiti dichiarati (da non presentare come provati):
 - Aridita annuale = P/PET dello stesso anno; la classe UNEP va assegnata sulla media di una finestra (classe_aridita(media)).
 Non implementati: SPI/SPEI, bioclim (BIO1-19), FWI, De Martonne/Lang/Emberger, indici mensili, bootstrap.
 """
+import datetime
 import warnings
 
 import numpy as np
 import pandas as pd
 import xarray as xr
+import edh_registro_indici as _REG
 
 BASE_PROGETTO = (1995, 2014)
 LANCET_MIN_GIORNI = {"2022-2025": 2, "2026": 3}
@@ -152,13 +154,61 @@ PERCENTILE_BASE = ("TX10p", "TN10p", "TX90p", "TN90p", "WSDI", "CSDI", "R95pTOT"
 # --------------------------------------------------------------------------------------------------------------------
 # Utilita
 # --------------------------------------------------------------------------------------------------------------------
+CALENDARI_STANDARD = ("standard", "gregorian", "proleptic_gregorian")
+CALENDARI_365 = ("noleap", "365_day")
+CALENDARI_SUPPORTATI = CALENDARI_STANDARD + CALENDARI_365 + ("360_day",)
+
+
+def _e_cftime(time):
+    v = np.asarray(getattr(time, "values", time))
+    return v.dtype == object and v.size > 0
+
+
+def calendario_di(time):
+    """Nome CF del calendario dell'asse temporale: 'proleptic_gregorian' per i datetime64 di numpy/pandas, altrimenti quello degli oggetti cftime.
+    Errore se il calendario non e tra CALENDARI_SUPPORTATI (standard, gregorian, proleptic_gregorian, noleap, 365_day, 360_day): nessuna conversione implicita."""
+    if not _e_cftime(time):
+        return "proleptic_gregorian"
+    cal = xr.CFTimeIndex(np.asarray(getattr(time, "values", time))).calendar
+    if cal not in CALENDARI_SUPPORTATI:
+        raise ValueError(f"calendario '{cal}' non supportato (ammessi: {', '.join(CALENDARI_SUPPORTATI)}); nessuna conversione e applicata")
+    return cal
+
+
+def _componenti(time):
+    """(anno, mese, giorno, giorno dell'anno, calendario) come array interi, per datetime64 e per cftime."""
+    cal = calendario_di(time)
+    v = np.asarray(getattr(time, "values", time))
+    t = xr.CFTimeIndex(v) if _e_cftime(time) else pd.DatetimeIndex(v)
+    return (np.asarray(t.year), np.asarray(t.month), np.asarray(t.day), np.asarray(t.dayofyear if _e_cftime(time) else t.day_of_year), cal)
+
+
+def giorni_nell_anno(calendario, anno):
+    """Numero di giorni dell'anno nel calendario CF (360_day: 360; noleap: 365; gregoriani: 365 o 366)."""
+    if calendario == "360_day":
+        return 360
+    if calendario in CALENDARI_365:
+        return 365
+    if calendario in CALENDARI_STANDARD:
+        return 366 if (anno % 4 == 0 and (anno % 100 != 0 or anno % 400 == 0)) else 365
+    raise ValueError(f"calendario '{calendario}' non supportato")
+
+
 def controlla_giornaliero(x, nome="serie"):
-    """Errore se x non ha dimensione 'time' giornaliera, ordinata e contigua (nessun buco)."""
+    """Errore se x non ha dimensione 'time' giornaliera, ordinata e contigua (nessun buco), in un calendario supportato."""
     if "time" not in x.dims:
         raise ValueError(f"{nome}: manca la dimensione 'time'")
-    t = pd.DatetimeIndex(x["time"].values)
-    if len(t) < 2:
+    if x.sizes["time"] < 2:
         raise ValueError(f"{nome}: serie troppo corta")
+    if _e_cftime(x["time"]):
+        calendario_di(x["time"])
+        v = np.asarray(x["time"].values)
+        if not all((b - a) == datetime.timedelta(days=1) for a, b in zip(v[:-1], v[1:])):
+            raise ValueError(f"{nome}: la serie deve essere giornaliera, ordinata e contigua (senza buchi ne duplicati)")
+        if any((d.hour, d.minute, d.second) != (0, 0, 0) for d in v):
+            raise ValueError(f"{nome}: gli istanti devono essere a mezzanotte (valori giornalieri)")
+        return x
+    t = pd.DatetimeIndex(x["time"].values)
     if not (np.diff(t.values) == np.timedelta64(1, "D")).all():
         raise ValueError(f"{nome}: la serie deve essere giornaliera, ordinata e contigua (senza buchi ne duplicati)")
     if (t != t.normalize()).any():
@@ -167,23 +217,41 @@ def controlla_giornaliero(x, nome="serie"):
 
 
 def giorno_calendario(time):
-    """Chiave 1..366 del giorno di calendario: il 29 febbraio e 60, il 1 marzo e sempre 61 (anche negli anni non bisestili)."""
-    t = pd.DatetimeIndex(time)
-    return (t.day_of_year + ((~t.is_leap_year) & (t.month > 2))).astype(int).values
+    """Chiave 1..366 del giorno di calendario. Calendari gregoriani: il 29 febbraio e 60, il 1 marzo e sempre 61 (anche negli anni non bisestili).
+    noleap/365_day: giorno dell'anno con il 1 marzo = 61 (la chiave 60 non esiste). 360_day: (mese - 1) * 30 + giorno (1..360).
+    Le chiavi hanno senso solo dentro lo stesso calendario: soglie e serie con calendari diversi non si combinano (nessuna interpolazione)."""
+    anno, mese, giorno, doy, cal = _componenti(time)
+    if cal == "360_day":
+        return ((mese - 1) * 30 + giorno).astype(int)
+    if cal in CALENDARI_365:
+        return (doy + (mese > 2)).astype(int)
+    bis = np.array([giorni_nell_anno(cal, int(a)) == 366 for a in anno])
+    return (doy + ((~bis) & (mese > 2))).astype(int)
 
 
 def _anni(x):
-    return np.unique(pd.DatetimeIndex(x["time"].values).year)
+    return np.unique(_componenti(x["time"])[0])
 
 
 def _per_anno(f, *serie):
     """Applica f ai dati di ciascun anno solare (stessi anni in tutte le serie) e unisce con dimensione 'year'."""
-    anni = _anni(serie[0])
+    anno = _componenti(serie[0]["time"])[0]
     out = []
-    for y in anni:
-        sl = slice(f"{y}-01-01", f"{y}-12-31")
-        out.append(f(*[s.sel(time=sl) for s in serie]))
-    return xr.concat(out, dim=pd.Index(anni, name="year"))
+    for y in np.unique(anno):
+        idx = np.where(anno == y)[0]
+        out.append(f(*[s.isel(time=idx) for s in serie]))
+    return xr.concat(out, dim=pd.Index(np.unique(anno), name="year"))
+
+
+def _anni_con_dati(*serie):
+    """DataArray 'year' (e altre dimensioni): True dove OGNI serie ha almeno un valore non mancante nell'anno. Un anno senza dati non vale zero:
+    i conteggi e le somme dei giorni sono mascherati con questo (NaN), come richiesto dalla revisione (AC-08)."""
+    def f(*a):
+        ok = a[0].notnull().any("time")
+        for x in a[1:]:
+            ok = ok & x.notnull().any("time")
+        return ok
+    return _per_anno(f, *serie)
 
 
 def _array(x):
@@ -219,6 +287,52 @@ def conta_sequenze(mask, n):
     ev += fine
     mx = np.maximum(mx, cur)
     return _da(tot, dims, coords), _da(ev, dims, coords), _da(mx, dims, coords)
+
+
+ATTRIBUZIONI_SEQUENZE = ("inizio", "giorni")
+
+
+def conta_sequenze_continue(mask, n, attribuzione="inizio"):
+    """Sequenze di almeno n giorni veri su una serie CONTINUA (piu anni) che possono attraversare il 31 dicembre: (giorni, eventi, lunghezza massima)
+    con dimensione 'year'. mask: DataArray booleano giornaliero e contiguo (nessuna interpolazione). Regola di attribuzione esplicita:
+    - 'inizio': ogni sequenza (con la sua lunghezza intera) appartiene all'anno del suo primo giorno: giorni, evento e lunghezza vanno a quell'anno;
+    - 'giorni': ogni giorno della sequenza conta nell'anno in cui cade; evento e lunghezza intera vanno all'anno d'inizio.
+    Il taglio a fine anno di conta_sequenze (usato di default da wsdi, csdi e ondata_lancet) NON e applicato. Le sequenze che toccano il primo o l'ultimo
+    giorno della serie sono troncate dalla serie stessa: l'anno iniziale e quello finale vanno letti con questa cautela."""
+    if attribuzione not in ATTRIBUZIONI_SEQUENZE:
+        raise ValueError(f"attribuzione sconosciuta: {attribuzione!r} (ammesse: {ATTRIBUZIONI_SEQUENZE})")
+    controlla_giornaliero(mask, "mask")
+    a, dims, coords = _array(mask)
+    a = a.astype(bool)
+    nt = a.shape[0]
+    anno = _componenti(mask["time"])[0]
+    avanti = np.zeros(a.shape, dtype=int)
+    cur = np.zeros(a.shape[1:], dtype=int)
+    for i in range(nt):
+        cur = np.where(a[i], cur + 1, 0)
+        avanti[i] = cur
+    indietro = np.zeros(a.shape, dtype=int)
+    cur = np.zeros(a.shape[1:], dtype=int)
+    for i in range(nt - 1, -1, -1):
+        cur = np.where(a[i], cur + 1, 0)
+        indietro[i] = cur
+    totale = np.where(a, avanti + indietro - 1, 0)
+    valida = totale >= n
+    inizio = valida & (avanti == 1)
+    anni = np.unique(anno)
+    giorni = np.zeros((len(anni),) + a.shape[1:])
+    eventi = np.zeros_like(giorni)
+    massimo = np.zeros_like(giorni)
+    for k, y in enumerate(anni):
+        m = anno == y
+        eventi[k] = inizio[m].sum(axis=0)
+        massimo[k] = np.where(inizio[m], totale[m], 0).max(axis=0)
+        giorni[k] = np.where(inizio[m], totale[m], 0).sum(axis=0) if attribuzione == "inizio" else valida[m].sum(axis=0)
+    cd = {k: v for k, v in coords.items() if set(v.dims) <= set(dims)}
+    out = []
+    for v in (giorni, eventi, massimo):
+        out.append(xr.DataArray(v, dims=("year",) + tuple(dims), coords={"year": anni, **cd}))
+    return tuple(out)
 
 
 # --------------------------------------------------------------------------------------------------------------------
@@ -258,12 +372,33 @@ def _info_base(base, n, origine, storico, avvisa=True):
     return {"base": (int(base[0]), int(base[1])), "n_anni": int(n), "origine": origine, "storico": (int(storico[0]), int(storico[1])), "avviso": avviso}
 
 
+def impronta_base(x, base):
+    """Identita della base dei percentili: SHA-256 (prime 16 cifre) di periodo, calendario e valori della serie `x` negli anni `base`. Se si estende o si
+    cambia il dataset e i dati della base differiscono, l'impronta cambia: la base non cambia in silenzio (vedi avvisa_se_base_cambiata)."""
+    import hashlib
+    r = _sel_base(x, base)
+    h = hashlib.sha256()
+    h.update(f"{base[0]}-{base[1]}|{calendario_di(x['time'])}|".encode())
+    h.update(np.ascontiguousarray(np.nan_to_num(r.transpose("time", ...).values.astype("float64"), nan=-9999.0)).tobytes())
+    return h.hexdigest()[:16]
+
+
+def avvisa_se_base_cambiata(attrs_prima, attrs_dopo):
+    """Confronta gli attributi di due Dataset di indici (periodo_base e periodo_base_impronta): se differiscono emette un UserWarning e ritorna True.
+    Serve a non confrontare senza accorgersene risultati con basi diverse."""
+    cambiato = [k for k in ("periodo_base", "periodo_base_impronta") if attrs_prima.get(k) != attrs_dopo.get(k)]
+    if cambiato:
+        warnings.warn(f"la base dei percentili e cambiata ({', '.join(cambiato)}): {attrs_prima.get('periodo_base')} -> {attrs_dopo.get('periodo_base')}", UserWarning, stacklevel=2)
+    return bool(cambiato)
+
+
 # --------------------------------------------------------------------------------------------------------------------
 # Percentili di calendario e soglie
 # --------------------------------------------------------------------------------------------------------------------
 def _sel_base(x, base):
     y0, y1 = base
-    r = x.sel(time=slice(f"{y0}-01-01", f"{y1}-12-31"))
+    anno = _componenti(x["time"])[0]
+    r = x.isel(time=np.where((anno >= y0) & (anno <= y1))[0])
     if r.sizes["time"] == 0:
         raise ValueError(f"il periodo di riferimento {base} non e contenuto nella serie")
     anni = _anni(r)
@@ -278,23 +413,26 @@ def soglie_percentile(x, base, q, finestra=FINESTRA_GIORNI, rif=None):
     contiene anni bisestili il 29 febbraio usa la media delle soglie del 28 febbraio e del 1 marzo."""
     r = x if rif is None else rif
     controlla_giornaliero(r, "serie di riferimento")
+    if calendario_di(r["time"]) != calendario_di(x["time"]):
+        raise ValueError(f"calendari diversi tra serie ({calendario_di(x['time'])}) e riferimento ({calendario_di(r['time'])}): nessuna conversione implicita")
     _sel_base(r, base)
     a, dims, coords = _array(r)
     h = finestra // 2
     n = a.shape[0]
     chiavi_tutte = giorno_calendario(r["time"].values)
-    anno = pd.DatetimeIndex(r["time"].values).year
+    anno = _componenti(r["time"])[0]
     in_base = (anno >= base[0]) & (anno <= base[1])
     out = np.full((366,) + a.shape[1:], np.nan)
     shifts = []
+    a_base = np.where(in_base.reshape((-1,) + (1,) * (a.ndim - 1)), a.astype(float), np.nan)   # solo i giorni della base: la finestra non pesca fuori (ne dal futuro ne dal passato)
     for o in range(-h, h + 1):
         s = np.full_like(a, np.nan, dtype=float)
         if o < 0:
-            s[-o:] = a[:n + o]
+            s[-o:] = a_base[:n + o]
         elif o > 0:
-            s[:n - o] = a[o:]
+            s[:n - o] = a_base[o:]
         else:
-            s = a.astype(float)
+            s = a_base.copy()
         shifts.append(s)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", category=RuntimeWarning)
@@ -304,7 +442,7 @@ def soglie_percentile(x, base, q, finestra=FINESTRA_GIORNI, rif=None):
                 continue
             campioni = np.concatenate([s[idx] for s in shifts], axis=0)
             out[k - 1] = np.nanquantile(campioni, q, axis=0, method=QUANTILE_METODO)
-    if np.isnan(out[59]).all() and not np.isnan(out[58]).all():
+    if calendario_di(r["time"]) in CALENDARI_STANDARD and np.isnan(out[59]).all() and not np.isnan(out[58]).all():
         out[59] = (out[58] + out[60]) / 2
     res = xr.DataArray(out, dims=("giorno_cal",) + tuple(dims), coords={"giorno_cal": np.arange(1, 367), **{k: v for k, v in coords.items()
                                                                                                            if set(v.dims) <= set(dims)}})
@@ -360,19 +498,26 @@ def tn10p(tn, base, rif=None):
     return _attr_base(_percento(tn, _percentile_temp(tn, base, 0.1, rif), "<"), base, "TN10p", "%")
 
 
-def wsdi(tx, base, rif=None, min_giorni=SPELL_MIN):
-    """WSDI: giorni annui in sequenze di almeno `min_giorni` (6) giorni con Tmax > 90 percentile di calendario."""
+def wsdi(tx, base, rif=None, min_giorni=SPELL_MIN, attribuzione=None):
+    """WSDI: giorni annui in sequenze di almeno `min_giorni` (6) giorni con Tmax > 90 percentile di calendario.
+    attribuzione=None (predefinito): sequenze tagliate al 31 dicembre; 'inizio' o 'giorni': serie continua con regola esplicita (conta_sequenze_continue)."""
     controlla_giornaliero(tx, "tx")
     thr = soglia_su_tempo(_percentile_temp(tx, base, 0.9, rif), tx["time"])
-    r = _per_anno(lambda m: conta_sequenze(m, min_giorni)[0], (tx > thr))
+    if attribuzione is None:
+        r = _per_anno(lambda m: conta_sequenze(m, min_giorni)[0], (tx > thr)).where(_anni_con_dati(tx))
+    else:
+        r = conta_sequenze_continue(tx > thr, min_giorni, attribuzione)[0].where(_anni_con_dati(tx))
     return _attr_base(r, base, "WSDI", "giorni/anno")
 
 
-def csdi(tn, base, rif=None, min_giorni=SPELL_MIN):
-    """CSDI: giorni annui in sequenze di almeno `min_giorni` (6) giorni con Tmin < 10 percentile di calendario."""
+def csdi(tn, base, rif=None, min_giorni=SPELL_MIN, attribuzione=None):
+    """CSDI: giorni annui in sequenze di almeno `min_giorni` (6) giorni con Tmin < 10 percentile di calendario. attribuzione come in wsdi."""
     controlla_giornaliero(tn, "tn")
     thr = soglia_su_tempo(_percentile_temp(tn, base, 0.1, rif), tn["time"])
-    r = _per_anno(lambda m: conta_sequenze(m, min_giorni)[0], (tn < thr))
+    if attribuzione is None:
+        r = _per_anno(lambda m: conta_sequenze(m, min_giorni)[0], (tn < thr)).where(_anni_con_dati(tn))
+    else:
+        r = conta_sequenze_continue(tn < thr, min_giorni, attribuzione)[0].where(_anni_con_dati(tn))
     return _attr_base(r, base, "CSDI", "giorni/anno")
 
 
@@ -385,7 +530,7 @@ def _conta(mask):
 
 def id_giorni(tx):
     """ID: giorni con Tmax < 0 degC."""
-    return _conta(tx < 0.0).rename("ID")
+    return _conta(tx < 0.0).where(_anni_con_dati(tx)).rename("ID")
 
 
 def txn(tx):
@@ -414,7 +559,7 @@ def sdii(rr, giorno_umido=1.0):
 
 def cwd(rr, giorno_umido=1.0):
     """CWD: massimo numero di giorni consecutivi con RR >= 1 mm (sequenze tagliate a fine anno)."""
-    return _per_anno(lambda a: conta_sequenze(a >= giorno_umido, 1)[2], rr).rename("CWD")
+    return _per_anno(lambda a: conta_sequenze(a >= giorno_umido, 1)[2], rr).where(_anni_con_dati(rr)).rename("CWD")
 
 
 def _r_percentile_tot(rr, base, q, rif, giorno_umido=1.0):
@@ -442,7 +587,7 @@ def gsl(tg, soglia=GSL_SOGLIA, min_giorni=SPELL_MIN):
     """GSL ETCCDI (emisfero Nord) su Tmedia giornaliera `tg`. Vedi la docstring del modulo per le regole di inizio e fine."""
     def f(g):
         a, dims, coords = _array(g)
-        mesi = pd.DatetimeIndex(g["time"].values).month
+        mesi = _componenti(g["time"])[1]
         n = a.shape[0]
         sel = np.where(mesi == 7)[0]
         if sel.size == 0:
@@ -515,20 +660,21 @@ def ehf_annuale(ehf_d, soglia_ehf85=None):
     copre = pos | pos.shift(time=1, fill_value=False) | pos.shift(time=2, fill_value=False)
     out = xr.Dataset()
     out["EHF_max"] = _per_anno(lambda a: a.max("time", skipna=True), ehf_d)
-    out["EHF_giorni"] = _per_anno(lambda a: a.sum("time"), copre.astype(float))
+    ok = _anni_con_dati(ehf_d)
+    out["EHF_giorni"] = _per_anno(lambda a: a.sum("time"), copre.astype(float)).where(ok)
     if soglia_ehf85 is not None:
-        out["EHF_severi"] = _per_anno(lambda a: a.sum("time"), (ehf_d >= soglia_ehf85).astype(float))
-        out["EHF_estremi"] = _per_anno(lambda a: a.sum("time"), (ehf_d >= 3 * soglia_ehf85).astype(float))
+        out["EHF_severi"] = _per_anno(lambda a: a.sum("time"), (ehf_d >= soglia_ehf85).astype(float)).where(ok)
+        out["EHF_estremi"] = _per_anno(lambda a: a.sum("time"), (ehf_d >= 3 * soglia_ehf85).astype(float)).where(ok)
     return out
 
 
 # --------------------------------------------------------------------------------------------------------------------
 # Ondata Lancet Countdown
 # --------------------------------------------------------------------------------------------------------------------
-def ondata_lancet(tx, tn, base, rif_tx=None, rif_tn=None, min_giorni=2, percentile=0.95, per_giorno_cal=False):
+def ondata_lancet(tx, tn, base, rif_tx=None, rif_tn=None, min_giorni=2, percentile=0.95, per_giorno_cal=False, attribuzione=None):
     """Giorni e numero di ondate: sequenze di almeno `min_giorni` giorni con Tmin e Tmax entrambe > percentile della base.
     per_giorno_cal=False: un solo percentile sui giorni della base; True: percentile di calendario con finestra di 5 giorni.
-    Ritorna Dataset con lancet_giorni e lancet_eventi (sequenze tagliate a fine anno)."""
+    Ritorna Dataset con lancet_giorni e lancet_eventi (sequenze tagliate a fine anno; con attribuzione='inizio' o 'giorni' serie continua, vedi conta_sequenze_continue)."""
     controlla_giornaliero(tx, "tx")
     controlla_giornaliero(tn, "tn")
     if per_giorno_cal:
@@ -539,8 +685,13 @@ def ondata_lancet(tx, tn, base, rif_tx=None, rif_tn=None, min_giorni=2, percenti
         sn = _scarta_quantile(_sel_base(tn if rif_tn is None else rif_tn, base).quantile(percentile, dim="time", method=QUANTILE_METODO, skipna=True))
     caldo = (tx > sx) & (tn > sn)
     out = xr.Dataset()
-    out["lancet_giorni"] = _per_anno(lambda m: conta_sequenze(m, min_giorni)[0], caldo)
-    out["lancet_eventi"] = _per_anno(lambda m: conta_sequenze(m, min_giorni)[1], caldo)
+    ok = _anni_con_dati(tx, tn)
+    if attribuzione is None:
+        out["lancet_giorni"] = _per_anno(lambda m: conta_sequenze(m, min_giorni)[0], caldo).where(ok)
+        out["lancet_eventi"] = _per_anno(lambda m: conta_sequenze(m, min_giorni)[1], caldo).where(ok)
+    else:
+        cont = conta_sequenze_continue(caldo, min_giorni, attribuzione)
+        out["lancet_giorni"], out["lancet_eventi"] = cont[0].where(ok), cont[1].where(ok)
     out.attrs.update(periodo_base=f"{base[0]}-{base[1]}", min_giorni=min_giorni, percentile=percentile, per_giorno_cal=int(per_giorno_cal))
     return out
 
@@ -550,7 +701,8 @@ def ondata_lancet(tx, tn, base, rif_tx=None, rif_tn=None, min_giorni=2, percenti
 # --------------------------------------------------------------------------------------------------------------------
 def radiazione_extraterrestre(lat, time):
     """Ra (MJ m-2 giorno-1) da FAO-56 eq. 21-25. lat in gradi (numero o DataArray), time = istanti giornalieri."""
-    j = xr.DataArray(pd.DatetimeIndex(time).day_of_year.values, dims="time", coords={"time": time})
+    _, _, _, doy, cal = _componenti(time)
+    j = xr.DataArray(doy * (365.0 / 360.0) if cal == "360_day" else doy, dims="time", coords={"time": time})   # 360_day: giorno dell'anno riportato a 365 giorni (approssimazione dichiarata)
     phi = np.deg2rad(lat if isinstance(lat, xr.DataArray) else xr.DataArray(float(lat)))
     dr = 1 + 0.033 * np.cos(2 * np.pi * j / 365)
     delta = 0.409 * np.sin(2 * np.pi * j / 365 - 1.39)
@@ -619,14 +771,18 @@ def classe_winkler(gdd_annuo):
 # Assemblaggio
 # --------------------------------------------------------------------------------------------------------------------
 def calcola_indici_nuovi(tx, tn, rr=None, base=None, rif=None, lat=None, tmedia=None, famiglie=("etccdi", "ehf", "lancet", "et0", "vite"),
-                         dmt_modo="max_poi_min", lancet_min_giorni=2, lancet_per_giorno_cal=False, info_base=None, avvisa=True):
+                         dmt_modo="max_poi_min", lancet_min_giorni=2, lancet_per_giorno_cal=False, info_base=None, avvisa=True, controlla_unita=True):
     """Dataset annuale (dimensione 'year') dei nuovi indici.
     tx, tn (degC) e rr (mm/giorno, opzionale) giornalieri; base = periodo di riferimento (inizio, fine), None = automatico (risolvi_base sugli anni
     di rif['tx'] se presente, altrimenti di tx); info_base: dict di risolvi_base gia calcolato (evita un secondo avviso); rif = dict opzionale con le serie
     giornaliere che definiscono le soglie (chiavi 'tx', 'tn', 'rr'; predefinito le stesse serie): serve per valutare il futuro con le soglie
     del passato. lat: gradi (numero o DataArray); predefinita la coordinata 'latitude' di tx. tmedia: Tmedia giornaliera (24 h) per GSL e
-    modo DMT 'oraria'; predefinita (Tmax+Tmin)/2."""
+    modo DMT 'oraria'; predefinita (Tmax+Tmin)/2. controlla_unita=True: errore se i valori sono fuori dall'intervallo plausibile (per esempio K al posto di degC)."""
     rif = rif or {}
+    if controlla_unita:
+        import edh_qualita_dati as Q
+        Q.controlla_unita({"tx": tx, "tn": tn, "rr": rr, "tmedia": tmedia})
+        Q.controlla_unita({k: v for k, v in rif.items() if v is not None})
     if lancet_min_giorni is None or int(lancet_min_giorni) != lancet_min_giorni or lancet_min_giorni < 1:
         raise ValueError(f"lancet_min_giorni deve essere un intero >= 1 (ricevuto {lancet_min_giorni!r})")
     lancet_min_giorni = int(lancet_min_giorni)
@@ -670,10 +826,10 @@ def calcola_indici_nuovi(tx, tn, rr=None, base=None, rif=None, lat=None, tmedia=
         for v in la.data_vars:
             out[v] = la[v]
     if "et0" in famiglie:
-        et = _per_anno(lambda a: a.sum("time", skipna=True), et0_hargreaves(tx, tn, lat))
+        et = _per_anno(lambda a: a.sum("time", skipna=True, min_count=1), et0_hargreaves(tx, tn, lat))
         out["et0_hargreaves"] = et
         if rr is not None:
-            p = _per_anno(lambda a: a.sum("time", skipna=True), rr)
+            p = _per_anno(lambda a: a.sum("time", skipna=True, min_count=1), rr)
             out["aridity_index"] = p / et
             out["cwb"] = p - et
     if "vite" in famiglie:
@@ -684,6 +840,13 @@ def calcola_indici_nuovi(tx, tn, rr=None, base=None, rif=None, lat=None, tmedia=
         out[v].attrs.update(long_name=ETICHETTE.get(v, v), units=UNITA.get(v, ""), description=DESCRIZIONI.get(v, ""))
         if v in PERCENTILE_BASE:
             out[v].attrs["periodo_base"] = f"{base[0]}-{base[1]}"
+        if v in _REG.REGISTRO:
+            out[v].attrs.update(versione_definizione=_REG.REGISTRO[v]["versione"], tipo_indice=_REG.REGISTRO[v]["tipo"])
+    try:
+        impronta = impronta_base(rif["tx"] if rif.get("tx") is not None else tx, base)
+    except ValueError:
+        impronta = "non_calcolabile"   # base non contenuta nella serie di riferimento (nessun indice a percentili in uscita)
+    out.attrs.update(periodo_base_impronta=impronta, calendario=calendario_di(tx["time"]), registro_indici_versione=_REG.VERSIONE_REGISTRO)
     out.attrs.update(periodo_base=f"{base[0]}-{base[1]}", periodo_base_anni=info_base["n_anni"], periodo_base_origine=info_base["origine"],
                      periodo_base_avviso=info_base["avviso"], lancet_min_giorni=lancet_min_giorni, modulo="edh_indici_nuovi", bootstrap_zhang_2005="non implementato")
     return out

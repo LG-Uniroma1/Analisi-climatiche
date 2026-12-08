@@ -392,9 +392,15 @@ def indicators_year(raw_year, thr=THR, with_utci=False, tr=None):
     return o.drop_vars([c for c in o.coords if c == "time"], errors="ignore")
 
 
-def compute_indicators(raw, thr=THR, with_utci=False, tr=None):
+def compute_indicators(raw, thr=THR, with_utci=False, tr=None, maschera_anni_vuoti=True):
+    """Indicatori annui. maschera_anni_vuoti=True (predefinito): un anno (o una cella) senza alcun dato della variabile sorgente diventa NaN invece di 0
+    (edh_qualita_dati.maschera_anni_vuoti); con dati completi o con dati parziali il risultato e identico a prima."""
     out = [indicators_year(g, thr, with_utci, tr).expand_dims(year=[int(y)]) for y, g in raw.groupby("time.year")]
-    return xr.concat(out, dim="year")
+    ind = xr.concat(out, dim="year")
+    if maschera_anni_vuoti:
+        import edh_qualita_dati as Q
+        ind = Q.maschera_anni_vuoti(ind, raw)
+    return ind
 
 
 def window_mean(ind, y0, y1):
