@@ -31,6 +31,23 @@ PERIODS = ("storico", "futuro", "differenza")
 STAT_LABELS = {"minimo": "Minimo", "massimo": "Massimo", "mediana": "Mediana", "media": "Media"}
 HOURLY_VARS = ("t2m_c", "rh", "wind10", "pr_mm_h")
 G_ANN, G_HOUR = "Indicatori annuali", "Valori orari"
+# Famiglie degli indici aggiuntivi nel selettore della variabile (gruppi di opzioni). Gli indici Eurostat sono tra gli indicatori annuali di base, gli altri vengono da edh_indici_nuovi.
+FAMIGLIE = {
+    "Gradi-giorno (Eurostat)": ("HDD_eurostat", "CDD_eurostat"),
+    "ETCCDI: temperatura": ("ID", "GSL", "TXn", "TX10p", "TN10p", "TX90p", "TN90p", "WSDI", "CSDI", "DTR"),
+    "ETCCDI: precipitazione": ("R10mm", "SDII", "CWD", "R95pTOT", "R99pTOT"),
+    "Ondate di calore: EHF": ("EHF_max", "EHF_giorni", "EHF_severi", "EHF_estremi"),
+    "Ondate di calore: Lancet Countdown": ("lancet_giorni", "lancet_eventi"),
+    "Aridita e bilancio idrico": ("et0_hargreaves", "aridity_index", "cwb"),
+    "Viticoltura: Winkler e Huglin": ("GDD_winkler", "winkler_class", "huglin"),
+}
+ORDINE_GRUPPI = (G_ANN,) + tuple(FAMIGLIE) + (G_HOUR,)
+_FAM_DI = {k: f for f, ks in FAMIGLIE.items() for k in ks}
+
+
+def famiglia_indice(key, default=G_ANN):
+    """Famiglia (gruppo del selettore) di un indicatore annuale; `default` per gli indicatori di base."""
+    return _FAM_DI.get(str(key), default)
 
 
 def period_labels(windows):
@@ -48,9 +65,11 @@ def _grid(da):
     return da.transpose("latitude", "longitude").values.astype(float)
 
 
-def cell_stats(res, include_hourly=True, hourly_vars=HOURLY_VARS):
+def cell_stats(res, include_hourly=True, hourly_vars=HOURLY_VARS, indici_nuovi=None):
     """Statistiche per cella da risultato di run_analysis/run_pipeline['climate'] (serve estrazione per AREA con latitude/longitude).
-    Ritorna dict(lat, lon, vars=[(chiave, gruppo, unita)], data={chiave: {periodo: {statistica: 2D array lat x lon}}}, windows)."""
+    Ritorna dict(lat, lon, vars=[(chiave, gruppo, unita)], data={chiave: {periodo: {statistica: 2D array lat x lon}}}, windows).
+    indici_nuovi: risultato di edh_indici_nuovi.indici_nuovi_da_clim (ind_h, ind_f): i suoi indici annuali si aggiungono con le stesse statistiche tra gli anni delle finestre,
+    ciascuno nella sua famiglia (FAMIGLIE). Costo in memoria: solo array annuali per cella (nessun dato orario). Le variabili sono ordinate per famiglia (ORDINE_GRUPPI)."""
     (h0, h1), (f0, f1) = res["windows"]
     ind_h, ind_f = res["ind_h"], res["ind_f"]
     if "latitude" not in ind_h.dims:
@@ -68,7 +87,16 @@ def cell_stats(res, include_hourly=True, hourly_vars=HOURLY_VARS):
     sf = _stats(ind_f.sel(year=slice(f0, f1)), "year")
     for v in ind_h.data_vars:
         if "year" in ind_h[v].dims:
-            add(v, G_ANN, X.indicator_unit(v), {s: sh[s][v] for s in STATS}, {s: sf[s][v] for s in STATS})
+            add(v, famiglia_indice(v), X.indicator_unit(v), {s: sh[s][v] for s in STATS}, {s: sf[s][v] for s in STATS})
+    if indici_nuovi is not None:
+        import edh_indici_nuovi as IN
+        nh, nf = indici_nuovi["ind_h"], indici_nuovi["ind_f"]
+        if "latitude" not in nh.dims:
+            raise ValueError("Gli indici aggiuntivi per cella richiedono un'estrazione per AREA (griglia latitude/longitude).")
+        nsh, nsf = _stats(nh.sel(year=slice(h0, h1)), "year"), _stats(nf.sel(year=slice(f0, f1)), "year")
+        for v in nh.data_vars:
+            if "year" in nh[v].dims and v in nf.data_vars and v not in data:
+                add(v, famiglia_indice(v, "Indici aggiuntivi"), LB.unit_label(IN.UNITA.get(v, "")), {s: nsh[s][v] for s in STATS}, {s: nsf[s][v] for s in STATS})
     if include_hourly and res.get("raw_h") is not None and res.get("raw_f") is not None:
         import edh_raw as RAW
         lazy = RAW.e_lazy(res["raw_h"]) or RAW.e_lazy(res["raw_f"])
@@ -87,7 +115,59 @@ def cell_stats(res, include_hourly=True, hourly_vars=HOURLY_VARS):
             for p in data[k]:
                 for s in data[k][p]:
                     data[k][p][s] = np.where(m, data[k][p][s], np.nan)
+    vars_.sort(key=lambda t: ORDINE_GRUPPI.index(t[1]) if t[1] in ORDINE_GRUPPI else len(ORDINE_GRUPPI) - 1)   # ordinamento stabile: l'ordine dentro ogni gruppo resta quello di arrivo
     return dict(lat=lat, lon=lon, vars=vars_, data=data, windows=res["windows"])
+
+
+# ---------------------------------------------------------------- indici aggiuntivi per la mappa
+STIMA_BASE_S = 45.0          # costo fisso (percentili di calendario) misurato su un banco sintetico in sandbox: non su dati EDH reali
+STIMA_CELLA_ANNO_S = 0.010   # secondi per cella e anno (storico + futuro)
+
+
+def stima_indici_s(clim):
+    """Stima grossolana (secondi) del calcolo dei nuovi indici giornalieri per la griglia di `clim` (banco sintetico, non dati reali). None se non stimabile."""
+    try:
+        ind = clim["ind_h"]
+        celle = int(ind.sizes["latitude"]) * int(ind.sizes["longitude"])
+        (h0, h1), (f0, f1) = clim["windows"]
+        return STIMA_BASE_S + STIMA_CELLA_ANNO_S * celle * ((h1 - h0 + 1) + (f1 - f0 + 1))
+    except Exception:
+        return None
+
+
+def indici_per_mappa(clim, indici_nuovi=None, abilita=True, max_s=900.0, calcola=None, **kw):
+    """Indici aggiuntivi da mostrare nella mappa per cella (7b).
+    - se `indici_nuovi` e gia calcolato (cella 6c) lo riusa: nessun costo;
+    - altrimenti, con abilita=True, li calcola (edh_indici_nuovi.indici_nuovi_da_clim, kw: base_inizio, base_fine, lancet_min_giorni...) salvo che la stima superi max_s secondi:
+      in quel caso li salta e lo dice (alzare max_s o attivare RUN_INDICI_NUOVI);
+    - con abilita=False non li calcola.
+    Ritorna dict(indici, origine ('cella 6c', 'calcolati', 'non calcolati'), secondi, stima_s, avviso). Non modifica `clim` ne `indici_nuovi`; non entra nel rischio ne nel report.
+    `calcola`: funzione al posto di indici_nuovi_da_clim (per i test)."""
+    import time
+    out = {"indici": None, "origine": "non calcolati", "secondi": 0.0, "stima_s": None, "avviso": ""}
+    if indici_nuovi is not None:
+        out.update(indici=indici_nuovi, origine="cella 6c")
+        return out
+    if not abilita:
+        out["avviso"] = "INDICI_NELLA_MAPPA = False: nel selettore ci sono solo gli indicatori di base e i gradi-giorno Eurostat; per gli indici aggiuntivi attivare INDICI_NELLA_MAPPA o RUN_INDICI_NUOVI."
+        return out
+    out["stima_s"] = stima_indici_s(clim)
+    if out["stima_s"] is not None and out["stima_s"] > max_s:
+        out["avviso"] = (f"indici aggiuntivi saltati: stima {out['stima_s']:.0f} s oltre il limite di {max_s:.0f} s per questa griglia; "
+                         "alzare il limite, ridurre l'area oppure calcolarli con RUN_INDICI_NUOVI.")
+        return out
+    t0 = time.time()
+    if calcola is None:
+        import edh_indici_nuovi as IN
+        calcola = IN.indici_nuovi_da_clim
+    try:
+        out["indici"] = calcola(clim, **kw)
+        out["origine"] = "calcolati"
+    except Exception as ex:
+        out["avviso"] = f"indici aggiuntivi non calcolati ({type(ex).__name__}: {ex}); la mappa mostra solo gli indicatori di base."
+    out["secondi"] = round(time.time() - t0, 1)
+    return out
+
 
 
 def cell_stats_tables(cs):
@@ -113,6 +193,26 @@ def export_cell_stats(cs, outdir):
     g.to_file(out / "statistiche_per_cella.gpkg", driver="GPKG")
     long_.to_csv(out / "statistiche_per_cella.csv", index=False, sep=";", decimal=",", encoding="utf-8-sig")
     return out / "statistiche_per_cella.gpkg", out / "statistiche_per_cella.csv"
+
+
+def _etichetta_breve(key):
+    """Nome per il selettore: breve per gli indici aggiuntivi (la definizione estesa va nella legenda), completo per gli altri."""
+    try:
+        import edh_indici_nuovi as IN
+        if str(key) in IN.NOMI_BREVI:
+            return IN.NOMI_BREVI[str(key)]
+    except ImportError:
+        pass
+    return LB.var_label(key)
+
+
+def _descrizione(key):
+    """Nome esteso e definizione breve degli indici aggiuntivi (vuota per gli altri): compare nella legenda."""
+    try:
+        import edh_indici_nuovi as IN
+    except ImportError:
+        return ""
+    return IN.ETICHETTE.get(str(key), "")
 
 
 def _num(a):
@@ -168,7 +268,7 @@ _JS = r"""
   legend.addTo(map);
   function drawLegend() {
     var m = DATA.meta[sel.v], stops = [0, 0.25, 0.5, 0.75, 1].map(function (t) { return color(pal, t); }).join(',');
-    legend._div.innerHTML = '<div><b>' + m.label + '</b></div><div>' + DATA.plabels[sel.p] + ' &mdash; ' + DATA.slabels[sel.s] + (m.unit ? ' [' + m.unit + ']' : '') + '</div>' +
+    legend._div.innerHTML = '<div><b>' + m.label + '</b></div>' + (m.desc ? "<div style='font-size:11px;color:#555'>" + m.desc + '</div>' : '') + '<div>' + DATA.plabels[sel.p] + ' &mdash; ' + DATA.slabels[sel.s] + (m.unit ? ' [' + m.unit + ']' : '') + '</div>' +
       "<div style='height:12px;background:linear-gradient(to right," + stops + ");margin:4px 0;border:1px solid #888'></div>" +
       "<div style='display:flex;justify-content:space-between'><span>" + fmt(lo) + "</span><span>" + fmt((lo + hi) / 2) + "</span><span>" + fmt(hi) + "</span></div>";
   }
@@ -261,7 +361,7 @@ def make_stat_map_html(cs, gdf_user=None, title="Statistiche per cella", max_cel
     cells = json.loads(gpd.GeoDataFrame({"i": np.arange(len(polys))}, geometry=polys, crs=4326).to_json())
     data = {"vars": keys, "periods": list(PERIODS), "stats": list(STATS),
             "plabels": period_labels(cs["windows"]), "slabels": dict(STAT_LABELS),
-            "meta": {k: {"group": g, "unit": LB.unit_label(u), "label": LB.var_label(k)} for k, g, u in cs["vars"]},
+            "meta": {k: {"group": g, "unit": LB.unit_label(u), "label": _etichetta_breve(k), "desc": _descrizione(k)} for k, g, u in cs["vars"]},
             "v": {k: {p: {s: _num(cs["data"][k][p][s]) for s in STATS} for p in PERIODS} for k in keys},
             "bounds": [[float(cs["lat"].min()) - 0.02, float(cs["lon"].min()) - 0.02], [float(cs["lat"].max()) + 0.02, float(cs["lon"].max()) + 0.02]]}
     user = json.loads(gdf_user[["geometry"]].to_crs(4326).to_json()) if gdf_user is not None else None

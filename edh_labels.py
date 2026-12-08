@@ -50,6 +50,12 @@ def indicator_label(key):
                 return f"Ore con {INDEX[idx]}{(' ' + cond) if cond else ''} da {thr} °C in su"
     if key.startswith("utci_h_"):
         return "Ore in classe UTCI: " + key[len("utci_h_"):].replace("_", " ")
+    try:     # nuovi indici giornalieri (ETCCDI, EHF, Lancet, aridita, vite): nome breve italiano da edh_indici_nuovi
+        import edh_indici_nuovi as _IN
+        if key in _IN.NOMI_BREVI:
+            return _IN.NOMI_BREVI[key]
+    except ImportError:
+        pass
     return key
 
 
