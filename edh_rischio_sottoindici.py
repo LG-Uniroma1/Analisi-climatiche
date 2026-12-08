@@ -427,6 +427,7 @@ def tabella_pesi(risk):
     a = risk.attrs
     cfg = a["config"]
     righe = []
+    cal = a.get("calibrazione")
     tw = sum(cfg["pesi_H_caldo"].values())
     for s, w in cfg["pesi_H_caldo"].items():
         usato = a["pesi_H_caldo_usati"].get(s)
@@ -444,7 +445,17 @@ def tabella_pesi(risk):
     tc = sum(cfg["category_weights"].values())
     for c, w in cfg["category_weights"].items():
         righe.append(("Funzioni sensibili: peso per punto", "E", c, w, w / tc, "", "usato" if f"n_{c}" in risk.columns else "assente (conteggio non disponibile)"))
-    return pd.DataFrame(righe, columns=["Livello", "Gruppo", "Voce", "Peso configurato", "Peso normalizzato usato", "Range", "Stato"])
+    t = pd.DataFrame(righe, columns=["Livello", "Gruppo", "Voce", "Peso configurato", "Peso normalizzato usato", "Range", "Stato"])
+    if cal is not None:   # con la calibrazione dei range (opt-in) il range preimpostato e l'origine di quello in uso sono dichiarati accanto
+        pre, ori = {}, {}
+        for s_, d_ in INDICATORI_PREDEFINITI.items():
+            for k, (_, plo, phi) in d_.items():
+                pre[k] = f"[{plo:g}, {phi:g}]"
+                ori[k] = "calibrato (campione ampio)" if cal.get("applicata") and k in (cal.get("applicati") or {}) else ("impostato a mano" if k in (cal.get("range_utente") or {}) else "preimpostato")
+        ind = t["Gruppo"].isin(list(INDICATORI_PREDEFINITI))
+        t["Range preimpostato"] = [pre.get(v, "") if i else "" for v, i in zip(t["Voce"], ind)]
+        t["Origine range"] = [ori.get(v, "") if i else "" for v, i in zip(t["Voce"], ind)]
+    return t
 
 
 def tabella_sottoindice(risk, sub, periodo="futuro"):

@@ -169,18 +169,31 @@ def run_risk(zones, res, hazard="caldo_sole", hazard_cfg=None, ev_spec=None, met
 
 
 def run_risk_multi(zones, res, indici_nuovi=None, config=None, pesi_metodo="preimpostati", method=None, shade_col="ombra_pct", shade_default=0.0,
-                   shade_override=None, with_sensitivity=False, sens_n=500, sens_spread=0.4, sens_seed=0, n_min_zone=5, limite_mc=0.5, recorder=None):
+                   shade_override=None, with_sensitivity=False, sens_n=500, sens_spread=0.4, sens_seed=0, n_min_zone=5, limite_mc=0.5, recorder=None,
+                   calibrazione=None, applica_calibrati=False):
     """Rischio del modello multi-sotto-indice (edh_rischio_sottoindici; rischio complessivo = solo caldo, pericoli diversi dal caldo a parte).
     config: configurazione dei pesi (edh_rischio_sottoindici.config_predefinita / da_namespace); pesi_metodo: preimpostati | uguali | entropia | critic | monte_carlo
     (edh_pesi_ottimizzazione). I pesi ottimizzati sono dichiarati in risk.attrs['pesi_metodo'] accanto ai preimpostati e, se il metodo li ha cambiati, il rischio con i soli
     preimpostati e in 'risk_preimpostati'. La sensibilita (with_sensitivity) perturba tutti i pesi con scarto sens_spread e seme sens_seed. Il modello legacy (run_risk) resta invariato.
-    Ritorna {'risk', 'sensitivity', 'pesi', 'risk_preimpostati', 'config_preimpostata'}. Provato solo con dati sintetici."""
+    calibrazione (risultato di edh_calibra_sottoindici.calibra_sottoindici, facoltativa): range calibrati sul campione ampio. Opt-in: con applica_calibrati=False (predefinito) il
+    rischio usa i range preimpostati e quello con i calibrati e solo in 'risk_range_calibrati' (mai applicati in silenzio); con True il rischio usa i calibrati e quello coi
+    preimpostati e in 'risk_range_preimpostati'. La sensibilita (Monte Carlo) usa i range in vigore. Un range impostato a mano in config non e sostituito. risk.attrs['calibrazione']
+    dichiara tabella, campione, avvisi e se la calibrazione e applicata; senza calibrazione l'output e identico a prima.
+    Ritorna {'risk', 'sensitivity', 'pesi', 'risk_preimpostati', 'config_preimpostata', 'risk_range_preimpostati', 'risk_range_calibrati'}. Provato solo con dati sintetici."""
     import edh_rischio_sottoindici as RM
     import edh_pesi_ottimizzazione as OP
     C.check_zones(zones)
     C.check_res(res)
     C.check_extraction(zones, res["ind_h"])
     cfg_pre = RM.valida_config(config if config is not None else RM.config_predefinita())
+    cfg_cal, det_cal = None, None
+    if calibrazione is not None:
+        import edh_calibra_sottoindici as CS
+        cfg_cal, det_cal = CS.applica(cfg_pre, calibrazione)
+        for k in det_cal["utente"]:
+            warnings.warn(f"calibrazione: il range di {k} e impostato a mano in config e non viene sostituito")
+        if applica_calibrati:
+            cfg_pre = cfg_cal
     with PF.fase(recorder, "rischio", modello="multi", pesi_metodo=pesi_metodo, zone=int(len(zones))):
         ctx = RM.prepara_contesto(zones, res, indici_nuovi, shade_col, shade_default, shade_override)
         cfg_usata, rap = OP.ottimizza(ctx, cfg_pre, pesi_metodo, method=method, n_min_zone=n_min_zone, n=sens_n, spread=sens_spread, seed=sens_seed, limite=limite_mc)
@@ -192,11 +205,30 @@ def run_risk_multi(zones, res, indici_nuovi=None, config=None, pesi_metodo="prei
         risk_pre = None
         if rap["applicato"]:
             risk_pre = RM.calcola_rischio_multi(zones, res, indici_nuovi, config=cfg_pre, method=method, ctx=ctx)
+        risk_rp = risk_rc = None
+        if calibrazione is not None:
+            # il rischio con l'altro insieme di range (stessi pesi in vigore): serve solo per dichiararlo accanto, non per applicarlo
+            ranges_cal = {k: (v[0], v[1]) for k, v in det_cal["applicati"].items()}
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                if applica_calibrati:
+                    risk_rc = risk
+                    risk_rp = RM.calcola_rischio_multi(zones, res, indici_nuovi, config=CS.con_range_preimpostati_selettivi(cfg_usata, ranges_cal), method=method, ctx=ctx)
+                else:
+                    risk_rp = risk
+                    risk_rc = RM.calcola_rischio_multi(zones, res, indici_nuovi, config=RM.applica_override(cfg_usata, range_indicatori=ranges_cal), method=method, ctx=ctx)
+            tab = calibrazione["tabella"].copy()
+            tab["applicato"] = [bool(a) and k in det_cal["applicati"] for a, k in zip(tab["applicato"], tab["indicatore"])]
+            tab["range_utente"] = tab["indicatore"].isin(det_cal["utente"])
+            risk.attrs["calibrazione"] = {**{k: v for k, v in calibrazione.items() if k != "tabella"}, "tabella": tab, "applicata": bool(applica_calibrati),
+                                          "applicati": {k: (v[0], v[1]) for k, v in det_cal["applicati"].items()},
+                                          "range_prima": {k: (v[2], v[3]) for k, v in det_cal["applicati"].items()}, "range_utente": det_cal["utente"]}
     sens = None
     if with_sensitivity:
         with PF.fase(recorder, "sensibilita", n=sens_n, spread=sens_spread, seed=sens_seed):
             sens = OP.monte_carlo(ctx, cfg_usata, method, n=sens_n, spread=sens_spread, seed=sens_seed, limite=None)["sens"]
-    return {"risk": risk, "sensitivity": sens, "pesi": rap, "risk_preimpostati": risk_pre, "config_preimpostata": cfg_pre}
+    return {"risk": risk, "sensitivity": sens, "pesi": rap, "risk_preimpostati": risk_pre, "config_preimpostata": cfg_pre,
+            "risk_range_preimpostati": risk_rp, "risk_range_calibrati": risk_rc}
 
 
 def run_era5_validation(zones, hist_window=(1995, 2014), fut_window=(2030, 2049), token=None,

@@ -63,6 +63,18 @@ def _persone(x):
     return None if x is None or (isinstance(x, float) and not np.isfinite(x)) else x
 
 
+def _range_cal(cal, s, k):
+    """Campi extra di un indicatore nel JSON dei pesi, solo con la calibrazione dei range: range preimpostato e origine di quello in uso. Senza calibrazione: nessun campo."""
+    if cal is None:
+        return {}
+    _, lo, hi = M.INDICATORI_PREDEFINITI[s][k]
+    ori = "calibrato" if cal.get("applicata") and k in (cal.get("applicati") or {}) else ("impostato_a_mano" if k in (cal.get("range_utente") or {}) else "preimpostato")
+    d = {"range_preimpostato": [float(lo), float(hi)], "origine_range": ori}
+    if k in (cal.get("applicati") or {}):
+        d["range_calibrato"] = [float(x) for x in cal["applicati"][k]]
+    return d
+
+
 def pesi_dict(risk):
     """Pesi del modello multi realmente usati: serializzabile in JSON. Vuoto se il rischio non e del modello multi."""
     a = getattr(risk, "attrs", None) or {}
@@ -81,8 +93,12 @@ def pesi_dict(risk):
     for s, info in a["sottoindici"].items():
         d["sottoindici"][s] = {"nome": (M.SOTTOINDICI.get(s) or M.INFO[s])[0], "ruolo": (M.SOTTOINDICI.get(s) or M.INFO[s])[1],
                                "indicatori": {k: {"configurato": float(v["peso"]), "usato": float(info["usati"].get(k, 0.0)), "range": [float(v["lo"]), float(v["hi"])],
-                                                  "stato": "usato" if k in info["usati"] else f"escluso ({info['esclusi'].get(k, 'n.d.')})"}
+                                                  "stato": "usato" if k in info["usati"] else f"escluso ({info['esclusi'].get(k, 'n.d.')})",
+                                                  **_range_cal(a.get("calibrazione"), s, k)}
                                               for k, v in cfg["indicatori"][s].items()}}
+    if a.get("calibrazione") is not None:
+        import edh_calibra_sottoindici as CS
+        d["calibrazione"] = CS.a_dict(a["calibrazione"])
     pm = a.get("pesi_metodo")
     if pm:
         d["pesi_metodo"] = {k: pm.get(k) for k in ("metodo", "applicato", "avvisi", "note", "n_zone_distinte", "stabilita")}
@@ -120,6 +136,11 @@ def tabelle(risk, outdir):
     f = out / "sottoindici_pesi.csv"
     M.tabella_pesi(risk).to_csv(f, index=False)
     files.append(f)
+    cal = risk.attrs.get("calibrazione")
+    if cal is not None:
+        f = out / "sottoindici_calibrazione_range.csv"
+        cal["tabella"].to_csv(f, index=False)
+        files.append(f)
     pm = (risk.attrs.get("pesi_metodo") or {}).get("confronto")
     if isinstance(pm, pd.DataFrame):
         f = out / "sottoindici_pesi_confronto.csv"
@@ -163,6 +184,22 @@ def add_section(doc, state, n, risk, files=None, sens=None):
             R._table(doc, pd.DataFrame({"Gruppo": conf["Gruppo"], "Voce": conf["Voce"], "Preimpostato": conf.iloc[:, 2].map(lambda x: _f(x, 3)),
                                         "Metodo": conf.iloc[:, 3].map(lambda x: _f(x, 3)), "Differenza": conf["Differenza"].map(lambda x: f"{x:+.3f}".replace(".", ","))}),
                      widths=[4.5, 4.5, 2.5, 2.5, 2.5], size=7)
+    cal = d.get("calibrazione")
+    if cal:
+        c = cal["campione"]
+        doc.add_paragraph(("Range calibrati (APPLICATI al rischio di questo report)" if cal["applicata"] else "Range calibrati (NON applicati: il rischio usa i range preimpostati)")
+                          + f": quantili {cal['parametri']['quantili'][0]:g} e {cal['parametri']['quantili'][1]:g} di un campione di {c['n_celle']} celle terrestri, storico e futuro insieme "
+                          f"({c['anni_storico']} + {c['anni_futuro']} anni); conteggi con limite basso a zero. Non sono soglie validate.").runs[0].font.size = Pt(9)
+        tc = pd.DataFrame(cal["indicatori"])
+        tc = tc[tc["esito"] != "no"]
+        rg = lambda lo, hi: "n.d." if lo is None or hi is None else f"[{lo:g}, {hi:g}]"
+        R._table(doc, pd.DataFrame({"Indicatore": tc["indicatore"], "Esito": tc["esito"], "Preimpostato": [rg(a, b) for a, b in zip(tc["lo_preimpostato"], tc["hi_preimpostato"])],
+                                    "Calibrato": [rg(a, b) for a, b in zip(tc["lo_calibrato"], tc["hi_calibrato"])],
+                                    "Sat. futuro pre": tc["sat_futuro_hi_preimpostato"].map(lambda x: _f(None if x is None else 100 * x, 0) + " %"),
+                                    "Sat. futuro cal": tc["sat_futuro_hi"].map(lambda x: _f(None if x is None else 100 * x, 0) + " %"),
+                                    "Ripiego": tc["ripiego"].fillna("")}), widths=[3.0, 2.0, 2.2, 2.2, 1.8, 1.8, 4.0], size=7)
+        for w in cal["avvisi"]:
+            doc.add_paragraph(str(w)).runs[0].font.size = Pt(9)
     esclusi = [(s, k, v["stato"]) for s, x in d["sottoindici"].items() for k, v in x["indicatori"].items() if v["stato"] != "usato"]
     if esclusi:
         doc.add_paragraph("Indicatori esclusi (pesi rinormalizzati sugli altri): " + "; ".join(f"{k} ({s}: {st})" for s, k, st in esclusi) + ".")
