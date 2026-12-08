@@ -89,8 +89,13 @@ Dettagli: la classe Winkler si calcola sul GDD medio di finestra (di cella e d'a
 
 Allineamento con le statistiche per cella esistenti: `edh_gridmap.cell_stats` calcola per ogni cella minimo, massimo, mediana e media tra gli anni (non pesati, variabilita temporale) e poi applica la maschera dei centri; `edh_gridarea` cambia solo quali celle sono visibili nella mappa interattiva (intersezione con l'area) e non cambia la media d'area. Le statistiche tra celle del report sono un'altra cosa (dispersione spaziale della media di finestra) con gli stessi nomi di statistica; usano la stessa maschera dei centri della media d'area. `cell_stats` funziona anche sugli indici aggiuntivi (`G.cell_stats(RN.clim_nuovi(clim, res), include_hourly=False)`, provato in un test), ma la cella 7b del notebook non li include di default.
 
+### Modello di rischio a sotto-indici (8/12/2026, opt-in)
+
+Implementato in `f6760e1` (conteggi per categoria e deduplicazione unica), `6883508` (modello), `6168240` (pesi ottimizzabili), `417bc98` (pipeline e report), `e218dfa` (notebook), `b5de19e` (metodi, FORMULE, documentazione). Il predefinito resta `legacy` (`legacy_heat_v1`, test di regressione); `multi` si attiva con `MODELLO_RISCHIO = "multi"` nella cella di configurazione. Rischio complessivo = solo caldo; precipitazioni intense, siccita e vento hanno H_sub e R_sub a parte; energia, agroclima e freddo sono descrittivi. Pesi, range e motivazioni: `docs/SOTTOINDICI_PROPOSTA.md`; formule: `docs/FORMULE.md` sezione 13. Provato solo con dati sintetici.
+
 ## Non fatto
 
+- Modello a sotto-indici: bande disgiunte (32-38 e >= 38) non implementate (alternativa documentata); nessuna prova con dati EDH reali, Colab, Word reale o browser; pesi e range non validati; le categorie dei servizi non sono ottimizzate dai dati.
 - Fase C: SPI/SPEI, bioclim, FWI, De Martonne, Lang, Emberger; indici ETCCDI mensili; bootstrap di Zhang et al. 2005 per gli anni interni alla base; emisfero Sud (GSL, Huglin, Winkler); collegamento a `indicators_year` (scelto invece il collegamento al report con `indici_nuovi`, che non cambia i risultati esistenti); indici aggiuntivi nel selettore per cella della cella 7b del notebook; estrazioni a punti senza griglia: nel report niente mappe e statistiche tra celle.
 - Impermeabilizzazione: nessuna prova con un GeoTIFF HRL reale (solo raster sintetici con codici 0, 1-100, 254, 255; il percorso GeoTIFF e provato solo se `rasterio` e disponibile, qui saltato); nessun download da CLMS o WEkEO.
 - Fase B: nessuna prova con ISTAT, Overture, Overpass, ISPRA o raster reali; pulsante PNG e layer toggle non provati in un browser; Word reale non aperto; layer ISTAT con migliaia di sezioni non misurato per peso e tempi.
@@ -110,6 +115,8 @@ Allineamento con le statistiche per cella esistenti: `edh_gridmap.cell_stats` ca
 10. Statistiche tra celle sulla maschera dei centri (come la media d'area esistente), non sull'intersezione di `edh_gridarea`: con celle di bordo piccole i valori possono cambiare di poco.
 11. Tipo degli indici di durata su percentile (WSDI, CSDI) e degli estremi annui (TXn, EHF_max): trattati come conteggi e come estremi (min, mediana, media, max); solo gli indici in percentuale e in quantita su percentile (TX10p, TN10p, TX90p, TN90p, R95pTOT, R99pTOT) sono senza min e max.
 12. Classi UNEP sulle finestre di 20 anni del report (la definizione e su 30 anni): indicative.
+
+13. Modello a sotto-indici: tutti i range dei nuovi indici sono segnaposto; `heat_index_max` e `wbgt_shade_max` hanno 0,05 ciascuno (la proposta dava 0,10 in totale); `TN90p` con range 10-60; `aridity_index` continuo invece delle classi UNEP; `wind_mean` e `rh_mean` esclusi dal vento; ombra solo in H; la proposta Monte Carlo usa un limite di +-50 %; le mappe di `punti_funzioni` ora deduplicano a 50 m come i conteggi.
 
 ## Rischi
 
