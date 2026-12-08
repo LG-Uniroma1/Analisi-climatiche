@@ -24,6 +24,7 @@ import numpy as np
 import pandas as pd
 import geopandas as gpd
 
+import edh_cache_servizi as CS
 import edh_facilities as FA
 
 RELEASE_DEFAULT = "2026-11-18.0"
@@ -86,7 +87,7 @@ def _tokens(row):
 
 
 def fetch_places(zones, release=RELEASE_DEFAULT, margin_km=2.0, min_confidence=MIN_CONFIDENCE, categories=None, exclude_primary=None,
-                 generic_name_filter=True, reader=None, oggi=None):
+                 generic_name_filter=True, reader=None, oggi=None, cache_dir=None, riscarica=None):
     """(GeoDataFrame categoria/nome/fonte_dato/confidence/cat_primaria in EPSG:4326 oppure None, stato). Un errore non solleva eccezioni: stato = errore con la nota."""
     cats = dict(categories or CATEGORY_TOKENS)
     excl = set(exclude_primary or ())
@@ -97,7 +98,9 @@ def fetch_places(zones, release=RELEASE_DEFAULT, margin_km=2.0, min_confidence=M
         st.update({k: fr[k] for k in ("eta_giorni", "datata")})
         st["note"].extend(fr["note"])
         sql = build_query(zones_bbox(zones, margin_km), release)
-        df = (reader or duckdb_reader)(sql)
+        base = reader or duckdb_reader
+        # cache del risultato della query (parquet) con scadenza del servizio 'overture': stessa richiesta = nessun accesso a S3
+        df = CS.ottieni_dataframe("overture", CS.chiave(sql), lambda: base(sql), cache_dir=cache_dir, riscarica=riscarica, url=S3_URL.format(release=release))
         st["n_righe_bbox"] = int(len(df))
         if len(df) == 0:
             st["stato"] = "vuoto"

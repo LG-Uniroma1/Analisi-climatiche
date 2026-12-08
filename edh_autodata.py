@@ -22,6 +22,7 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 
+import edh_cache_servizi as CS
 import edh_open_data as OD
 
 CDSE_TOKEN_URL = "https://identity.dataspace.copernicus.eu/auth/realms/CDSE/protocol/openid-connect/token"
@@ -130,8 +131,9 @@ def fetch_cdse_raster(zones, collection, band, year, token, res=10.0, margin_m=1
     if cache_dir is not None:
         key = f"{collection}_{band}_{year}_{epsg}_" + "_".join(f"{v:.0f}" for v in bounds) + f"_{res:g}"
         cache = Path(cache_dir) / "cdse" / (re.sub(r"[^A-Za-z0-9_.-]", "_", key) + ".nc")
-        if cache.exists():
+        if CS.fresco(cache, "cdse"):
             da = xr.open_dataarray(cache).load()
+            print("[cache] cdse: da cache, nessuna elaborazione richiesta (quota risparmiata)", flush=True)
             return da, crs
     s = session or requests
     headers = {"Authorization": f"Bearer {token}", "Accept": "image/tiff"}

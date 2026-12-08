@@ -19,6 +19,7 @@ from urllib.parse import urljoin
 import numpy as np
 import pandas as pd
 import geopandas as gpd
+import edh_cache_servizi as CS
 import shapely
 from shapely.geometry import box
 
@@ -132,9 +133,17 @@ def discover_region_zip(cod_reg, session=None, page=ISTAT_PAGE):
 
 def _download(url, dest, session=None, chunk=1 << 20):
     dest = Path(dest)
-    if dest.exists() and dest.stat().st_size > 0:
+    if CS.fresco(dest, "istat"):
+        print(f"[cache] istat: da cache ({dest.name}), nessuna richiesta al servizio", flush=True)
         return dest
-    r = _get(url, session=session, stream=True, timeout=600)
+    try:
+        r = _get(url, session=session, stream=True, timeout=600)
+    except Exception as e:
+        if dest.exists() and dest.stat().st_size > 0:      # scaduto o forzato, ma il servizio non risponde: meglio il file vecchio che niente
+            warnings.warn(f"ISTAT non raggiungibile ({type(e).__name__}): uso il file in cache {dest.name}, piu vecchio della scadenza o con RISCARICA")
+            return dest
+        raise
+    print(f"[cache] istat: da scaricare ({dest.name})", flush=True)
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_suffix(dest.suffix + ".part")
     n = 0

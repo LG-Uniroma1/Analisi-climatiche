@@ -22,6 +22,8 @@ from pathlib import Path
 import geopandas as gpd
 import pandas as pd
 
+import edh_cache_servizi as CS
+
 MARGIN_DEG = 0.003         # circa 330 m in latitudine, 250 m in longitudine a 42 gradi di latitudine
 MAX_AREA_KM2 = 1000.0      # rettangolo massimo (circa 32 x 32 km); sopra questo valore la richiesta e rifiutata
 WARN_RATIO = 50.0          # avviso se il rettangolo e piu di 50 volte l'area delle zone
@@ -79,7 +81,7 @@ def _save_cache(path, g):
                                       "attrs": attrs, "rows": rows}, ensure_ascii=False), encoding="utf-8")
 
 
-def make_guarded(orig, cache_dir=None, max_area_km2=MAX_AREA_KM2, margin_deg=MARGIN_DEG, max_age_days=MAX_AGE_DAYS, default_categories=None):
+def make_guarded(orig, cache_dir=None, max_area_km2=MAX_AREA_KM2, margin_deg=MARGIN_DEG, max_age_days=None, default_categories=None):
     """Versione controllata di una funzione osm_fetch(zones, categories=None, margin_deg=..., **kw). default_categories: funzione senza argomenti con le categorie usate se None."""
 
     def guarded(zones, categories=None, margin_deg=margin_deg, **kw):
@@ -95,9 +97,10 @@ def make_guarded(orig, cache_dir=None, max_area_km2=MAX_AREA_KM2, margin_deg=MAR
                           "Si scaricano anche le strutture tra le zone, che non vengono contate.")
         cats = categories if categories is not None else (default_categories() if default_categories else None)
         cache_file = Path(cache_dir) / "osm" / f"overpass_{_key(bbox, cats)}.json" if cache_dir is not None else None
-        if cache_file is not None and cache_file.exists():
-            g = _load_cache(cache_file, max_age_days)
+        if cache_file is not None and cache_file.exists() and not CS.RISCARICA:
+            g = _load_cache(cache_file, max_age_days if max_age_days is not None else (CS.scadenza("overpass") or MAX_AGE_DAYS))
             if g is not None:
+                print("[cache] overpass: da cache, nessuna richiesta al servizio", flush=True)
                 return g
         g = orig(zones, categories=categories, margin_deg=margin_deg, **kw)
         g.attrs["rettangolo_km2"] = round(area, 1)

@@ -19,6 +19,8 @@ import zipfile
 from collections import OrderedDict
 from pathlib import Path
 
+import edh_cache_servizi as CS
+
 SHARE = "m1782307"
 URL_SHARE = "https://dataserv.ub.tum.de/s/{share}/download?path=%2FHeight%2F{continent}&files={tile}.zip"
 URL_WEBDAV = "https://dataserv.ub.tum.de/public.php/dav/files/{share}/Height/{continent}/{tile}.zip"
@@ -242,7 +244,7 @@ def fetch_height(zones, dest_dir="/content/dati_aperti", margin_m=200.0, contine
     key = hashlib.sha1(("%.5f_%.5f_%.5f_%.5f" % bbox).encode()).hexdigest()[:12]
     out_path = base / f"altezze_{key}.tif"
     info = dict(GBA_HEIGHT_INFO, bbox=tuple(round(v, 5) for v in bbox))
-    if out_path.exists():
+    if out_path.exists() and not CS.RISCARICA:
         info.update(cache=True, riquadri=None, n_membri=None, mb=None, url=None)
         return str(out_path), info
     lon_c, lat_c = (bbox[0] + bbox[2]) / 2.0, (bbox[1] + bbox[3]) / 2.0
