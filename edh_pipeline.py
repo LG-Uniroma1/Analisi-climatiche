@@ -3,7 +3,6 @@
 Collega edh_contract, edh_climate, edh_radiation, edh_socio, edh_risk_calibration, edh_risk_norm, edh_risk_sun,
 edh_windows_ranges, era5_compare e edh_weather_years applicando i controlli del contratto a ogni passaggio.
 """
-import json
 import warnings
 from pathlib import Path
 import numpy as np
@@ -12,6 +11,7 @@ import geopandas as gpd
 from shapely.geometry import Point
 
 import edh_contract as C
+import edh_metadata as MD
 import edh_climate as E
 import edh_risk_norm as N
 import edh_risk_sun as S
@@ -256,19 +256,17 @@ def run_epw(raw_site, rad_site, site, outdir, selection="typical", offset_min=No
     return {"epw_path": epw_path, "weather_frame": wf, "year_frame": year_df, "details": details}
 
 
-def save_all(outdir, res, risk_out=None, env_checks=None):
-    """Salva manifest del contratto, indicatori climatici, griglia delta e risultati di rischio."""
+def save_all(outdir, res, risk_out=None, env_checks=None, run_id=None, params=None):
+    """Salva indicatori climatici, griglia delta, risultati di rischio e il manifest unico (edh_metadata.build_manifest: schema_version, run_id, parametri senza token,
+    risk_status, pesi del rischio e sensibilita se calcolati). Il manifest e nuovo a ogni chiamata (nessun dato ereditato) e si scrive in modo atomico."""
     out = Path(outdir)
     out.mkdir(parents=True, exist_ok=True)
     E.save_outputs(res, outdir=out)
     if risk_out is not None and risk_out.get("risk") is not None:
         E.save_risk(risk_out["risk"], sens=risk_out.get("sensitivity"), outdir=out)
-    meta = {
-        "contract": C.manifest(),
-        "windows": res["windows"],
-        "env_checks": env_checks if env_checks is not None else [],
-    }
-    (out / "pipeline_manifest.json").write_text(json.dumps(meta, indent=2, default=str), encoding="utf-8")
+    files = sorted(f.name for f in out.iterdir() if f.is_file() and f.name != "pipeline_manifest.json" and not f.name.endswith(".tmp"))
+    man = MD.build_manifest(res, risk_out=risk_out, env_checks=env_checks, run_id=run_id, params=params, contract=C.manifest(), artifacts=files)
+    MD.write_json_atomic(out / "pipeline_manifest.json", man)
     return out
 
 
@@ -285,6 +283,10 @@ def run_pipeline(zones_or_point, hist_window=(1995, 2014), fut_window=(2030, 204
     for w in env_checks:
         if w["livello"] == "avviso":
             warnings.warn(w["messaggio"])
+    run_id = MD.new_run_id()
+    params = dict(hist_window=hist_window, fut_window=fut_window, hazard=hazard, method=method, shade_col=shade_col, shade_default=shade_default,
+                  shade_override=shade_override, with_sensitivity=with_sensitivity, sens_n=sens_n, sens_spread=sens_spread,
+                  compute_risk_flag=compute_risk_flag, id_col=id_col, buffer_km=buffer_km, hazard_cfg=hazard_cfg, ev_spec=ev_spec, climate=climate_kw)
     zones = prepare_zones(zones_or_point, id_col=id_col, buffer_km=buffer_km)
     res = run_climate(zones, hist_window=hist_window, fut_window=fut_window, **climate_kw)
     risk_out = None
@@ -294,5 +296,5 @@ def run_pipeline(zones_or_point, hist_window=(1995, 2014), fut_window=(2030, 204
             shade_col=shade_col, shade_default=shade_default, shade_override=shade_override,
             with_sensitivity=with_sensitivity, sens_n=sens_n, sens_spread=sens_spread,
         )
-    saved = save_all(outdir, res, risk_out=risk_out, env_checks=env_checks) if outdir else None
-    return {"zones": zones, "climate": res, "risk": risk_out, "env_checks": env_checks, "outdir": saved}
+    saved = save_all(outdir, res, risk_out=risk_out, env_checks=env_checks, run_id=run_id, params=params) if outdir else None
+    return {"zones": zones, "climate": res, "risk": risk_out, "env_checks": env_checks, "outdir": saved, "run_id": run_id}

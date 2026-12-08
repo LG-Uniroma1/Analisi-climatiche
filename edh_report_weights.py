@@ -14,11 +14,11 @@ import inspect
 import json
 from pathlib import Path
 
+import edh_metadata as MD
 import edh_report_sections as S
+from edh_metadata import NOTE, weights_dict, _norm_text   # la serializzazione dei pesi vive in edh_metadata (nessuna dipendenza dal report)
 
 TITLE = "Pesi e intervalli del rischio"
-NOTE = ("I pesi e gli intervalli di normalizzazione sono scelte del valutatore e non sono stati validati con dati reali; i valori predefiniti sono segnaposto. "
-        "L'analisi di sensibilita mostra come cambia il rischio variando i pesi attorno a quelli scelti.")
 METHOD_TEXT = {"geometric": "media geometrica con esponenti uguali (1/3), ciascun fattore con minimo 0,02",
                "product": "prodotto H x E x V", "sum": "media aritmetica (H + E + V) / 3"}
 _state = {"risk": None, "sens_n": None, "sens_spread": None, "orig_assumptions": None, "orig_appendices": None}
@@ -28,41 +28,12 @@ def _num(x, nd=3):
     return f"{float(x):.{nd}f}".replace(".", ",")
 
 
-def _norm_text(spec):
-    if spec.get("norm") == "absolute":
-        return f"assoluta {float(spec['lo']):g}-{float(spec['hi']):g}" + (" (inversa)" if spec.get("direction", 1) < 0 else "")
-    return "relativa tra le zone" + (" (inversa)" if spec.get("direction", 1) < 0 else "")
-
-
-def weights_dict(risk, sens_n=None, sens_spread=None):
-    """Pesi e intervalli realmente usati da un rischio calcolato (da risk.attrs): dizionario serializzabile in JSON."""
-    at = getattr(risk, "attrs", None) or {}
-    hz, used, ev = at.get("hazard_cfg") or {}, at.get("hazard_used") or {}, at.get("ev_spec") or {}
-    out = {"nota": NOTE, "metodo": at.get("method"),
-           "pericolo": {k: {"peso_inserito": float(v[0]), "peso_usato": float(used.get(k, 0.0)), "intervallo": [float(v[1][0]), float(v[1][1])]} for k, v in hz.items()},
-           "pericolo_esclusi": list(at.get("hazard_missing") or []), "esposizione_vulnerabilita": {}}
-    for g in ("E", "V"):
-        ks = [k for k, v in ev.items() if v.get("group") == g]
-        tot = sum(float(ev[k]["weight"]) for k in ks) or 1.0
-        for k in ks:
-            out["esposizione_vulnerabilita"][k] = {"gruppo": g, "peso_inserito": float(ev[k]["weight"]), "peso_usato": float(ev[k]["weight"]) / tot, "normalizzazione": _norm_text(ev[k])}
-    if at.get("modello") == "multi":
-        import edh_report_sottoindici as RS
-        out["modello"] = "multi"
-        out["multi"] = RS.pesi_dict(risk)
-    if sens_n is not None or sens_spread is not None:
-        out["sensibilita"] = {"estrazioni": sens_n, "scarto": sens_spread}
-    return out
-
-
 def add_to_manifest(outdir, risk, sens_n=None, sens_spread=None, name="pipeline_manifest.json"):
     """Aggiunge la voce 'pesi_rischio' a pipeline_manifest.json (lo crea se manca; le altre voci restano). Ritorna il percorso."""
     p = Path(outdir) / name
-    p.parent.mkdir(parents=True, exist_ok=True)
     data = json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
     data["pesi_rischio"] = weights_dict(risk, sens_n, sens_spread)
-    p.write_text(json.dumps(data, indent=2, ensure_ascii=False, default=str), encoding="utf-8")
-    return p
+    return MD.write_json_atomic(p, data)
 
 
 def _rows(d):
