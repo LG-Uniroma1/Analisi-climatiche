@@ -288,3 +288,23 @@ Con meno di 5 zone distinte entropia, CRITIC e Monte Carlo ricadono sui preimpos
 
 Doppio conteggio dichiarato: le ore >= 38 sono comprese nelle ore >= 32; UTCI e WBGT sono correlati; heat index e WBGT massimi si sovrappongono alle soglie orarie; l'ombra modifica H e non e in V. Alternativa non implementata: bande disgiunte (32-38 e >= 38).
 
+
+## 14. Tracciabilita dell'esecuzione (Lotto 1, solo metadati: R e i risultati non cambiano)
+
+Moduli `edh_metadata.py`, `edh_performance.py`; punti di scrittura in `edh_pipeline.save_all` e `run_pipeline`. Nessuna formula del rischio e modificata: i test di regressione confrontano E, V e R = risk_index(H, E, V) con e senza diagnostica, con e senza recorder.
+
+Manifest (`pipeline_manifest.json`, `schema_version` 1): scritto una sola volta dalla pipeline, con scrittura atomica (file temporaneo e `os.replace`), senza NaN o Infinity (`allow_nan=False`) e senza dati ereditati da esecuzioni precedenti. Contiene `run_id` (UTC + parte casuale), `creato_il`, versioni del software e `git_sha` se disponibile, parametri semplici (chiavi tipo token, secret, password, api_key, credential scartate; oggetti non semplici sostituiti dal nome del tipo), `risk_status` (`computed` o `not_requested`), `pesi`, `sensibilita` {calcolata, n, spread, seed}, `artifacts`.
+
+Pesi effettivi per zona (E e V), da `edh_risk_norm.ev_diagnostics`:
+```
+peso_configurato_normalizzato_k = w_k / somma_gruppo(w)                       riparto teorico, uguale per tutte le zone
+valid_mask_zk = componente k presente, finito e normalizzabile nella zona z
+peso_effettivo_zk = w_k * valid_mask_zk / somma_k(w_k * valid_mask_zk)          somma 1 per zona; gruppo senza componenti valide: errore come prima
+```
+Stati di qualita per (zona, componente): `ok`, `colonna_assente`, `valore_mancante`, `normalizzazione_non_calcolabile`, `peso_zero`, `fuori_range` (saturato a 0 o 1, come prima). I punteggi n_k e la formula di S sono quelli della sezione 9: la diagnostica li riporta senza ricalcolarli. Esito in `pesi_effettivi_zone.csv`, nel manifest (riepilogo), nel report (colonna «Peso configurato normalizzato (riparto teorico)», elenco delle righe escluse).
+
+Pericolo richiesto, eseguito, escluso: `hazard_requested` (configurato), `hazard_effective` (indicatori con peso effettivo > 0, dopo la rinormalizzazione), `hazard_missing_detail` con motivo `non_richiesto`, `input_assente` (colonna o indicatore non presente nei risultati; riportati peso e intervallo originali), `dominio_non_valido` (solo segnalato: l'indicatore resta nel calcolo per non cambiare R), `errore` (riservato). Un indicatore mancante non vale zero.
+
+Seed: `run_pipeline(sens_seed=0)` e inoltrato solo a `run_risk` (e al Monte Carlo del modello multi), mai al clima; con la stessa configurazione e lo stesso seed la sensibilita e identica. `sens_n` intero >= 1, `sens_spread` finito > 0, `sens_seed` intero >= 0, controllati prima di ogni download.
+
+Prestazioni (`performance.json`, stesso `run_id` del manifest): per ogni fase (`zone`, `estrazione`, `indicatori`, `radiazione`, `rischio`, `sensibilita`, `export`) durata in secondi (`time.perf_counter`), esito, errore con tipo e messaggio ripulito (query degli URL e coppie token=valore oscurate), differenza dei contatori di cache (anni letti da disco = hit, scaricati = miss; variabili statiche; apertura del dataset). Sono misure di una singola esecuzione, non un benchmark; picco di memoria e byte stimati non sono registrati. Il file e scritto anche se una fase fallisce.
