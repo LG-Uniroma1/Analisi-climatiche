@@ -34,10 +34,18 @@ def _cache_stats():
         return None
 
 
+def _monitore():
+    try:
+        import edh_memoria
+        return edh_memoria.MonitorePicco(0.05)
+    except Exception:
+        return None
+
+
 class ExecutionRecorder:
     """Registra le fasi di un'esecuzione. Uso: with rec.fase('estrazione', anni=40): ...; rec.salva(cartella)."""
 
-    def __init__(self, run_id=None, clock=time.perf_counter):
+    def __init__(self, run_id=None, clock=time.perf_counter, memoria=True, stampa_ram=False):
         self.run_id = run_id or MD.new_run_id()
         self._clock = clock
         self._t0 = clock()
@@ -45,6 +53,8 @@ class ExecutionRecorder:
         self.fasi = []
         self.note = {}
         self._livello = 0
+        self.memoria = bool(memoria)         # AC-11: RSS all'inizio, al picco e alla fine di ogni fase (campionata; MB)
+        self.stampa_ram = bool(stampa_ram)   # stampa una riga [RAM] per fase (notebook)
 
     @contextlib.contextmanager
     def fase(self, nome, **info):
@@ -54,6 +64,9 @@ class ExecutionRecorder:
         voce.update(MD.parametri_sicuri(info))
         self.fasi.append(voce)
         self._livello += 1
+        mon = _monitore() if self.memoria else None
+        if mon is not None:
+            mon.__enter__()
         try:
             yield voce
         except BaseException as e:
@@ -63,6 +76,12 @@ class ExecutionRecorder:
         finally:
             self._livello -= 1
             voce["durata_s"] = round(self._clock() - inizio, 6)
+            if mon is not None:
+                mon.__exit__(None, None, None)
+                if mon.picco_mb is not None:
+                    voce["rss_inizio_mb"], voce["rss_picco_mb"], voce["rss_fine_mb"] = round(mon.inizio_mb, 1), round(mon.picco_mb, 1), round(mon.fine_mb, 1)
+                    if self.stampa_ram:
+                        print(f"[RAM] fase {voce['fase']}: processo {mon.inizio_mb:,.0f} -> picco {mon.picco_mb:,.0f} MB -> fine {mon.fine_mb:,.0f} MB ({voce['durata_s']:.1f} s)")
             c1 = _cache_stats()
             if c0 is not None and c1 is not None:
                 d = {k: c1[k] - c0[k] for k in c1}

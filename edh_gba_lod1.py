@@ -72,6 +72,16 @@ def _connect(timeout_s=120):
         con.execute("SET s3_region='us-west-2'")
     except Exception:
         pass
+    # AC-11: DuckDB userebbe per impostazione predefinita fino all'80% della RAM della macchina, in concorrenza con il kernel Python. Limite prudente:
+    # il 35% della RAM disponibile (tra 512 MB e 3 GB) e 2 thread. Se la query non ci sta, DuckDB da un errore chiaro invece di esaurire la RAM del kernel.
+    try:
+        import edh_memoria as MEM
+        disp = MEM.ram_disponibile_mb()
+        if disp:
+            con.execute(f"SET memory_limit='{int(max(512, min(3072, 0.35 * disp)))}MB'")
+        con.execute("SET threads=2")
+    except Exception:
+        pass
     return con
 
 
@@ -89,7 +99,19 @@ def fetch_buildings(zones, dest_dir="/content/dati_aperti", margin_m=250.0, url_
         info.update(cache=True, riquadri=None, n_edifici=int(len(gdf)), n_senza_altezza=int((~(gdf["height"] > 0)).sum()))
         return gdf, info
     templates = list(url_templates or (URL_HTTPS, URL_S3))
+    propria = con is None
     con = con or _connect(timeout_s)
+    try:
+        return _scarica_riquadri(con, bbox, templates, base, cache, info)
+    finally:
+        if propria:        # AC-11: la connessione DuckDB aperta qui non resta viva (memoria della sessione)
+            try:
+                con.close()
+            except Exception:
+                pass
+
+
+def _scarica_riquadri(con, bbox, templates, base, cache, info):
     tiles, parts, errori = G.tiles_for_bbox(*bbox), [], []
     for tile in tiles:
         ok = False
