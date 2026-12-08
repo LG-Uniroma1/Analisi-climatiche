@@ -855,6 +855,14 @@ def calcola_indici_nuovi(tx, tn, rr=None, base=None, rif=None, lat=None, tmedia=
 def giornalieri_da_raw(raw):
     """Serie giornaliere (giorni UTC come edh_climate.indicators_year) da un Dataset orario standard: dict tx, tn, tmedia, rr (rr None se manca)."""
     import edh_climate as E
+    import edh_raw as RAW
+    if RAW.e_lazy(raw):      # basso consumo: derive e resample un anno alla volta (i giorni UTC non attraversano il cambio d'anno), poi concatenazione
+        parti = [giornalieri_da_raw(g) for _, g in RAW.per_anno(raw)]
+        out = {}
+        for k in ("tx", "tn", "tmedia", "rr"):
+            v = [p[k] for p in parti if p[k] is not None]
+            out[k] = (xr.concat(v, dim="time") if len(v) > 1 else v[0]) if v else None
+        return out
     d = E.derive(raw)
     rs = lambda x, f: getattr(x.resample(time="1D"), f)()
     return {"tx": rs(d["t2m_c"], "max").rename("tx"), "tn": rs(d["t2m_c"], "min").rename("tn"), "tmedia": rs(d["t2m_c"], "mean").rename("tmedia"),

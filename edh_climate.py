@@ -184,13 +184,61 @@ def plan_request(gdf, variables, start, end, mode="auto", max_gb=3.0, maps_min_c
         warnings.warn("Dataset 'standard': risoluzione ~0.35-0.44 gradi (valore da verificare aprendo il dataset).")
     return plan
 
+LETTURA_WORKERS = 2        # chunk letti in parallelo da ogni variabile (1 = sincrono); poca parallelia = meno RAM con chunk lunghi nel tempo (AC-11)
+
+
+def carica_anno(sub, variables, ys, ye, ds=None, workers=None):
+    """Legge un periodo (di norma un anno) in memoria. Dati dask (zarr remoto): UNA variabile alla volta con al piu `workers` thread, controllando prima la RAM
+    stimata dai chunk (edh_memoria.controlla_lettura: avviso o MemoryError chiaro) e rilasciando i chunk dopo ogni variabile; stessi valori di Dataset.load().
+    Dati gia in memoria (numpy): comportamento invariato (sub[variables].sel(time).load())."""
+    sel = sub[variables].sel(time=slice(ys, ye))
+    if not any(hasattr(sel[v].data, "dask") for v in variables):
+        return sel.load()
+    import gc
+    import edh_memoria as MEM
+    w = LETTURA_WORKERS if workers is None else workers
+    if ds is not None:
+        MEM.controlla_lettura(ds, sub, variables, ys, ye, workers=w)
+    parti = {}
+    for v in variables:
+        da = sel[v]
+        parti[v] = da.compute(scheduler="threads", num_workers=w) if hasattr(da.data, "dask") else da.load()
+        gc.collect()
+    return xr.Dataset(parti, attrs=sel.attrs)
+
+
+def controllo_volume(sub, variables, start, end, lazy=False, max_gb=3.0):
+    """Limite EFFETTIVO sul volume (AC-11): usa le celle REALI della regione scelta (anche ERA5 a 0,25 gradi, non la risoluzione fine ipotizzata da plan_request)
+    per stimare i byte orari e il picco di RAM (legacy ~2,5x i dati: liste di anni + concatenazione; basso consumo ~3x un anno). Avviso oltre 70% della RAM
+    disponibile, MemoryError chiaro se la stima supera la RAM disponibile; avviso anche oltre max_gb nel caso legacy. Ritorna il dict di controlla_ram."""
+    import edh_memoria as MEM
+    sizes = sub.sizes
+    celle = 1
+    for d in ("latitude", "longitude", "site"):
+        if d in sizes:
+            celle *= int(sizes[d])
+    ore = int((pd.Timestamp(end) - pd.Timestamp(start)).total_seconds() / 3600) + 24
+    anni = max(1, int(end[:4]) - int(start[:4]) + 1)
+    tot_mb = celle * ore * len(variables) * 4 / 1e6
+    picco = tot_mb * 3 / anni if lazy else tot_mb * 2.5
+    ris = MEM.controlla_ram(picco, f"estrazione {start[:4]}-{end[:4]} ({celle} celle, {len(variables)} variabili, {tot_mb:,.0f} MB di dati orari)")
+    ris["celle_reali"], ris["dati_mb"] = celle, tot_mb
+    if not lazy and tot_mb / 1e3 > max_gb:
+        warnings.warn(f"Volume reale {tot_mb / 1e3:.2f} GB > max_gb={max_gb} GB: usa retain_raw=False (RISPARMIA_RAM) o riduci periodo/area.")
+    if ris.get("disponibile_mb") and picco > ris["disponibile_mb"]:
+        raise MemoryError(f"Estrazione {start[:4]}-{end[:4]}: stimati circa {picco:,.0f} MB di picco, ne restano {ris['disponibile_mb']:,.0f}. "
+                          "Riduci BUFFER_KM, le finestre di anni o PAD_CELLS, attiva RISPARMIA_RAM, oppure riavvia con RAM elevata.")
+    return ris
+
+
 def _key(*parts):
     return hashlib.md5(json.dumps(parts, sort_keys=True, default=str).encode()).hexdigest()[:12]
 
 
 def extract(experiment, gdf, variables=None, start=None, end=None, mode="auto", token=None,
-            cache_dir="/content/edh_cache", ds=None, max_gb=3.0, land_only=False):
-    """Estrae (con cache annuale) le variabili orarie per punti/area. Ritorna (raw, mask, plan)."""
+            cache_dir="/content/edh_cache", ds=None, max_gb=3.0, land_only=False, lazy=False):
+    """Estrae (con cache annuale) le variabili orarie per punti/area. Ritorna (raw, mask, plan).
+    lazy=True (basso consumo, AC-11): scrive la cache per anno e ritorna un edh_raw.RawAnnuale (riferimento ai file, senza valori in RAM) al posto del Dataset."""
     variables = list(variables or CORE_VARS)
     p0, p1 = PERIODS[experiment]
     start, end = start or p0, end or p1
@@ -199,28 +247,50 @@ def extract(experiment, gdf, variables=None, start=None, end=None, mode="auto", 
         ds = open_edh(experiment, plan["mode"], token)
     static = [v for v in STATIC_VARS if v in ds.data_vars]
     sub, mask = select_region(ds[variables + static], gdf, land_only)
+    controllo_volume(sub, variables, start, end, lazy=lazy, max_gb=max_gb)
     key = _key(experiment, plan["mode"], variables, [round(float(x), 4) for x in gdf.total_bounds],
                list(gdf.geom_type), start, end)
     folder = Path(cache_dir) / key
     folder.mkdir(parents=True, exist_ok=True)
-    parts = []
+    parts, files = [], {}
     for y in range(int(start[:4]), int(end[:4]) + 1):
         f = folder / f"{y}.nc"
+        files[y] = f
         if f.exists():
-            with xr.open_dataset(f) as d:
-                parts.append(d.load())
+            if not lazy:
+                with xr.open_dataset(f) as d:
+                    parts.append(d.load())
             continue
         ys, ye = max(start, f"{y}-01-01"), min(end, f"{y}-12-31")
-        chunk = sub[variables].sel(time=slice(ys, ye)).load()
+        chunk = carica_anno(sub, variables, ys, ye, ds=ds)
         chunk.to_netcdf(f)
-        parts.append(chunk)
+        if not lazy:
+            parts.append(chunk)
+        del chunk
+    if lazy:
+        return _raw_lazy(files, sub, static, folder / "static.nc", variables, dict(experiment=experiment, mode=plan["mode"], start=start, end=end)), mask, plan
     raw = xr.concat(parts, dim="time")
+    del parts
     if static:
         st = sub[static]
         st = st.isel(time=0, drop=True) if "time" in st.dims else st
         raw = raw.assign({v: st[v].load() for v in static})
     raw.attrs.update(experiment=experiment, mode=plan["mode"], start=start, end=end)
     return raw, mask, plan
+
+def _raw_lazy(files, sub, static, static_file, variables, attrs):
+    """RawAnnuale per i file annuali gia scritti (basso consumo): scrive su disco le variabili statiche e non tiene in RAM i valori orari."""
+    import edh_raw as RAW
+    sf = None
+    if static:
+        if not Path(static_file).exists():
+            st = sub[static]
+            st = (st.isel(time=0, drop=True) if "time" in st.dims else st).load()
+            tmp = Path(static_file).with_suffix(".tmp")
+            st.to_netcdf(tmp)
+            os.replace(tmp, static_file)
+        sf = static_file
+    return RAW.RawAnnuale(files, static=sf, attrs=attrs, variabili=list(variables) + list(static))
 
 def _es(t_c):
     return 6.112 * np.exp(17.62 * t_c / (243.12 + t_c))
@@ -284,14 +354,17 @@ def wbgt_shade(t_c, rh):
     return (0.7 * wet_bulb_stull(t_c, rh) + 0.3 * t_c).rename("wbgt_shade")
 
 
+UTCI_BLOCCO = 200_000      # elementi per chiamata a pythermalcomfort.utci
+
+
 def utci_shade(t_c, rh, wind10, tr=None):
     """UTCI via pythermalcomfort. tr=None -> Tmr = T (ombra). Vento a 10 m limitato a 0.5-17 m/s."""
     from pythermalcomfort.models import utci as _utci
     tr = t_c if tr is None else tr
     v = wind10.clip(0.5, 17.0)
 
-    def f(t, r, w, h):
-        kw = dict(tdb=t.ravel(), tr=r.ravel(), v=w.ravel(), rh=h.ravel())
+    def blocco(t, r, w, h):
+        kw = dict(tdb=t, tr=r, v=w, rh=h)
         try:
             res = _utci(limit_inputs=False, **kw)
         except TypeError:
@@ -299,7 +372,17 @@ def utci_shade(t_c, rh, wind10, tr=None):
         if isinstance(res, dict):
             res = res["utci"]
         res = getattr(res, "utci", res)
-        return np.asarray(res, dtype="float32").reshape(t.shape)
+        return np.asarray(res, dtype="float32")
+
+    def f(t, r, w, h):
+        # a blocchi di UTCI_BLOCCO elementi: la formula e elementwise, quindi i valori sono identici; i temporanei interni di pythermalcomfort
+        # (decine di array float64 grandi quanto l'input) restano piccoli invece di crescere con la finestra (AC-11)
+        tt, rr, ww, hh = t.ravel(), r.ravel(), w.ravel(), h.ravel()
+        out = np.empty(tt.shape, dtype="float32")
+        for i in range(0, tt.size, UTCI_BLOCCO):
+            sl = slice(i, i + UTCI_BLOCCO)
+            out[sl] = blocco(tt[sl], rr[sl], ww[sl], hh[sl])
+        return out.reshape(t.shape)
 
     out = xr.apply_ufunc(f, t_c, tr, v, rh, dask="parallelized", output_dtypes=[np.float32])
     return out.rename("utci")
@@ -395,6 +478,17 @@ def indicators_year(raw_year, thr=THR, with_utci=False, tr=None):
 def compute_indicators(raw, thr=THR, with_utci=False, tr=None, maschera_anni_vuoti=True):
     """Indicatori annui. maschera_anni_vuoti=True (predefinito): un anno (o una cella) senza alcun dato della variabile sorgente diventa NaN invece di 0
     (edh_qualita_dati.maschera_anni_vuoti); con dati completi o con dati parziali il risultato e identico a prima."""
+    import edh_raw as RAW
+    if RAW.e_lazy(raw):      # basso consumo: un anno alla volta dal disco, stessi valori (ogni anno e indipendente dagli altri)
+        out = []
+        for y, g in RAW.per_anno(raw):
+            iy = indicators_year(g, thr, with_utci, tr).expand_dims(year=[int(y)])
+            if maschera_anni_vuoti:
+                import edh_qualita_dati as Q
+                iy = Q.maschera_anni_vuoti(iy, g)
+            out.append(iy)
+            del g, iy
+        return xr.concat(out, dim="year")
     out = [indicators_year(g, thr, with_utci, tr).expand_dims(year=[int(y)]) for y, g in raw.groupby("time.year")]
     ind = xr.concat(out, dim="year")
     if maschera_anni_vuoti:
@@ -556,12 +650,16 @@ def make_map(da, gdf_user=None, title="", cmap="YlOrRd", vmin=None, vmax=None, s
 
 def run_analysis(gdf, hist_window=(1995, 2014), fut_window=(2030, 2049), variables=None, mode="auto",
                  token=None, cache_dir="/content/edh_cache", with_utci=False, thr=THR, land_only=False,
-                 max_gb=3.0, ds_hist=None, ds_fut=None, recorder=None):
+                 max_gb=3.0, ds_hist=None, ds_fut=None, recorder=None, retain_raw=True):
     """Pipeline completa: estrazione storico+futuro, indicatori, delta, tabella di sintesi.
-    recorder: ExecutionRecorder facoltativo (edh_performance); registra le fasi 'estrazione' e 'indicatori' senza cambiare il risultato."""
+    recorder: ExecutionRecorder facoltativo (edh_performance); registra le fasi 'estrazione' e 'indicatori' senza cambiare il risultato.
+    retain_raw=True (predefinito, contratto legacy): raw_h e raw_f sono Dataset in RAM. retain_raw=False (basso consumo, AC-11): raw_h e raw_f sono edh_raw.RawAnnuale
+    (riferimenti ai file della cache, un anno alla volta in memoria); gli indicatori hanno gli stessi valori, i consumatori leggono i dati dal disco."""
     from contextlib import nullcontext
     fase = (lambda n, **i: recorder.fase(n, **i)) if recorder is not None else (lambda n, **i: nullcontext())
     kw = dict(variables=variables, mode=mode, token=token, cache_dir=cache_dir, max_gb=max_gb, land_only=land_only)
+    if not retain_raw:
+        kw["lazy"] = True
     with fase("estrazione", anni_storico=int(hist_window[1]) - int(hist_window[0]) + 1, anni_futuro=int(fut_window[1]) - int(fut_window[0]) + 1):
         raw_h, mask, plan_h = extract("historical", gdf, start=f"{hist_window[0]}-01-01", end=f"{hist_window[1]}-12-31",
                                       ds=ds_hist, **kw)
@@ -572,8 +670,11 @@ def run_analysis(gdf, hist_window=(1995, 2014), fut_window=(2030, 2049), variabl
         ind_f = compute_indicators(raw_f, thr, with_utci)
         delta = window_mean(ind_f, *fut_window) - window_mean(ind_h, *hist_window)
         table = summary_table(ind_h, ind_f, mask, hist_window, fut_window)
-    return dict(raw_h=raw_h, raw_f=raw_f, mask=mask, ind_h=ind_h, ind_f=ind_f, delta=delta, table=table,
-                plan_h=plan_h, plan_f=plan_f, gdf=gdf, windows=(hist_window, fut_window))
+    out = dict(raw_h=raw_h, raw_f=raw_f, mask=mask, ind_h=ind_h, ind_f=ind_f, delta=delta, table=table,
+               plan_h=plan_h, plan_f=plan_f, gdf=gdf, windows=(hist_window, fut_window))
+    if not retain_raw:
+        out["retain_raw"] = False
+    return out
 
 
 def delta_grid_gdf(ds2d):

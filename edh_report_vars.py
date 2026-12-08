@@ -13,6 +13,7 @@ import matplotlib.pyplot as plt
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.shared import Cm
 import edh_climate as E
+import edh_raw as RAW
 import edh_excel as X
 import edh_export as IX
 import edh_report as R
@@ -70,8 +71,7 @@ def _annual(clim, v):
 def _hourly(clim, v):
     mask, res = clim.get("mask"), {}
     for k, key, w in (("h", "raw_h", clim["windows"][0]), ("f", "raw_f", clim["windows"][1])):
-        raw = clim[key].sel(time=slice(f"{w[0]}-01-01", f"{w[1]}-12-31 23:59"))
-        da = _m(E.derive(raw)[v], mask)
+        da = _m(RAW.serie_variabile(clim[key], v, w), mask)    # Dataset in RAM: sel(finestra) + derive come prima; RawAnnuale: un anno alla volta, solo la variabile v
         am = E.area_mean(da.to_dataset(name=v), mask)[v]
         mon = da.groupby("time.month").mean("time")
         res[k] = dict(x=np.arange(1, 13), mean=am.groupby("time.month").mean().values.astype(float), window=w,

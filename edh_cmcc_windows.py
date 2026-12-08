@@ -23,8 +23,8 @@ _ORIG = {}
 
 def window_years(raw):
     """(primo anno, ultimo anno) coperti da una estrazione grezza."""
-    y = raw["time"].dt.year
-    return int(y.min()), int(y.max())
+    import edh_raw as RAW
+    return RAW.anni_coperti(raw)
 
 
 def series_from_climate(clim):

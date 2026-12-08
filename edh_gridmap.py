@@ -70,10 +70,17 @@ def cell_stats(res, include_hourly=True, hourly_vars=HOURLY_VARS):
         if "year" in ind_h[v].dims:
             add(v, G_ANN, X.indicator_unit(v), {s: sh[s][v] for s in STATS}, {s: sf[s][v] for s in STATS})
     if include_hourly and res.get("raw_h") is not None and res.get("raw_f") is not None:
-        dh, df_ = E.derive(res["raw_h"]), E.derive(res["raw_f"])
+        import edh_raw as RAW
+        lazy = RAW.e_lazy(res["raw_h"]) or RAW.e_lazy(res["raw_f"])
+        if not lazy:
+            dh, df_ = E.derive(res["raw_h"]), E.derive(res["raw_f"])
         for v in hourly_vars:
+            if lazy:         # basso consumo: una variabile oraria alla volta (e un anno di dati grezzi), poi si libera: stesse statistiche, picco molto piu basso
+                dh, df_ = RAW.serie_variabili(res["raw_h"], [v]), RAW.serie_variabili(res["raw_f"], [v])
             if v in dh and v in df_:
                 add(v, G_HOUR, X.HOURLY_UNITS.get(v, ""), _stats(dh[v], "time"), _stats(df_[v], "time"))
+            if lazy:
+                del dh, df_
     if mask is not None:
         m = _grid(mask) > 0.5
         for k in data:

@@ -61,8 +61,9 @@ def _year_file(folder, y, ys, ye):
 
 
 def extract(experiment, gdf, variables=None, start=None, end=None, mode="auto", token=None,
-            cache_dir="/content/edh_cache", ds=None, max_gb=3.0, land_only=False):
-    """Come edh_climate.extract (stessi argomenti e risultato: raw, mask, plan), con cache per anno condivisa tra richieste con date diverse."""
+            cache_dir="/content/edh_cache", ds=None, max_gb=3.0, land_only=False, lazy=False):
+    """Come edh_climate.extract (stessi argomenti e risultato: raw, mask, plan), con cache per anno condivisa tra richieste con date diverse.
+    lazy=True (basso consumo, AC-11): scrive/legge solo i file annuali e ritorna un edh_raw.RawAnnuale invece del Dataset in RAM."""
     variables = list(variables or E.CORE_VARS)
     p0, p1 = E.PERIODS[experiment]
     start, end = start or p0, end or p1
@@ -71,24 +72,45 @@ def extract(experiment, gdf, variables=None, start=None, end=None, mode="auto", 
         ds = _open(experiment, plan["mode"], token)
     static = [v for v in E.STATIC_VARS if v in ds.data_vars]
     sub, mask = E.select_region(ds[variables + static], gdf, land_only)
+    E.controllo_volume(sub, variables, start, end, lazy=lazy, max_gb=max_gb)
     folder = Path(cache_dir) / cache_key(experiment, plan["mode"], variables, gdf)
     folder.mkdir(parents=True, exist_ok=True)
-    parts = []
+    parts, files = [], {}
     for y in range(int(start[:4]), int(end[:4]) + 1):
         ys, ye = max(start, f"{y}-01-01"), min(end, f"{y}-12-31")
         f = _year_file(folder, y, ys, ye)
+        files[y] = f
         if f.exists():
             _STATS["anni_hit"] += 1
-            with xr.open_dataset(f) as d:
-                parts.append(d.load())
+            if not lazy:
+                with xr.open_dataset(f) as d:
+                    parts.append(d.load())
             continue
         _STATS["anni_miss"] += 1
-        chunk = sub[variables].sel(time=slice(ys, ye)).load()
+        chunk = E.carica_anno(sub, variables, ys, ye, ds=ds)
         tmp = f.with_suffix(".tmp")
         chunk.to_netcdf(tmp)
         os.replace(tmp, f)
-        parts.append(chunk)
+        if not lazy:
+            parts.append(chunk)
+        del chunk
+    if lazy:
+        sf = folder / "static.nc"
+        if static:
+            if sf.exists():
+                _STATS["statiche_hit"] += 1
+            else:
+                _STATS["statiche_miss"] += 1
+                st = sub[static]
+                st = (st.isel(time=0, drop=True) if "time" in st.dims else st).load()
+                tmp = sf.with_suffix(".tmp")
+                st.to_netcdf(tmp)
+                os.replace(tmp, sf)
+        import edh_raw as RAW
+        attrs = dict(experiment=experiment, mode=plan["mode"], start=start, end=end)
+        return RAW.RawAnnuale(files, static=sf if static else None, attrs=attrs, variabili=list(variables) + list(static)), mask, plan
     raw = xr.concat(parts, dim="time")
+    del parts
     if static:
         sf = folder / "static.nc"
         if sf.exists():
@@ -118,8 +140,9 @@ def build_series(raw_list, mask=None, site=None):
             x = x.sel(site=site) if site is not None else x.isel(site=0)
         parts.setdefault(name, []).append(x.to_series())
 
+    import edh_raw as RAW
     for raw in raw_list:
-        for _, r in raw.groupby("time.year"):
+        for _, r in RAW.per_anno(raw):
             d = E.derive(r)
             t, td, rh, w = d["t2m_c"], d["d2m_c"], d["rh"], d["wind10"]
             vals = {"t2m_c": t, "d2m_c": td, "rh": rh, "heat_index": E.heat_index_nws(t, rh), "humidex": E.humidex(t, td),

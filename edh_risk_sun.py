@@ -12,6 +12,7 @@ import xarray as xr
 import geopandas as gpd
 import edh_climate as E
 import edh_radiation as R
+import edh_raw as RAW
 
 SUN_HOURS_THR = {"utci_sun": [32, 38], "utci_shade_tmr": [32, 38], "wbgt_sun": [28, 31], "tmr_sun": [60, 70]}
 
@@ -62,7 +63,7 @@ def compute_sun_indicators(raw, rad_raw, thr_hours=None, with_utci=False, offset
         offset_min = R.OFFSET_CLIMATE_DT if kind == "climate_dt" else R.OFFSET_ERA5
     thr_hours = thr_hours or {k: v for k, v in SUN_HOURS_THR.items() if with_utci or "utci" not in k}
     out = []
-    for y, g in raw.groupby("time.year"):
+    for y, g in RAW.per_anno(raw):
         t0, t1 = pd.Timestamp(g.time.values[0]), pd.Timestamp(g.time.values[-1])
         rs = rad_raw.sel(time=slice(t0 - pd.Timedelta("2h"), t1 + pd.Timedelta("2h")))
         if rs.sizes.get("time", 0) == 0:
@@ -98,7 +99,7 @@ def run_sun_analysis(gdf, res, token=None, cache_dir="/content/edh_cache", with_
     rad_f, _ = R.extract_standard("SSP3-7.0", gdf, f"{f0}-01-01", f"{f1}-12-31", token=token, cache_dir=cache_dir, ds=ds_std_fut)
     kw = dict(with_utci=with_utci, offset_min=offset_min, svf_shade=svf_shade)
     out = merge_sun(res, compute_sun_indicators(res["raw_h"], rad_h, **kw), compute_sun_indicators(res["raw_f"], rad_f, **kw))
-    out["radiazione_risoluzione"] = R.dichiarazione_risoluzione(rad_h, res["raw_h"])   # risoluzione nativa e ricampionamento dichiarati (AC-09)
+    out["radiazione_risoluzione"] = R.dichiarazione_risoluzione(rad_h, RAW.primo_anno(res["raw_h"]))   # risoluzione nativa e ricampionamento dichiarati (AC-09)
     return out
 
 

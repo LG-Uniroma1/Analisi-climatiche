@@ -74,7 +74,9 @@ def _legend(ax, pos, size, ncol=2, frame=True, below=(0.5, -0.18)):
 def build_series(raw_list, mask=None, site=None):
     """Serie orarie continue (media d'area pesata cos(lat), indici calcolati cella per cella) da una lista di raw consecutivi."""
     parts = {}
-    for raw in raw_list:
+    import edh_raw as RAW
+    blocchi = (r for raw_all in raw_list for _, r in RAW.blocchi(raw_all))   # RawAnnuale (basso consumo): un anno alla volta; Dataset: un blocco come prima
+    for raw in blocchi:
         d = E.compute_bio(E.derive(raw))
         for v in ("t2m_c", "d2m_c", "rh", "heat_index", "humidex", "apparent_t", "wind10", "pr_mm_h"):
             if v in d:
@@ -87,6 +89,7 @@ def build_series(raw_list, mask=None, site=None):
             if "site" in x.dims:
                 x = x.sel(site=site) if site is not None else x.isel(site=0)
             parts.setdefault(v, []).append(x.to_series())
+        del d
     return {k: pd.concat(v).sort_index().loc[lambda s: ~s.index.duplicated()] for k, v in parts.items()}
 
 
