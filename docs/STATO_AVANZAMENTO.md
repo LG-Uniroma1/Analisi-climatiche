@@ -4,6 +4,8 @@ Aggiornato al 08/12/2026 (sera, Lotto 2), sul ramo `sviluppo`: Lotto 2 del backl
 
 ## Punto di sviluppo attuale
 
+**Aggiornamento del 08/12/2026 (Blocco 4, indici aggiuntivi nella 7b).** Il selettore della mappa per cella comprende ETCCDI, EHF, Lancet, aridita, Winkler, Huglin e Eurostat, raggruppati per famiglia con nome italiano (`53fcdb1`); parametro `INDICI_NELLA_MAPPA` con stima del tempo e riuso degli indici gia calcolati (`b434767`), `docs/MAPPA_INDICI_7B.md`, SAL `docs/SAL_2026-12-08_mappa_indici_7b.md`. Suite completa in sandbox: 838 passati, 3 saltati, 0 falliti. Non provato in Colab ne con dati EDH reali.
+
 **Aggiornamento del 08/12/2026 (Blocco 3, mappa 7c).** Pagina Leaflet autonoma per le mappe di esposizione e vulnerabilita con categorie di punti filtrabili, legenda come livello, sfondo satellite/stradale e pulsante PNG (`8ea2bb7`); notebook con iframe e file HTML di ripiego (`5cd7b03`); causa probabile del riquadro bianco e limiti in `docs/MAPPE_WEB.md` (`8804426`), SAL `docs/SAL_2026-12-08_mappe_7c.md`. Suite completa in sandbox: 826 passati, 3 saltati, 0 falliti. Verificato in Chromium headless con dati sintetici; non provato in Colab reale.
 
 **Aggiornamento del 08/12/2026 (Blocco 2, cache e performance della cella 6).** Indice di cache per esperimento, modalita, variabili e anno con ritaglio e quarantena, download paralleli configurabili (`PARALLELO_DOWNLOAD`), sotto-tempi download e calcolo in `performance.json` (`6cfd247`); cache con scadenza per i servizi esterni (`5de2800`); notebook con `RISCARICA` e scadenze (`8c063d5`); misure e limiti in `docs/CACHE.md` (`a2a2daa`), SAL `docs/SAL_2026-12-08_cache.md`. Suite completa in sandbox: 815 passati, 3 saltati, 0 falliti. Non provato in Colab ne con dati EDH reali.
