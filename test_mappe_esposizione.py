@@ -424,7 +424,7 @@ def test_cella_7c_passa_il_percorso_del_raster_e_stampa_lo_stato(tmp_path, capsy
     assert "impermeabilizzazione_tif=IMPERVIOUS_TIF" in codice and "Impermeabilizzazione:" in codice
     da, crs = _raster_hrl()
     g = {"RUN_MAPPE_DATI": True, "zones": _zones_proxy(), "SOIL": {"soil": _suolo()}, "OUTDIR": str(tmp_path), "STRATI_MAPPA": _strati(),
-         "IMPERVIOUS_TIF": da, "IMG_DPI": 50, "_richiede": lambda *n: None, "display": lambda x: None}
+         "IMPERVIOUS_TIF": da, "IMG_DPI": 50, "_richiede": lambda *n: None, "display": lambda x: None, "SCARICA_FILE": False}
     g["STRATI_MAPPA"].pop("impermeabilizzazione")
     # un DataArray non ha crs: il percorso va in errore dichiarato (AVVISO) e le mappe si fanno comunque con il ripiego
     exec(compile(codice, "cella_7c", "exec"), g)

@@ -1,7 +1,7 @@
 """Mappe dei dati di esposizione e vulnerabilita: sezioni ISTAT, ospedali, scuole, strutture per anziani, impermeabilizzazione, verde e consumo di suolo.
 
 Gli strati vengono raccolti durante l'arricchimento delle zone (parametro `strati` di edh_sensibili.enrich_zones_complete e di edh_open_data.enrich_zones_open: dict riempito sul posto,
-senza cambiare le zone arricchite). Qui si normalizzano (prepara_strati), si disegnano in una mappa interattiva folium (mappa_interattiva) e in un PNG statico (png_esposizione),
+senza cambiare le zone arricchite). Qui si normalizzano (prepara_strati), si disegnano in una pagina HTML interattiva autonoma (spec_mappa/salva_mappe con edh_mappa_web; la folium di mappa_interattiva resta solo come alternativa) e in un PNG statico (png_esposizione),
 e si prepara la sezione del report Word (add_section, richiamata da edh_report_layout.build_report con esposizione_png=...).
 
 Scelte:
@@ -331,6 +331,99 @@ def mappa_interattiva(strati, titolo="Esposizione e vulnerabilita", opacita=0.65
     return m
 
 
+# ---------------------------------------------------------------- mappa HTML autonoma (Leaflet puro, vedi edh_mappa_web)
+def _it(x, nd=1):
+    return "n.d." if x is None or not np.isfinite(x) else f"{x:,.{nd}f}".replace(",", " ").replace(".", ",")
+
+
+def _distanze_dalle_zone(punti, zone):
+    """Distanza in metri di ogni punto dall'unione delle zone (0 se dentro), in un sistema metrico locale (UTM stimato). None se non calcolabile."""
+    try:
+        if zone is None or len(zone) == 0 or punti is None or len(punti) == 0:
+            return [None] * (0 if punti is None else len(punti))
+        crs = zone.estimate_utm_crs()
+        u = zone.to_crs(crs).geometry.union_all()
+        return list(punti.to_crs(crs).geometry.distance(u).values)
+    except Exception:
+        return [None] * len(punti)
+
+
+def spec_mappa(strati, opacita=0.65, semplifica_m=2.0):
+    """Descrizione (dict) della mappa HTML di edh_mappa_web.pagina: stesse informazioni di mappa_interattiva, ma compatte.
+    Ritorna anche le chiavi `bounds` e `n_sezioni`. ValueError se non c'e nessuno strato."""
+    import matplotlib
+    import matplotlib.colors as mc
+    import edh_mappa_web as W
+    zone = strati.get("zone")
+    bb = []
+    for k in ("zone", "istat", "funzioni"):
+        g = strati.get(k)
+        if g is not None and len(g):
+            bb.append(g.total_bounds)
+    for k in ("impermeabilizzazione", "verde", "suolo"):
+        if strati.get(k) is not None:
+            w, s, e, n = strati[k]["bounds"]
+            bb.append([w, s, e, n])
+    if not bb:
+        raise ValueError("Nessuno strato da mostrare")
+    bb = np.array(bb)
+    w, s, e, n = float(bb[:, 0].min()), float(bb[:, 1].min()), float(bb[:, 2].max()), float(bb[:, 3].max())
+    spec = {"bounds": [[s, w], [n, e]], "coropleti": [], "raster": [], "categorie": []}
+
+    def colori(cmap):
+        return [mc.to_hex(matplotlib.colormaps[cmap](x)) for x in np.linspace(0, 1, 9)]
+
+    ist = strati.get("istat")
+    if ist is not None and len(ist):
+        spec["n_sezioni"] = int(len(ist))
+        for col, nome, cmap, show, caption in (("densita_ab_km2", "ISTAT: densita di popolazione", "YlOrRd", True, "Densita (ab/km2)"),
+                                               ("anziani_pct", "ISTAT: anziani 65+ (%)", "PuRd", False, "Anziani 65+ (%)")):
+            v = pd.to_numeric(ist[col], errors="coerce")
+            if not v.notna().any():
+                continue
+            lo, hi = float(v.min()), float(v.max())
+            d = ist[["pop_tot", "geometry"]].copy()
+            d["v"] = v.values
+            d["etichetta"] = d["v"].map(lambda x: _it(x))
+            d["pop"] = d["pop_tot"].map(lambda x: "n.d." if pd.isna(x) else f"{x:,.0f}".replace(",", " "))
+            spec["coropleti"].append({"id": col, "nome": nome, "caption": caption, "colori": colori(cmap), "vmin": lo, "vmax": max(hi, lo + 1e-9),
+                                      "vmin_txt": _it(lo), "vmax_txt": _it(hi), "show": show,
+                                      "geojson": W.geojson_compatto(d, ("v", "etichetta", "pop"), semplifica_m=semplifica_m)})
+    for k in ("impermeabilizzazione", "verde", "suolo"):
+        ov = strati.get(k)
+        if ov is None:
+            continue
+        ww, ss, ee, nn = ov["bounds"]
+        if "classi" in ov:
+            leg = {"tipo": "classi", "classi": [[nm, col] for _, (nm, col) in ov["classi"].items()]}
+        else:
+            leg = {"tipo": "gradiente", "colori": colori(ov["cmap"]), "vmin_txt": _it(ov["vmin"], 0), "vmax_txt": _it(ov["vmax"], 0)}
+        spec["raster"].append({"id": k, "nome": ov["nome"], "url": W.png_data_uri(rgba(ov)), "bounds": [[ss, ww], [nn, ee]], "legenda": leg, "show": False})
+    f = strati.get("funzioni")
+    if f is not None and len(f):
+        dist = _distanze_dalle_zone(f, zone)
+        f = f.assign(_d=dist)
+        for cat, (nome, col) in CATEGORIE.items():
+            sub = f[f["categoria"] == cat]
+            if not len(sub):
+                continue
+            righe = [(g.y, g.x, nm, fonte, fonte, d) for g, nm, fonte, d in zip(sub.geometry, sub["nome"], sub["fonte_dato"], sub["_d"])]
+            spec["categorie"].append(W.categoria_punti(cat, nome, col, righe, gruppo="Funzioni sensibili"))
+    if zone is not None and len(zone):
+        cols = [c for c in ("zone_id", "popolazione", "densita_ab_km2", "anziani_pct", "impermeabilizzazione_pct", "verde_pct", "funzioni_sensibili") if c in zone.columns]
+        z = zone[cols + ["geometry"]].copy()
+        for c in cols[1:]:
+            z[c] = pd.to_numeric(z[c], errors="coerce").round(1)
+        spec["zone"] = {"geojson": W.geojson_compatto(z, cols, semplifica_m=0.5), "colonne": [{"k": c, "etichetta": c} for c in cols]}
+    return spec
+
+
+def mappa_html(strati, path, titolo="Esposizione e vulnerabilita", nome_png="esposizione"):
+    """Scrive la pagina HTML autonoma (path) e ritorna il percorso. Include selettore sfondo, punti per categoria con filtri, legenda come livello e pulsante PNG."""
+    import edh_mappa_web as W
+    return W.salva_pagina(spec_mappa(strati), path, titolo=titolo, nome_png=nome_png, avvertenza=AVVERTENZA_ZERO)
+
+
 # ---------------------------------------------------------------- PNG statico
 def png_esposizione(strati, path, dpi=150, titolo="Esposizione e vulnerabilita"):
     """PNG con sei pannelli: densita ISTAT, anziani ISTAT, funzioni sensibili, impermeabilizzazione, verde, consumo di suolo. Gli strati assenti mostrano 'dato non disponibile'.
@@ -427,21 +520,15 @@ def png_esposizione(strati, path, dpi=150, titolo="Esposizione e vulnerabilita")
 
 
 def salva_mappe(strati, outdir, nome="esposizione", dpi=150, screenshot=True):
-    """Scrive outdir/<nome>.html e outdir/<nome>.png. Ritorna dict(html, png, mappa, errori): un file che non si riesce a scrivere non blocca l'altro."""
+    """Scrive outdir/<nome>.html (pagina Leaflet autonoma di edh_mappa_web, da mostrare con edh_mappa_web.mostra_html) e outdir/<nome>.png.
+    Ritorna dict(html, png, mappa, errori): `mappa` e sempre None (prima era la folium.Map, che in Colab compariva come riquadro bianco; `mappa_interattiva` resta disponibile).
+    Un file che non si riesce a scrivere non blocca l'altro. screenshot=False toglie il pulsante PNG dalla pagina."""
+    import edh_mappa_web as W
     out = {"html": None, "png": None, "mappa": None, "errori": list(strati.get("errori", []))}
     od = Path(outdir)
     od.mkdir(parents=True, exist_ok=True)
     try:
-        m = mappa_interattiva(strati)
-        if screenshot:
-            try:
-                import edh_map_button as B
-                B.add_screenshot_button(m, filename=nome)
-            except Exception as ex:
-                out["errori"].append(f"pulsante screenshot: {type(ex).__name__}: {ex}")
-        m.save(str(od / f"{nome}.html"))
-        out["mappa"] = m
-        out["html"] = od / f"{nome}.html"
+        out["html"] = W.salva_pagina(spec_mappa(strati), od / f"{nome}.html", titolo="Esposizione e vulnerabilita", nome_png=nome, avvertenza=AVVERTENZA_ZERO, png=screenshot)
     except Exception as ex:
         out["errori"].append(f"mappa interattiva: {type(ex).__name__}: {ex}")
     try:
