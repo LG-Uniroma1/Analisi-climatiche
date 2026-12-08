@@ -3,6 +3,7 @@
 Collega edh_contract, edh_climate, edh_radiation, edh_socio, edh_risk_calibration, edh_risk_norm, edh_risk_sun,
 edh_windows_ranges, era5_compare e edh_weather_years applicando i controlli del contratto a ogni passaggio.
 """
+import inspect
 import warnings
 from pathlib import Path
 import numpy as np
@@ -273,12 +274,29 @@ def save_all(outdir, res, risk_out=None, env_checks=None, run_id=None, params=No
     return out
 
 
+def _check_params(sens_seed, sens_n, sens_spread, climate_kw):
+    """Valida prima di qualunque download: seed intero non negativo, sens_n intero positivo, sens_spread positivo e argomenti del clima noti a run_climate."""
+    if isinstance(sens_seed, bool) or not isinstance(sens_seed, (int, np.integer)) or sens_seed < 0:
+        raise ValueError(f"sens_seed deve essere un intero >= 0 (ricevuto {sens_seed!r})")
+    if isinstance(sens_n, bool) or not isinstance(sens_n, (int, np.integer)) or sens_n < 1:
+        raise ValueError(f"sens_n deve essere un intero >= 1 (ricevuto {sens_n!r})")
+    if isinstance(sens_spread, bool) or not isinstance(sens_spread, (int, float, np.integer, np.floating)) or not np.isfinite(sens_spread) or sens_spread <= 0:
+        raise ValueError(f"sens_spread deve essere un numero > 0 (ricevuto {sens_spread!r})")
+    pars = inspect.signature(run_climate).parameters
+    if not any(p.kind is inspect.Parameter.VAR_KEYWORD for p in pars.values()):
+        ignoti = sorted(set(climate_kw) - set(pars))
+        if ignoti:
+            raise TypeError(f"Argomenti sconosciuti per il clima: {ignoti}. Validi: {sorted(pars)}")
+
+
 def run_pipeline(zones_or_point, hist_window=(1995, 2014), fut_window=(2030, 2049), hazard="caldo_sole",
                  hazard_cfg=None, ev_spec=None, method="geometric", shade_col="ombra_pct",
                  shade_default=0.0, shade_override=None, with_sensitivity=False, sens_n=500,
-                 compute_risk_flag=True, outdir=None, id_col="name", buffer_km=1.0, sens_spread=0.4, **climate_kw):
+                 compute_risk_flag=True, outdir=None, id_col="name", buffer_km=1.0, sens_spread=0.4, sens_seed=0, **climate_kw):
     """Flusso completo end-to-end: verifica contratto -> zone -> clima (+ radiazione) -> rischio -> salvataggio.
-    sens_n e sens_spread (scarto della lognormale sui pesi, predefinito 0.4) valgono solo con with_sensitivity=True."""
+    sens_n, sens_spread (scarto della lognormale sui pesi, predefinito 0.4) e sens_seed (seme del generatore, predefinito 0) valgono solo con with_sensitivity=True e arrivano
+    solo al rischio (mai al clima); il seed e registrato nel manifest. Gli altri argomenti (climate_kw) vanno a run_climate: i nomi sconosciuti sono rifiutati prima di ogni download."""
+    _check_params(sens_seed, sens_n, sens_spread, climate_kw)
     env_checks = check_environment()
     errors = [x for x in env_checks if x["livello"] == "errore"]
     if errors:
@@ -288,7 +306,7 @@ def run_pipeline(zones_or_point, hist_window=(1995, 2014), fut_window=(2030, 204
             warnings.warn(w["messaggio"])
     run_id = MD.new_run_id()
     params = dict(hist_window=hist_window, fut_window=fut_window, hazard=hazard, method=method, shade_col=shade_col, shade_default=shade_default,
-                  shade_override=shade_override, with_sensitivity=with_sensitivity, sens_n=sens_n, sens_spread=sens_spread,
+                  shade_override=shade_override, with_sensitivity=with_sensitivity, sens_n=sens_n, sens_spread=sens_spread, sens_seed=sens_seed,
                   compute_risk_flag=compute_risk_flag, id_col=id_col, buffer_km=buffer_km, hazard_cfg=hazard_cfg, ev_spec=ev_spec, climate=climate_kw)
     zones = prepare_zones(zones_or_point, id_col=id_col, buffer_km=buffer_km)
     res = run_climate(zones, hist_window=hist_window, fut_window=fut_window, **climate_kw)
@@ -297,7 +315,7 @@ def run_pipeline(zones_or_point, hist_window=(1995, 2014), fut_window=(2030, 204
         risk_out = run_risk(
             zones, res, hazard=hazard, hazard_cfg=hazard_cfg, ev_spec=ev_spec, method=method,
             shade_col=shade_col, shade_default=shade_default, shade_override=shade_override,
-            with_sensitivity=with_sensitivity, sens_n=sens_n, sens_spread=sens_spread,
+            with_sensitivity=with_sensitivity, sens_n=sens_n, sens_spread=sens_spread, sens_seed=sens_seed,
         )
     saved = save_all(outdir, res, risk_out=risk_out, env_checks=env_checks, run_id=run_id, params=params) if outdir else None
     return {"zones": zones, "climate": res, "risk": risk_out, "env_checks": env_checks, "outdir": saved, "run_id": run_id}
