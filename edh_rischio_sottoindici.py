@@ -93,6 +93,27 @@ INDICATORI_PREDEFINITI = {
 }
 PESI_H_CALDO = {"caldo_diurno": 0.60, "caldo_notturno": 0.40}
 CATEGORY_WEIGHTS = {"ospedale": 1.5, "scuola": 1.0, "struttura_anziani": 1.5}
+# Sotto-indice diagnostico opt-in «accessibilita e mobilita» (docs/MOBILITA.md). 1 = piu vulnerabile/esposto. Range e pesi sono SEGNAPOSTO non validati.
+# gruppo "esposizione": rete stradale, sosta densa e superfici impermeabili aumentano l'esposizione al calore urbano (entrano in E solo se peso_in_E > 0);
+# gruppo "capacita": piu offerta di trasporto pubblico, ricarica e taxi = piu capacita di adattamento, cioe minore vulnerabilita (range invertito lo > hi; entra in V solo se peso_in_V > 0).
+MOBILITA_GRUPPI = ("esposizione", "capacita")
+MOBILITA_SOLO_CONTESTO = ("impermeabilizzazione_pct",)   # gia in V del modello: da sola non basta a dare un punteggio di mobilita
+MOBILITA_PREDEFINITI = {   # colonna delle zone: (peso, lo, hi, gruppo, motivazione)
+    "mob_strade_km_km2": (0.40, 5.0, 25.0, "esposizione", "rete carrabile densa = piu asfalto e traffico, quindi piu calore antropico e superfici scure; 5 e 25 km/km2 sono segnaposto"),
+    "mob_sosta_stalli_noti_km2": (0.25, 0.0, 5000.0, "esposizione", "sosta densa = superfici impermeabili e scure; usa solo i posti noti da OSM (minimo noto); 5000 stalli/km2 e un segnaposto"),
+    "impermeabilizzazione_pct": (0.35, 0.0, 100.0, "esposizione", "superfici impermeabili trattengono il calore; e gia in V: con peso_in_E > 0 si ha un doppio conteggio dichiarato"),
+    "mob_tpl_cop500_pct": (0.30, 100.0, 0.0, "capacita", "quota dell'area entro 500 m da una fermata: piu copertura = meno dipendenza dall'auto e piu possibilita di raggiungere luoghi freschi o servizi"),
+    "mob_tpl_cop300_pct": (0.15, 100.0, 0.0, "capacita", "come sopra con soglia pedonale di 300 m (piu severa)"),
+    "mob_tpl_fermate_km2": (0.15, 20.0, 0.0, "capacita", "densita di fermate: 20 fermate/km2 e un segnaposto per una buona copertura urbana"),
+    "mob_ricarica_n_km2": (0.25, 5.0, 0.0, "capacita", "colonnine per km2: capacita di adattamento della mobilita elettrica (meno motori termici e meno calore e inquinanti locali); 5/km2 e un segnaposto"),
+    "mob_taxi_n_km2": (0.10, 1.0, 0.0, "capacita", "posteggi taxi: alternativa all'auto privata; 1/km2 e un segnaposto"),
+    "mob_tpl_partenze_ora": (0.0, 20.0, 0.0, "capacita", "partenze orarie da GTFS dell'utente (peso 0 di default: usarlo solo con un GTFS)"),
+}
+MOBILITA_MOTIVAZIONE = ("Sotto-indice diagnostico (opt-in): piu offerta di trasporto pubblico, ricarica e taxi = minore vulnerabilita (maggiore capacita di adattamento); rete stradale e sosta densa "
+                        "e impermeabilizzata = maggiore esposizione al calore urbano. Non entra nel rischio legacy ne nel complessivo di default; entra in E (esposizione) e in V (capacita inversa) "
+                        "solo se i pesi MOBILITA_PESO_E e MOBILITA_PESO_V sono maggiori di zero. Misura l'OFFERTA, non l'uso. Range e pesi non sono validati.")
+
+
 MOTIVAZIONE = (
     "Impostazione proposta dal proprietario (8/12/2026): UTCI e WBGT pesano di piu perche misurano lo stress termico sul corpo, gli altri indicatori del caldo diurno "
     "completano; nel rischio complessivo il caldo diurno pesa 0,60 e quello notturno e delle ondate 0,40; ospedali e strutture per anziani ospitano le persone piu fragili e "
@@ -109,6 +130,8 @@ def config_predefinita():
         "ev": copy.deepcopy(N.EV_SPEC),
         "category_weights": dict(CATEGORY_WEIGHTS),
         "metodo": "geometric",
+        "mobilita": {"attiva": False, "peso_in_E": 0.0, "peso_in_V": 0.0,
+                     "indicatori": {k: {"peso": float(v[0]), "lo": float(v[1]), "hi": float(v[2]), "gruppo": v[3]} for k, v in MOBILITA_PREDEFINITI.items()}},
     }
 
 
@@ -148,6 +171,18 @@ def valida_config(cfg):
         raise ValueError("category_weights: almeno un peso deve essere maggiore di zero")
     if cfg["metodo"] not in METODI:
         raise ValueError(f"metodo: {METODI}")
+    m = cfg.get("mobilita")
+    if m is not None:
+        if not isinstance(m.get("attiva"), bool):
+            raise ValueError("mobilita.attiva: True o False")
+        _num(m["peso_in_E"], "mobilita.peso_in_E", 0)
+        _num(m["peso_in_V"], "mobilita.peso_in_V", 0)
+        for k, v in m["indicatori"].items():
+            _num(v["peso"], f"peso di {k}", 0)
+            if _num(v["lo"], f"lo di {k}") == _num(v["hi"], f"hi di {k}"):
+                raise ValueError(f"range di {k}: lo e hi coincidono ({v['lo']:g})")
+            if v["gruppo"] not in MOBILITA_GRUPPI:
+                raise ValueError(f"gruppo di {k}: {MOBILITA_GRUPPI}")
     return cfg
 
 
@@ -156,7 +191,8 @@ def indicatori_noti():
     return {k: s for s, d in INDICATORI_PREDEFINITI.items() for k in d}
 
 
-def applica_override(cfg, pesi_sottoindici=None, pesi_indicatori=None, range_indicatori=None, pesi_ev=None, category_weights=None, metodo=None):
+def applica_override(cfg, pesi_sottoindici=None, pesi_indicatori=None, range_indicatori=None, pesi_ev=None, category_weights=None, metodo=None,
+                     mobilita_attiva=None, pesi_mobilita=None, range_mobilita=None, peso_mob_E=None, peso_mob_V=None):
     """Copia di cfg con modifiche: pesi_sottoindici {sotto-indice del caldo: peso}; pesi_indicatori {indicatore: peso}; range_indicatori {indicatore: (lo, hi)};
     pesi_ev {colonna: peso} (densita_ab_km2, funzioni_sensibili, anziani_pct, impermeabilizzazione_pct, verde_pct); category_weights {categoria: peso}.
     Chiave sconosciuta -> ValueError (nessuna modifica silenziosa)."""
@@ -184,13 +220,31 @@ def applica_override(cfg, pesi_sottoindici=None, pesi_indicatori=None, range_ind
         c["category_weights"][k] = w
     if metodo is not None:
         c["metodo"] = metodo
+    mo = c.setdefault("mobilita", copy.deepcopy(config_predefinita()["mobilita"]))
+    if mobilita_attiva is not None:
+        mo["attiva"] = bool(mobilita_attiva)
+    for k, w in (pesi_mobilita or {}).items():
+        if k not in mo["indicatori"]:
+            raise ValueError(f"pesi_mobilita: indicatore sconosciuto {k!r} (validi: {list(mo['indicatori'])})")
+        mo["indicatori"][k]["peso"] = w
+    for k, r in (range_mobilita or {}).items():
+        if k not in mo["indicatori"]:
+            raise ValueError(f"range_mobilita: indicatore sconosciuto {k!r}")
+        if len(r) != 2:
+            raise ValueError(f"range_mobilita[{k}]: servono (lo, hi)")
+        mo["indicatori"][k]["lo"], mo["indicatori"][k]["hi"] = r
+    if peso_mob_E is not None:
+        mo["peso_in_E"] = peso_mob_E
+    if peso_mob_V is not None:
+        mo["peso_in_V"] = peso_mob_V
     return valida_config(c)
 
 
 def da_namespace(ns):
     """Configurazione dalle variabili del notebook (come edh_weights.from_namespace). Variabili usate (tutte facoltative, se assenti vale il predefinito):
     PESO_SI_CALDO_DIURNO, PESO_SI_CALDO_NOTTURNO, PESO_E_DENSITA, PESO_E_FUNZIONI_SENSIBILI, PESO_V_ANZIANI, PESO_V_IMPERMEABILIZZAZIONE, PESO_V_VERDE,
-    PESO_CAT_OSPEDALE, PESO_CAT_SCUOLA, PESO_CAT_STRUTTURA_ANZIANI, PESI_INDICATORI (dict), RANGE_INDICATORI (dict), RISK_METHOD."""
+    PESO_CAT_OSPEDALE, PESO_CAT_SCUOLA, PESO_CAT_STRUTTURA_ANZIANI, PESI_INDICATORI (dict), RANGE_INDICATORI (dict), RISK_METHOD,
+    e per il sotto-indice opt-in di mobilita: MOBILITA_NEL_RISCHIO (bool), PESI_MOBILITA (dict), RANGE_MOBILITA (dict), MOBILITA_PESO_E, MOBILITA_PESO_V."""
     g = lambda n, d: ns[n] if n in ns else d
     pi = {"caldo_diurno": g("PESO_SI_CALDO_DIURNO", None), "caldo_notturno": g("PESO_SI_CALDO_NOTTURNO", None)}
     ev = {"densita_ab_km2": g("PESO_E_DENSITA", None), "funzioni_sensibili": g("PESO_E_FUNZIONI_SENSIBILI", None), "anziani_pct": g("PESO_V_ANZIANI", None),
@@ -199,7 +253,8 @@ def da_namespace(ns):
     drop = lambda d: {k: v for k, v in d.items() if v is not None}
     return applica_override(config_predefinita(), pesi_sottoindici=drop(pi), pesi_indicatori=g("PESI_INDICATORI", None) or None,
                             range_indicatori=g("RANGE_INDICATORI", None) or None, pesi_ev=drop(ev), category_weights=drop(cat),
-                            metodo=g("RISK_METHOD", None))
+                            metodo=g("RISK_METHOD", None), mobilita_attiva=g("MOBILITA_NEL_RISCHIO", None), pesi_mobilita=g("PESI_MOBILITA", None) or None,
+                            range_mobilita=g("RANGE_MOBILITA", None) or None, peso_mob_E=g("MOBILITA_PESO_E", None), peso_mob_V=g("MOBILITA_PESO_V", None))
 
 
 # ---------------------------------------------------------------------------------------------------- punteggi
@@ -295,6 +350,32 @@ def prepara_contesto(zones, res, indici_nuovi=None, shade_col="ombra_pct", shade
             "windows": res["windows"], "indici_nuovi": indici_nuovi is not None}
 
 
+def punteggi_mobilita(attrs, cfg, avvisi=None):
+    """Sotto-indice «accessibilita e mobilita» (diagnostico). Ritorna dict: tab (SI_mobilita, SI_mobilita_esposizione, SI_mobilita_capacita; 1 = piu esposto o meno capace),
+    usati/esclusi per gruppo, Z (punteggi degli indicatori usati). Un gruppo con solo l'impermeabilizzazione (gia in V) o senza dati non ha punteggio (NaN, mai 0)."""
+    avvisi = avvisi if avvisi is not None else []
+    mo = cfg["mobilita"]
+    idx = attrs.index
+    tab = pd.DataFrame(index=idx)
+    usati, esclusi, Zs = {}, {}, {}
+    for g in MOBILITA_GRUPPI:
+        ind = {k: v for k, v in mo["indicatori"].items() if v["gruppo"] == g}
+        sco, Z, us, ex = punteggio_sottoindice(attrs, ind)
+        if us and all(k in MOBILITA_SOLO_CONTESTO for k in us):
+            avvisi.append(f"sotto-indice mobilita ({g}): solo {sorted(us)} disponibile, senza indicatori di mobilita: punteggio non calcolato")
+            ex = dict(ex, **{k: "da solo non basta" for k in us})
+            sco, Z, us = pd.Series(np.nan, index=idx), pd.DataFrame(index=idx), {}
+        if not us:
+            avvisi.append(f"sotto-indice mobilita ({g}): nessun indicatore disponibile (estrai i dati della sezione 5d): punteggio non calcolato")
+        usati[g], esclusi[g], Zs[g] = us, ex, Z
+        tab[f"SI_mobilita_{g}"] = sco.reindex(idx)
+    tutti = {k: mo["indicatori"][k]["peso"] for g in MOBILITA_GRUPPI for k in usati[g]}
+    Zall = pd.concat([Zs[g] for g in MOBILITA_GRUPPI], axis=1) if tutti else pd.DataFrame(index=idx)
+    # sintesi: media dei due gruppi con peso uguale (i pesi degli indicatori valgono dentro il gruppo); un gruppo senza punteggio e escluso, mai zero
+    tab["SI_mobilita"] = tab[[f"SI_mobilita_{g}" for g in MOBILITA_GRUPPI]].mean(axis=1, skipna=True) if tutti else np.nan
+    return {"tab": tab, "usati": usati, "esclusi": esclusi, "Z": Zall, "Zg": Zs}
+
+
 # ---------------------------------------------------------------------------------------------------- valutazione (veloce)
 def valuta(ctx, cfg=None, method=None, ridotto=False):
     """Calcola tutti i punteggi per la configurazione cfg (veloce, nessuna sovrapposizione spaziale). Ritorna un dict:
@@ -337,9 +418,25 @@ def valuta(ctx, cfg=None, method=None, ridotto=False):
     fs, prov_cat = valore_funzioni(attrs, cfg["category_weights"], avvisi)
     if fs.notna().any():
         attrs["funzioni_sensibili"] = fs
+    ev_spec = cfg["ev"]
+    mob = None
+    mo = cfg.get("mobilita") or {}
+    if mo.get("attiva"):
+        mob = punteggi_mobilita(attrs, cfg, avvisi)
+        ev_spec = copy.deepcopy(cfg["ev"])
+        for g, gr, peso, nota in (("esposizione", "E", mo["peso_in_E"], "esposizione da rete stradale, sosta e superfici impermeabili"),
+                                  ("capacita", "V", mo["peso_in_V"], "bassa capacita di accesso a trasporto pubblico, ricarica e taxi")):
+            col = f"SI_mobilita_{g}"
+            if peso > 0 and mob["tab"][col].notna().any():
+                attrs[col] = mob["tab"][col]
+                ev_spec[col] = dict(group=gr, weight=float(peso), direction=1, norm="absolute", lo=0.0, hi=1.0, note=nota + " (diagnostico, opt-in)")
+            elif peso > 0:
+                avvisi.append(f"sotto-indice mobilita: peso in {gr} > 0 ma {col} non calcolabile: non entra in {gr}")
+        if mo["peso_in_E"] > 0 and mob["usati"]["esposizione"].get("impermeabilizzazione_pct"):
+            avvisi.append("sotto-indice mobilita in E: l'impermeabilizzazione e gia in V (doppio conteggio): azzerane il peso in PESI_MOBILITA se non lo vuoi")
     with warnings.catch_warnings(record=True) as wl:
         warnings.simplefilter("always")
-        ev, prov = N.ev_scores(attrs, cfg["ev"], diagnostics=not ridotto)
+        ev, prov = N.ev_scores(attrs, ev_spec, diagnostics=not ridotto)
     avvisi += [str(w.message) for w in wl]
     tab["E"], tab["V"], tab["E_n"], tab["V_n"] = ev["E"], ev["V"], ev["E_n"], ev["V_n"]
     for sc in ("storico", "futuro"):
@@ -350,13 +447,16 @@ def valuta(ctx, cfg=None, method=None, ridotto=False):
         for sc in ("storico", "futuro"):
             tab[f"SI_{sub}_{sc}"] = si[(sub, sc)]
     Z = {}
-    for k, v in cfg["ev"].items():
+    if mob is not None:
+        for c in mob["tab"].columns:
+            tab[c] = mob["tab"][c]
+    for k, v in ev_spec.items():
         if k in attrs.columns:
             Z[k] = N.norm_component(attrs[k], v)[0].reindex(idx)
             tab[f"Z_{k}"] = Z[k]
     if ridotto:
-        return {"tab": tab, "info": info, "avvisi": avvisi, "ev_prov": prov, "ev_spec": cfg["ev"], "cfg": cfg, "metodo": method, "attive": attive, "Zind": Zi,
-                "prov_categorie": prov_cat, "attrs_ev": attrs, "ev_diag": ev.attrs.get("ev_diag")}
+        return {"tab": tab, "info": info, "avvisi": avvisi, "ev_prov": prov, "ev_spec": ev_spec, "cfg": cfg, "metodo": method, "attive": attive, "Zind": Zi,
+                "prov_categorie": prov_cat, "attrs_ev": attrs, "ev_diag": ev.attrs.get("ev_diag"), "mobilita": mob}
     for sub in SOTTOINDICI:
         for sc in ("storico", "futuro"):
             tab[f"SI_{sub}_{sc}"] = si[(sub, sc)]
@@ -376,8 +476,8 @@ def valuta(ctx, cfg=None, method=None, ridotto=False):
     if "ombra_frac" not in tab:
         tab["ombra_frac"] = ctx["ombra"].reindex(idx).values
     tab["funzioni_sensibili_pesate"] = fs
-    return {"tab": tab, "info": info, "avvisi": avvisi, "ev_prov": prov, "ev_spec": cfg["ev"], "cfg": cfg, "metodo": method, "prov_categorie": prov_cat,
-            "attive": attive, "attrs_ev": attrs, "Zind": Zi, "ev_diag": ev.attrs.get("ev_diag")}
+    return {"tab": tab, "info": info, "avvisi": avvisi, "ev_prov": prov, "ev_spec": ev_spec, "cfg": cfg, "metodo": method, "prov_categorie": prov_cat,
+            "attive": attive, "attrs_ev": attrs, "Zind": Zi, "ev_diag": ev.attrs.get("ev_diag"), "mobilita": mob}
 
 
 def _hazard_cfg_piatto(info, cfg, attive):
@@ -408,8 +508,15 @@ def calcola_rischio_multi(zones, res, indici_nuovi=None, config=None, method=Non
     hz = _hazard_cfg_piatto(v["info"], cfg, v["attive"])
     perdute = [k for s in CALDO for k, m in v["info"][s]["esclusi"].items()]
     gdf.attrs.update(modello="multi", config=cfg, sottoindici=v["info"], hazard_cfg=hz, hazard_used={k: round(x[0], 4) for k, x in hz.items()},
-                     hazard_missing=perdute, ev_spec=cfg["ev"], ev_provenance=v["ev_prov"], method=v["metodo"], tables=C["tabelle"],
+                     hazard_missing=perdute, ev_spec=v["ev_spec"], ev_provenance=v["ev_prov"], method=v["metodo"], tables=C["tabelle"],
                      avvisi=v["avvisi"], motivazione=MOTIVAZIONE, pesi_H_caldo_usati=v["attive"], ctx=C, attrs_ev=v["attrs_ev"], ev_diag=v.get("ev_diag"))
+    if v.get("mobilita") is not None:
+        mb = v["mobilita"]
+        mo = cfg["mobilita"]
+        gdf.attrs["mobilita"] = {"attiva": True, "usati": mb["usati"], "esclusi": mb["esclusi"], "peso_in_E": mo["peso_in_E"], "peso_in_V": mo["peso_in_V"],
+                                 "motivazione": MOBILITA_MOTIVAZIONE, "indicatori": {k: dict(x) for k, x in mo["indicatori"].items()},
+                                 "entra_in_E": bool(mo["peso_in_E"] > 0 and "SI_mobilita_esposizione" in v["ev_spec"]),
+                                 "entra_in_V": bool(mo["peso_in_V"] > 0 and "SI_mobilita_capacita" in v["ev_spec"])}
     for w in v["avvisi"]:
         warnings.warn(w)
     return gdf
@@ -442,6 +549,13 @@ def tabella_pesi(risk):
         tot = sum(x["weight"] for x in cfg["ev"].values() if x["group"] == v["group"])
         righe.append((f"Esposizione/vulnerabilità ({v['group']})", v["group"], k, v["weight"], v["weight"] / tot if tot else 0.0,
                       f"[{v['lo']:g}, {v['hi']:g}]" if v["norm"] == "absolute" else "relativa tra zone", "usato" if k in risk.columns or f"Z_{k}" in risk.columns else "escluso (assente)"))
+    mb = a.get("mobilita")
+    if mb:
+        for g, dest in (("esposizione", f"E (peso {mb['peso_in_E']:g})"), ("capacita", f"V, capacita inversa (peso {mb['peso_in_V']:g})")):
+            ind = {k: v for k, v in mb["indicatori"].items() if v["gruppo"] == g}
+            for k, v in ind.items():
+                stato = "usato" if k in mb["usati"][g] else f"escluso ({mb['esclusi'][g].get(k, 'n.d.')})"
+                righe.append((f"Accessibilita e mobilita, {g} [diagnostico; in {dest}]", "mobilita_" + g, k, v["peso"], mb["usati"][g].get(k, 0.0), f"[{v['lo']:g}, {v['hi']:g}]", stato))
     tc = sum(cfg["category_weights"].values())
     for c, w in cfg["category_weights"].items():
         righe.append(("Funzioni sensibili: peso per punto", "E", c, w, w / tc, "", "usato" if f"n_{c}" in risk.columns else "assente (conteggio non disponibile)"))
@@ -482,4 +596,6 @@ def tabella_riepilogo(risk, periodo="futuro"):
     c["H caldo"], c["R caldo (complessivo)"] = risk[f"H_{periodo}"].values, risk[f"R_{periodo}"].values
     for s in PERICOLI_A_PARTE:
         c[f"R {s}"] = risk[f"R_{s}_{periodo}"].values
+    if "SI_mobilita" in risk.columns:
+        c["SI mobilita (diagnostico)"] = risk["SI_mobilita"].values
     return pd.DataFrame(c).set_index("zone_id")

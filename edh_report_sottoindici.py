@@ -96,6 +96,12 @@ def pesi_dict(risk):
                                                   "stato": "usato" if k in info["usati"] else f"escluso ({info['esclusi'].get(k, 'n.d.')})",
                                                   **_range_cal(a.get("calibrazione"), s, k)}
                                               for k, v in cfg["indicatori"][s].items()}}
+    mb = a.get("mobilita")
+    if mb:
+        d["mobilita"] = {"diagnostico": True, "motivazione": mb["motivazione"], "peso_in_E": float(mb["peso_in_E"]), "peso_in_V": float(mb["peso_in_V"]),
+                         "entra_in_E": bool(mb["entra_in_E"]), "entra_in_V": bool(mb["entra_in_V"]),
+                         "indicatori": {k: {"gruppo": v["gruppo"], "configurato": float(v["peso"]), "range": [float(v["lo"]), float(v["hi"])],
+                                            "usato": float(mb["usati"][v["gruppo"]].get(k, 0.0))} for k, v in mb["indicatori"].items()}}
     if a.get("calibrazione") is not None:
         import edh_calibra_sottoindici as CS
         d["calibrazione"] = CS.a_dict(a["calibrazione"])
@@ -208,6 +214,10 @@ def add_section(doc, state, n, risk, files=None, sens=None):
     doc.add_paragraph("Funzioni sensibili: conteggio per categoria ({}) per il peso della categoria ({}), poi normalizzazione relativa tra le zone. Capacita e occupazione delle strutture non sono note e non sono state "
                       "stimate; un conteggio mancante non vuol dire zero strutture.".format(", ".join(d["conteggi_per_categoria"]) or "assenti", ", ".join(f"{k} {_f(v, 1)}" for k, v in d["category_weights"].items())))
     p = doc.add_paragraph(NOTA_DOPPIO); p.runs[0].font.size = Pt(9)
+    if d.get("mobilita"):
+        mb = d["mobilita"]
+        doc.add_paragraph(mb["motivazione"] + (" In questa elaborazione entra in E." if mb["entra_in_E"] else " In questa elaborazione NON entra in E.")
+                          + (" Entra in V (capacita inversa)." if mb["entra_in_V"] else " NON entra in V.")).runs[0].font.size = Pt(9)
 
     for k, per in enumerate(("storico", "futuro"), 2):
         doc.add_heading(f"{n}.{k} Tabella per zona, periodo {per}", 2)

@@ -38,12 +38,16 @@ def _gruppi(cfg):
     for grp in ("E", "V"):
         g[f"componenti {grp}"] = [("ev", k) for k, v in cfg["ev"].items() if v["group"] == grp]
     g["categorie funzioni sensibili"] = [("cat", c) for c in cfg["category_weights"]]
+    mo = cfg.get("mobilita")
+    if mo and mo.get("attiva"):   # sotto-indice diagnostico opt-in: due gruppi, solo se attivo
+        for gr in M.MOBILITA_GRUPPI:
+            g[f"indicatori mobilita ({gr})"] = [("mob", k) for k, v in mo["indicatori"].items() if v["gruppo"] == gr]
     return g
 
 
 def _get(cfg, p):
     return {"H": lambda: cfg["pesi_H_caldo"][p[1]], "ind": lambda: cfg["indicatori"][p[1]][p[2]]["peso"], "ev": lambda: cfg["ev"][p[1]]["weight"],
-            "cat": lambda: cfg["category_weights"][p[1]]}[p[0]]()
+            "cat": lambda: cfg["category_weights"][p[1]], "mob": lambda: cfg["mobilita"]["indicatori"][p[1]]["peso"]}[p[0]]()
 
 
 def _set(cfg, p, v):
@@ -53,6 +57,8 @@ def _set(cfg, p, v):
         cfg["indicatori"][p[1]][p[2]]["peso"] = float(v)
     elif p[0] == "ev":
         cfg["ev"][p[1]]["weight"] = float(v)
+    elif p[0] == "mob":
+        cfg["mobilita"]["indicatori"][p[1]]["peso"] = float(v)
     else:
         cfg["category_weights"][p[1]] = float(v)
 
@@ -127,6 +133,11 @@ def _matrice(v, cfg, nome, ps):
         for p in ps:
             if p[2] in Zs.columns:
                 cols[p] = pd.concat([Zs[p[2]], Zf[p[2]]], ignore_index=True)
+    elif nome.startswith("indicatori mobilita"):   # punteggi statici (stessi in storico e futuro), impilati due volte come i componenti E e V
+        Zm = (v.get("mobilita") or {}).get("Z")
+        for p in ps:
+            if Zm is not None and p[1] in Zm.columns:
+                cols[p] = pd.concat([Zm[p[1]]] * 2, ignore_index=True)
     elif nome.startswith("componenti "):
         for p in ps:
             if f"Z_{p[1]}" in tab.columns:
