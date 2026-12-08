@@ -308,3 +308,48 @@ Pericolo richiesto, eseguito, escluso: `hazard_requested` (configurato), `hazard
 Seed: `run_pipeline(sens_seed=0)` e inoltrato solo a `run_risk` (e al Monte Carlo del modello multi), mai al clima; con la stessa configurazione e lo stesso seed la sensibilita e identica. `sens_n` intero >= 1, `sens_spread` finito > 0, `sens_seed` intero >= 0, controllati prima di ogni download.
 
 Prestazioni (`performance.json`, stesso `run_id` del manifest): per ogni fase (`zone`, `estrazione`, `indicatori`, `radiazione`, `rischio`, `sensibilita`, `export`) durata in secondi (`time.perf_counter`), esito, errore con tipo e messaggio ripulito (query degli URL e coppie token=valore oscurate), differenza dei contatori di cache (anni letti da disco = hit, scaricati = miss; variabili statiche; apertura del dataset). Sono misure di una singola esecuzione, non un benchmark; picco di memoria e byte stimati non sono registrati. Il file e scritto anche se una fase fallisce.
+
+## 15. Qualita, calendari, pesature e validazione (Lotto 2: AC-08, AC-09, AC-10)
+
+Commit `ba19723` (AC-08), `fe282ea` (AC-09), `c439c77` (AC-10). Moduli nuovi: `edh_qualita_dati.py`, `edh_contesto_batch.py`, `edh_registro_indici.py`, `edh_pesature.py`, `edh_validazione.py`. R e i risultati esistenti non cambiano con dati completi; i tre cambi di risultato sono elencati in 15.5.
+
+### 15.1 Completezza e giorni validi (AC-08)
+```
+ore_attese(anno, cella)  = 24 x giorni del calendario dell'anno          (365, 366, 360 secondo il calendario)
+ore_disponibili          = ore con valore finito, dopo aver scartato gli istanti duplicati (si tiene il primo)
+frazione_ore             = ore_disponibili / ore_attese
+giorno_valido            = giorno UTC con tutte le 24 ore valide
+anno_vuoto               = nessuna ora valida nell'anno per quella cella -> indicatore NaN, non 0
+```
+Nessuna scalatura proporzionale unica: ogni tipo di indice ha una regola e un flag proprio. Flag per tipo (`edh_qualita_dati.FLAG`): estremo `possibile_sottostima_estremo` (TXx e TNn solo se il giorno dell'estremo ha tutte le 24 ore: `estremo_giorno_completo`); conteggio e somma `limite_inferiore`; sequenza `sequenza_incerta`; media `copertura_bassa`; `ok` se la frazione di ore e almeno la soglia del tipo; `non_calcolabile` per anni vuoti. Soglie di completezza (valori di PROGETTO da confermare, non normativi): estremo 0,99, conteggio 0,99, somma 0,99, sequenza 1,0, media 0,90. Il controllo delle unita (`controlla_unita`) rifiuta, con errore, valori fuori da intervalli fisicamente plausibili (per esempio K al posto di degC); non converte nulla.
+
+### 15.2 Calendari CF, sequenze, percentili, base (AC-08)
+Calendari supportati: `standard`/`gregorian`/`proleptic_gregorian`, `noleap`/`365_day`, `360_day`; `julian` e `all_leap` sono rifiutati con errore esplicito. Il calendario del modello e preservato (nessuna conversione, nessuna interpolazione); il numero di giorni dell'anno e dichiarato negli attributi (`calendario`). Giorno di calendario: standard 1..366 con il 29 febbraio separato; noleap 1 marzo = 61; 360_day (mese - 1) x 30 + giorno. Nei calendari senza 29 febbraio la soglia del 29 febbraio non esiste; nei gregoriani senza dati per quel giorno si usa il ripiego dichiarato. `radiazione_extraterrestre` in 360_day porta il giorno dell'anno a 365 giorni (approssimazione dichiarata).
+
+Soglie percentili: `soglie_percentile(x, base, q)`: per ogni giorno di calendario il quantile di tipo 8 (`median_unbiased`) dei valori della base nella finestra centrata di 5 giorni; la base e un intervallo di anni scelto e registrato (`periodo_base`, `periodo_base_anni`, `periodo_base_origine`, `periodo_base_impronta`). L'impronta e lo SHA-256 (16 cifre) di periodo, calendario e valori della base; `avvisa_se_base_cambiata` avvisa se due risultati hanno basi diverse: la base non cambia in silenzio. Le soglie vengono SOLO dalla base storica e sono applicate anche al futuro (nessun dato futuro entra nelle soglie; test dedicato). Calendari diversi tra serie e riferimento: errore. Il bootstrap di Zhang et al. (2005) per gli anni in base NON e implementato.
+
+Sequenze: WSDI, CSDI e Lancet possono contare su serie continua con attribuzione esplicita (`conta_sequenze_continue`): `inizio` (la sequenza e dell'anno in cui comincia) o `giorni` (ogni giorno nell'anno in cui cade); senza parametro resta il taglio al 31 dicembre di prima. Rx5day e EHF su blocchi di anni usano `edh_contesto_batch`: margini per indice (`MARGINI_GIORNI`: rx5day 4 giorni prima, EHF 30 prima e 2 dopo, percentili 0, sequenze serie continua); `calcola_a_blocchi` verifica che seriale e a blocchi coincidano. Rx5day continuo e un indice nuovo, diverso da `indicators_year` (finestre dentro l'anno).
+
+### 15.3 Pesature delle statistiche tra celle (AC-09)
+```
+area         w_c = area(cella c  ∩  unione delle zone)     [km2, EPSG:6933, equivalente]
+popolazione  w_c = somma_z  pop_z x area(c ∩ z) / area(z)   densita uniforme dentro la zona
+celle        w_c = 1 se area(c ∩ zone) > 0, altrimenti 0
+media = somma(w v) / somma(w);   quantile q: posizione p_i = (somma cumulata dei pesi - w_i/2) / somma dei pesi, interpolazione lineare
+```
+Le tre pesature rispondono a domande diverse e non si sostituiscono: una pesatura non calcolabile (per esempio popolazione senza zone) e segnalata, mai rimpiazzata. Senza geometria resta il ripiego cos(latitudine) (valido solo su griglie regolari lon/lat) sulla maschera dei centri, ed e dichiarato. Mediana e quartili pesati restano quelli di prima; con pesi uguali coincidono con la mediana semplice; minimo e massimo sono sulle celle con peso positivo. `popolazione_coperta_pct` dichiara la quota di popolazione assegnata alla griglia (la parte di zona fuori dalla griglia non e assegnata).
+
+Due regole, salvate separatamente (manifest `regole_spaziali`, tabelle, report): `map_selection_rule` (quali celle si colorano: `intersezione_qualsiasi_punto` con `edh_gridarea` attivo e geometria, altrimenti `centro_in_geometria`) e `aggregation_rule` (`cos_lat_centri` per il comportamento di default, oppure `area_intersezione`, `popolazione_ripartita`, `celle_contate`). Una cella che tocca soltanto il bordo di una zona molto piu piccola e colorata ma pesa 0.
+
+Verde: la colonna `tree_canopy_pct` (copertura arborea, chioma) e uguale a `verde_pct`, che resta la chiave di pesi, contratto e norme (cambiarla rompe `PESO_V_VERDE`, `EV_SPEC`, il contratto e il notebook); `urban_green_space_pct` NON e calcolato. Radiazione: `edh_radiation.dichiarazione_risoluzione` registra nel manifest la risoluzione nativa (Climate DT standard, circa 0,35 gradi, misurata sulla griglia se presente), il ricampionamento lineare sulla griglia fine (circa 0,044 gradi), il tempo piu vicino entro 31 minuti e che le variabili sono modellate; il ricampionamento non aumenta la risoluzione informativa.
+
+### 15.4 Validazione (AC-10)
+`edh_validazione.valida` confronta due campioni, senza alcuna differenza giorno per giorno ne RMSE sincronizzato: distribuzione (media, deviazione standard, statistica KS senza valore p, distanza di Wasserstein), quantili 1, 5, 10, 25, 50, 75, 90, 95, 99 (tipo 8; precipitazione sui giorni con rr >= 1 mm), climatologia mensile (correlazione e rapporto delle ampiezze), giorni per anno sopra o sotto soglie ETCCDI, frequenza con cui il modello supera il 90 e il 10 percentile del riferimento (attesa 10%), numero e durata di ondate di caldo (Tmax sopra il 90 percentile del riferimento), di freddo (Tmin sotto il 10), periodi secchi e umidi, variabilita interannuale (almeno 8 anni). I giorni con meno di 24 ore valide sono NaN e spezzano le sequenze. Nessuna soglia di accettazione nel codice: senza `tolleranze` il giudizio e vuoto. Il rapporto (`validazione.json` e `.md`) contiene impronte SHA-256 degli ingressi e del contenuto, parametri, versioni; `ricalcola_impronta` rileva modifiche a mano.
+
+Test differenziali con xclim 1.0.1 (versione fissata; `pip install xclim==1.0.1`; saltati se assente o diverso): in calendario noleap soglie percentili (p10 e p90, tx e tn), TX90p, TX10p, TN90p, TN10p, WSDI, CSDI, TXn, ID, DTR, R10mm, SDII, CWD, GSL, R95pTOT e Huglin coincidono a precisione di macchina; ET0 di Hargreaves differisce di circa 0,6% (costanti diverse, entro 1%). In calendario standard le soglie divergono per la politica del 29 febbraio (xclim usa il giorno dell'anno, che dopo il 28 febbraio si sposta negli anni bisestili; edh_indici_nuovi usa mese e giorno): le due politiche sono diverse, non una sbagliata. Non confrontati con xclim: EHF, Lancet, classe di aridita, Winkler (xclim non li ha con la stessa definizione).
+
+### 15.5 Cambi di risultato dichiarati (Lotto 2)
+1. Un anno o una cella senza alcun dato della sorgente danno NaN invece di 0 (`compute_indicators(maschera_anni_vuoti=True)` e `edh_indici_nuovi`); con dati completi o parziali i valori sono identici.
+2. La finestra centrata di 5 giorni dei percentili di calendario usa solo giorni dentro la base (prima pescava 2 giorni fuori base ai bordi: perdita di informazione dal futuro o dal passato). Cambia le soglie solo ai bordi della base; coincide con `percentile_doy` di xclim.
+3. `calcola_indici_nuovi(controlla_unita=True)` di default: errore su unita implausibili.
+Fonti: ETCCDI https://etccdi.pacificclimate.org/list_27_indices.shtml ; climdex.pcic https://rdrr.io/cran/climdex.pcic/src/R/climdex.r ; EHF https://pmc.ncbi.nlm.nih.gov/articles/PMC4306859/ ; Lancet Countdown https://data.lancetcountdown.org/data-explorer/1.1.1-heatwave-exposure ; FAO-56 https://www.fao.org/4/x0490e/x0490e07.htm ; xclim https://xclim.readthedocs.io .
