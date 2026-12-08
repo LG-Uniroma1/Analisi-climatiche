@@ -204,6 +204,14 @@ def build_manifest(res, risk_out=None, env_checks=None, run_id=None, params=None
         man["sensibilita"] = {"calcolata": sens is not None, "n": n, "spread": sp, "seed": p.get("sens_seed") if sens is not None else None}
     else:
         man["sensibilita"] = {"calcolata": False, "n": None, "spread": None, "seed": None}
+    rs = (res or {}).get("regole_spaziali")   # map_selection_rule e aggregation_rule separate (AC-09)
+    if rs is None and res and "ind_h" in res:
+        import edh_pesature
+        rs = edh_pesature.regole_predefinite(res)
+    if rs is not None:
+        man["regole_spaziali"] = sanitize(rs)
+    if (res or {}).get("radiazione_risoluzione") is not None:
+        man["radiazione_risoluzione"] = sanitize(res["radiazione_risoluzione"])
     if artifacts is not None:
         man["artifacts"] = list(artifacts)
     return man

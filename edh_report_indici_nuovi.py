@@ -17,6 +17,7 @@ from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.shared import Cm, Pt
 
 import edh_indici_nuovi as IN
+import edh_pesature as P
 
 GRUPPI = [
     ("Temperatura (ETCCDI)", ["ID", "GSL", "TXn", "TX10p", "TN10p", "TX90p", "TN90p", "WSDI", "CSDI", "DTR"]),
@@ -65,25 +66,20 @@ ROMANI = ("I", "II", "III", "IV", "V")
 # ----------------------------------------------------------------------------------------------------------------------
 # Statistiche pesate
 # ----------------------------------------------------------------------------------------------------------------------
-def quantile_pesato(v, w, q):
-    """Quantile q (0-1) pesato: valori ordinati, posizione p_i = (somma cumulata dei pesi - w_i/2)/somma dei pesi, interpolazione lineare.
-    Ignora valori o pesi non finiti e pesi nulli. Con pesi uguali la mediana coincide con la mediana semplice. NaN senza dati."""
-    v, w = np.asarray(v, dtype=float).ravel(), np.asarray(w, dtype=float).ravel()
-    ok = np.isfinite(v) & np.isfinite(w) & (w > 0)
-    if not ok.any():
-        return float("nan")
-    v, w = v[ok], w[ok]
-    o = np.argsort(v, kind="stable"); v, w = v[o], w[o]
-    pos = (np.cumsum(w) - 0.5 * w) / w.sum()
-    return float(np.interp(q, pos, v))
+quantile_pesato = P.quantile_pesato   # definizione unica in edh_pesature (stessa regola di prima)
 
 
 def _pesi(mappa):
     return np.broadcast_to(np.cos(np.deg2rad(mappa["latitude"].values))[:, None], mappa.shape)
 
 
-def statistiche_spaziali(mappa):
-    """Statistiche tra celle di una mappa 2D (latitude, longitude; NaN fuori maschera): n, minimo, p25, mediana, media (pesata cos lat), p75, massimo."""
+def statistiche_spaziali(mappa, pesi=None):
+    """Statistiche tra celle di una mappa 2D (latitude, longitude; NaN fuori maschera): n, minimo, p25, mediana, media (pesata), p75, massimo.
+    Senza pesi: cos(latitudine) sulle celle valide (comportamento originale). Con pesi (DataArray di edh_pesature.pesi): pesatura scelta, e le celle con peso 0 non contano."""
+    if pesi is not None:
+        st = P.statistiche_pesate(mappa, pesi)
+        st["n"] = st.pop("n_celle"); st.pop("peso_totale")
+        return st
     v = mappa.transpose("latitude", "longitude").values.astype(float); w = _pesi(mappa.transpose("latitude", "longitude"))
     ok = np.isfinite(v)
     if not ok.any():
@@ -130,27 +126,29 @@ def _ha_griglia(res):
 # ----------------------------------------------------------------------------------------------------------------------
 # Tabelle
 # ----------------------------------------------------------------------------------------------------------------------
-def _mappe(clim, res, v):
-    (hw, fw), m = clim["windows"], clim.get("mask")
+def _mappe(clim, res, v, usa_maschera=True):
+    (hw, fw), m = clim["windows"], (clim.get("mask") if usa_maschera else None)
     mh, mf = mappa_finestra(res["ind_h"], v, hw, m), mappa_finestra(res["ind_f"], v, fw, m)
     return mh, mf
 
 
-def tabella_spaziale(clim, res, variabili=None):
+def tabella_spaziale(clim, res, variabili=None, pesi=None):
     """Statistiche tra celle per indice e periodo (storico, futuro, differenza per cella futuro - storico); righe in formato lungo.
-    Le statistiche non sensate per il tipo di indice sono lasciate vuote (NaN). Gli indici di classe sono in tabella_classi. Vuota senza griglia."""
+    Le statistiche non sensate per il tipo di indice sono lasciate vuote (NaN). Gli indici di classe sono in tabella_classi. Vuota senza griglia.
+    pesi: DataArray di edh_pesature.pesi (area, popolazione o celle contate); senza pesi cos(lat) sulla maschera dei centri come prima.
+    Con pesi la maschera dei centri non e applicata: la selezione e il peso (0 per le celle senza intersezione)."""
     cols = ["indice", "nome", "unita", "tipo", "periodo", "n_celle", "minimo", "p25", "mediana", "media", "p75", "massimo", "statistiche_mostrate"]
     rows = []
     for v in (variabili or _vars(res)):
         tipo = TIPO.get(v)
         if tipo is None or tipo == "classe":
             continue
-        mh, mf = _mappe(clim, res, v)
+        mh, mf = _mappe(clim, res, v, usa_maschera=pesi is None)
         if mh is None or mf is None:
             continue
         mostrate = STATISTICHE_PER_TIPO[tipo][0]
         for per, mp in (("storico", mh), ("futuro", mf), ("differenza", mf - mh)):
-            st = statistiche_spaziali(mp)
+            st = statistiche_spaziali(mp, pesi)
             r = dict(indice=v, nome=IN.NOMI_BREVI.get(v, v), unita=IN.UNITA.get(v, ""), tipo=tipo, periodo=per, n_celle=st["n"],
                      statistiche_mostrate=", ".join(mostrate))
             for k in ("minimo", "p25", "mediana", "media", "p75", "massimo"):
@@ -420,7 +418,15 @@ def add_section(doc, state, n, clim, res, cards, location=None):
           ("Finestre di confronto", f"storico {h0}-{h1} e futuro {f0}-{f1}"),
           ("Soglie di calendario", "finestra centrata di 5 giorni, quantile di tipo 8; 10°, 90°, 95° percentile"),
           ("Aggregazione spaziale", "media d'area e statistiche tra celle con pesi cos(latitudine), celle della maschera dei centri")]
+    rg = res.get("regole_spaziali") or P.regole_predefinite(res)
+    pb += [("Regola di selezione delle celle (mappa)", f"{rg['map_selection_rule']['id']}: {rg['map_selection_rule']['descrizione']}"),
+           ("Regola di aggregazione (map_selection_rule e aggregation_rule sono distinte)", f"{rg['aggregation_rule']['id']}: {rg['aggregation_rule']['descrizione']}")]
     _tabella_testo(doc, pd.DataFrame(pb, columns=["Voce", "Valore"]), widths=[6, 10], size=9)
+    tp = res.get("tabella_pesature")
+    if tp is not None and len(tp):
+        doc.add_paragraph("Tre pesature distinte della stessa statistica tra celle: area (km2 dell'intersezione cella-zona), popolazione (abitanti ripartiti sulle celle) e celle contate "
+                          "(peso 1). Rispondono a domande diverse e non si sostituiscono.").runs[0].font.size = Pt(9)
+        _tabella_testo(doc, tp[[c for c in ("pesatura", "n_celle", "media", "mediana", "aggregation_rule", "nota") if c in tp.columns]].round(3).astype(str), widths=[2.5, 2, 2.5, 2.5, 4, 4], size=8)
     avv = b.get("avviso") or ind.attrs.get("periodo_base_avviso")
     if avv:
         box = doc.add_table(rows=1, cols=1); box.style = "Table Grid"; cel = box.rows[0].cells[0]; R._shade(cel, "FFF2CC")

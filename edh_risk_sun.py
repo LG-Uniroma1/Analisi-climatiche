@@ -97,7 +97,9 @@ def run_sun_analysis(gdf, res, token=None, cache_dir="/content/edh_cache", with_
     rad_h, _ = R.extract_standard("historical", gdf, f"{h0}-01-01", f"{h1}-12-31", token=token, cache_dir=cache_dir, ds=ds_std_hist)
     rad_f, _ = R.extract_standard("SSP3-7.0", gdf, f"{f0}-01-01", f"{f1}-12-31", token=token, cache_dir=cache_dir, ds=ds_std_fut)
     kw = dict(with_utci=with_utci, offset_min=offset_min, svf_shade=svf_shade)
-    return merge_sun(res, compute_sun_indicators(res["raw_h"], rad_h, **kw), compute_sun_indicators(res["raw_f"], rad_f, **kw))
+    out = merge_sun(res, compute_sun_indicators(res["raw_h"], rad_h, **kw), compute_sun_indicators(res["raw_f"], rad_f, **kw))
+    out["radiazione_risoluzione"] = R.dichiarazione_risoluzione(rad_h, res["raw_h"])   # risoluzione nativa e ricampionamento dichiarati (AC-09)
+    return out
 
 
 def _shade_fraction(zones, shade_col, default, override):

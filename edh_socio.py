@@ -200,6 +200,8 @@ def build_zone_table(zones, demography, impervious=None, tree_cover=None, sensit
         t["impermeabilizzazione_pct"] = impervious["media"]; fonti["impermeabilizzazione_pct"] = "media dei pixel validi"
     if tree_cover is not None:
         t["verde_pct"] = tree_cover["media"]; fonti["verde_pct"] = "copertura arborea (chioma), non include prati"
+        t["tree_canopy_pct"] = t["verde_pct"]   # nome semantico corretto (AC-09); verde_pct resta come alias retrocompatibile perche chiave di pesi, contratto e norme
+        fonti["tree_canopy_pct"] = "uguale a verde_pct: copertura arborea (chioma), distinta dal verde urbano in senso lato (urban_green_space_pct, non calcolato)"
     if sensitive is not None:
         t["funzioni_sensibili"] = sensitive["funzioni_sensibili"]; fonti["funzioni_sensibili"] = "conteggio punti (ufficiali + OSM dichiarati)"
         for c in sensitive.columns:   # conteggi per categoria (non pesati), se presenti

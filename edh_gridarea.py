@@ -50,6 +50,7 @@ def _wrapped(res, *args, **kwargs):
             for s in cs["data"][k][p]:
                 cs["data"][k][p][s] = np.where(m, cs["data"][k][p][s], np.nan)
     cs["area_celle"] = int(m.sum())
+    cs["map_selection_rule"] = "intersezione_qualsiasi_punto"   # regola di colorazione (contesto); non e la regola di aggregazione (v. edh_pesature)
     return cs
 
 

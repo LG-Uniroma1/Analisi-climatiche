@@ -108,6 +108,26 @@ def era5_radiation_raw(gdf, start, end, token=None, cache_dir="/content/edh_cach
     return raw, mask
 
 
+def dichiarazione_risoluzione(rad=None, fine=None):
+    """Dichiarazione (dict, salvabile nel manifest e nel report) di risoluzione nativa, ricampionamento e natura delle variabili radiative.
+    La radiazione viene dal Climate DT 'standard' (~0.35 gradi) e porta sulla griglia fine (~0.044) con interpolazione lineare: la griglia fine NON aggiunge
+    informazione radiativa a scala di cella, e la radiazione e modellata (non osservata). rad/fine (Dataset o DataArray) servono a misurare le griglie reali."""
+    def passo(x, d):
+        try:
+            v = np.asarray(x[d].values, dtype=float)
+            return round(float(np.abs(np.diff(np.sort(v))).mean()), 4) if len(v) > 1 else None
+        except Exception:
+            return None
+    nat = passo(rad, "latitude") if rad is not None else None
+    fin = passo(fine, "latitude") if fine is not None else None
+    return {"sorgente": "Climate DT standard (IFS-NEMO, orario)", "risoluzione_nativa_gradi": nat if nat is not None else E.RES_DEG["standard"],
+            "risoluzione_nativa_misurata": nat is not None, "griglia_fine_gradi": fin if fin is not None else E.RES_DEG["timeseries"],
+            "ricampionamento": "interpolazione lineare in latitudine e longitudine sulla griglia fine; tempo: istante piu vicino entro 31 minuti",
+            "variabili": {k: "modellata (non osservata)" for k in STD_WANTED},
+            "diretta": "stimata con Erbs (avg_sdirswrf assente nel dataset standard)",
+            "avvertenza": "il ricampionamento non aumenta la risoluzione informativa della radiazione: le differenze tra celle fini dipendono dalle altre variabili e dall'interpolazione"}
+
+
 def to_fine_grid(rad, fine):
     """Porta i campi radiativi (griglia standard) sulla griglia fine e sull'asse dei tempi di `fine`."""
     r = rad.reindex(time=fine.time, method="nearest", tolerance=pd.Timedelta("31min")) if "time" in rad.dims else rad
