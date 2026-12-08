@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 from datetime import datetime, timezone
 
+import edh_cronometri as CR
 import edh_metadata as MD
 
 SCHEMA_VERSION = 1
@@ -60,6 +61,7 @@ class ExecutionRecorder:
     def fase(self, nome, **info):
         inizio = self._clock()
         c0 = _cache_stats()
+        k0 = CR.totali()
         voce = {"fase": str(nome), "inizio_s": round(inizio - self._t0, 6), "livello": self._livello, "stato": "ok"}
         voce.update(MD.parametri_sicuri(info))
         self.fasi.append(voce)
@@ -84,9 +86,35 @@ class ExecutionRecorder:
                         print(f"[RAM] fase {voce['fase']}: processo {mon.inizio_mb:,.0f} -> picco {mon.picco_mb:,.0f} MB -> fine {mon.fine_mb:,.0f} MB ({voce['durata_s']:.1f} s)")
             c1 = _cache_stats()
             if c0 is not None and c1 is not None:
-                d = {k: c1[k] - c0[k] for k in c1}
+                d = {k: (round(c1[k] - c0[k], 3) if isinstance(c1[k], float) else c1[k] - c0[k]) for k in c1}
                 if any(d.values()):
                     voce["cache"] = d
+            voce_sotto = self._sotto_tempi(c0, c1, k0)
+            if voce_sotto:
+                voce["sotto_tempi_s"] = voce_sotto
+
+    @staticmethod
+    def _sotto_tempi(c0, c1, k0):
+        """Sotto-tempi della fase (s): download (somma dei tempi dei thread di rete: con download paralleli puo superare la durata della fase),
+        lettura dalla cache su disco, e calcolo UTCI / Tmr / ombra (edh_cronometri)."""
+        out = {}
+        if c0 is not None and c1 is not None:
+            for k, nome in (("secondi_download", "download"), ("secondi_lettura_cache", "lettura_cache")):
+                if k in c1:
+                    out[nome] = c1[k] - c0.get(k, 0.0)
+        for k, v in CR.totali().items():
+            out[k] = v - k0.get(k, 0.0)
+        return {k: round(v, 3) for k, v in out.items() if v > 0.0005}
+
+    def sotto_tempi_totale(self):
+        """Somma dei sotto-tempi delle sole fasi di livello 0, per nome di fase: {fase: {sotto_tempo: s}}."""
+        tot = {}
+        for f in self.fasi:
+            if f["livello"] == 0 and f.get("sotto_tempi_s"):
+                d = tot.setdefault(f["fase"], {})
+                for k, v in f["sotto_tempi_s"].items():
+                    d[k] = round(d.get(k, 0.0) + v, 3)
+        return tot
 
     def nota(self, chiave, valore):
         """Informazione libera sull'esecuzione (valori semplici; chiavi sospette scartate)."""
@@ -112,7 +140,7 @@ class ExecutionRecorder:
     def to_dict(self):
         errori = [f for f in self.fasi if f["stato"] == "errore"]
         return {"schema_version": SCHEMA_VERSION, "run_id": self.run_id, "creato_il": self.creato_il, "durata_totale_s": round(self._clock() - self._t0, 6),
-                "stato": "errore" if errori else "ok", "tempi_per_fase_s": self.tempi_per_fase(), "cache": self.cache_totale(), "fasi": self.fasi, "note": self.note,
+                "stato": "errore" if errori else "ok", "tempi_per_fase_s": self.tempi_per_fase(), "cache": self.cache_totale(), "sotto_tempi_per_fase_s": self.sotto_tempi_totale(), "fasi": self.fasi, "note": self.note,
                 "avvertenza": "misure di una sola esecuzione, non un benchmark"}
 
     def salva(self, outdir, name="performance.json"):

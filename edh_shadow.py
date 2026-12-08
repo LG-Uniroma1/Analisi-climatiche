@@ -19,6 +19,7 @@ IPOTESI E LIMITI (da dichiarare nel report):
 Licenza dei dati: dipende dalla fonte delle altezze (vedi GBA_INFO per GlobalBuildingAtlas: CC BY-NC 4.0 dalla scheda del dataset GBA.LoD1).
 Non provato con dati reali ne confrontato con il LiDAR o con SOLWEIG.
 """
+import edh_cronometri as _CR
 import warnings
 from pathlib import Path
 
@@ -241,6 +242,7 @@ def _shade_for(h, lab, nz, sunpos, res, max_len_m, open_mask):
         return np.where(tot > 0, 100.0 * acc / (n * tot), np.nan), tot
 
 
+@_CR.cronometrata("ombra")
 def compute_shade(zones, buildings=None, height_raster=None, res=5.0, margin_m=200.0, months=(6, 7, 8), solar_hours=tuple(range(10, 19)),
                   min_elev_deg=10.0, min_height_m=2.5, height_factor=1.0, uncertainty=0.2, max_len_m=300.0, id_col="zone_id",
                   height_col=None, fonte="altezze fornite dall'utente", licenza="non dichiarata: verificare"):

@@ -336,3 +336,37 @@ def test_con_cache_condivisa_blocchi_e_finestre_diverse(piccoli, area, tmp_path)
     finally:
         C.restore()
 
+
+def test_validazione_tutto_in_cache_non_apre_la_rete(piccoli, area, tmp_path, monkeypatch):
+    """Requisito 'evita di riscaricare': con ERA5 e storico gia in cache la validazione non apre alcun dataset remoto."""
+    import edh_cache as C
+    era, mod = piccoli
+    C.apply()
+    try:
+        EC.run_era5_validazione(area, (1990, 2001), cache_dir=str(tmp_path), ds_hist=mod, ds_era5=era, anni_max=4, blocco_anni=2, workers=1, controllo=False)
+
+        def _no(*a, **k):
+            raise AssertionError("accesso alla rete con tutto in cache")
+        monkeypatch.setattr(EC, "open_era5", _no)
+        monkeypatch.setattr(C, "_open", _no)
+        C.reset_stats()
+        r = EC.run_era5_validazione(area, (1990, 2001), cache_dir=str(tmp_path), anni_max=3)
+        assert C.stats()["anni_miss"] == 0 and C.stats()["anni_hit"] == 6
+        assert "interamente in cache" in r["anni_validazione"]["stima"]["nota"]
+    finally:
+        C.restore()
+
+
+def test_std_ed_era5rad_condividono_l_indice_della_cartella_madre(piccoli, area, tmp_path):
+    import edh_cache as C
+    era, mod = piccoli
+    assert C.radice(str(tmp_path / "std")) == str(tmp_path) and C.radice(str(tmp_path / "era5rad")) == str(tmp_path)
+    C.apply()
+    try:
+        EC.run_era5_validazione(area, (1990, 2001), cache_dir=str(tmp_path), ds_hist=mod, ds_era5=era, anni_max=2, blocco_anni=2, workers=1, controllo=False)
+        C.reset_stats()
+        import edh_climate as E
+        E.extract("ERA5", area, variables=EC.ERA5_VARS, start="2000-01-01", end="2001-12-31", mode="timeseries", cache_dir=str(tmp_path / "era5rad"), ds=era, stampa=False)
+        assert C.stats()["anni_miss"] == 0 and C.stats()["anni_hit"] == 2
+    finally:
+        C.restore()

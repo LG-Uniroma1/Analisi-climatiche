@@ -5,6 +5,7 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 import edh_climate as E
+import edh_cronometri as _CR
 
 SIGMA = 5.670374419e-8
 S0 = 1361.0
@@ -83,26 +84,43 @@ def apply_fixes():
 
 
 # =========================== 2. DATI STANDARD / ERA5 ===========================
+def _gia_in_cache(experiment, gdf, want, start, end, mode, cache_dir):
+    """True se edh_cache e attivo e tutti gli anni e le variabili richiesti sono gia nell'indice: allora il dataset remoto non si apre (nessun accesso alla rete)."""
+    try:
+        import edh_cache as K
+        if E.extract is not K.extract or E.is_points(gdf) or K.RISCARICA:
+            return False
+        return K.piano(experiment, gdf, want, start, end, mode, cache_dir)["anni_da_scaricare"] == 0
+    except Exception:
+        return False
+
+
 def extract_standard(experiment, gdf, start, end, variables=None, token=None, cache_dir="/content/edh_cache", ds=None,
                      land_only=False):
     """Radiazione e skt dal Climate DT standard. Le variabili assenti nel dataset vengono segnalate e ignorate."""
-    ds = ds if ds is not None else E.open_edh(experiment, "standard", token)
     want = list(variables or STD_WANTED)
-    have = [v for v in want if v in ds.data_vars]
-    if set(want) - set(have):
-        warnings.warn(f"Variabili non presenti nel dataset standard: {sorted(set(want) - set(have))}")
-    if not have:
-        raise ValueError(f"Nessuna variabile richiesta presente. Disponibili: {list(ds.data_vars)}")
+    if ds is None and _gia_in_cache(experiment, gdf, want, start, end, "standard", os.path.join(cache_dir, "std")):
+        have = want                                           # tutto in cache: nessuna apertura del dataset remoto
+    else:
+        ds = ds if ds is not None else E.open_edh(experiment, "standard", token)
+        have = [v for v in want if v in ds.data_vars]
+        if set(want) - set(have):
+            warnings.warn(f"Variabili non presenti nel dataset standard: {sorted(set(want) - set(have))}")
+        if not have:
+            raise ValueError(f"Nessuna variabile richiesta presente. Disponibili: {list(ds.data_vars)}")
     raw, mask, plan = E.extract(experiment, gdf, variables=have, start=start, end=end, mode="standard", token=token,
                                 cache_dir=os.path.join(cache_dir, "std"), ds=ds, land_only=land_only)
     return raw, mask
 
 
 def era5_radiation_raw(gdf, start, end, token=None, cache_dir="/content/edh_cache", ds=None, land_only=False):
-    ds = ds if ds is not None else _open_era5(token)
-    have = [v for v in ERA5_RAD if v in ds.data_vars]
-    if set(ERA5_RAD) - set(have):
-        warnings.warn(f"Variabili ERA5 assenti: {sorted(set(ERA5_RAD) - set(have))}")
+    if ds is None and _gia_in_cache("ERA5", gdf, list(ERA5_RAD), start, end, "timeseries", os.path.join(cache_dir, "era5rad")):
+        have = list(ERA5_RAD)                                 # tutto in cache: nessun accesso alla rete
+    else:
+        ds = ds if ds is not None else _open_era5(token)
+        have = [v for v in ERA5_RAD if v in ds.data_vars]
+        if set(ERA5_RAD) - set(have):
+            warnings.warn(f"Variabili ERA5 assenti: {sorted(set(ERA5_RAD) - set(have))}")
     raw, mask, _ = E.extract("ERA5", gdf, variables=have, start=start, end=end, mode="timeseries",
                              cache_dir=os.path.join(cache_dir, "era5rad"), ds=ds, land_only=land_only)
     return raw, mask
@@ -241,6 +259,7 @@ def split_direct_diffuse(f, offset_min=-30):
 
 
 # =========================== 4. TEMPERATURA MEDIA RADIANTE E INDICI CON IL SOLE ===========================
+@_CR.cronometrata("tmr")
 def mean_radiant_temperature(f, geo, t_c, shade=False, svf=1.0, alpha_k=0.7, eps_p=0.97):
     """Tmr (degC) di una persona in piedi (Thorsson et al. 2007, sintesi a 6 direzioni, campo aperto o 'ombra' con fattore di vista del cielo).
     S = a_k*[0.5*(D+R) + fp*BNI] + eps_p*0.5*(Ld+Lu);  Tmr = (S/(eps_p*sigma))^0.25 - 273.15.

@@ -30,11 +30,36 @@ def open_era5(token=None, gdf=None, margine_celle=2):
     return E.standardize(ds)
 
 
+class ApriUnaVolta:
+    """Apertura pigra e memorizzata di un dataset remoto: callable senza argomenti, chiamata una sola volta."""
+
+    def __init__(self, apri):
+        self._apri, self.aperto = apri, None
+
+    def __call__(self):
+        if self.aperto is None:
+            self.aperto = self._apri()
+        return self.aperto
+
+
+def _tutto_in_cache(gdf, finestra, cache_dir):
+    """True se edh_cache e attivo e ERA5 e storico del modello sono interamente in cache per la finestra (anni): allora non serve aprire ERA5."""
+    try:
+        import edh_cache as K
+        if E.extract is not K.extract:
+            return False
+        s0, s1 = f"{finestra[0]}-01-01", f"{finestra[1]}-12-31"
+        return K.piano("ERA5", gdf, ERA5_VARS, s0, s1, "timeseries", cache_dir)["anni_da_scaricare"] == 0
+    except Exception:
+        return False
+
+
 def era5_raw(gdf, start="1990-01-01", end="2014-12-31", token=None, cache_dir="/content/edh_cache", ds=None,
              land_only=False, lazy=False, blocco_anni=1, workers=None):
     """Estrae ERA5 con lo stesso formato del modello (t2m, d2m, u10, v10, avg_tprate in kg m-2 s-1).
     lazy=True (basso consumo): ritorna un edh_raw.RawAnnuale che converte tp in avg_tprate a ogni anno letto."""
-    ds = ds if ds is not None else open_era5(token, gdf=gdf)
+    if ds is None:
+        ds = ApriUnaVolta(lambda: open_era5(token, gdf=gdf))       # si apre solo se qualcosa va scaricato: con tutto in cache nessun accesso alla rete
     raw, mask, _ = E.extract("ERA5", gdf, variables=ERA5_VARS, start=start, end=end, mode="timeseries",
                              cache_dir=cache_dir, ds=ds, land_only=land_only, blocco_anni=blocco_anni, workers=workers,
                              **(dict(lazy=True) if lazy else {}))
@@ -283,11 +308,14 @@ def run_era5_validazione(gdf, hist_window=(1990, 2014), token=None, cache_dir="/
     Con retain_raw=False (predefinito) anno per anno su disco e riduzione immediata a serie d'area. Stessi numeri di run_era5_comparison sulla finestra usata."""
     import edh_era5_memoria as EM
     finestra, dich = EM.finestra_ridotta(hist_window, anni_max)
-    if ds_era5 is None:
+    in_cache = ds_era5 is None and _tutto_in_cache(gdf, finestra, cache_dir)
+    if ds_era5 is None and not in_cache:
         ds_era5 = open_era5(token, gdf=gdf)
-    blocco = blocco_anni if blocco_anni else EM.blocco_automatico(ds_era5, ERA5_VARS)
+    blocco = blocco_anni if blocco_anni else (1 if in_cache else EM.blocco_automatico(ds_era5, ERA5_VARS))
     blocco = max(1, min(int(blocco), finestra[1] - finestra[0] + 1))
-    if controllo:
+    if in_cache:
+        dich["stima"] = dict(nota="ERA5 gia interamente in cache: nessun accesso alla rete, nessun download")
+    elif controllo:
         sub, _ = E.select_region(ds_era5[[v for v in ERA5_VARS if v in ds_era5.data_vars]], gdf)
         dich["stima"] = EM.preflight(sub, [v for v in ERA5_VARS if v in sub.data_vars], finestra, blocco, workers, cartella=_cartella_esistente(cache_dir),
                                      anni_max=anni_max)

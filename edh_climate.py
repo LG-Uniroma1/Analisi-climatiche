@@ -1,5 +1,6 @@
 import os, json, hashlib, warnings
 from pathlib import Path
+import edh_cronometri as _CR
 import numpy as np
 import pandas as pd
 import xarray as xr
@@ -251,6 +252,8 @@ def extract(experiment, gdf, variables=None, start=None, end=None, mode="auto", 
     p0, p1 = PERIODS[experiment]
     start, end = start or p0, end or p1
     plan = plan_request(gdf, variables, start, end, mode, max_gb)
+    if callable(ds) and not hasattr(ds, "data_vars"):
+        ds = ds()
     if ds is None:
         ds = open_edh(experiment, plan["mode"], token)
     static = [v for v in STATIC_VARS if v in ds.data_vars]
@@ -382,6 +385,7 @@ def wbgt_shade(t_c, rh):
 UTCI_BLOCCO = 200_000      # elementi per chiamata a pythermalcomfort.utci
 
 
+@_CR.cronometrata("utci")
 def utci_shade(t_c, rh, wind10, tr=None):
     """UTCI via pythermalcomfort. tr=None -> Tmr = T (ombra). Vento a 10 m limitato a 0.5-17 m/s."""
     from pythermalcomfort.models import utci as _utci
