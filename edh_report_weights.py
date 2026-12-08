@@ -46,6 +46,10 @@ def weights_dict(risk, sens_n=None, sens_spread=None):
         tot = sum(float(ev[k]["weight"]) for k in ks) or 1.0
         for k in ks:
             out["esposizione_vulnerabilita"][k] = {"gruppo": g, "peso_inserito": float(ev[k]["weight"]), "peso_usato": float(ev[k]["weight"]) / tot, "normalizzazione": _norm_text(ev[k])}
+    if at.get("modello") == "multi":
+        import edh_report_sottoindici as RS
+        out["modello"] = "multi"
+        out["multi"] = RS.pesi_dict(risk)
     if sens_n is not None or sens_spread is not None:
         out["sensibilita"] = {"estrazioni": sens_n, "scarto": sens_spread}
     return out

@@ -160,6 +160,35 @@ def run_risk(zones, res, hazard="caldo_sole", hazard_cfg=None, ev_spec=None, met
     return {"risk": risk, "sensitivity": sens}
 
 
+def run_risk_multi(zones, res, indici_nuovi=None, config=None, pesi_metodo="preimpostati", method=None, shade_col="ombra_pct", shade_default=0.0,
+                   shade_override=None, with_sensitivity=False, sens_n=500, sens_spread=0.4, sens_seed=0, n_min_zone=5, limite_mc=0.5):
+    """Rischio del modello multi-sotto-indice (edh_rischio_sottoindici; rischio complessivo = solo caldo, pericoli diversi dal caldo a parte).
+    config: configurazione dei pesi (edh_rischio_sottoindici.config_predefinita / da_namespace); pesi_metodo: preimpostati | uguali | entropia | critic | monte_carlo
+    (edh_pesi_ottimizzazione). I pesi ottimizzati sono dichiarati in risk.attrs['pesi_metodo'] accanto ai preimpostati e, se il metodo li ha cambiati, il rischio con i soli
+    preimpostati e in 'risk_preimpostati'. La sensibilita (with_sensitivity) perturba tutti i pesi con scarto sens_spread e seme sens_seed. Il modello legacy (run_risk) resta invariato.
+    Ritorna {'risk', 'sensitivity', 'pesi', 'risk_preimpostati', 'config_preimpostata'}. Provato solo con dati sintetici."""
+    import edh_rischio_sottoindici as RM
+    import edh_pesi_ottimizzazione as OP
+    C.check_zones(zones)
+    C.check_res(res)
+    C.check_extraction(zones, res["ind_h"])
+    cfg_pre = RM.valida_config(config if config is not None else RM.config_predefinita())
+    ctx = RM.prepara_contesto(zones, res, indici_nuovi, shade_col, shade_default, shade_override)
+    cfg_usata, rap = OP.ottimizza(ctx, cfg_pre, pesi_metodo, method=method, n_min_zone=n_min_zone, n=sens_n, spread=sens_spread, seed=sens_seed, limite=limite_mc)
+    for w in rap["avvisi"]:
+        warnings.warn(w)
+    risk = RM.calcola_rischio_multi(zones, res, indici_nuovi, config=cfg_usata, method=method, ctx=ctx)
+    risk.attrs["pesi_metodo"] = rap
+    risk.attrs["config_preimpostata"] = cfg_pre
+    risk_pre = None
+    if rap["applicato"]:
+        risk_pre = RM.calcola_rischio_multi(zones, res, indici_nuovi, config=cfg_pre, method=method, ctx=ctx)
+    sens = None
+    if with_sensitivity:
+        sens = OP.monte_carlo(ctx, cfg_usata, method, n=sens_n, spread=sens_spread, seed=sens_seed, limite=None)["sens"]
+    return {"risk": risk, "sensitivity": sens, "pesi": rap, "risk_preimpostati": risk_pre, "config_preimpostata": cfg_pre}
+
+
 def run_era5_validation(zones, hist_window=(1995, 2014), fut_window=(2030, 2049), token=None,
                         cache_dir="/content/edh_cache", hour_blocks=1, ds_hist=None, ds_fut=None,
                         ds_era5=None, thr=E.THR, pad_cells=1, today=None):

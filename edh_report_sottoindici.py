@@ -1,0 +1,190 @@
+"""Mappe, tabelle e sezione del report Word per il modello multi-sotto-indice (edh_rischio_sottoindici).
+
+Funzioni:
+- mappe(risk, outdir): PNG per zona di ogni sotto-indice di pericolo (H), di E, di V, di R complessivo (solo caldo) e di R per pericolo (precipitazioni, siccita, vento), periodo storico e futuro;
+- tabelle(risk, outdir): CSV con riepilogo per zona, tabelle per sotto-indice e pesi;
+- pesi_dict(risk): pesi, metodo, indicatori usati ed esclusi, serializzabile in JSON (usato dal manifest, da pesi_rischio.json e dall'appendice);
+- salva_pesi(path, risk): pesi_rischio.json del modello multi;
+- add_section(doc, state, n, risk, files, sens): sezione «Rischio per sotto-indice» (edh_report_layout.build_report la richiama se il rischio e del modello multi).
+Il report dichiara che pesi e range sono scelte non validate, che il rischio complessivo e solo caldo e che i rischi per pericolo (precipitazioni, siccita, vento) non entrano nel complessivo.
+Provato solo con dati sintetici.
+"""
+import json
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+import edh_rischio_sottoindici as M
+
+NOTA_NON_VALIDATI = ("Pesi e range sono scelte del valutatore, non validate con dati reali: l'impostazione di partenza e quella proposta dal proprietario (8/12/2026); "
+                     "i range dei nuovi indici sono segnaposto. I punteggi servono a confrontare le zone, non sono probabilita di danno ne misure assolute.")
+NOTA_DOPPIO = ("Doppio conteggio: le ore >= 38 sono comprese nelle ore >= 32 (stessa grandezza a soglie annidate), UTCI e WBGT sono correlati, heat index e WBGT massimi si sovrappongono alle soglie; "
+               "l'ombra modifica H (miscela sole/ombra) e non entra in V. Alternativa non implementata: bande disgiunte (32-38 e >= 38) o un indicatore per meccanismo; "
+               "va decisa dopo un'analisi di correlazione sui dati reali.")
+
+
+def _titolo(col):
+    s = col.replace("SI_", "H ").replace("R_", "R ")
+    for sub, (nome, _) in {**M.SOTTOINDICI, **M.INFO}.items():
+        s = s.replace(sub, nome.lower())
+    return s.replace("_storico", " (storico)").replace("_futuro", " (futuro)").replace("_", " ")
+
+
+def colonne_mappa(risk, periodi=("storico", "futuro")):
+    """[(colonna, titolo, file)] delle mappe del modello multi (solo colonne presenti)."""
+    c = [("E", "Esposizione E", "sottoindici_E.png"), ("V", "Vulnerabilita V", "sottoindici_V.png")]
+    for p in periodi:
+        for s, (nome, _) in M.SOTTOINDICI.items():
+            c.append((f"SI_{s}_{p}", f"H {nome} ({p})", f"sottoindici_H_{s}_{p}.png"))
+        c.append((f"R_{p}", f"R complessivo, solo caldo ({p})", f"sottoindici_R_caldo_{p}.png"))
+        for s in M.PERICOLI_A_PARTE:
+            c.append((f"R_{s}_{p}", f"R {M.SOTTOINDICI[s][0].lower()} = H x E x V ({p})", f"sottoindici_R_{s}_{p}.png"))
+    for col, extra in (("SI_popolazione", "Popolazione (descrittivo)"), ("SI_servizi", "Servizi sensibili (descrittivo)"), ("SI_suolo_verde", "Suolo e verde (descrittivo)")):
+        c.append((col, extra, f"sottoindici_{col[3:]}.png"))
+    return [x for x in c if x[0] in risk.columns and risk[x[0]].notna().any()]
+
+
+def mappe(risk, outdir, basemap=False, dpi=150, periodi=("storico", "futuro")):
+    """PNG per zona (scala 0-1) di H per sotto-indice, E, V, R e R per pericolo. Ritorna [{'colonna', 'titolo', 'file'}]. Usa edh_export.static_risk_map."""
+    import matplotlib.pyplot as plt
+    import edh_export as X
+    out = Path(outdir)
+    out.mkdir(parents=True, exist_ok=True)
+    res = []
+    for col, titolo, nome in colonne_mappa(risk, periodi):
+        fig, _ = X.static_risk_map(risk, column=col, title=titolo, basemap=basemap, path=out / nome, dpi=dpi)
+        plt.close(fig)
+        res.append({"colonna": col, "titolo": titolo, "file": out / nome})
+    return res
+
+
+def _persone(x):
+    return None if x is None or (isinstance(x, float) and not np.isfinite(x)) else x
+
+
+def pesi_dict(risk):
+    """Pesi del modello multi realmente usati: serializzabile in JSON. Vuoto se il rischio non e del modello multi."""
+    a = getattr(risk, "attrs", None) or {}
+    if a.get("modello") != "multi":
+        return {}
+    cfg = a["config"]
+    d = {"modello": "multi", "metodo_combinazione": a.get("method"), "rischio_complessivo": "solo caldo (H caldo x E x V)",
+         "nota": NOTA_NON_VALIDATI, "doppio_conteggio": NOTA_DOPPIO, "motivazione_preimpostati": a.get("motivazione"),
+         "pesi_H_caldo": {k: {"configurato": float(v), "usato": float(a["pesi_H_caldo_usati"].get(k, 0.0) / sum(a["pesi_H_caldo_usati"].values())) if a["pesi_H_caldo_usati"] else 0.0}
+                          for k, v in cfg["pesi_H_caldo"].items()},
+         "sottoindici": {}, "esposizione_vulnerabilita": {k: {"gruppo": v["group"], "peso": float(v["weight"]), "norm": v["norm"], "lo": v.get("lo"), "hi": v.get("hi"), "direzione": v["direction"]}
+                         for k, v in cfg["ev"].items()},
+         "category_weights": {k: float(v) for k, v in cfg["category_weights"].items()},
+         "conteggi_per_categoria": [c for c in risk.columns if c.startswith("n_") and c not in ("n_ufficiale", "n_OSM")],
+         "avvisi": list(a.get("avvisi") or [])}
+    for s, info in a["sottoindici"].items():
+        d["sottoindici"][s] = {"nome": (M.SOTTOINDICI.get(s) or M.INFO[s])[0], "ruolo": (M.SOTTOINDICI.get(s) or M.INFO[s])[1],
+                               "indicatori": {k: {"configurato": float(v["peso"]), "usato": float(info["usati"].get(k, 0.0)), "range": [float(v["lo"]), float(v["hi"])],
+                                                  "stato": "usato" if k in info["usati"] else f"escluso ({info['esclusi'].get(k, 'n.d.')})"}
+                                              for k, v in cfg["indicatori"][s].items()}}
+    pm = a.get("pesi_metodo")
+    if pm:
+        d["pesi_metodo"] = {k: pm.get(k) for k in ("metodo", "applicato", "avvisi", "note", "n_zone_distinte", "stabilita")}
+        d["pesi_metodo"]["confronto"] = pm["confronto"].round(6).to_dict("records") if isinstance(pm.get("confronto"), pd.DataFrame) else pm.get("confronto")
+    return d
+
+
+def salva_pesi(path, risk, extra=None):
+    """Scrive pesi_rischio.json del modello multi (pesi usati, metodo, confronto fra preimpostati e metodo scelto)."""
+    d = pesi_dict(risk)
+    if not d:
+        raise ValueError("il rischio non e del modello multi")
+    if extra:
+        d["extra"] = extra
+    p = Path(path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(d, indent=2, ensure_ascii=False, default=str, allow_nan=False), encoding="utf-8")
+    return p
+
+
+def tabelle(risk, outdir):
+    """CSV: sottoindici_riepilogo_<periodo>.csv, sottoindici_<sotto-indice>_<periodo>.csv, sottoindici_pesi.csv, sottoindici_pesi_confronto.csv. Ritorna i percorsi."""
+    out = Path(outdir)
+    out.mkdir(parents=True, exist_ok=True)
+    files = []
+    for p in ("storico", "futuro"):
+        f = out / f"sottoindici_riepilogo_{p}.csv"
+        M.tabella_riepilogo(risk, p).round(4).to_csv(f)
+        files.append(f)
+        for s in list(M.SOTTOINDICI):
+            if risk[f"SI_{s}_{p}"].notna().any():
+                f = out / f"sottoindici_{s}_{p}.csv"
+                M.tabella_sottoindice(risk, s, p).round(4).to_csv(f)
+                files.append(f)
+    f = out / "sottoindici_pesi.csv"
+    M.tabella_pesi(risk).to_csv(f, index=False)
+    files.append(f)
+    pm = (risk.attrs.get("pesi_metodo") or {}).get("confronto")
+    if isinstance(pm, pd.DataFrame):
+        f = out / "sottoindici_pesi_confronto.csv"
+        pm.to_csv(f, index=False)
+        files.append(f)
+    return files
+
+
+# ---------------------------------------------------------------------------------------------------- sezione del report
+def _f(x, nd=2):
+    return "n.d." if x is None or not np.isfinite(float(x)) else f"{float(x):.{nd}f}".replace(".", ",")
+
+
+def add_section(doc, state, n, risk, files=None, sens=None):
+    """Aggiunge la sezione n «Rischio per sotto-indice» (files: risultato di mappe(), facoltativo)."""
+    import edh_report as R
+    from docx.shared import Cm, Pt
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    d = pesi_dict(risk)
+    doc.add_heading(f"{n}. Rischio per sotto-indice (modello multi)", 1)
+    doc.add_paragraph("Il rischio complessivo R = H x E x V considera solo il caldo: H e la media pesata del sotto-indice «caldo diurno e comfort termico» e del sotto-indice "
+                      "«caldo notturno e ondate di calore»; E e V sono calcolati come nel modello standard. Precipitazioni intense, siccita e aridita, vento hanno ciascuno il proprio H "
+                      "e il proprio R = H x E x V (stesso metodo di combinazione), pubblicati qui a parte: NON entrano nel rischio complessivo. Energia (CDD/HDD) e sotto-indici di "
+                      "popolazione, servizi e suolo e verde sono descrittivi.")
+    p = doc.add_paragraph(NOTA_NON_VALIDATI); p.runs[0].font.size = Pt(9)
+    doc.add_heading(f"{n}.1 Pesi, metodo e indicatori", 2)
+    pm = d.get("pesi_metodo") or {}
+    doc.add_paragraph(f"Metodo di pesatura: {pm.get('metodo', 'preimpostati')}" + (" (applicato)" if pm.get("applicato") else " (pesi preimpostati)") + f". Combinazione di H, E e V: {d['metodo_combinazione']}.")
+    for note in (pm.get("note") or []) + (pm.get("avvisi") or []):
+        doc.add_paragraph(str(note)).runs[0].font.size = Pt(9)
+    t = M.tabella_pesi(risk)
+    t = t[~t["Gruppo"].isin(["energia_raffrescamento", "energia_riscaldamento"])].copy()
+    tt = pd.DataFrame({"Gruppo": t["Gruppo"], "Voce": t["Voce"], "Peso configurato": t["Peso configurato"].map(lambda x: _f(x, 3)),
+                       "Peso usato": t["Peso normalizzato usato"].map(lambda x: _f(x, 3)), "Range": t["Range"], "Stato": t["Stato"]})
+    R._table(doc, tt, widths=[3.2, 4.0, 2.2, 2.0, 2.6, 3.0], size=7)
+    conf = pm.get("confronto")
+    if conf:
+        conf = pd.DataFrame(conf)
+        if pm.get("metodo") not in (None, "preimpostati"):
+            doc.add_paragraph("Pesi del metodo scelto accanto ai preimpostati (normalizzati dentro il gruppo):").runs[0].font.size = Pt(9)
+            R._table(doc, pd.DataFrame({"Gruppo": conf["Gruppo"], "Voce": conf["Voce"], "Preimpostato": conf.iloc[:, 2].map(lambda x: _f(x, 3)),
+                                        "Metodo": conf.iloc[:, 3].map(lambda x: _f(x, 3)), "Differenza": conf["Differenza"].map(lambda x: f"{x:+.3f}".replace(".", ","))}),
+                     widths=[4.5, 4.5, 2.5, 2.5, 2.5], size=7)
+    esclusi = [(s, k, v["stato"]) for s, x in d["sottoindici"].items() for k, v in x["indicatori"].items() if v["stato"] != "usato"]
+    if esclusi:
+        doc.add_paragraph("Indicatori esclusi (pesi rinormalizzati sugli altri): " + "; ".join(f"{k} ({s}: {st})" for s, k, st in esclusi) + ".")
+    for w in d["avvisi"]:
+        doc.add_paragraph(str(w)).runs[0].font.size = Pt(9)
+    doc.add_paragraph("Funzioni sensibili: conteggio per categoria ({}) per il peso della categoria ({}), poi normalizzazione relativa tra le zone. Capacita e occupazione delle strutture non sono note e non sono state "
+                      "stimate; un conteggio mancante non vuol dire zero strutture.".format(", ".join(d["conteggi_per_categoria"]) or "assenti", ", ".join(f"{k} {_f(v, 1)}" for k, v in d["category_weights"].items())))
+    p = doc.add_paragraph(NOTA_DOPPIO); p.runs[0].font.size = Pt(9)
+
+    for k, per in enumerate(("storico", "futuro"), 2):
+        doc.add_heading(f"{n}.{k} Tabella per zona, periodo {per}", 2)
+        r = M.tabella_riepilogo(risk, per).reset_index()
+        cols = {"zone_id": "Zona", "H caldo_diurno": "H diurno", "H caldo_notturno": "H notturno", "H precipitazioni": "H precip.", "H siccita": "H siccita", "H vento": "H vento",
+                "E": "E", "V": "V", "H caldo": "H caldo", "R caldo (complessivo)": "R caldo", "R precipitazioni": "R precip.", "R siccita": "R siccita", "R vento": "R vento"}
+        tab = pd.DataFrame({v: (r[c] if c == "zone_id" else r[c].map(_f)) for c, v in cols.items()})
+        R._table(doc, tab.head(15), size=7)
+        if len(tab) > 15:
+            doc.add_paragraph(f"Prime 15 zone su {len(tab)}; elenco completo in sottoindici_riepilogo_{per}.csv.").runs[0].font.size = Pt(9)
+    if files:
+        doc.add_heading(f"{n}.4 Mappe per zona", 2)
+        for f in files:
+            if Path(f["file"]).exists():
+                doc.add_picture(str(f["file"]), width=Cm(11)); doc.paragraphs[-1].alignment = WD_ALIGN_PARAGRAPH.CENTER
+                R._caption(doc, state, f"{f['titolo']}.")
+    return n
