@@ -16,13 +16,11 @@ corrotto va cancellato a mano. Provato solo con dati sintetici, non con il serve
 import hashlib
 import json
 import os
-import sys
 import threading
 import time
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from pathlib import Path
 
-import numpy as np
 import pandas as pd
 import xarray as xr
 
@@ -169,7 +167,7 @@ def _vista(ix, cache_dir, voci, variables, iv, ys, ye, nome):
         p = ix.percorso_voce(v["file"])
         if set(v["variabili"]) == set(variables) and (v["tipo"] == "statico" or (v["inizio"][:10] == ys[:10] and v["fine"][:10] == ye[:10])):
             with xr.open_dataset(p) as d:
-                n = len(_ritaglia(d[[]] if False else d, iv, None, None).latitude), len(_ritaglia(d, iv, None, None).longitude)
+                n = len(_ritaglia(d, iv, None, None).latitude), len(_ritaglia(d, iv, None, None).longitude)
                 if n == (v["n_lat"], v["n_lon"]):
                     return p
     h = hashlib.md5(json.dumps([[v["file"], v["byte"], v["mtime"]] for v in uniche.values()] + [sorted(variables), [round(x, 6) for x in iv], ys, ye, nome],
@@ -201,7 +199,6 @@ def _scarica_blocchi(compiti, scrivi, parallelo, stampa=True):
         while coda or in_corso:
             while coda and len(in_corso) < n:
                 chiave, fn = coda.pop(0)
-                t0 = time.perf_counter()
 
                 def _run(f=fn):
                     t = time.perf_counter()

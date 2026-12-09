@@ -522,12 +522,6 @@ def calcola_rischio_multi(zones, res, indici_nuovi=None, config=None, method=Non
     return gdf
 
 
-def hazard_cfg_pericolo(risk, sub):
-    """{indicatore: (peso normalizzato nel sotto-indice, (lo, hi))} di un sotto-indice, dal rischio multi."""
-    cfg = risk.attrs["config"]["indicatori"][sub]
-    return {k: (w, (cfg[k]["lo"], cfg[k]["hi"])) for k, w in risk.attrs["sottoindici"][sub]["usati"].items()}
-
-
 # ---------------------------------------------------------------------------------------------------- tabelle
 def tabella_pesi(risk):
     """Pesi del modello multi: livello, gruppo, voce, peso configurato, peso normalizzato usato, range, stato (usato / escluso e motivo)."""
@@ -535,7 +529,6 @@ def tabella_pesi(risk):
     cfg = a["config"]
     righe = []
     cal = a.get("calibrazione")
-    tw = sum(cfg["pesi_H_caldo"].values())
     for s, w in cfg["pesi_H_caldo"].items():
         usato = a["pesi_H_caldo_usati"].get(s)
         righe.append(("Rischio complessivo (caldo)", "H", SOTTOINDICI[s][0], w, (usato / sum(a["pesi_H_caldo_usati"].values())) if usato else 0.0, "", "usato" if usato else "escluso"))
