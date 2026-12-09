@@ -503,6 +503,8 @@ def build_report(out, path, location="Area di studio", figures=None, title="Anal
         doc.add_paragraph("Il rischio combina pericolo climatico (H), esposizione (E) e vulnerabilità (V) con media geometrica; i punteggi servono a confrontare le zone, non sono misure assolute: pesi, intervalli e attributi sono ipotesi da verificare. La formula è nelle appendici; la tabella completa con le componenti è nell'appendice sugli output in forma di dati.")
         r = risk.sort_values("R_futuro", ascending=False)
         t2 = pd.DataFrame({"Zona": r["zone_id"], "R storico": r["R_storico"].map(lambda x: R.fnum(x, 2)), "R futuro": r["R_futuro"].map(lambda x: R.fnum(x, 2)),
+        import edh_descrizioni as DD
+        DD.aggiungi_elenco(doc, ["H", "E", "V", "R", "Z_densita_ab_km2", "Z_funzioni_sensibili", "Z_anziani_pct", "Z_impermeabilizzazione_pct", "Z_verde_pct"], "Che cosa misurano i punteggi (valori alti = più pericolo, esposizione o vulnerabilità):")
                            "Variazione": r["dR"].map(lambda x: f"{x:+.2f}".replace(".", ",")), "Classe futura": r["classe_futuro"].astype(str)})
         if sens is not None and "R_p5" in sens.columns:
             s2 = sens.reindex(r["zone_id"].values)

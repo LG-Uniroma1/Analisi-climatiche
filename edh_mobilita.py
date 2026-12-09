@@ -833,6 +833,8 @@ def add_section(doc, state, n, mob, zones=None, png_dir=None, basemap=True, base
     doc.add_paragraph("Offerta di rete stradale, trasporto pubblico, taxi, sosta e ricarica elettrica per zona. Sono indicatori descrittivi dell'offerta: non misurano l'uso dei servizi "
                       "e non entrano nel rischio complessivo, salvo che il sotto-indice «accessibilita e mobilita» sia attivato nella configurazione (opt-in, diagnostico).")
     R._table(doc, tabella_report(tab), size=7)
+    import edh_descrizioni as DD
+    DD.aggiungi_elenco(doc, ["mob_" + k for k in ETICHETTE if k != "ricarica_fonte" or "ricarica_fonte" in tab.columns], "Che cosa misura ogni colonna e come leggerla:", dimensione=8)
     sv = sintesi_valori(tab)
     if len(sv):
         doc.add_paragraph("Valori di sintesi tra le zone (conteggi, distanze, accessibilita; n.d. escluso dalle statistiche):").runs[0].font.size = Pt(9)

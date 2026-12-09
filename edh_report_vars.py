@@ -17,6 +17,7 @@ import edh_excel as X
 import edh_export as IX
 import edh_report as R
 import edh_figure as F
+import edh_descrizioni as DD
 from edh_indici_nuovi import DESCRIZIONI as _DESCR_NUOVI, NOMI_BREVI as _NOMI_NUOVI
 
 HOURLY = {"t2m_c": "Temperatura oraria", "rh": "Umidità relativa", "wind10": "Velocità del vento a 10 m", "pr_mm_h": "Precipitazione oraria"}
@@ -203,6 +204,7 @@ def add_cards(doc, cards, state, number):
     """Aggiunge al documento le schede: sottosezioni numerate, descrizione, lettura, tabella, mappa e grafico."""
     for i, c in enumerate(cards, 1):
         doc.add_heading(f"{number}.{i} {c['label']}", 2)
+        DD.aggiungi(doc, c["var"])
         p = doc.add_paragraph(DESCR.get(c["var"], "Indicatore calcolato dalle variabili del modello.") + f" Unità: {c['unit_d'] or 'adimensionale'}."); p.runs[0].italic = True
         doc.add_paragraph(c["text"])
         tb = c["table"].copy()

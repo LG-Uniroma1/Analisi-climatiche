@@ -114,6 +114,8 @@ def add_section(doc, state, n, sentinel, zones, png_dir=None, basemap=True, base
     for col in SN.COLONNE:
         k += 1
         doc.add_heading(f"{n}.{k} {SN.ETICHETTE[col]}", 2)
+        import edh_descrizioni as DD
+        DD.aggiungi(doc, col)
         doc.add_paragraph(SN.DESCRIZIONI[col])
         if col not in disp:
             doc.add_paragraph("Indicatore non disponibile in questa elaborazione (n.d.): nessuna mappa e nessun valore, nessuno zero sostitutivo.").runs[0].font.size = Pt(9)

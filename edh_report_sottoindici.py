@@ -183,6 +183,10 @@ def add_section(doc, state, n, risk, files=None, sens=None):
                       "e il proprio R = H x E x V (stesso metodo di combinazione), pubblicati qui a parte: NON entrano nel rischio complessivo. Energia (CDD/HDD) e sotto-indici di "
                       "popolazione, servizi e suolo e verde sono descrittivi.")
     p = doc.add_paragraph(NOTA_NON_VALIDATI); p.runs[0].font.size = Pt(9)
+    import edh_descrizioni as DD
+    ch = ["H", "E", "V", "R"] + ["SI_" + k for k in ("caldo_diurno", "caldo_notturno", "precipitazioni", "siccita", "vento", "energia_raffrescamento", "energia_riscaldamento", "popolazione", "servizi", "suolo_verde")]
+    ch += [c for c in ("SI_mobilita",) if c in risk.columns or d.get("mobilita")]
+    DD.aggiungi_elenco(doc, ch, "Come leggere i punteggi (valori alti = più pericolo, esposizione o vulnerabilità; 0 = limite basso del range, 1 = limite alto):")
     doc.add_heading(f"{n}.1 Pesi, metodo e indicatori", 2)
     pm = d.get("pesi_metodo") or {}
     doc.add_paragraph(f"Metodo di pesatura: {pm.get('metodo', 'preimpostati')}" + (" (applicato)" if pm.get("applicato") else " (pesi preimpostati)") + f". Combinazione di H, E e V: {d['metodo_combinazione']}.")
