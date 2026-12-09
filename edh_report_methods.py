@@ -8,36 +8,9 @@ import numpy as np
 import pandas as pd
 from docx.shared import Cm, Pt
 import edh_labels as LB
+import edh_bibliografia as B
 
-REFS = {
-    "etccdi": "Zhang X. et al. (2011), Indices for monitoring changes in extremes based on daily temperature and precipitation data, WIREs Climate Change 2(6), 851-870; definizioni ETCCDI (etccdi.pacificclimate.org).",
-    "rothfusz": "Rothfusz L.P. (1990), The Heat Index Equation, NWS Southern Region Technical Attachment SR/SSD 90-23; pagina Heat Index di NWS/WPC.",
-    "steadman79": "Steadman R.G. (1979), The assessment of sultriness. Part I, J. Appl. Meteorol. 18, 861-873.",
-    "steadman84": "Steadman R.G. (1984), A universal scale of apparent temperature, J. Climate Appl. Meteorol. 23, 1674-1687; versione dell'Australian Bureau of Meteorology.",
-    "humidex": "Masterton J.M., Richardson F.A. (1979), Humidex: a method of quantifying human discomfort due to excessive heat and humidity, Environment Canada, CLI 1-79.",
-    "stull": "Stull R. (2011), Wet-bulb temperature from relative humidity and air temperature, J. Appl. Meteorol. Climatol. 50, 2267-2269.",
-    "thorsson": "Thorsson S. et al. (2007), Different methods for estimating the mean radiant temperature in an outdoor urban setting, Int. J. Climatol. 27, 1983-1993.",
-    "utci": "Bröde P. et al. (2012), Deriving the operational procedure for the Universal Thermal Climate Index (UTCI), Int. J. Biometeorol. 56, 481-494.",
-    "pytc": "Tartarini F., Schiavon S. (2020), pythermalcomfort: a Python package for thermal comfort research, SoftwareX 12, 100578.",
-    "iso7243": "ISO 7243:2017, Ergonomics of the thermal environment - Assessment of heat stress using the WBGT (wet bulb globe temperature) index.",
-    "iso7726": "ISO 7726:1998, Ergonomics of the thermal environment - Instruments for measuring physical quantities.",
-    "liljegren": "Liljegren J.C. et al. (2008), Modeling the wet bulb globe temperature using standard meteorological measurements, J. Occup. Environ. Hyg. 5, 645-655.",
-    "spencer": "Spencer J.W. (1971), Fourier series representation of the position of the sun, Search 2(5), 172.",
-    "erbs": "Erbs D.G., Klein S.A., Duffie J.A. (1982), Estimation of the diffuse radiation fraction for hourly, daily and monthly-average global radiation, Solar Energy 28(4), 293-302.",
-    "eurostat_dd": "Eurostat, Energy statistics - cooling and heating degree days (nrg_chdd), metadati: HDD = Σ (18 °C − Tm) se Tm ≤ 15 °C, CDD = Σ (Tm − 21 °C) se Tm ≥ 24 °C (https://ec.europa.eu/eurostat/cache/metadata/en/nrg_chdd_esms.htm).",
-    "climdex": "Climdex/climdex.pcic: implementazione di riferimento degli indici ETCCDI, in particolare i percentili di calendario con quantile di tipo 8 (https://rdrr.io/cran/climdex.pcic/src/R/climdex.r).",
-    "etccdi27": "ETCCDI, elenco dei 27 indici di base (https://etccdi.pacificclimate.org/list_27_indices.shtml).",
-    "nairn": "Nairn J., Fawcett R. (2015), The Excess Heat Factor: a metric for heatwave intensity and its use in classifying heatwave severity, Int. J. Environ. Res. Public Health 12, 227-253 (https://pmc.ncbi.nlm.nih.gov/articles/PMC4306859/).",
-    "lancet": "Lancet Countdown, indicatore 1.1.1 (esposizione alle ondate di calore): catalogo dati e definizione (https://data.lancetcountdown.org/data-explorer/1.1.1-heatwave-exposure). La durata minima (2 o 3 giorni) cambia tra le edizioni: nel report è un parametro dichiarato.",
-    "fao56": "Allen R.G. et al. (1998), Crop evapotranspiration, FAO Irrigation and Drainage Paper 56, cap. 3 (https://www.fao.org/4/x0490e/x0490e07.htm); Hargreaves G.H., Samani Z.A. (1985), Reference crop evapotranspiration from temperature, Appl. Eng. Agric. 1(2), 96-99.",
-    "unccd": "UNCCD (2024), Global aridity report: classi dell'indice di aridità P/PET definite su medie di 30 anni (https://www.unccd.int/sites/default/files/2024-12/aridity_report.pdf).",
-    "oiv": "OIV (2012), Resolution OIV-VITI 423-2012, Huglin heliothermal index (https://www.oiv.int/public/medias/400/viti-2012-1-en.pdf); Huglin P. (1978), Nouveau mode d'évaluation des possibilités héliothermiques d'un milieu viticole, C. R. Acad. Agric. France 64, 1117-1126.",
-    "winkler": "Amerine M.A., Winkler A.J. (1944), Composition and quality of musts and wines of California grapes, Hilgardia 15, 493-675; regioni in gradi-giorno F riportate in https://pubs.nmsu.edu/_h/H338/.",
-    "xclim": "xclim, indicatori atmosferici (agro e temperatura), usati come confronto di definizione (https://xclim.readthedocs.io/en/stable/apidoc/xclim.indicators.atmos.html).",
-    "critic": "Diakoulaki D., Mavrotas G., Papayannakis L. (1995), Determining objective weights in multiple criteria problems: the CRITIC method, Computers & Operations Research 22(7), 763-770 (https://doi.org/10.1016/0305-0548(94)00059-H).",
-    "entropia": "Shannon C.E. (1948), A mathematical theory of communication, Bell System Technical Journal 27, 379-423 (https://doi.org/10.1002/j.1538-7305.1948.tb01338.x); pesi di entropia nell'analisi multicriterio: Hwang C.L., Yoon K. (1981), Multiple attribute decision making, Springer.",
-    "ipcc": "IPCC (2014), Climate Change 2014: Impacts, Adaptation, and Vulnerability (AR5, WGII): quadro concettuale del rischio come interazione di pericolo, esposizione e vulnerabilità.",
-}
+REFS = {k: B.formatta(k) for k in B.chiavi("L")}     # derivato dal registro unico (edh_bibliografia.REG): una sola fonte di verita
 GEN = ["Cella del modello di circa 5 km (0,044 gradi), media di cella: non rappresenta il microclima del sito (edifici, alberi, superfici).",
        "Un solo modello (IFS-NEMO, Climate DT) e un solo scenario (SSP3-7.0): la differenza futuro-storico non include l'incertezza tra modelli e scenari.",
        "Finestre di 20 anni: la variabilità interna del clima è solo parzialmente campionata; non è calcolata alcuna significatività statistica (si segnala solo se la variazione è entro la deviazione standard interannua storica).",
@@ -47,8 +20,9 @@ DAILY = ["Massimi e minimi giornalieri derivano da 24 valori istantanei orari: s
          "Il giorno è il giorno UTC, non quello locale (scarto di 1-2 ore per l'Italia)."]
 
 
-def _g(name, exact, prefix, formulas, refs, limits, daily=False, always=False, risk=False, multi=False):
-    return dict(name=name, exact=set(exact), prefix=tuple(prefix), formulas=formulas, refs=refs, limits=limits, daily=daily, always=always, risk=risk, multi=multi)
+def _g(name, exact, prefix, formulas, refs, limits, daily=False, always=False, risk=False, multi=False, ctx_key=None):
+    """refs e mantenuto per compatibilita ma e ricalcolato dai tag di TAGS (unione nell'ordine di prima citazione)."""
+    return dict(name=name, exact=set(exact), prefix=tuple(prefix), formulas=formulas, refs=refs, limits=limits, daily=daily, always=always, risk=risk, multi=multi, ctx_key=ctx_key)
 
 
 GROUPS = [
@@ -56,7 +30,7 @@ GROUPS = [
        ["tmean = (1/N) Σ_h T2m(h)", "Tmax,d = max_h T2m(h) nel giorno d;  Tmin,d = min_h T2m(h) nel giorno d  (24 valori orari per giorno UTC)", "TXx = max_d Tmax,d;  TNx = max_d Tmin,d;  TNn = min_d Tmin,d  (annuali)"],
        ["etccdi"], ["TXx, TNx e TNn sono definiti su base mensile da ETCCDI: qui sono annuali."], daily=True),
     _g("Conteggi di giorni e notti con soglia", ("summer_days", "hot_days", "very_hot_days", "tropical_nights", "frost_days"), (),
-       ["summer_days = #{d : Tmax,d > 25 °C};  hot_days = #{Tmax,d > 30 °C};  very_hot_days = #{Tmax,d > 35 °C}", "tropical_nights = #{d : Tmin,d > 20 °C};  frost_days = #{d : Tmin,d < 0 °C}"],
+       ["summer_days = #{d : Tmax,d > 25 °C}  (SU)", "hot_days = #{Tmax,d > 30 °C};  very_hot_days = #{Tmax,d > 35 °C}", "tropical_nights = #{d : Tmin,d > 20 °C}  (TR);  frost_days = #{d : Tmin,d < 0 °C}  (FD)"],
        ["etccdi"], ["I giorni caldi e molto caldi (30 e 35 °C) sono soglie di convenzione, non indici ETCCDI.", "Le soglie fisse non tengono conto dell'adattamento locale."], daily=True),
     _g("Gradi-giorno", ("HDD", "CDD", "HDD_eurostat", "CDD_eurostat"), (),
        ["Tmean,d = (1/24) Σ_h T2m(h)", "Progetto: HDD = Σ_d max(0, 18 °C − Tmean,d);  CDD = Σ_d max(0, Tmean,d − 24 °C)  (tutti i giorni)",
@@ -68,19 +42,19 @@ GROUPS = [
        ["Ondata = sequenza di almeno 3 giorni consecutivi con Tmax,d > 35 °C", "heatwave_events = numero di sequenze;  heatwave_days = giorni appartenenti a sequenze;  heatwave_maxlen = lunghezza massima di una sequenza"],
        ["etccdi"], ["Soglia assoluta del progetto: non coincide con la definizione ETCCDI WSDI (almeno 6 giorni consecutivi sopra il 90° percentile), né con quelle del Lancet Countdown o dell'Excess Heat Factor (EHF), né è un indicatore di impatto sulla salute.", "Le sequenze non attraversano il 31 dicembre; la durata massima delle ondate include anche sequenze più corte di 3 giorni."], daily=True),
     _g("Precipitazione", ("prcptot", "prcptot_etccdi", "rx1day", "rx5day", "wet_days", "heavy_rain_days", "cdd_dry"), (),
-       ["RRd = Σ_h pr_mm_h(h)  (mm/giorno UTC);  prcptot = Σ_d RRd  (tutti i giorni);  prcptot_etccdi = Σ_d RRd sui giorni con RRd ≥ 1 mm  (PRCPTOT ETCCDI)", "rx1day = max_d RRd;  rx5day = max_d Σ_{i=0..4} RRd−i;  heavy_rain_days = #{d : RRd ≥ 20 mm}", "cdd_dry = lunghezza massima di sequenze con RRd < 1 mm;  wet_days = giorni umidi (soglia come da scheda dell'indicatore)"],
+       ["RRd = Σ_h pr_mm_h(h)  (mm/giorno UTC);  prcptot = Σ_d RRd  (tutti i giorni)", "prcptot_etccdi = Σ_d RRd sui giorni con RRd ≥ 1 mm  (PRCPTOT ETCCDI)", "rx1day = max_d RRd;  rx5day = max_d Σ_{i=0..4} RRd−i;  heavy_rain_days = #{d : RRd ≥ 20 mm}  (R20mm)", "cdd_dry = lunghezza massima di sequenze con RRd < 1 mm  (CDD ETCCDI);  wet_days = #{d : RRd ≥ 1 mm}"],
        ["etccdi"], ["La precipitazione totale annua somma tutti i giorni (definizione del progetto); quella ETCCDI somma solo quelli con RR ≥ 1 mm come ETCCDI PRCPTOT; Rx1day e Rx5day sono mensili in ETCCDI, qui annuali.", "Un modello a 5 km non risolve i temporali convettivi: intensità estreme probabilmente sottostimate.", "Unità e intervallo di media del flusso di precipitazione non verificati sui dati."], daily=True),
     _g("Variabili orarie di base", ("t2m_c", "rh", "rh_mean", "wind10", "wind_mean", "wind_max", "wdir", "pr_mm_h"), (),
-       ["RH = 100 · exp(17,62 Td/(243,12 + Td)) / exp(17,62 T/(243,12 + T))   (T, Td in °C)", "wind10 = √(u² + v²);  wdir = (270° − atan2(v, u)) mod 360°;  pr_mm_h = flusso [kg m⁻² s⁻¹] · 3600"],
+       ["RH = 100 · exp(17,62 Td/(243,12 + Td)) / exp(17,62 T/(243,12 + T)),  limitata a [0, 100] %,  con Td ≤ T   (T, Td in °C; forma di Magnus con i coefficienti di Sonntag)", "wind10 = √(u² + v²);  wdir = (270° − atan2(v, u)) mod 360°;  pr_mm_h = flusso [kg m⁻² s⁻¹] · 3600"],
        [], ["La media annua di RH non è pesata per la temperatura.", "Il vento è la media oraria di cella a 10 m, non una raffica.", "La direzione del vento va mediata sui campioni, non sugli angoli."]),
     _g("Indice di calore (Heat Index NWS)", (), ("heat_index", "h_heat_index"),
-       ["Con T in °F e RH in %: HI = −42,379 + 2,04901523 T + 10,14333127 RH − 0,22475541 T·RH − 6,83783·10⁻³ T² − 5,481717·10⁻² RH² + 1,22874·10⁻³ T²·RH + 8,5282·10⁻⁴ T·RH² − 1,99·10⁻⁶ T²·RH²", "Formula semplice (Steadman) usata sotto circa 80 °F:  HI = 0,5 [T + 61 + 1,2 (T − 68) + 0,094 RH]", "Correzioni: se RH < 13% e 80 ≤ T ≤ 112 °F si sottrae ((13 − RH)/4) √((17 − |T − 95|)/17); se RH > 85% e 80 ≤ T ≤ 87 °F si somma ((RH − 85)/10)((87 − T)/5)", "h_heat_index_geS = #{h : HI(h) ≥ S}, S = 32 e 39 °C"],
+       ["Con T in °F e RH in %: HI = −42,379 + 2,04901523 T + 10,14333127 RH − 0,22475541 T·RH − 6,83783·10⁻³ T² − 5,481717·10⁻² RH² + 1,22874·10⁻³ T²·RH + 8,5282·10⁻⁴ T·RH² − 1,99·10⁻⁶ T²·RH²", "Formula semplice (Steadman): HI_s = 0,5 [T + 61 + 1,2 (T − 68) + 0,094 RH];  vale HI = HI_s se (HI_s + T)/2 < 80 °F, altrimenti HI è la regressione con le correzioni seguenti", "Correzioni: se RH < 13% e 80 ≤ T ≤ 112 °F si sottrae ((13 − RH)/4) √((17 − |T − 95|)/17); se RH > 85% e 80 ≤ T ≤ 87 °F si somma ((RH − 85)/10)((87 − T)/5)", "h_heat_index_geS = #{h : HI(h) ≥ S}, S = 32 e 39 °C"],
        ["rothfusz", "steadman79"], ["Definito all'ombra con vento debole: non include radiazione.", "Le soglie di 32 e 39 °C sono scelte del progetto, non verificate rispetto alle categorie NWS.", "Le classi dei grafici CMCC (26,7/32,2/40,6 °C = 80/90/105 °F) corrispondono alla scala del grafico NOAA consultato; la scala NWS riportata oggi da fonti secondarie usa 80/90/103/125 °F (27/32/39/52 °C) e i grafici non hanno la classe oltre 130 °F."]),
     _g("Humidex", ("humidex",), (),
        ["e = 6,11 · exp[5417,753 (1/273,16 − 1/(273,15 + Td))];  Humidex = T + 0,5555 (e − 10)   (T, Td in °C; e in hPa)"],
        ["humidex"], ["Non include radiazione né vento."]),
     _g("Temperatura di bulbo umido (Stull)", ("twb",), (),
-       ["Tw = T atan[0,151977 (RH + 8,313659)^½] + atan(T + RH) − atan(RH − 1,676331) + 0,00391838 RH^{3/2} atan(0,023101 RH) − 4,686035   (T in °C, RH in %)"],
+       ["Tw = T atan[0,151977 (RH + 8,313659)^½] + atan(T + RH) − atan(RH − 1,676331) + 0,00391838 RH^{3/2} atan(0,023101 RH) − 4,686035   (T in °C, RH in %, con RH limitata a 5-99 %)"],
        ["stull"], ["Pressione standard a livello del mare; errori maggiori con RH molto bassa e T alta.", "È un bulbo umido psicrometrico, non il bulbo umido naturale del WBGT."]),
     _g("Temperatura apparente (Steadman/BoM)", ("apparent_t",), (),
        ["e = (RH/100) · 6,105 · exp(17,27 T/(237,7 + T));  AT = T + 0,33 e − 0,70 ws − 4,00   (ws in m/s a 10 m)"],
@@ -92,10 +66,10 @@ GROUPS = [
        ["UTCI = f(Ta, Tmr − Ta, v10, RH): polinomio di Bröde et al., calcolato con pythermalcomfort con Tmr = Ta (nessuna radiazione)", "h_utci_shade_geS = #{h : UTCI(h) ≥ S}, S = 32, 38 e 46 °C"],
        ["utci", "pytc"], ["Senza il sole sottostima lo stress in pieno sole.", "limit_inputs=False: fuori dal dominio (Tmr − T tra −30 e +70 K) il valore non è segnalato."]),
     _g("Geometria solare e campi radiativi", ("campi_radiativi", "geometria_solare"), ("tmr_", "wbgt_sun", "utci_sun", "utci_shade_tmr", "h_tmr_", "h_wbgt_sun", "h_utci_sun", "h_utci_shade_tmr"),
-       ["Γ = 2π/365 · (giorno_dell'anno − 1 + (ora − 12)/24);  δ = 0,006918 − 0,399912 cosΓ + 0,070257 sinΓ − 0,006758 cos2Γ + 0,000907 sin2Γ − 0,002697 cos3Γ + 0,00148 sin3Γ   (ora in UTC, spostata di offset_min: +30 min per i flussi del Climate DT, −30 min per ERA5)", "Equazione del tempo E = 229,18 (0,000075 + 0,001868 cosΓ − 0,032077 sinΓ − 0,014615 cos2Γ − 0,040849 sin2Γ)  [minuti]", "Frazione diffusa (Erbs), kt = indice di serenità: kd = 1 − 0,09 kt (kt ≤ 0,22); 0,9511 − 0,1604 kt + 4,388 kt² − 16,638 kt³ + 12,336 kt⁴ (0,22 < kt ≤ 0,80); 0,165 (kt > 0,80)"],
+       ["Γ = 2π/365 · (giorno_dell'anno − 1 + (ora − 12)/24);  δ = 0,006918 − 0,399912 cosΓ + 0,070257 sinΓ − 0,006758 cos2Γ + 0,000907 sin2Γ − 0,002697 cos3Γ + 0,00148 sin3Γ   (ora in UTC, spostata di offset_min: +30 min per i flussi del Climate DT, −30 min per ERA5)", "Equazione del tempo E = 229,18 (0,000075 + 0,001868 cosΓ − 0,032077 sinΓ − 0,014615 cos2Γ − 0,040849 sin2Γ)  [minuti]", "Tempo solare vero tst = ora·60 + E + 4 · lon  [minuti];  angolo orario ω = tst/4 − 180  [gradi];  cos z = sin φ sin δ + cos φ cos δ cos ω;  elevazione el = arcsin(cos z)", "I0h = S0 [1 + 0,033 cos(2π J/365)] max(cos z, 0),  S0 = 1361 W m⁻²;  kt = GHI/I0h  (ore con cos z > 0,05; limitato a 0-1,2)", "Frazione diffusa (Erbs), kd = 1 − 0,09 kt (kt ≤ 0,22); 0,9511 − 0,1604 kt + 4,388 kt² − 16,638 kt³ + 12,336 kt⁴ (0,22 < kt ≤ 0,80); 0,165 (kt > 0,80)  (kt limitato a 0-1 nella funzione);  diffusa D = kd · GHI;  diretta orizzontale = GHI − D;  I = diretta orizzontale / cos z  (massimo 1,2 S0)"],
        ["spencer", "erbs"], ["Precisione della posizione solare di circa 0,5°.", "Radiazione dal dataset standard (circa 0,35-0,44°) interpolata; unità e intervallo di media dei flussi non verificati; offset temporale +30 min per il Climate DT (flusso medio dell'ora che inizia al timestamp; edh_radiation.OFFSET_CLIMATE_DT), ricavato da una sola verifica di correlazione su Roma, 1-5 luglio 2010, non su un anno intero."]),
     _g("Temperatura media radiante (Tmr)", (), ("tmr_", "h_tmr_"),
-       ["S = a_k [0,5 (D + R) + f_p I] + ε_p · 0,5 (Ld + Lu);  Tmr = (S/(ε_p σ))^{1/4} − 273,15   (D diffusa, R riflessa, I diretta normale, Ld/Lu radiazione lunga discendente/ascendente)", "a_k = 0,7;  ε_p = 0,97;  σ = 5,67·10⁻⁸ W m⁻² K⁻⁴;  f_p = 0,308 cos[el (0,998 − el²/50000)]  (persona in piedi, el = elevazione solare)", "h_tmr_sun_geS = #{h : Tmr(h) ≥ S}, S = 60 e 70 °C"],
+       ["S = a_k [0,5 (D + R) + f_p I] + ε_p · 0,5 (Ld + Lu);  Tmr = (S/(ε_p σ))^{1/4} − 273,15   (D diffusa, R riflessa, I diretta normale, Ld/Lu radiazione lunga discendente/ascendente)", "a_k = 0,7;  ε_p = 0,97;  σ = 5,67·10⁻⁸ W m⁻² K⁻⁴;  f_p = 0,308 cos[el (0,998 − el²/50000)]  (persona in piedi, el = elevazione solare)", "All'ombra (svf = 0,5): Ld' = svf · Ld + (1 − svf) · 0,95 σ T⁴;  D' = svf · D;  diretta = 0;  R e Lu non ridotti  (T = temperatura dell'aria in K)", "h_tmr_sun_geS = #{h : Tmr(h) ≥ S}, S = 60 e 70 °C"],
        ["thorsson"], ["Nessun ostacolo (edifici, alberi); persona in piedi con parametri fissi.", "All'ombra: fattore di vista del cielo uniforme (svf = 0,5) con refl e lu non ridotti, probabile sovrastima di Tmr (non quantificata)."]),
     _g("WBGT al sole", (), ("wbgt_sun", "h_wbgt_sun"),
        ["Temperatura del globo (convezione forzata, ISO 7726, D = 0,15 m, ε = 0,95, vento minimo 0,3 m/s):  Tg⁴ + c (Tg − Ta) = Tmr⁴,  c = 1,1·10⁸ v^{0,6}/(ε D^{0,4})   (temperature in K)", "WBGT = 0,7 Tnwb + 0,2 Tg + 0,1 Ta;  h_wbgt_sun_geS = #{h : WBGT(h) ≥ S}, S = 28 e 31 °C"],
@@ -116,7 +90,7 @@ GROUPS = [
         "Pericoli a parte: H_k = S_k e R_k = H_k · E · V per precipitazioni intense, siccità e aridità, vento; NON entrano in R complessivo e non sono mediati tra pericoli",
         "Funzioni sensibili = Σ_c n_c · p_c (n_c = punti della categoria c nella zona, p_c = peso per punto: ospedali 1,5, strutture per anziani 1,5, scuole 1,0), poi normalizzazione min-max tra le zone; un conteggio mancante non vale zero",
         "Popolazione, servizi sensibili, suolo e verde, energia (CDD/HDD): punteggi 0-1 descrittivi, fuori dal rischio",
-        "Pesi ottimizzati (opzionali, sempre accanto ai preimpostati): uguali = 1/n nel gruppo; entropia: e_j = −(1/ln m) Σ_i p_ij ln p_ij, p_ij = x_ij/Σ_i x_ij, w_j = (1 − e_j)/Σ_j(1 − e_j); CRITIC: C_j = σ_j Σ_k (1 − r_jk), w_j = C_j/Σ C; Monte Carlo: pesi moltiplicati per fattori lognormali (limite ±50%), proposta = estrazione con il rango delle zone più stabile (correlazione di Spearman media)"],
+        "Pesi ottimizzati (opzionali, sempre accanto ai preimpostati): uguali = 1/n nel gruppo", "Pesi di entropia: e_j = −(1/ln m) Σ_i p_ij ln p_ij,  p_ij = x_ij/Σ_i x_ij,  w_j = (1 − e_j)/Σ_j(1 − e_j)", "Pesi CRITIC: C_j = σ_j Σ_k (1 − r_jk),  w_j = C_j/Σ C  (r = correlazione di Pearson tra indicatori)", "Monte Carlo: pesi moltiplicati per fattori lognormali (limite ±50%);  proposta = estrazione con il rango delle zone più stabile (correlazione di Spearman media tra graduatorie)"],
        ["critic", "entropia", "ipcc", "etccdi27", "nairn", "lancet", "unccd", "fao56", "eurostat_dd"],
        ["Pesi e range sono scelte non validate (impostazione proposta dal proprietario, 8/12/2026); i range dei nuovi indici sono segnaposto.",
         "Doppio conteggio: le ore ≥ 38 sono comprese nelle ore ≥ 32, UTCI e WBGT sono correlati, heat index e WBGT massimi si sovrappongono alle soglie; l'ombra è in H e non in V. Alternativa non implementata: bande disgiunte (32-38 e ≥ 38).",
@@ -125,7 +99,7 @@ GROUPS = [
         "Capacità e occupazione delle strutture non sono note e non sono stimate; i conteggi dipendono dalla completezza di elenchi ufficiali e OpenStreetMap."], risk=True, multi=True),
     _g("Indici ETCCDI aggiuntivi: temperatura", ("ID", "GSL", "TXn", "TX10p", "TN10p", "TX90p", "TN90p", "WSDI", "CSDI", "DTR"), (),
        ["ID = #{d : Tmax,d < 0 °C};  TXn = min_d Tmax,d;  DTR = media_d (Tmax,d − Tmin,d)",
-        "GSL (emisfero Nord) = giorni tra l'inizio del primo periodo di almeno 6 giorni con Tmedia > 5 °C e il primo periodo di almeno 6 giorni con Tmedia < 5 °C dal 1 luglio",
+        "GSL (emisfero Nord) = fine − inizio + 1;  inizio = primo giorno del primo periodo di almeno 6 giorni consecutivi con Tmedia > 5 °C prima del 1 luglio;  fine = giorno che precede il primo periodo di almeno 6 giorni con Tmedia < 5 °C dal 1 luglio (ultimo giorno dell'anno se non c'è);  Tmedia = media di 24 valori orari",
         "Soglia di calendario: P_d = quantile di tipo 8 dei valori della finestra centrata di 5 giorni su tutti gli anni del periodo di base (366 soglie)",
         "TX90p = 100 · #{d : Tmax,d > P90_d} / giorni validi;  TN10p = 100 · #{d : Tmin,d < P10_d} / giorni validi (analoghi TX10p, TN90p)",
         "WSDI = giorni in sequenze di almeno 6 con Tmax,d > P90_d;  CSDI = giorni in sequenze di almeno 6 con Tmin,d < P10_d"],
@@ -135,7 +109,7 @@ GROUPS = [
         "R95pTOT = Σ RR,d dei giorni con RR,d > P95 dei giorni umidi del periodo di base;  R99pTOT analogo con P99"],
        ["etccdi27", "climdex"], ["La precipitazione giornaliera deriva dal tasso medio orario del modello (avg_tprate) e non da pluviometri: i giorni con almeno 1 mm sono sensibili al bias del modello.", "Il percentile è calcolato sui giorni umidi del periodo di base."], daily=True),
     _g("Ondate di calore: EHF", ("EHF_max", "EHF_giorni", "EHF_severi", "EHF_estremi"), (),
-       ["T̄3,i = media(T_i, T_i+1, T_i+2) con T = temperatura media giornaliera;  T95 = 95° percentile di T nel periodo di base",
+       ["T̄3,i = media(T_i, T_i+1, T_i+2) con T = temperatura media giornaliera DMT_d = (Tmax,d + Tmin,d+1)/2 (default dmt_modo = max_poi_min; in alternativa (Tmax + Tmin)/2 dello stesso giorno o la media di 24 valori orari);  T95 = 95° percentile di T nel periodo di base",
         "EHI_sig = T̄3,i − T95;  EHI_accl = T̄3,i − media(T_i−30 … T_i−1);  EHF = EHI_sig · max(1, EHI_accl)  (°C²)",
         "EHF_giorni = giorni coperti da periodi di 3 giorni con EHF > 0;  severo se EHF ≥ EHF85 (85° percentile degli EHF positivi della base);  estremo se EHF ≥ 3 · EHF85"],
        ["nairn"], ["Definizione di Nairn e Fawcett con temperatura media giornaliera da massimi e minimi orari UTC.", "EHF_max è il massimo annuo: tra celle il massimo indica la cella più critica, non un picco d'area."], daily=True),
@@ -144,7 +118,7 @@ GROUPS = [
         "Ondata = sequenza di almeno N giorni caldi (N = durata minima dichiarata nel report; 2 o 3 secondo l'edizione);  lancet_giorni = giorni in ondata;  lancet_eventi = numero di ondate"],
        ["lancet"], ["La fonte indica solo un percentile locale: il percentile è calcolato su tutti i giorni della base (opzione di calendario non usata per default).", "Non è calcolata l'esposizione della popolazione (indicatore Lancet completo): solo la parte meteorologica."], daily=True),
     _g("Evapotraspirazione e aridità", ("et0_hargreaves", "aridity_index", "cwb"), (),
-       ["ET0 = 0,0023 · Ra · (Tmedia + 17,8) · (Tmax − Tmin)^0,5  (Hargreaves-Samani; Ra = radiazione extraterrestre in mm/giorno, 0,408 · Ra[MJ m⁻² giorno⁻¹], FAO-56 eq. 21-25), sommata sull'anno",
+       ["ET0 = 0,0023 · 0,408 Ra · (Tm + 17,8) · (Tx − Tn)^0,5  [mm/giorno];  Tm = (Tx + Tn)/2;  sommata sull'anno  (Ra in MJ m⁻² giorno⁻¹)", "Ra = (24·60/π) Gsc dr (ωs sin φ sin δ + cos φ cos δ sin ωs);  Gsc = 0,0820 MJ m⁻² min⁻¹;  dr = 1 + 0,033 cos(2π J/365);  δ = 0,409 sin(2π J/365 − 1,39);  ωs = arccos(−tan φ tan δ)",
         "cwb = P − ET0;  aridity_index = P / ET0",
         "Classi UNEP: iperarido < 0,05; arido < 0,20; semiarido < 0,50; subumido secco < 0,65; umido ≥ 0,65"],
        ["fao56", "unccd", "xclim"], ["La classificazione UNEP è definita su medie di 30 anni: il report la applica alle finestre di 20 anni (media di finestra del cwb e di ET0), quindi è indicativa.", "ET0 di Hargreaves-Samani è stimata dalle sole temperature e in clima umido o ventoso differisce da Penman-Monteith."], daily=True),
@@ -152,6 +126,39 @@ GROUPS = [
        ["GDD_winkler = Σ_apr-ott max(Tmedia − 10 °C, 0)  con Tmedia = (Tmax + Tmin)/2;  regioni I-V: limiti 1389, 1667, 1944, 2222 °C giorno (2500, 3000, 3500, 4000 °F giorno)",
         "huglin = k · Σ_apr-set max([(Tmedia − 10) + (Tmax − 10)]/2, 0);  k = 1,00 fino a 40° di latitudine, 1,02 (42°), 1,03 (44°), 1,04 (46°), 1,05 (48°), 1,06 (50°), non calcolato oltre 50°"],
        ["winkler", "oiv", "xclim"], ["Solo emisfero Nord.", "La regione Winkler è una classe: nel report è calcolata sulla media di finestra, mai come media di classi."], daily=True),
+    _g("Osservazioni satellitari: NDVI, temperatura superficiale (LST) e anomalia", (), (), 
+       ["NDVI = (B08 − B04)/(B08 + B04)  (Sentinel-2 L2A; solo pixel con SCL 2, 4, 5, 7)",
+        "Landsat 8-9: NDVI_L = (B05 − B04)/(B05 + B04);  NDWI = (B03 − B05)/(B03 + B05);  acqua se NDWI > 0",
+        "Frazione di vegetazione Pv = clip[(NDVI_L − NDVIs)/(NDVIv − NDVIs), 0, 1]²;  verde da NDVI [%] = 100 · Pv",
+        "NDVIs = 0,2",
+        "NDVIv = 0,8  (valore scelto dal progetto, non ricavato dalle fonti citate)",
+        "Emissività ε = 0,991 (acqua);  0,966 se NDVI_L < NDVIs;  0,973 se NDVI_L > NDVIv;  altrimenti 0,973 Pv + 0,966 (1 − Pv) + C",
+        "C = 0,005  (termine di cavità)",
+        "LST = BT/[1 + (λ BT/ρ) ln ε],  BT = temperatura di brillanza della banda 10 in kelvin,  λ = 10,895 µm,  ρ = h c/σ_B = 14 380 µm K;  LST poi in °C; nessuna correzione atmosferica",
+        "LST di notte = prodotto ufficiale Sentinel-3 SLSTR L2 LST (nessuna formula del progetto)",
+        "Valore di zona = mediana tra gli anni della mediana dei giorni validi (≥ 50 % di pixel validi) delle medie zonali giornaliere;  anomalia SUHI = valore di zona − media d'area pesata per superficie",
+        "Modulatore opzionale (spento di default): H' = clip[H · (1 + p · clip(SUHI/s, −1, 1)), 0, 1],  p = 0,10,  s = 3 K"],
+       [], ["Una sola serie di osservazioni (anni e stagione scelti dall'utente), non omogenea con il modello climatico a 5 km: l'anomalia SUHI è relativa alle zone dell'area, non assoluta.",
+            "La LST è la temperatura della superficie al passaggio del satellite (circa 10:30 locali per Landsat), non della temperatura dell'aria; senza correzione atmosferica; emissività stimata da NDVI.",
+            "La LST con BT in kelvin sostituisce la forma (BT in °C) dello script CDSE: cambia i valori di circa la correzione di emissività (funzione opt-in, mai eseguita su dati reali).",
+            "NDVIv = 0,8, C = 0,005 e il modulatore del pericolo (p = 0,10, s = 3 K) sono scelte di progetto non calibrate."], ctx_key="sentinel"),
+    _g("Accessibilità e mobilità (offerta)", (), (),
+       ["Densità = N/A_km²  (fermate per modo, taxi, colonnine, stalli);  strade = km/A_km² per gruppo OSM highway",
+        "Copertura a r = 300 e 500 m = area(zona ∩ ∪ buffer_r(fermate))/area(zona)",
+        "Fermate duplicate (palina, piattaforma, posizione) unite se a meno di 30 m (bus, tram) o 100 m (metro, ferrovia)",
+        "Tag OSM: highway=*, public_transport/railway/highway=bus_stop, amenity=taxi, amenity=charging_station, parking=*",
+        "Sotto-indice «accessibilità e mobilità» = media a pesi uguali dei punteggi dei gruppi esposizione (rete stradale, sosta; l'impermeabilizzazione, già in V, ha peso 0) e capacità (copertura e densità delle fermate, ricarica, taxi, partenze GTFS; direzione invertita); punteggio = clip[(x − lo)/(hi − lo), 0, 1]"],
+       [], ["Descrive l'offerta, non la domanda né l'occupazione: nessuna stima di flussi.", "I conteggi OSM dipendono dalla completezza della mappatura volontaria; i dati PUN sono dichiarati a parte e non sommati.",
+            "Pesi e range del sotto-indice di mobilità sono scelte motivate ma non validate; nel notebook (predefinito) il gruppo esposizione entra in E e quello di capacità in V con peso 0,10 ciascuno (circa il 9 %), solo nel modello multi."], ctx_key="mobilita"),
+    _g("Correzione del bias: Quantile Delta Mapping (QDM)", (), (),
+       ["τ_i = (rango_i − 0,5)/n  (rango medio nel campione futuro del gruppo mese × blocco orario;  n = numero di valori del gruppo)",
+        "Additiva (temperatura):  x̂_i = F_o⁻¹(τ_i) + x_i − F_mh⁻¹(τ_i)",
+        "Moltiplicativa (precipitazione, vento):  x̂_i = F_o⁻¹(τ_i) · x_i/F_mh⁻¹(τ_i),  rapporto limitato a [0, 10]",
+        "F⁻¹ = quantile empirico con interpolazione lineare;  F_o = ERA5 (periodo storico),  F_mh = modello storico (Historical)",
+        "Precipitazione: frequenza futura delle ore piovose = p_o · p_f/p_h  (p = quota di ore ≥ soglia in ERA5, modello storico, modello futuro);  QDM moltiplicativa solo sulle ore piovose",
+        "Gruppi con meno di 200 valori (ERA5 o storico) non corretti"],
+       [], ["La correzione assume stazionarietà della relazione modello-osservazioni; ERA5 non è un'osservazione diretta.", "Non corregge la dipendenza tra variabili: gli indici composti calcolati dopo la correzione ereditano questa limitazione.",
+            "Non provata su dati EDH reali nell'ambiente di sviluppo."], ctx_key="qdm"),
     _g("Statistiche spaziali degli indici aggiuntivi", ("ID", "GSL", "TXn", "TX10p", "TN10p", "TX90p", "TN90p", "WSDI", "CSDI", "DTR", "R10mm", "SDII", "CWD", "R95pTOT", "R99pTOT", "EHF_max", "EHF_giorni", "EHF_severi", "EHF_estremi", "lancet_giorni", "lancet_eventi", "et0_hargreaves", "aridity_index", "cwb", "GDD_winkler", "winkler_class", "huglin"), (),
        ["Per ogni cella c: x_c = media di finestra dell'indice (20 anni);  peso w_c = cos(lat_c);  celle = quelle della maschera dei centri",
         "Media d'area = Σ w_c x_c / Σ w_c;  quantile pesato q: celle ordinate per valore, posizione p_c = (Σ_{k≤c} w_k − w_c/2)/Σ w, interpolazione lineare di p_c su x_c (a pesi uguali la mediana coincide con quella semplice)",
@@ -161,6 +168,55 @@ GROUPS = [
        ["Media d'area: (Σ_c cos(lat_c) x_c)/(Σ_c cos(lat_c)) sulle celle della maschera", "Statistiche per periodo: minimo, massimo, mediana, media e deviazione standard tra gli anni della finestra (storico 20 anni, futuro 20 anni)", "Δ = media_futuro − media_storico;  Δ% = 100 Δ/media_storico (solo per unità in rapporto);  'entro la variabilità' se |Δ| < σ_storico"],
        [], ["La variazione percentuale con base prossima a zero è instabile.", "Nessuna significatività statistica oltre il confronto con la deviazione standard interannua."], always=True),
 ]
+
+
+# Tag di ogni formula (stesso ordine di GROUPS[...]["formulas"]): chiavi del registro (edh_bibliografia.REG, sezione L), «progetto» = scelta di progetto senza fonte,
+# «def» = definizione elementare (media, somma, massimo, conteggio, differenza). Il test test_bibliografia.py verifica che ogni formula abbia un tag valido.
+TAGS = {
+    "Temperatura: media, massimi e minimi annuali": ["def", "def", "etccdi"],
+    "Conteggi di giorni e notti con soglia": ["etccdi", "progetto", "etccdi"],
+    "Gradi-giorno": ["def", "progetto", "eurostat_dd"],
+    "Ondate di calore": ["progetto", "def"],
+    "Precipitazione": ["def", "etccdi", "etccdi", "etccdi"],
+    "Variabili orarie di base": ["wmo8,sonntag", "def"],
+    "Indice di calore (Heat Index NWS)": ["rothfusz", "rothfusz,steadman79", "rothfusz", "progetto"],
+    "Humidex": ["humidex"],
+    "Temperatura di bulbo umido (Stull)": ["stull"],
+    "Temperatura apparente (Steadman/BoM)": ["bom_at,steadman84"],
+    "WBGT all'ombra": ["iso7243,stull", "progetto"],
+    "UTCI all'ombra": ["utci,pytc", "progetto"],
+    "Geometria solare e campi radiativi": ["spencer,noaa_solar", "spencer,noaa_solar", "noaa_solar,duffie", "duffie,kopp", "erbs"],
+    "Temperatura media radiante (Tmr)": ["thorsson,lindberg", "thorsson,lindberg", "progetto", "progetto"],
+    "WBGT al sole": ["iso7726,liljegren", "iso7243,bom_at,progetto"],
+    "UTCI al sole": ["utci,pytc", "progetto"],
+    "Indicatori combinati sole/ombra": ["progetto"],
+    "Rischio da caldo (H × E × V)": ["progetto,oecd_jrc", "progetto,oecd_jrc", "oecd_jrc,ipcc", "progetto", "progetto", "progetto", "progetto"],
+    "Rischio a sotto-indici (modello multi)": ["progetto,oecd_jrc", "progetto", "progetto", "ipcc,oecd_jrc", "progetto", "progetto", "progetto", "shannon,hwang", "critic", "spearman,progetto"],
+    "Indici ETCCDI aggiuntivi: temperatura": ["etccdi27", "etccdi27", "climdex,hyndman", "etccdi27", "etccdi27"],
+    "Indici ETCCDI aggiuntivi: precipitazione": ["etccdi27", "etccdi27,climdex"],
+    "Ondate di calore: EHF": ["nairn", "nairn", "nairn"],
+    "Ondate di calore: Lancet Countdown": ["lancet", "lancet"],
+    "Evapotraspirazione e aridità": ["hargreaves,fao56", "fao56", "unccd", "unccd"],
+    "Accumulo termico stagionale: gradi-giorno di Winkler e indice di Huglin": ["winkler,nmsu", "huglin,oiv,xclim"],
+    "Osservazioni satellitari: NDVI, temperatura superficiale (LST) e anomalia": ["rouse,cdse_doc", "mcfeeters,cdse_lst", "carlson", "sobrino2000", "progetto", "cdse_lst", "progetto,avdan", "artis,cdse_lst", "cdse_doc", "peng,progetto", "progetto"],
+    "Accessibilità e mobilità (offerta)": ["def", "def", "progetto", "osm_wiki", "progetto,oecd_jrc"],
+    "Correzione del bias: Quantile Delta Mapping (QDM)": ["cannon", "cannon", "cannon,progetto", "hyndman,hersbach", "progetto", "progetto"],
+    "Statistiche spaziali degli indici aggiuntivi": ["def", "hyndman,progetto", "progetto"],
+    "Aggregazioni e differenze": ["def", "def", "def"],
+}
+
+
+def leggi_tag(t):
+    """'a,b' -> ([chiavi registro], progetto?, definizione?)."""
+    toks = [x.strip() for x in t.split(",") if x.strip()]
+    return [x for x in toks if x not in ("progetto", "def")], "progetto" in toks, "def" in toks
+
+
+for _g_ in GROUPS:
+    _t = TAGS[_g_["name"]]
+    assert len(_t) == len(_g_["formulas"]), (_g_["name"], len(_t), len(_g_["formulas"]))
+    _g_["tags"] = _t
+    _g_["refs"] = list(dict.fromkeys(k for t in _t for k in leggi_tag(t)[0]))
 
 
 def _present(g, names):
@@ -190,22 +246,40 @@ def coverage(doc, tab, cards, risk, cards_extra=None):
     R._table(doc, pd.DataFrame(rows, columns=["Voce", "Esito"]), widths=[6, 10], size=9)
 
 
+def etichetta_formula(tag, num):
+    """Etichetta a fine formula: «[3, 7]», «[scelta di progetto]», «[definizione elementare]» o «[3; scelta di progetto]»."""
+    chiavi, prog, defi = leggi_tag(tag)
+    parti = [", ".join(num[k] for k in chiavi)] if chiavi else []
+    if prog:
+        parti.append("scelta di progetto")
+    if defi:
+        parti.append("definizione elementare")
+    return "[" + "; ".join(parti) + "]"
+
+
 def add_formulas(doc, groups, names, num, n):
     for i, g in enumerate(groups, 1):
         doc.add_heading(f"{n}.{i} {g['name']}", 2)
         ind = _present(g, names)
         if ind:
             _small(doc, "Indicatori nel report (identificativo tecnico tra parentesi): " + ", ".join(f"{LB.indicator_label(k)} ({k})" for k in ind[:14]) + (f" e altri {len(ind) - 14}" if len(ind) > 14 else "") + ".")
-        for f in g["formulas"]:
-            _mono(doc, f)
+        for f, t in zip(g["formulas"], g["tags"]):
+            _mono(doc, f + "   " + etichetta_formula(t, num))
         if g["refs"]:
             _small(doc, "Riferimenti: " + ", ".join(f"[{num[r]}]" for r in g["refs"]) + ".", italic=True)
 
 
-def add_references(doc, order):
-    for i, r in enumerate(order, 1):
-        p = doc.add_paragraph(f"[{i}] {REFS[r]}"); p.runs[0].font.size = Pt(9)
-    _small(doc, "Le fonti sono quelle citate nelle schede degli indicatori (cartella indicatori/). ISO 7243 e il polinomio UTCI non sono stati riletti sul testo originale; Thorsson et al. (2007) e ISO 7726 solo in parte: vedi docs/VERIFICHE_E_CANDIDATI.md.", italic=True)
+def add_references(doc, order, num=None):
+    """Sezione Riferimenti in tre parti: letteratura e documenti tecnici ([n], nell'ordine di citazione), «Normativa europea e nazionale» ([N1...]), fonti dei dati e licenze ([D1...])."""
+    num = num or B.numerazione(order)
+    doc.add_heading("Letteratura e documenti tecnici", 2)
+    for k in order:
+        p = doc.add_paragraph(f"[{num[k]}] {B.formatta(k)}"); p.runs[0].font.size = Pt(9)
+    for sez, titolo in (("N", "Normativa europea e nazionale"), ("D", "Fonti dei dati e licenze")):
+        doc.add_heading(titolo, 2)
+        for k in B.chiavi(sez):
+            p = doc.add_paragraph(f"[{num[k]}] {B.formatta(k)}"); p.runs[0].font.size = Pt(9)
+    _small(doc, f"Verifica dei riferimenti: {B.VERIFICATO} (DOI risolti con Crossref, pagine ufficiali raggiunte; metodo per voce in docs/BIBLIOGRAFIA.md). Le norme sono citate con estremi e link ufficiale: la sintesi nella Premessa non è un parere giuridico. Le voci senza link (Spencer 1971, Sonntag 1990, Huglin 1978) sono citazioni bibliografiche non disponibili online. Le formule senza fonte sono indicate come «scelta di progetto» (scelta del progetto, non coperta da letteratura) o «definizione elementare». I testi delle norme ISO 7243 e ISO 7726 (a pagamento) non sono stati consultati: ISO 7726:1998 è stata ritirata e sostituita da ISO 7726:2025, la formula del globo riportata è quella dell'edizione 1998.", italic=True)
 
 
 def add_limits(doc, groups, risk):
