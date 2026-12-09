@@ -19,7 +19,10 @@ def test_streaming_identico_a_scrittura_normale(out, tmp_path):  # noqa: F811
     sa, sb = _leggi(a), _leggi(b)
     assert list(sa) == list(sb)          # stessi fogli, stesso ordine
     for k in sa:
-        pd.testing.assert_frame_equal(sa[k], sb[k], check_dtype=False, obj=k)
+        x, y = sa[k], sb[k]
+        if k == "LEGGIMI":   # la prima riga contiene l'orario di generazione (minuti): non e un dato da confrontare
+            x, y = x.iloc[1:].reset_index(drop=True), y.iloc[1:].reset_index(drop=True)
+        pd.testing.assert_frame_equal(x, y, check_dtype=False, obj=k)
 
 
 def test_ordine_fogli_invariato(out, tmp_path):  # noqa: F811
