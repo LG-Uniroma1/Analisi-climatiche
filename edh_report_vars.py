@@ -205,6 +205,8 @@ def add_cards(doc, cards, state, number):
     for i, c in enumerate(cards, 1):
         doc.add_heading(f"{number}.{i} {c['label']}", 2)
         DD.aggiungi(doc, c["var"])
+        import edh_report_limiti as LIM
+        LIM.aggiungi_avviso(doc, state, c["var"])
         p = doc.add_paragraph(DESCR.get(c["var"], "Indicatore calcolato dalle variabili del modello.") + f" Unità: {c['unit_d'] or 'adimensionale'}."); p.runs[0].italic = True
         doc.add_paragraph(c["text"])
         tb = c["table"].copy()

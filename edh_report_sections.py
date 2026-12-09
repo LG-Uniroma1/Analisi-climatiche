@@ -338,7 +338,7 @@ def add_appendices(doc, n, tab, cards, risk, sens, outdir, report_path, images_d
     doc.add_paragraph("T = temperatura a 2 m, Td = temperatura di rugiada, RH = umidità relativa, v10 = velocità del vento a 10 m, h = ora, d = giorno UTC.")
     M.add_formulas(doc, groups, names, num, n)
     n += 1; doc.add_heading(f"{n}. Riferimenti", 1); add_assumptions(doc, "riferimenti", ctx); M.add_references(doc, order, num)
-    n += 1; doc.add_heading(f"{n}. Limiti dell'approccio", 1); add_assumptions(doc, "limiti", ctx); M.add_limits(doc, groups, risk); LIM.add_limiti_approccio(doc, LIM.numeri_validazione(LIM.trova_rapporto(dirs))); add_provenance_limits(doc, ctx)
+    n += 1; doc.add_heading(f"{n}. Limiti dell'approccio", 1); add_assumptions(doc, "limiti", ctx); M.add_limits(doc, groups, risk); LIM.add_limiti_approccio(doc, None, ctx.get("validazione") or LIM.prepara(None, dirs, ctx.get("qdm"))); add_provenance_limits(doc, ctx)
     n += 1; doc.add_heading(f"{n}. Output grafici", 1); add_assumptions(doc, "output", ctx); add_graphic_inventory(doc, dirs, figures, bool(has_risk), cards is not None)
     n += 1; doc.add_heading(f"{n}. Output in forma di dati", 1); M.add_data_outputs(doc, dirs, tab, risk, sens)
     return n

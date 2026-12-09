@@ -408,6 +408,8 @@ def _scheda_doc(doc, c, state, numero):
     doc.add_heading(f"{numero} {c['label']}", 3)
     import edh_descrizioni as DD
     DD.aggiungi(doc, c["var"])
+    import edh_report_limiti as LIM
+    LIM.aggiungi_avviso(doc, state, c["var"])
     p = doc.add_paragraph(V.DESCR.get(c["var"], "Indice calcolato dalle variabili giornaliere del modello.") + f" Unità: {c['unit_d'] or 'adimensionale'}.")
     if p.runs:
         p.runs[0].italic = True

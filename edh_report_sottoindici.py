@@ -187,6 +187,9 @@ def add_section(doc, state, n, risk, files=None, sens=None):
     ch = ["H", "E", "V", "R"] + ["SI_" + k for k in ("caldo_diurno", "caldo_notturno", "precipitazioni", "siccita", "vento", "energia_raffrescamento", "energia_riscaldamento", "popolazione", "servizi", "suolo_verde")]
     ch += [c for c in ("SI_mobilita",) if c in risk.columns or d.get("mobilita")]
     DD.aggiungi_elenco(doc, ch, "Come leggere i punteggi (valori alti = più pericolo, esposizione o vulnerabilità; 0 = limite basso del range, 1 = limite alto):")
+    ap = (state.get("validazione") or {}).get("avviso_precipitazioni") if isinstance(state, dict) else None
+    if ap:
+        pa = doc.add_paragraph(ap); pa.runs[0].font.size = Pt(9)
     doc.add_heading(f"{n}.1 Pesi, metodo e indicatori", 2)
     pm = d.get("pesi_metodo") or {}
     doc.add_paragraph(f"Metodo di pesatura: {pm.get('metodo', 'preimpostati')}" + (" (applicato)" if pm.get("applicato") else " (pesi preimpostati)") + f". Combinazione di H, E e V: {d['metodo_combinazione']}.")
