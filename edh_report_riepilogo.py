@@ -411,19 +411,14 @@ def _imbottitura(tabella, alto_basso=50, lati=70):
     pr.append(mar)
 
 
-def _compatta(tabella, max_righe_unite=14):
-    """Righe che non si spezzano tra due pagine; tabelle fino a max_righe_unite righe tenute insieme sulla stessa pagina (keep with next su ogni riga tranne l'ultima)."""
+def _compatta(tabella):
+    """Righe che non si spezzano tra due pagine (la tabella intera non e tenuta unita: LibreOffice la legherebbe al titolo e alla figura che seguono)."""
     from docx.oxml import OxmlElement
     from docx.oxml.ns import qn
-    righe = tabella.rows
-    for i, row in enumerate(righe):
+    for row in tabella.rows:
         trpr = row._tr.get_or_add_trPr()
         if trpr.find(qn("w:cantSplit")) is None:
             trpr.append(OxmlElement("w:cantSplit"))
-        if len(righe) <= max_righe_unite and i < len(righe) - 1:
-            for c in row.cells:
-                for p in c.paragraphs:
-                    p.paragraph_format.keep_with_next = True
 
 
 def _titoletto(doc, testo):
