@@ -27,7 +27,7 @@ AVVERTENZA_ZERO = "Un conteggio pari a zero non prova l'assenza di strutture: Op
 
 
 # ---------------------------------------------------------------- strati vettoriali
-def sezioni_istat(census, id_cols=("pop_tot", "pop_65p")):
+def sezioni_istat(census):
     """Sezioni ISTAT in EPSG:4326 con densita_ab_km2 e anziani_pct. None se mancano censimento, geometria o popolazione."""
     if census is None or not isinstance(census, gpd.GeoDataFrame) or len(census) == 0 or "pop_tot" not in census.columns:
         return None

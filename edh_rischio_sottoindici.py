@@ -555,7 +555,7 @@ def tabella_pesi(risk):
     t = pd.DataFrame(righe, columns=["Livello", "Gruppo", "Voce", "Peso configurato", "Peso normalizzato usato", "Range", "Stato"])
     if cal is not None:   # con la calibrazione dei range (opt-in) il range preimpostato e l'origine di quello in uso sono dichiarati accanto
         pre, ori = {}, {}
-        for s_, d_ in INDICATORI_PREDEFINITI.items():
+        for d_ in INDICATORI_PREDEFINITI.values():
             for k, (_, plo, phi) in d_.items():
                 pre[k] = f"[{plo:g}, {phi:g}]"
                 ori[k] = "calibrato (campione ampio)" if cal.get("applicata") and k in (cal.get("applicati") or {}) else ("impostato a mano" if k in (cal.get("range_utente") or {}) else "preimpostato")
