@@ -309,7 +309,7 @@ Criterio di uscita: tutte le voci sotto completate prima di fidarsi dei numeri.
 - Aprire il Word in Microsoft Word; provare pulsante PNG e mappa con selettore in un browser.
 - Rileggere `edh_calibrate_range.py` e i notebook secondari (`edh_istat.py` ed `edh_autodata.py` sono stati letti il 29/11/2026).
 - Overture: la release (2026-11-18.0) si aggiorna a mano; scoperta dell'ultima release dal catalogo non implementata.
-- Aggiornare il manuale (`docs/MANUALE_TECNICO.docx`, quello di riferimento; il `.md` e obsoleto) con `edh_overture.py`, `edh_salute.py`, `edh_sensibili.py`, `edh_cache.py`, `edh_osm_guard.py`, `edh_plain.py`, `edh_report_layout.py`, `edh_fonts.py`, `edh_scale.py`, `edh_cmcc_windows.py`, `edh_weights.py`, `edh_gridscale.py`, `edh_report_weights.py` ed `edh_gridarea.py`: il contenuto del `.docx` non e stato letto.
+- Manuale tecnico: `docs/MANUALE_TECNICO.md` e `.docx` sono stati rimossi il 09/12/2026 (recuperabili da `28e019d`); se si riscrive, includere `edh_overture.py`, `edh_salute.py`, `edh_sensibili.py`, `edh_cache.py`, `edh_osm_guard.py`, `edh_plain.py`, `edh_report_layout.py`, `edh_fonts.py`, `edh_scale.py`, `edh_cmcc_windows.py`, `edh_weights.py`, `edh_gridscale.py`, `edh_report_weights.py` ed `edh_gridarea.py`: il contenuto del `.docx` non e stato letto.
 - Verificare in `FORMULE.md` le soglie di `heavy_rain_days`, `cdd_dry` e `rx5day` contro `indicatori/*.md`. Nota: `edh_climate.THR` ha `heavy_rain=20.0` e `wet_day=1.0` mm, e `cdd_dry` e la sequenza massima con pr < 1 mm.
 - Correggere nel `LEGGIMI_sole_rischio.md` il valore 71,56 (il codice da 71,40 al 15 giugno).
 - Aggiungere alle schede le sezioni di verifica e limiti con `python tools/aggiungi_verifica_schede.py indicatori`.

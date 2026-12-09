@@ -29,23 +29,29 @@ Regole applicate: si rimuove solo cio che e privo di riferimenti oppure sostitui
 ## Tenuto (con motivazione)
 
 - `edh_tmy_sandia.py`, `edh_fonts.py`, `edh_scale.py`: usati (notebook, pipeline, test).
-- `edh_contesto_batch.py`: nessun uso nella pipeline ne nei notebook; usato solo da `test_contesto_batch`, `test_registro_indici` (coerenza dei margini) e citato in `docs/FORMULE.md` (AC-08/AC-10). E infrastruttura non ancora collegata. Non rimosso: decisione del proprietario.
 - `docs/climindex.py` (con `indices_registry.json` e `.csv`): riferimento, non importato dal codice; citato dai docs (`PIANO_MAPPE_E_INDICI.md`, specifiche CMIP6) e da un commento di `edh_indici_nuovi`. Resta in `docs/` come riferimento.
-- `test_results_*.csv` (7 file, 16.395 byte): nessun codice li scrive o li legge, quindi non sono generati dai test; `LEGGIMI_anni_epw.md` e `LEGGIMI_sole_rischio.md` li citano come evidenza (anni_epw, tmy_sandia, sole_rischio). Non rimossi. Gli altri quattro (contract, finestre_range_socio, risk_norm, taratura) non hanno citazioni: resta la proposta di spostarli in `docs/archivio/`.
-- `report_01..04_2026-11-27.md` (4 file): report di attivita di sessione, citati solo tra loro e come "artefatti di esecuzioni" in `VERIFICHE_E_CANDIDATI.md`. Sono documenti storici: non toccati in attesa di conferma.
+- `test_results_anni_epw.csv`, `test_results_tmy_sandia.csv`, `test_results_sole_rischio.csv`: nessun codice li scrive o li legge, ma `LEGGIMI_anni_epw.md` e `LEGGIMI_sole_rischio.md` li citano come evidenza dei risultati. Tenuti (i quattro senza citazioni sono stati rimossi nella seconda fase).
 - Funzioni usate solo dai test che coprono funzionalita reale: `reset_stats`, `azzera`, `dimentica`, `ottieni_file`, `recompute_sensitivity` (3 test, citata nella SAL del 30/11), `point_from_address`, `calibra_sottoindici` e relativi (`spec_completa`, `tabella_decisioni`, `con_range_preimpostati`), `confronto_pesature`, `area_celle_km2`, `nome_classe_aridita`, `save_map_html_button`, `mappa_html`, `mappa_interattiva`, `giorni_validi`, `ricalcola_impronta`, `residui`, `scan_docx`, `tabella_markdown`, `check_indicators`, `avvisa_se_base_cambiata`, `LANCET_MIN_GIORNI` (documentata nel docstring), `stima_picco_mb`.
 - Documentate nelle LEGGIMI: `run_sun_analysis`, `shade_scenarios`, `sensitivity_sun` (edh_risk_sun, `LEGGIMI_sole_rischio.md`), `calibrate_hazard`, `heat_cfg` (`VERIFICA_FLUSSO.md`).
-- Usate dai notebook secondari: `plot_*`, `geom_from_*`, `draw_map`, `compute_risk` (edh_climate, `mappe_climatiche_edh.ipynb`), `era5_radiation_raw`, `check_solar_timing` e altre (`radiazione_tmr_edh.ipynb`), `typical_year_sandia`, `check_epw` (`anni_climatici_epw_edh.ipynb`). Restano finche restano i notebook.
 - Dizionari e API simmetriche senza riferimenti ma con valore documentale: `MODELLI`, `DESCRITTIVI` (edh_rischio_sottoindici), `HAZARD_REASONS` (edh_risk_norm), `CODES` (edh_soil), `ottieni_geodataframe` (edh_cache_servizi, simmetrica a `ottieni_dataframe` e `ottieni_json`). Tenuti.
 - Import di `xlsxwriter` in `edh_excel` (verifica di disponibilita del motore) e variabili dei banchi in `tools/bench_memoria.py` (il calcolo va eseguito per misurare il picco).
 - Falsi positivi vulture: `ft`, `exc`, `seekable`, `readable`, `readinto`, attributi python-docx.
 
-## Decisioni per il proprietario
+## Seconda fase (09/12/2026, incarico del proprietario: "pulisci")
 
-1. Documenti storici: spostare `report_01..04_2026-11-27.md` e i quattro `test_results_*.csv` senza citazioni in `docs/archivio/` con una nota? Non fatto.
-2. `edh_contesto_batch.py`: collegarlo alla pipeline o accettare che resti infrastruttura di test?
-3. `docs/MANUALE_TECNICO.md` e `.docx`: obsoleti (ultimo aggiornamento 29/11/2026, commit `dfbfb4f`), elencano come API alcune funzioni mai usate: `shade_scenarios_abs`, `hazard_score`, `points_from_table`, `ev_cfg_for`, `check_complete_years`. Tenute perche documentate; da rimuovere insieme all'aggiornamento del manuale se si decide.
-4. `mappe_climatiche_edh.ipynb` ridefinisce parte di `edh_climate` e `radiazione_tmr_edh.ipynb` usa funzioni non collegate alla pipeline: mantenerli o sostituirli.
+Base `28e019d`. Un commit per categoria. Recupero di un file rimosso: `git show 28e019d:<percorso> > <percorso>` (stato prima della seconda fase).
+
+| Categoria | Elementi | Commit |
+|---|---|---|
+| Report di sessione e risultati senza citazioni | `report_01..04_2026-11-27.md`; `test_results_contract.csv`, `test_results_finestre_range_socio.csv`, `test_results_risk_norm.csv`, `test_results_taratura.csv` | `872f9e6` |
+| Infrastruttura non collegata | `edh_contesto_batch.py`, `test_contesto_batch.py`; adeguati `test_registro_indici.py` (tolti import e test dei margini), `docs/FORMULE.md` (righe sulle citazioni) e `TEST_FILES` del notebook | `b41fd8b` |
+| Manuale obsoleto | `docs/MANUALE_TECNICO.md`, `docs/MANUALE_TECNICO.docx` | `3cba4f4` |
+| Notebook secondari | `mappe_climatiche_edh.ipynb`, `radiazione_tmr_edh.ipynb` | `83ec138` |
+| Funzioni senza uso | edh_climate: `list_variables`, `geom_from_leafmap`, `draw_map`, `plot_monthly_comparison`, `plot_hour_month_heatmap`, `plot_duration_curve`, `plot_windrose`, `plot_delta_bars`, `compute_risk`; edh_radiation: `correct_radiation`, `sun_dataset`; edh_report_sections: `NOT_RUN` | `cf17173` |
+
+Restano per scelta: `geom_from_point/points/bbox/file/upload` (usate da `era5_confronto_edh.ipynb` e dai test), `sensitivity` (usata da `sensitivity_sun`), `era5_radiation_raw`, `check_solar_timing`, `validate_tmr_decomposition` (strumenti di verifica citati nelle schede e nelle LEGGIMI), `compute_risk_sun` (usata da edh_risk_norm ed edh_shadow). Documentate ma senza uso nella pipeline: `shade_scenarios`, `sensitivity_sun`, `run_sun_analysis`, `shade_scenarios_abs`, `hazard_score`, `points_from_table`, `ev_cfg_for`, `check_complete_years`, `heat_cfg`.
+
+I tre `test_results_*.csv` citati dalle LEGGIMI come evidenza sono stati tenuti: il testo dell'incarico chiedeva di togliere quelli "senza citazioni".
 
 ## Esito
 

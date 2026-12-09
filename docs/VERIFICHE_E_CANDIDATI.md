@@ -27,6 +27,8 @@ Data: 28/11/2026. Codice di riferimento: branch `main`, commit `6022693`. Esito 
 
 ## 3. Funzioni candidate alla rimozione
 
+Aggiornamento 09/12/2026 (seconda fase della pulizia): le funzioni e i file elencati nel gruppo A (grafici, `geom_from_leafmap`, `draw_map`, `compute_risk`), nel gruppo B (`list_variables`, `sun_dataset`, `correct_radiation`) e nel gruppo C (i due notebook, i report di sessione e quattro `test_results_*.csv`) sono stati rimossi: vedere `docs/PULIZIA_REPOSITORY.md`. Le tabelle sotto restano come storia dell'analisi.
+
 Metodo: lettura di `edh_pipeline.py`, `edh_risk_norm.py`, `edh_risk_sun.py`, `edh_radiation.py`, `edh_export.py`, `edh_cmcc.py`, `edh_report*.py`, dei notebook `mappe_climatiche_edh`, `radiazione_tmr_edh` e `anni_climatici_epw_edh`; analisi AST di una copia locale di `edh_climate.py` (SHA `8bd6f0a`, diversa dal file di `main` SHA `5e239f8`). La ricerca codice di GitHub non e disponibile (indice vuoto). Non letti: `edh_contract`, `edh_excel`, `edh_gridmap`, `edh_socio`, `edh_weather_years`, `era5_compare`, `edh_windows_ranges`, `edh_risk_calibration`, `edh_map_button`, `era5_confronto_edh.ipynb`, i `test_*.py`.
 
 ### A. Non raggiunte dalla pipeline ne dai notebook letti (candidate forti)
