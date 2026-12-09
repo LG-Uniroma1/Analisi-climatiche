@@ -227,7 +227,7 @@ def test_build_report_sezione_solo_se_richiesta(tmp_path, monkeypatch):
     assert not any("esposizione" in h.lower() for h in h0)
     k = [i for i, h in enumerate(h1) if "esposizione e vulnerabilità" in h]
     assert len(k) == 1 and h1[k[0] + 1].split(".")[1].strip().startswith("Rischio per zona")
-    assert [h.split(". ", 1)[1] for h in h1 if h[0].isdigit() and "esposizione" not in h.lower()][:3] == [h.split(". ", 1)[1] for h in h0][:3]
+    assert [h.split(". ", 1)[1] for h in h1 if h[0].isdigit() and "esposizione" not in h.lower()][:3] == [h.split(". ", 1)[1] for h in h0 if h[0].isdigit()][:3]
     assert int(h1[k[0]].split(".")[0]) == int(h0[k[0]].split(".")[0]) and len(h1) == len(h0) + 1
 
 
