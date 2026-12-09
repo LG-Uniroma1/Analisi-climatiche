@@ -11,6 +11,7 @@ from docx.shared import Pt
 import edh_report_methods as M
 import edh_bibliografia as B
 import edh_scala_pericolo as SP
+import edh_report_limiti as LIM
 
 COMPOSITE = ("heat_index", "h_heat_index", "humidex", "twb", "apparent_t", "wbgt", "h_wbgt", "utci", "h_utci", "utci_h_", "tmr", "h_tmr")
 BASE_FIGS = ("radar_T_", "Anomalia_T_", "rosa_venti_", "precipitazioni_medie_", "intensita_precipitazioni_")
@@ -269,7 +270,7 @@ def assumptions(key, ctx):
         "copertura": ["Controllo automatico: confronta gli indicatori presenti in ind_h/ind_f con le schede create e verifica la presenza del rischio."],
         "formule": ["Testi fissi coerenti con il codice (ultima verifica formula-codice 09/12/2026, docs/FORMULE.md); compaiono solo i gruppi relativi agli indicatori e alle sezioni presenti. Ogni formula ha in coda l'etichetta del riferimento [n] (elenco Letteratura nei Riferimenti), «[scelta di progetto]» se è una scelta del progetto senza fonte, «[definizione elementare]» per media, somma o conteggio."],
         "riferimenti": ["Tre elenchi: letteratura e documenti tecnici [n], normativa europea e nazionale [N1...], fonti dei dati e licenze [D1...]. Ogni voce è stata verificata il 09/12/2026 (DOI o pagina ufficiale), con le eccezioni dichiarate in coda all'elenco; metodo per voce in docs/BIBLIOGRAFIA.md."],
-        "limiti": ["Limiti comuni e per gruppo di indicatori, testi fissi allineati a indicatori/VERIFICA_E_LIMITI.md."],
+        "limiti": ["Limiti comuni e per gruppo di indicatori, testi fissi allineati a indicatori/VERIFICA_E_LIMITI.md, più i limiti dell'approccio di screening (edh_report_limiti): i numeri del bias del modello vengono dal rapporto di validazione ERA5 se presente nelle cartelle di output."],
         "output": ["Inventario ottenuto scansionando le cartelle di output al momento della generazione: ciò che non è stato prodotto non compare."],
     }
     out = list(A[key])
@@ -337,7 +338,7 @@ def add_appendices(doc, n, tab, cards, risk, sens, outdir, report_path, images_d
     doc.add_paragraph("T = temperatura a 2 m, Td = temperatura di rugiada, RH = umidità relativa, v10 = velocità del vento a 10 m, h = ora, d = giorno UTC.")
     M.add_formulas(doc, groups, names, num, n)
     n += 1; doc.add_heading(f"{n}. Riferimenti", 1); add_assumptions(doc, "riferimenti", ctx); M.add_references(doc, order, num)
-    n += 1; doc.add_heading(f"{n}. Limiti dell'approccio", 1); add_assumptions(doc, "limiti", ctx); M.add_limits(doc, groups, risk); add_provenance_limits(doc, ctx)
+    n += 1; doc.add_heading(f"{n}. Limiti dell'approccio", 1); add_assumptions(doc, "limiti", ctx); M.add_limits(doc, groups, risk); LIM.add_limiti_approccio(doc, LIM.numeri_validazione(LIM.trova_rapporto(dirs))); add_provenance_limits(doc, ctx)
     n += 1; doc.add_heading(f"{n}. Output grafici", 1); add_assumptions(doc, "output", ctx); add_graphic_inventory(doc, dirs, figures, bool(has_risk), cards is not None)
     n += 1; doc.add_heading(f"{n}. Output in forma di dati", 1); M.add_data_outputs(doc, dirs, tab, risk, sens)
     return n
