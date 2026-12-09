@@ -526,7 +526,7 @@ def test_notebook_parametri_lancet_e_base_nella_prima_cella_di_configurazione():
     prima = next(s for s in tutte if "#@param" in s)
     assert 'INDICI_LANCET_MIN_GIORNI = 2  #@param {type:"integer"}' in prima
     assert 'INDICI_BASE_INIZIO = ""  #@param {type:"string"}' in prima and 'INDICI_BASE_FINE = ""  #@param {type:"string"}' in prima
-    assert "RUN_INDICI_NUOVI = False" in prima and "INDICI_NEL_REPORT = True  #@param" in prima
+    assert "RUN_INDICI_NUOVI = True" in prima and "INDICI_NEL_REPORT = True  #@param" in prima and "RUN_MAPPE_DATI = True" in prima      # default True per decisione del proprietario (costo: docs/MEMORIA.md)
 
 
 def _esegui_6c(tmp_path, **cfg):

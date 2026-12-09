@@ -101,3 +101,16 @@ Il picco non cresce con la finestra (test: 25 anni <= 1,25 x 12 anni + 2 MB), cr
 - Non provato in Colab ne con dati EDH reali: la causa reale dell'esaurimento non e confermata. Se anche dopo il Blocco 1 la cella 13 esaurisce la RAM, servono l'output della cella 13a e `/content/ram_log.txt`.
 - La stima del picco e una regola empirica (chunk x 2 per variabile e thread, piu i risultati del blocco); un singolo chunk piu grande della RAM non si risolve con `ERA5_ANNI_MAX`: serve ridurre l'area o avere piu RAM.
 - Nel notebook `edh_cache.apply()` sostituisce `extract`: la cartella di cache non dipende dalle date, quindi ridurre la finestra con `ERA5_ANNI_MAX` rilegge dalla cache gli anni gia scaricati dalla sezione 6 (test `test_con_cache_condivisa_blocchi_e_finestre_diverse`). La chiave dipende ancora da area (rettangolo) e insieme ordinato di variabili: cambiare `BUFFER_KM`/`PAD_CELLS` riscarica. Il Blocco 2 introduce la cache per anno indipendente anche da area e ordine delle variabili, con indice.
+
+## Default True di RUN_INDICI_NUOVI e RUN_MAPPE_DATI (9/12)
+
+Per decisione del proprietario `RUN_INDICI_NUOVI`, `INDICI_NEL_REPORT` e `RUN_MAPPE_DATI` sono True nella cella di configurazione. Costo misurato con `bench_memoria.py` (modo basso, `RISPARMIA_RAM=True`, banco sintetico 8x8 con 30 celle estratte, cache calda, dati orari su disco; nuova fase `mappe_celle_indici` = 6c + 7b con gli indici e le classi per cella):
+
+| Fase | 2 anni: picco RSS MB (incremento), tempo | 10 anni: picco RSS MB (incremento), tempo |
+|---|---|---|
+| 6c, indici aggiuntivi | 428 (26), 7 s | 556 (148), 11 s |
+| 7b senza indici (prima) | 559 (157), 11,5 s | 675 (267), 13,5 s |
+| 6c + 7b con indici e classi per cella | 582 (180), 18 s | 688 (281), 24 s |
+| 7c, mappe dei dati di esposizione (zone sintetiche) | RSS massimo del processo 292 MB, 3,9 s | |
+
+Lettura: il picco della 6c + 7b con gli indici resta nell'intorno di quello della sola 7b (+13 MB a 10 anni); il tempo aggiuntivo è di circa 10 s a 10 anni su 30 celle. La 7c non tocca i dati climatici. Il costo è sostenibile con i limiti attuali (`RISPARMIA_RAM`, `INDICI_NELLA_MAPPA` con soglia di 15 minuti); la stima della 7b (45 s + 0,01 s per cella e anno) segnala le griglie grandi e in quel caso la 7b salta gli indici e lo dice. Non misurato: dati EDH reali, Colab, griglie oltre 30 celle estratte, 25 anni per finestra. Se in Colab il costo risultasse alto, mettere `RUN_INDICI_NUOVI = False` (le due celle restano valide).

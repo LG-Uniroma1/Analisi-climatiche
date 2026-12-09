@@ -143,7 +143,7 @@ def riempi_cache(args, zones, hw, fw, ds):
     EC.era5_raw(bbox, f"{hw[0]}-01-01", f"{hw[1]}-12-31", cache_dir=args.cache, ds=ds["era5"])
 
 
-A_VALLE = ("cmcc", "mappe_celle", "report_orario", "excel", "indici_nuovi", "rischio")
+A_VALLE = ("cmcc", "mappe_celle", "report_orario", "excel", "indici_nuovi", "mappe_celle_indici", "rischio")
 
 
 def fase(args):
@@ -192,7 +192,7 @@ def misura(nome, args, zones, hw, fw, ds, clim, risp):
     if nome == "pipeline":                         # clima + radiazione + UTCI, tutta insieme
         out = esegui_pipeline(args, zones, hw, fw, ds, radiazione=True, utci=True, risparmia=risp)
         return {}
-    if nome in ("indicatori", "radiazione", "utci_orari_interi", "cmcc", "mappe_celle", "report_orario", "excel", "indici_nuovi"):
+    if nome in ("indicatori", "radiazione", "utci_orari_interi", "cmcc", "mappe_celle", "report_orario", "excel", "indici_nuovi", "mappe_celle_indici"):
         bbox = C.extraction_bbox(zones, pad_cells=args.pad_cells, res_deg=0.044)
         rh, mask, _ = E.extract("historical", bbox, start=f"{hw[0]}-01-01", end=f"{hw[1]}-12-31", cache_dir=args.cache, ds=ds["hist"])
         rf, _, _ = E.extract("SSP3-7.0", bbox, start=f"{fw[0]}-01-01", end=f"{fw[1]}-12-31", cache_dir=args.cache, ds=ds["fut"])
@@ -291,6 +291,13 @@ def misura_valle(nome, args, zones, hw, fw, ds, clim, risp):
     elif nome == "mappe_celle":
         import edh_gridmap as G
         cs = G.cell_stats(clim)
+        G.save_stat_map(cs, out_dir / "mappa.html", gdf_user=zones, title="Bench")
+        G.export_cell_stats(cs, out_dir)
+    elif nome == "mappe_celle_indici":          # 7b con gli indici aggiuntivi (INDICI_NELLA_MAPPA) e classi per cella: indici + statistiche + pagina
+        import edh_gridmap as G
+        import edh_indici_nuovi as IN
+        nuovi = IN.indici_nuovi_da_clim(clim)
+        cs = G.cell_stats(clim, indici_nuovi=nuovi)
         G.save_stat_map(cs, out_dir / "mappa.html", gdf_user=zones, title="Bench")
         G.export_cell_stats(cs, out_dir)
     elif nome == "report_orario":
