@@ -82,27 +82,36 @@ def evalscript_ndvi(scl_valide=SCL_VALIDE):
             "}\n")
 
 
-# Costanti del metodo single-channel (script CDSE/Sentinel Hub custom-scripts "land_surface_temperature_mapping" e notebook CDSE clms_lst_landsat_sharpening)
-NDVI_SUOLO = 0.2          # NDVIs, Sobrino & Raissouni 2000
-NDVI_VEG = 0.8            # NDVIv: scelta di progetto (non ricavata da una fonte; vedi docs/FORMULE.md)
-EMISS_ACQUA = 0.991
-EMISS_SUOLO = 0.966
-EMISS_VEG = 0.973
-COSTANTE_C = 0.005        # Avdan e Jovanovska 2016 (0,009 nello script CDSE): scelta di progetto
+# Costanti del metodo single-channel (script CDSE/Sentinel Hub "land_surface_temperature_mapping" e notebook CDSE clms_lst_landsat_sharpening) con emissivita
+# da NDVI secondo Sobrino et al. 2004 (RSE 90, 434-440, doi 10.1016/j.rse.2004.02.003): soglie globali NDVIs = 0,2 e NDVIv = 0,5 (proposte anche in Sobrino et al. 2008).
+NDVI_SUOLO = 0.2          # NDVIs: suolo nudo sotto questa soglia (Sobrino et al. 2004)
+NDVI_VEG = 0.5            # NDVIv: vegetazione piena sopra questa soglia (Sobrino et al. 2004)
+EMISS_ACQUA = 0.991       # acqua (NDWI > 0): valore dello script CDSE, non in Sobrino et al. 2004; invariato
+EMISS_SUOLO = 0.97        # εs
+EMISS_VEG = 0.99          # εv
+FATTORE_F = 0.55          # F: fattore di forma medio (Sobrino et al. 1990, citato in Sobrino et al. 2004) del termine di cavita dε = (1 - εs)(1 - Pv) F εv
+PERCENTILI_SOGLIE_NDVI = (5.0, 95.0)   # opzione SOGLIE_NDVI_DA_ISTOGRAMMA (Sobrino et al. 2008): NDVIs e NDVIv come percentili 5 e 95 dell'NDVI dell'area (scelta dichiarata)
+# Verde da NDVI [%] (Carlson e Ripley 1997): soglie proprie, distinte dall'emissivita; restano la scelta di progetto 0,2 e 0,8 (non cambiano con Sobrino 2004)
+NDVI_SUOLO_VERDE = 0.2
+NDVI_VEG_VERDE = 0.8
 LAMBDA_M = 0.000010895    # lunghezza d'onda effettiva della banda 10 di Landsat 8 (m)
 RHO_MK = 0.01438          # h*c/sigma (m K), Artis & Carnahan 1982
 LST_MIN_C, LST_MAX_C = -20.0, 60.0   # intervallo fisicamente plausibile in estate; fuori: pixel scartato
 
 
-def evalscript_lst_landsat():
+def evalscript_lst_landsat(ndvis=None, ndviv=None):
     """LST diurna da Landsat 8-9 L1: temperatura di brillanza B10 corretta per emissivita da NDVI (NDVI-threshold, Sobrino); output in kelvin.
-    Maschera: BQA (fill, nuvola, nuvola dilatata, cirri, ombra), B10 e bande ottiche valide (esclude le scene notturne solo-TIRS)."""
+    Soglie NDVI: predefinite 0,2 e 0,5 (Sobrino et al. 2004) o quelle passate (opzione da istogramma). Maschera: BQA (fill, nuvola, nuvola dilatata, cirri, ombra), B10 e bande ottiche valide (esclude le scene notturne solo-TIRS)."""
+    ndvis = NDVI_SUOLO if ndvis is None else float(ndvis)
+    ndviv = NDVI_VEG if ndviv is None else float(ndviv)
+    if not (ndvis < ndviv):
+        raise ValueError("soglie NDVI incoerenti: NDVIs deve essere minore di NDVIv")
     return ("//VERSION=3\n"
             "function setup() {\n"
             "  return {input: [{bands: [\"B03\", \"B04\", \"B05\", \"B10\", \"BQA\", \"dataMask\"]}],\n"
             "          output: [{id: \"lst\", bands: 1, sampleType: \"FLOAT32\"}, {id: \"dataMask\", bands: 1}]};\n"
             "}\n"
-            f"var NDVIs = {NDVI_SUOLO}, NDVIv = {NDVI_VEG}, EW = {EMISS_ACQUA}, ES = {EMISS_SUOLO}, EV = {EMISS_VEG}, C = {COSTANTE_C};\n"
+            f"var NDVIs = {ndvis}, NDVIv = {ndviv}, EW = {EMISS_ACQUA}, ES = {EMISS_SUOLO}, EV = {EMISS_VEG}, F = {FATTORE_F};\n"
             f"var LAMBDA = {LAMBDA_M}, RHO = {RHO_MK}, LMIN = {LST_MIN_C}, LMAX = {LST_MAX_C};\n"
             "function evaluatePixel(s) {\n"
             "  var q = decodeL8C2Qa(s.BQA);\n"
@@ -115,7 +124,7 @@ def evalscript_lst_landsat():
             "  if (ndwi > 0) { e = EW; }\n"
             "  else if (ndvi < NDVIs) { e = ES; }\n"
             "  else if (ndvi > NDVIv) { e = EV; }\n"
-            "  else { var pv = Math.pow((ndvi - NDVIs) / (NDVIv - NDVIs), 2); e = EV * pv + ES * (1 - pv) + C; }\n"
+            "  else { var pv = Math.pow((ndvi - NDVIs) / (NDVIv - NDVIs), 2); e = EV * pv + ES * (1 - pv) + (1 - ES) * (1 - pv) * F * EV; }\n"
             "  var bt = s.B10;\n"
             "  var lst = bt / (1 + (LAMBDA * bt / RHO) * Math.log(e));\n"
             "  ok = isFinite(lst) && lst - 273.15 > LMIN && lst - 273.15 < LMAX;\n"
@@ -140,16 +149,31 @@ def evalscript_lst_slstr():
             "}\n")
 
 
-def emissivita(ndvi, acqua=False):
-    """Stessa regola dell'evalscript Landsat (per i test e la documentazione): acqua, suolo nudo, vegetazione o miscela con Pv = ((NDVI-NDVIs)/(NDVIv-NDVIs))^2."""
+def emissivita(ndvi, acqua=False, ndvis=None, ndviv=None):
+    """Stessa regola dell'evalscript Landsat (per i test e la documentazione), Sobrino et al. 2004: acqua (invariata), suolo nudo (NDVI < NDVIs: εs), vegetazione piena
+    (NDVI > NDVIv: εv) o miscela ε = εv Pv + εs (1 - Pv) + dε, con Pv = ((NDVI - NDVIs)/(NDVIv - NDVIs))^2 e dε = (1 - εs)(1 - Pv) F εv.
+    Con i valori predefiniti la miscela coincide, a meno di 0,0004, con l'eq. 13 dell'articolo ε = 0,004 Pv + 0,986."""
+    ndvis = NDVI_SUOLO if ndvis is None else ndvis
+    ndviv = NDVI_VEG if ndviv is None else ndviv
     if acqua:
         return EMISS_ACQUA
-    if ndvi < NDVI_SUOLO:
+    if ndvi < ndvis:
         return EMISS_SUOLO
-    if ndvi > NDVI_VEG:
+    if ndvi > ndviv:
         return EMISS_VEG
-    pv = ((ndvi - NDVI_SUOLO) / (NDVI_VEG - NDVI_SUOLO)) ** 2
-    return EMISS_VEG * pv + EMISS_SUOLO * (1 - pv) + COSTANTE_C
+    pv = min(max(((ndvi - ndvis) / (ndviv - ndvis)) ** 2, 0.0), 1.0)
+    return EMISS_VEG * pv + EMISS_SUOLO * (1 - pv) + (1 - EMISS_SUOLO) * (1 - pv) * FATTORE_F * EMISS_VEG
+
+
+def soglie_ndvi_da_istogramma(ndvi, percentili=PERCENTILI_SOGLIE_NDVI):
+    """Opzione SOGLIE_NDVI_DA_ISTOGRAMMA (Sobrino et al. 2008, IEEE TGRS 46(2): NDVIs e NDVIv dall'istogramma NDVI dell'area): percentili 5 e 95 (dichiarati) dei valori NDVI finiti.
+    Ritorna (NDVIs, NDVIv) oppure None se i valori sono meno di 5 o le soglie risultano incoerenti (NDVIs >= NDVIv)."""
+    a = np.asarray(ndvi, dtype=float).ravel()
+    a = a[np.isfinite(a)]
+    if a.size < 5:
+        return None
+    lo, hi = (float(x) for x in np.percentile(a, list(percentili)))
+    return (lo, hi) if lo < hi else None
 
 
 def lst_da_bt(bt_kelvin, eps):
@@ -161,9 +185,10 @@ def lst_da_bt(bt_kelvin, eps):
 
 
 def verde_da_ndvi(ndvi):
-    """Frazione di vegetazione Pv = ((NDVI-0,2)/(0,8-0,2))^2 limitata a 0-1 (Carlson & Ripley 1997), in percentuale. NaN resta NaN."""
+    """Frazione di vegetazione Pv = ((NDVI-0,2)/(0,8-0,2))^2 limitata a 0-1 (forma di Carlson & Ripley 1997; soglie 0,2 e 0,8 scelta di progetto), in percentuale. NaN resta NaN.
+    Distinta dalla Pv dell'emissivita (soglie 0,2 e 0,5, Sobrino et al. 2004)."""
     a = np.asarray(ndvi, dtype=float)
-    pv = np.clip((a - NDVI_SUOLO) / (NDVI_VEG - NDVI_SUOLO), 0.0, 1.0) ** 2
+    pv = np.clip((a - NDVI_SUOLO_VERDE) / (NDVI_VEG_VERDE - NDVI_SUOLO_VERDE), 0.0, 1.0) ** 2
     return np.where(np.isnan(a), np.nan, 100.0 * pv)
 
 
@@ -449,18 +474,22 @@ def _filtro(ind):
     return {"orbitDirection": "ASCENDING"}   # SLSTR: passaggio ascendente = notte (~22:00 locali), controllato anche dal flag giorno per pixel
 
 
-def _evalscript(ind, scl_valide):
-    return {"ndvi": lambda: evalscript_ndvi(scl_valide), "lst_giorno": evalscript_lst_landsat, "lst_notte": evalscript_lst_slstr}[ind]()
+def _evalscript(ind, scl_valide, soglie_ndvi=None):
+    sg = soglie_ndvi or (None, None)
+    return {"ndvi": lambda: evalscript_ndvi(scl_valide), "lst_giorno": lambda: evalscript_lst_landsat(*sg), "lst_notte": evalscript_lst_slstr}[ind]()
 
 
 _TIPO = {"ndvi": TIPO_S2, "lst_giorno": TIPO_LANDSAT, "lst_notte": TIPO_SLSTR}
 VERSIONE_CACHE = "1"
+VERSIONE_CACHE_LST = "2"   # emissivita Sobrino et al. 2004 (9/12/2026): le serie LST Landsat calcolate con la regola precedente non sono piu valide
 
 
-def serie_zona(cliente, ind, zid, geom, epsg, anno, cache_dir=None, riscarica=None, scl_valide=SCL_VALIDE, oggi=None):
+def serie_zona(cliente, ind, zid, geom, epsg, anno, cache_dir=None, riscarica=None, scl_valide=SCL_VALIDE, oggi=None, soglie_ndvi=None):
     """Serie giornaliera (lista di dict) di una zona e un anno: cache JSON per (indicatore, geometria, anno, parametri); la rete serve solo se manca."""
     oggi = oggi or date.today()
-    chiave = CS.chiave("sentinel", VERSIONE_CACHE, ind, epsg, geom, anno, list(scl_valide) if ind == "ndvi" else None, RISOLUZIONE_M[ind], _filtro(ind))
+    soglie_ndvi = tuple(round(float(x), 4) for x in soglie_ndvi) if (soglie_ndvi and ind == "lst_giorno") else None
+    chiave = CS.chiave("sentinel", VERSIONE_CACHE_LST if ind == "lst_giorno" else VERSIONE_CACHE, ind, epsg, geom, anno, list(scl_valide) if ind == "ndvi" else None, RISOLUZIONE_M[ind], _filtro(ind),
+                       *([list(soglie_ndvi)] if soglie_ndvi else []))
     incompleto = oggi < date(anno, 9, 1)
     stato = {"rete": False}
 
@@ -472,7 +501,7 @@ def serie_zona(cliente, ind, zid, geom, epsg, anno, cache_dir=None, riscarica=No
         if not ok:
             raise QuotaEsaurita(motivo)
         stato["rete"] = True
-        payload = richiesta_statistica(geom, epsg, _TIPO[ind], _evalscript(ind, scl_valide), anno, res, filtro=_filtro(ind))
+        payload = richiesta_statistica(geom, epsg, _TIPO[ind], _evalscript(ind, scl_valide, soglie_ndvi), anno, res, filtro=_filtro(ind))
         r = cliente.post(STATISTICAL_URL, payload, pu)
         try:
             return {"giorni": leggi_statistiche(r.json(), "lst" if ind != "ndvi" else "ndvi"), "anno": anno, "indicatore": ind}
@@ -506,10 +535,12 @@ def credenziali(env=None):
 
 
 def esegui(zones, anni=None, indicatori=INDICATORI_PREDEFINITI, cache_dir=None, riscarica=None, client_id=None, client_secret=None, session=None, cliente=None,
-           pu_max=PU_MAX_PREDEFINITO, recorder=None, oggi=None, min_validi=MIN_VALIDI_FRAZIONE, scl_valide=SCL_VALIDE, stampa=True):
+           pu_max=PU_MAX_PREDEFINITO, recorder=None, oggi=None, min_validi=MIN_VALIDI_FRAZIONE, scl_valide=SCL_VALIDE, stampa=True, soglie_ndvi_istogramma=False):
     """Calcola per ogni zona NDVI estivo e LST estiva diurna/notturna. Ritorna dict: tab (indice zone_id; colonne di colonne_tab()), serie (giorni per indicatore/zona/anno),
     meta (stato: ok, parziale o non_eseguito; avvisi, fonti, quota, parametri). Non solleva per credenziali, rete o quota mancanti.
     cache_dir: cartella della cache indipendente (indice_cache); riscarica=False (predefinito) non richiede nulla che sia gia in cache.
+    soglie_ndvi_istogramma=True (SOGLIE_NDVI_DA_ISTOGRAMMA, Sobrino et al. 2008): NDVIs e NDVIv dell'emissivita LST = percentili 5 e 95 dei valori NDVI estivi di zona della stessa esecuzione
+    (approssimazione dell'istogramma dei pixel); senza NDVI valido restano 0,2 e 0,5, con avviso.
     Una richiesta per (indicatore, zona, anno); il piano si ferma al tetto di PU (pu_max) o al 90 % delle quote mensili."""
     oggi = oggi or date.today()
     anni = list(anni) if anni else anni_predefiniti(oggi)
@@ -529,10 +560,17 @@ def esegui(zones, anni=None, indicatori=INDICATORI_PREDEFINITI, cache_dir=None, 
         for a in sorted(set(anni) - set(anni_ok)):
             avvisi.append(f"{ind}: anno {a} fuori dalla disponibilita (dal {ANNO_MIN[ind]}) o futuro: ignorato.")
         per_zona = {zid: [] for zid in ids}
+        soglie = None
+        if ind == "lst_giorno" and soglie_ndvi_istogramma:
+            soglie = soglie_ndvi_da_istogramma(tab["ndvi_estivo"].values)
+            if soglie is None:
+                avvisi.append("SOGLIE_NDVI_DA_ISTOGRAMMA: NDVI di zona insufficiente (servono almeno 5 zone con NDVI e NDVIs < NDVIv): soglie predefinite 0,2 e 0,5.")
+            else:
+                avvisi.append(f"SOGLIE_NDVI_DA_ISTOGRAMMA: NDVIs = {soglie[0]:.3f} e NDVIv = {soglie[1]:.3f} (percentili 5 e 95 dell'NDVI estivo di zona).")
         for zid, geom, _area in geoms:
             for a in sorted(anni_ok, reverse=True):
                 try:
-                    giorni, da_cache = serie_zona(cliente, ind, zid, geom, epsg, a, cache_dir=cache_dir, riscarica=riscarica, scl_valide=scl_valide, oggi=oggi)
+                    giorni, da_cache = serie_zona(cliente, ind, zid, geom, epsg, a, cache_dir=cache_dir, riscarica=riscarica, scl_valide=scl_valide, oggi=oggi, soglie_ndvi=soglie)
                 except QuotaEsaurita as ex:
                     saltati.append(str(ex))
                     continue

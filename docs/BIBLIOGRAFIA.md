@@ -97,6 +97,10 @@ Formato: Autori (anno), Titolo, Fonte. Link. Nel report le voci sono numerate ne
   - Verifica: Crossref (autori, anno, titolo, rivista, pagine).
 - `sobrino2000`: Sobrino J.A., Raissouni N. (2000), Toward remote sensing methods for land cover dynamic monitoring: application to Morocco, International Journal of Remote Sensing 21(2), 353-366. https://doi.org/10.1080/014311600210876
   - Verifica: Crossref (autori, anno, titolo, rivista, pagine).
+- `sobrino2004`: Sobrino J.A., Jiménez-Muñoz J.C., Paolini L. (2004), Land surface temperature retrieval from LANDSAT TM 5, Remote Sensing of Environment 90(4), 434-440. https://doi.org/10.1016/j.rse.2004.02.003
+  - Verifica: Crossref (autori, anno, titolo, rivista, pagine).
+- `sobrino2008`: Sobrino J.A., Jiménez-Muñoz J.C., Sòria G., Romaguera M., Guanter L., Moreno J., Plaza A., Martínez P. (2008), Land surface emissivity retrieval from different VNIR and TIR sensors, IEEE Transactions on Geoscience and Remote Sensing 46(2), 316-327. https://doi.org/10.1109/TGRS.2007.904834
+  - Verifica: Crossref (autori, anno, titolo, rivista, pagine).
 - `artis`: Artis D.A., Carnahan W.H. (1982), Survey of emissivity variability in thermography of urban areas, Remote Sensing of Environment 12(4), 313-329. https://doi.org/10.1016/0034-4257(82)90043-8
   - Verifica: Crossref (autori, anno, titolo, rivista, pagine).
 - `avdan`: Avdan U., Jovanovska G. (2016), Algorithm for automated mapping of land surface temperature using Landsat 8 satellite data, Journal of Sensors 2016, 1480307. https://doi.org/10.1155/2016/1480307

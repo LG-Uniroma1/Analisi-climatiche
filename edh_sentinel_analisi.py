@@ -46,6 +46,7 @@ LIMITI = (
     "Gli indicatori sono osservati nel presente (estati degli anni scelti): non sono proiezioni climatiche.",
     "La LST diurna Landsat e una temperatura di brillanza corretta per l'emissivita (metodo single-channel con emissivita da NDVI), senza correzione atmosferica: i valori assoluti "
     "possono risultare di diversi kelvin piu freddi del reale; l'anomalia rispetto alla media d'area e piu robusta del valore assoluto. Il passaggio e intorno alle 10:30 locali, non al massimo giornaliero.",
+    "L'emissivita da NDVI (Sobrino et al. 2004: soglie 0,2 e 0,5, emissivita 0,97 e 0,99) e definita per superfici non urbane: su tessuto urbano, tetti e asfalto e un'approssimazione.",
     "La LST notturna Sentinel-3 ha risoluzione di 1 km: le zone piu piccole condividono gli stessi pixel e i valori sono meno distinti tra zone vicine.",
     "Il valore di zona e la mediana delle medie zonali giornaliere nei giorni sereni (non una mediana per pixel), poi la mediana tra gli anni; il numero di giorni utili puo essere basso.",
 )

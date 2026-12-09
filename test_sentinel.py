@@ -80,10 +80,39 @@ def test_evalscript_lst_landsat_e_slstr():
 
 
 def test_emissivita_regole_e_continuita():
+    # Sobrino et al. 2004: NDVIs = 0,2, NDVIv = 0,5, εs = 0,97, εv = 0,99, F = 0,55
+    assert (S.NDVI_SUOLO, S.NDVI_VEG, S.EMISS_SUOLO, S.EMISS_VEG, S.FATTORE_F) == (0.2, 0.5, 0.97, 0.99, 0.55)
     assert S.emissivita(0.1) == S.EMISS_SUOLO and S.emissivita(0.9) == S.EMISS_VEG and S.emissivita(0.5, acqua=True) == S.EMISS_ACQUA
-    # NDVI = 0,5: Pv = ((0,5-0,2)/0,6)^2 = 0,25 -> 0,973*0,25 + 0,966*0,75 + 0,005 = 0,97275
-    assert S.emissivita(0.5) == pytest.approx(0.97275, abs=1e-9)
-    assert S.emissivita(0.2) == pytest.approx(S.EMISS_SUOLO + S.COSTANTE_C)
+    # valori a mano: NDVI 0,15 -> suolo 0,970; 0,4 -> Pv = (0,2/0,3)^2 = 0,4444: 0,99*0,4444 + 0,97*0,5556 + 0,03*0,5556*0,55*0,99 = 0,98796 -> 0,988; 0,7 -> 0,990
+    assert round(S.emissivita(0.15), 3) == 0.970 and round(S.emissivita(0.4), 3) == 0.988 and round(S.emissivita(0.7), 3) == 0.990
+    assert S.emissivita(0.4) == pytest.approx(0.987964, abs=1e-6)
+    # continuita ai due estremi: a NDVIs la miscela vale εs + dε (con Pv = 0 dε = (1 - εs) F εv), a NDVIv vale εv
+    assert S.emissivita(0.2) == pytest.approx(0.97 + 0.03 * 0.55 * 0.99)
+    assert S.emissivita(0.5) == pytest.approx(0.99)
+    # equivalente all'eq. 13 dell'articolo (ε = 0,004 Pv + 0,986) a meno di 0,0004
+    for ndvi in np.linspace(0.2, 0.5, 13):
+        pv = ((ndvi - 0.2) / 0.3) ** 2
+        assert abs(S.emissivita(float(ndvi)) - (0.004 * pv + 0.986)) < 4e-4
+
+
+def test_evalscript_lst_usa_formula_sobrino_e_soglie():
+    e = S.evalscript_lst_landsat()
+    assert "NDVIs = 0.2" in e and "NDVIv = 0.5" in e and "ES = 0.97" in e and "EV = 0.99" in e and "F = 0.55" in e and "EW = 0.991" in e
+    assert "(1 - ES) * (1 - pv) * F * EV" in e and "C = " not in e
+    e2 = S.evalscript_lst_landsat(0.11, 0.83)
+    assert "NDVIs = 0.11" in e2 and "NDVIv = 0.83" in e2
+    with pytest.raises(ValueError):
+        S.evalscript_lst_landsat(0.6, 0.5)
+
+
+def test_soglie_ndvi_da_istogramma_percentili():
+    v = np.linspace(0.0, 1.0, 101)
+    assert S.soglie_ndvi_da_istogramma(v) == pytest.approx((0.05, 0.95))
+    assert S.soglie_ndvi_da_istogramma(np.r_[v, np.nan]) == pytest.approx((0.05, 0.95))
+    assert S.soglie_ndvi_da_istogramma([0.3, 0.4]) is None and S.soglie_ndvi_da_istogramma([0.3] * 10) is None
+    assert S.PERCENTILI_SOGLIE_NDVI == (5.0, 95.0)
+    # le soglie cambiano l'emissivita: con NDVIv = 0,83 un NDVI di 0,7 non e piu vegetazione piena
+    assert S.emissivita(0.7, ndvis=0.11, ndviv=0.83) < S.EMISS_VEG
 
 
 def test_lst_da_bt_valori_noti():
@@ -298,6 +327,29 @@ def test_esegui_riscarica_true_richiede_di_nuovo(tmp_path):
     n = len(sess.stat_calls())
     S.esegui(_zones(1), anni=[2024], indicatori=["ndvi"], cache_dir=tmp_path, client_id="i", client_secret="s", session=sess, oggi=OGGI, riscarica=True, stampa=False)
     assert len(sess.stat_calls()) == 2 * n
+
+
+def test_esegui_soglie_ndvi_da_istogramma_e_cache_separata(tmp_path):
+    zs = _zones(6)
+    sess = _Sess(stat=lambda u, kw: _risposta_per_tipo(None, kw))
+    S.esegui(zs, anni=[2024], cache_dir=tmp_path, client_id="i", client_secret="s", session=sess, oggi=OGGI, stampa=False)
+    n0 = len(sess.stat_calls())
+    # opzione spenta: ripetendo non ci sono richieste (cache); il valore predefinito resta 0,2 / 0,5
+    assert all("NDVIs = 0.2," in c[1]["json"]["aggregation"]["evalscript"] for c in sess.stat_calls() if "B10" in c[1]["json"]["aggregation"]["evalscript"])
+    sess_b = _Sess(stat=lambda u, kw: _risposta_per_tipo(None, kw))
+    S.esegui(zs, anni=[2024], cache_dir=tmp_path, client_id="i", client_secret="s", session=sess_b, oggi=OGGI, stampa=False)
+    assert sess_b.stat_calls() == []
+    # opzione accesa: la LST diurna viene richiesta di nuovo con le soglie dai percentili (cache separata), NDVI e LST notturna restano in cache
+    sess_c = _Sess(stat=lambda u, kw: _risposta_per_tipo(None, kw))
+    out = S.esegui(zs, anni=[2024], cache_dir=tmp_path, client_id="i", client_secret="s", session=sess_c, oggi=OGGI, stampa=False, soglie_ndvi_istogramma=True)
+    chiamate = sess_c.stat_calls()
+    assert len(chiamate) == 6 and n0 == 18
+    assert all("B10" in c[1]["json"]["aggregation"]["evalscript"] and "NDVIs = 0.2," not in c[1]["json"]["aggregation"]["evalscript"] for c in chiamate)
+    assert any("SOGLIE_NDVI_DA_ISTOGRAMMA: NDVIs" in a for a in out["meta"]["avvisi"])
+    # senza NDVI nella stessa esecuzione: soglie predefinite con avviso
+    sess_d = _Sess(stat=lambda u, kw: _risposta_per_tipo(None, kw))
+    out2 = S.esegui(zs, anni=[2024], indicatori=["lst_giorno"], cache_dir=tmp_path / "d", client_id="i", client_secret="s", session=sess_d, oggi=OGGI, stampa=False, soglie_ndvi_istogramma=True)
+    assert any("soglie predefinite 0,2 e 0,5" in a for a in out2["meta"]["avvisi"])
 
 
 def test_esegui_anni_fuori_disponibilita_ignorati(tmp_path):

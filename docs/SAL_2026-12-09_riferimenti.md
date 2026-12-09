@@ -7,7 +7,7 @@
 - Bibliografia del report in tre parti: letteratura [n], «Normativa europea e nazionale» [N1-N13], fonti dei dati e licenze [D1-D9].
 - Premessa «quadro normativo e finalita del documento» (`edh_report_normativa.py`) dopo l'indice, sezione non numerata, con rimandi [N#] e [D#].
 - `test_bibliografia.py` (aggiunto a `TEST_FILES`, sezione 14 del notebook).
-- Codice: `edh_sentinel.py` (commento su NDVIv, scelta di progetto), notebook solo per `TEST_FILES`.
+- Codice: `edh_sentinel.py` (emissività da NDVI come in Sobrino et al. 2004; il verde da NDVI conserva le soglie di progetto 0,2 e 0,8), notebook solo per `TEST_FILES`.
 
 ## Normativa
 
