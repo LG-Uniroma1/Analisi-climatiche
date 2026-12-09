@@ -205,14 +205,17 @@ Modulo: `edh_risk_norm.py` (`compute_risk_abs`, `sensitivity_abs`) con funzioni 
 
 ```
 Indicatore di zona x_i = media degli indicatori delle celle pesata per l'area dell'intersezione con la zona
-Punteggio n_i = clip((x_i - lo_i) / (hi_i - lo_i), 0, 1)        intervalli fissi [lo_i, hi_i]
+Punteggio n_i = min(c, max(0, (x_i - lo_i) / (hi_i - lo_i)))    intervalli fissi [lo_i, hi_i]; c = PERICOLO_CAP = 3,0 se PERICOLO_OLTRE_SATURAZIONE (predefinito), altrimenti c = 1
+  (E, V e mobilita restano clip(., 0, 1))
 H = Sum_i w_i n_i / Sum_i w_i          indicatori mancanti esclusi con avviso, pesi rinormalizzati
   Predefiniti (segnaposto, edh_risk_sun.HAZARD_SUN_CFG): h_utci_ge32 0,25 [0-900 h]; h_utci_ge38 0,15 [0-300];
   h_wbgt_ge28 0,20 [0-400]; h_wbgt_ge31 0,10 [0-100]; tropical_nights 0,15 [0-60]; heatwave_days 0,15 [0-40]
 
 R = [ max(0,02; H) * max(0,02; E) * max(0,02; V) ]^(1/3)           media geometrica con pavimento 0,02
 dR = R_futuro - R_storico
-Classi di R: (0; 0,2] molto basso, (0,2; 0,4] basso, (0,4; 0,6] medio, (0,6; 0,8] alto, (0,8; 1] molto alto
+Classi di R (e dei sotto-indici di pericolo): (0; 0,2] molto basso, (0,2; 0,4] basso, (0,4; 0,6] medio, (0,6; 0,8] alto, (0,8; 1] molto alto;
+  oltre 1: (1; 1,25] alto (oltre il range), (1,25; 1,5] severo, (1,5; 2] estremo, > 2 critico
+Coerenza di R = f(H, E, V) con H > 1 (E, V in [0, 1]): geometrico R <= c^(1/3) = 1,44; prodotto R <= c = 3; somma R <= (c + 2)/3 = 1,67 (max H = c)
 
 Sensibilita (sensitivity_abs): n = 500 estrazioni, i pesi di H e delle componenti E/V sono moltiplicati per
   fattori lognormali (media 0, sigma = 0,4); per zona si riportano media, 5 e 95 percentile di R_futuro e rango mediano.
@@ -265,7 +268,7 @@ I raster (impermeabilizzazione, copertura arborea, consumo di suolo ISPRA) sono 
 Moduli `edh_rischio_sottoindici.py`, `edh_pesi_ottimizzazione.py`, `edh_report_sottoindici.py`; selezione con `MODELLO_RISCHIO = "multi"` (predefinito `"legacy"`, modello della sezione 9 invariato). Pesi, range e metodo sono scelte non validate; i range dei nuovi indici sono segnaposto dichiarati.
 
 ```
-n_i = min(1, max(0, (x_i - lo_i) / (hi_i - lo_i)))          lo > hi: "valore basso e peggio" (prcptot_etccdi, aridity_index, cwb)
+n_i = min(c, max(0, (x_i - lo_i) / (hi_i - lo_i)))          c come sopra (solo indicatori di pericolo; mobilita e informativi in [0, 1]); lo > hi: "valore basso e peggio" (prcptot_etccdi, aridity_index, cwb)
 S_k = somma_i( w_ki * n_i ) / somma_i( w_ki )                somma sugli indicatori presenti e con valore; gli altri sono esclusi e i pesi rinormalizzati (avviso)
 H_caldo = (0,60 * S_diurno + 0,40 * S_notturno) / somma dei pesi presenti
 R = combina(H_caldo, E, V)    metodo geometric | product | sum, come nella sezione 9
@@ -358,7 +361,7 @@ Fonti: ETCCDI https://etccdi.pacificclimate.org/list_27_indices.shtml ; climdex.
 - NDVI = (B08 - B04) / (B08 + B04) (Sentinel-2 L2A, pixel con SCL 2, 4, 5, 7). Verde da NDVI [%] = 100 · clip((NDVI - 0,2) / 0,6, 0, 1)² (frazione di vegetazione, Carlson e Ripley 1997; soglie Sobrino e Raissouni 2000 e Jiménez-Muñoz et al. 2009).
 - Emissività: 0,991 acqua (NDWI > 0); 0,966 se NDVI < 0,2; 0,973 se NDVI > 0,8; altrimenti 0,973·Pv + 0,966·(1 - Pv) + 0,005. LST = BT / (1 + (λ·BT/ρ)·ln ε), BT in kelvin (LST poi in °C; con BT in °C la correzione sarebbe quasi nulla), λ = 10,895 µm, ρ = 14 380 µm·K (Artis e Carnahan 1982); senza correzione atmosferica.
 - Valore di zona = mediana, tra gli anni, della mediana dei giorni validi (≥ 50 % di pixel validi) delle medie zonali giornaliere. Anomalia (SUHI) = valore di zona - media d'area pesata per superficie.
-- Modulatore opzionale: H' = clip(H · (1 + p · clip(SUHI / s, -1, 1)), 0, 1), p = 0,10 e s = 3 K (ipotesi non calibrate), `LST_MODULA_PERICOLO = False` di default.
+- Modulatore opzionale: H' = clip(H · (1 + p · clip(SUHI / s, -1, 1)), 0, c), p = 0,10 e s = 3 K (ipotesi non calibrate), `LST_MODULA_PERICOLO = False` di default.
 
 ## Riferimenti e verifica formula-codice (09/12/2026)
 
@@ -384,3 +387,13 @@ tau = (rango - 0,5)/n nel campione futuro del gruppo (mese, blocco orario); addi
 ### Limiti della verifica
 
 ISO 7243 e ISO 7726 (a pagamento) non consultate; ISO 7726:1998 e ritirata e sostituita da ISO 7726:2025, la formula del globo e quella del 1998. Spencer (1971), Sonntag (1990) e Huglin (1978) sono citazioni bibliografiche senza link. La formula Magnus usa 17,62 e 243,12 (WMO-No. 8, Sonntag), non i coefficienti di Alduchov-Eskridge.
+
+
+## Scala del pericolo oltre la saturazione (09/12/2026)
+
+Modulo `edh_scala_pericolo.py`. Decisione dell'utente: i punteggi degli indicatori di pericolo non sono piu troncati a 1 sopra il limite alto del range ma proseguono con la stessa pendenza,
+`n = (x - lo) / (hi - lo)` con minimo 0, fino al tetto tecnico `PERICOLO_CAP = 3,0` (scelta di progetto, parametro avanzato) che evita che un solo indicatore domini H.
+`PERICOLO_OLTRE_SATURAZIONE = False` riproduce il troncamento a 1. Solo il pericolo si estende: E, V, mobilita e informativi, e le normalizzazioni usate dai metodi di pesatura
+(entropia, CRITIC, Monte Carlo: matrici limitate a 1) restano in [0, 1]. Il report avvisa, per indicatore, la quota di zone o celle oltre il range e suggerisce la calibrazione (opzionale).
+Con H > 1 il rischio e coerente con R = f(H, E, V): il pavimento 0,02 vale come prima; il massimo e c^(1/3) (geometrico), c (prodotto), (c + 2)/3 (somma).
+La mappa per cella 7b mostra i valori degli indicatori (non i punteggi): non cambia. Non provato in Colab ne con dati EDH reali.

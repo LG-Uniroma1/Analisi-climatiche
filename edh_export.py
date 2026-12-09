@@ -162,11 +162,12 @@ def static_map(da, gdf_user=None, title="", cmap="YlOrRd", vmin=None, vmax=None,
 
 
 def static_risk_map(risk_gdf, column="R_futuro", title="Rischio", cmap="YlOrRd", basemap=True, path=None, dpi=200,
-                    figsize=None, annotate=True, basemap_source=DEFAULT_BASEMAP, scale_labels=None, vmin=0.0, vmax=1.0, label=None, meta=None, nota=None):
+                    figsize=None, annotate=True, basemap_source=DEFAULT_BASEMAP, scale_labels=None, vmin=0.0, vmax=1.0, label=None, meta=None, nota=None, scala_pericolo=False):
     """Mappa statica delle zone colorate per una colonna (predefinito: indice di rischio su scala 0-1), con etichette zone_id senza sovrapposizioni,
     impaginata per A4 come static_map (scala sotto la mappa, attribuzione nel piede, estensione = zone con margine).
     vmin/vmax: estremi della scala; None = minimo e massimo reali. scale_labels=(a, b): la colonna e stata salvata come (x - a)/(b - a) su 0..1 (vecchio formato di dR):
-    i valori sono riportati su a..b prima di disegnare. Zone senza valore: solo contorno. Statistiche nei metadati: tra le zone, non pesate (come le tabelle «Valori d'area»)."""
+    i valori sono riportati su a..b prima di disegnare. scala_pericolo=True (pericolo H, sotto-indici di pericolo, rischio R): con valori oltre 1 la scala arriva al massimo osservato
+    (a passi di 0,25, al piu 2,5), con le etichette 0, 0,5, 1 (limite alto del range, linea nera), 1,25, 1,5, 2...; senza valori oltre 1 resta 0-1. Zone senza valore: solo contorno. Statistiche nei metadati: tra le zone, non pesate (come le tabelle «Valori d'area»)."""
     import edh_figure as F
     g = risk_gdf.to_crs(4326).copy()
     vals = pd_numeric(g[column]) if column in g.columns else np.full(len(g), np.nan)
@@ -176,6 +177,13 @@ def static_risk_map(risk_gdf, column="R_futuro", title="Rischio", cmap="YlOrRd",
         vmin, vmax = (a if vmin == 0.0 else vmin), (b if vmax == 1.0 else vmax)
     g["_v"] = vals
     fin = np.isfinite(vals)
+    ticks, marca = None, None
+    if scala_pericolo and vmin == 0.0 and vmax == 1.0 and fin.any():
+        import edh_scala_pericolo as SP
+        vmax = SP.vmax_scala(vals[fin])
+        ticks, marca = SP.ticks_scala(vmax), (1.0 if vmax > 1.0 else None)
+        if vmax > 1.0 and label:
+            label = label.replace("(0-1, adimensionale)", "(0-1 nel range; oltre 1 = oltre il range, adimensionale)").replace("0-1, adimensionale", "0-1 nel range; oltre 1 = oltre il range, adimensionale")
     if vmin is None:
         vmin = float(np.nanmin(vals)) if fin.any() else 0.0
     if vmax is None:
@@ -196,7 +204,7 @@ def static_risk_map(risk_gdf, column="R_futuro", title="Rischio", cmap="YlOrRd",
     if annotate and "zone_id" in g.columns:
         F.etichette_zone(ax, g)
     st = F.statistiche_zone(vals)
-    F.barra(L.legende[0], cmap, vmin, vmax, etichetta, dati=(st["minimo"], st["massimo"]))
+    F.barra(L.legende[0], cmap, vmin, vmax, etichetta, dati=(st["minimo"], st["massimo"]), ticks=ticks, marca=marca)
     L.chiudi(ok, basemap_source)
     m = dict(tipo="mappa_continua", titolo=title, etichetta_legenda=etichetta, colonna=column, cmap=str(getattr(cmap, "name", cmap)), vmin=vmin, vmax=vmax, pannelli=1,
              dati_n=st["n"], dati_min=st["minimo"], dati_mediana=st["mediana"], dati_media=st["media"], dati_max=st["massimo"], statistiche="zone, non pesate",
@@ -226,7 +234,8 @@ def mappa_rischio(rg, col, path, basemap=True, basemap_source=DEFAULT_BASEMAP, d
         cmap, a, b = F.scala_differenza(pd_numeric(rg[col]))
         return static_risk_map(rg, col, title=title or tit, cmap=cmap, vmin=a, vmax=b, label=lab, basemap=basemap, basemap_source=basemap_source, path=path, dpi=dpi,
                                meta=dict(indicatore=col, unita=""))
-    return static_risk_map(rg, col, title=title or tit, label=lab, basemap=basemap, basemap_source=basemap_source, path=path, dpi=dpi, meta=dict(indicatore=col, unita=""))
+    return static_risk_map(rg, col, title=title or tit, label=lab, basemap=basemap, basemap_source=basemap_source, path=path, dpi=dpi, meta=dict(indicatore=col, unita=""),
+                           scala_pericolo=True)
 
 
 def mappa_differenza(da, zones, nome, unita, path=None, basemap=True, basemap_source=DEFAULT_BASEMAP, dpi=150, pioggia=False, var=None, title=None):

@@ -13,6 +13,7 @@ import math
 
 import numpy as np
 import pandas as pd
+import edh_scala_pericolo as SP
 
 N_MIN_ZONE = 5
 PESO_MODULATORE = 0.10          # variazione massima relativa di H (+-10 %) per SUHI pari o oltre la scala: ipotesi dichiarata, non calibrata
@@ -132,11 +133,12 @@ def parametri_modello(modula_pericolo=False, peso_modulatore=PESO_MODULATORE, sc
 
 
 def modula_H(H, suhi, peso=PESO_MODULATORE, scala_k=SCALA_SUHI_K):
-    """H' = clip(H * (1 + peso * clip(SUHI / scala, -1, 1)), 0, 1). Zone senza SUHI restano invariate (mai azzerate). Il fattore e 1 con peso 0 o SUHI 0."""
+    """H' = clip(H * (1 + peso * clip(SUHI / scala, -1, 1)), 0, massimo), massimo = 1 (scala troncata) o il tetto PERICOLO_CAP (scala oltre la saturazione). Zone senza SUHI restano invariate (mai azzerate). Il fattore e 1 con peso 0 o SUHI 0."""
     h = pd.to_numeric(H, errors="coerce")
     s = pd.to_numeric(suhi, errors="coerce").reindex(h.index)
     f = 1.0 + float(peso) * (s / float(scala_k)).clip(-1.0, 1.0)
-    return (h * f.fillna(1.0)).clip(0.0, 1.0)
+    oltre, cap = SP.stato()
+    return (h * f.fillna(1.0)).clip(0.0, cap if oltre else 1.0)
 
 
 def modula_rischio_legacy(risk, zones, peso=PESO_MODULATORE, scala_k=SCALA_SUHI_K, method="geometric", colonna="sat_suhi_giorno_k"):
@@ -153,7 +155,7 @@ def modula_rischio_legacy(risk, zones, peso=PESO_MODULATORE, scala_k=SCALA_SUHI_
     for sc in ("storico", "futuro"):
         r[f"H_{sc}"] = modula_H(r[f"H_{sc}"], s, peso, scala_k)
         r[f"R_{sc}"] = E.risk_index(r[f"H_{sc}"], r["E"], r["V"], method)
-        r[f"classe_{sc}"] = pd.cut(r[f"R_{sc}"], [-1e-9, .2, .4, .6, .8, 1 + 1e-9], labels=E.RISK_CLASSES)
+        r[f"classe_{sc}"] = SP.classifica(r[f"R_{sc}"])
     r["dR"] = r["R_futuro"] - r["R_storico"]
     r.attrs.update(risk.attrs)
     dich = {"applicato": True, "peso": float(peso), "scala_k": float(scala_k), "colonna": colonna,

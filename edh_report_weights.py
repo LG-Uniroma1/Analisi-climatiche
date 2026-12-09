@@ -123,6 +123,8 @@ def add_weights_section(doc, n, risk, sens_n=None, sens_spread=None):
                 lines.append(f"Indicatore {k} ({sc}): nessun valore valido in alcuna zona, H non calcolabile (non zero).")
             else:
                 lines.append(f"Indicatore {k} ({sc}): senza valore in {v['zone_senza_valore']} zone su {v['zone']} (H non calcolabile in quelle zone, non zero).")
+    for w in (getattr(risk, "attrs", None) or {}).get("avvisi_oltre") or []:     # indicatori oltre il limite alto del range (scala del pericolo oltre la saturazione)
+        lines.append("Avviso: " + str(w))
     diff = _default_ranges_differ(risk)
     if diff:
         lines.append("Gli intervalli del pericolo sono diversi da quelli predefiniti (calibrati nella sezione 6b o modificati).")

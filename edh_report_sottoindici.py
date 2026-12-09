@@ -67,7 +67,8 @@ def mappe(risk, outdir, basemap=True, dpi=150, periodi=("storico", "futuro"), ba
     res = []
     for col, titolo, nome in colonne_mappa(risk, periodi):
         fig, _ = X.static_risk_map(risk, column=col, title=titolo, basemap=basemap, path=out / nome, dpi=dpi, basemap_source=basemap_source,
-                                   label=f"Punteggio {titolo} (0-1, adimensionale)", meta=dict(indicatore=col, unita=""))
+                                   label=f"Punteggio {titolo} (0-1, adimensionale)", meta=dict(indicatore=col, unita=""),
+                                   scala_pericolo=col.startswith(("SI_caldo", "SI_precip", "SI_sicc", "SI_vento", "R_")))
         plt.close(fig)
         res.append({"colonna": col, "titolo": titolo, "file": out / nome})
     return res

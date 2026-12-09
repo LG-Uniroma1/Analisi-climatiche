@@ -9,6 +9,7 @@ import numpy as np
 import pandas as pd
 import geopandas as gpd
 import edh_climate as E
+import edh_scala_pericolo as SP
 import edh_risk_sun as S
 import edh_windows_ranges as WR
 
@@ -183,7 +184,7 @@ def compute_risk_abs(zones, res, hazard="caldo_sole", hazard_cfg=None, ev_spec=N
     for sc in ("storico", "futuro"):
         out[f"H_{sc}"] = E._hazard_score(tables[sc], hz_p).reindex(out.index)
         out[f"R_{sc}"] = E.risk_index(out[f"H_{sc}"], out["E"], out["V"], method)
-        out[f"classe_{sc}"] = pd.cut(out[f"R_{sc}"], [-1e-9, .2, .4, .6, .8, 1 + 1e-9], labels=E.RISK_CLASSES)
+        out[f"classe_{sc}"] = SP.classifica(out[f"R_{sc}"])
     out["dR"] = out["R_futuro"] - out["R_storico"]
     out["hazard"] = hazard
     out["ombra_frac"] = s.reindex(out.index).values
@@ -202,7 +203,8 @@ def compute_risk_abs(zones, res, hazard="caldo_sole", hazard_cfg=None, ev_spec=N
                          hazard_not_requested=sorted(set(S.HAZARD_SUN_CFG.get(hazard, {})) - set(hz)) if hazard in S.HAZARD_SUN_CFG else [],
                          hazard_quality=quality,
                          hazard_missing=missing, ev_provenance=prov, ev_spec=ev_spec or EV_SPEC, hazard_cfg=hz_p, method=method,
-                         ev_diag=ev.attrs.get("ev_diag"))
+                         ev_diag=ev.attrs.get("ev_diag"), scala_pericolo=dict(zip(("oltre", "cap"), SP.stato())),
+                         avvisi_oltre=SP.avvisi_periodi(tables, hz_p, etichetta=__import__("edh_labels").indicator_label, unita="zone"))
     return res_gdf
 
 
@@ -224,7 +226,8 @@ def sensitivity_abs(zones, risk, n=500, spread=0.4, seed=0):
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             ev, _ = ev_scores(attrs, sp, diagnostics=False)
-        h = E._hazard_score(tables["futuro"], hz_p).reindex(ev.index)
+        with SP.usa(*SP.da_attrs(risk)):   # stessa scala del pericolo con cui e stato calcolato il rischio
+            h = E._hazard_score(tables["futuro"], hz_p).reindex(ev.index)
         r = E.risk_index(h, ev["E"], ev["V"], method)
         R.append(r); RK.append(r.rank(ascending=False))
     R, RK = pd.concat(R, axis=1), pd.concat(RK, axis=1)

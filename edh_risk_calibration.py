@@ -6,6 +6,7 @@ soggettivi. Nessuna soglia qui e validata su dati EDH reali. Autonomo: usa solo 
 import warnings
 import numpy as np
 import pandas as pd
+import edh_scala_pericolo as SP
 
 # Indice casuale di Saaty per matrici n x n (tabella classica); per n <= 2 la consistenza e sempre perfetta.
 SAATY_RI = {1: 0.0, 2: 0.0, 3: 0.58, 4: 0.90, 5: 1.12, 6: 1.24, 7: 1.32, 8: 1.41, 9: 1.45, 10: 1.49}
@@ -56,12 +57,13 @@ def ahp_weights(matrix, names, cr_max=0.10):
 
 
 def hazard_score(table, cfg):
-    """Punteggio 0-1 per riga: somma pesata dei valori normalizzati e limitati ai range. cfg = {indicatore: (peso, (basso, alto))}."""
+    """Punteggio di pericolo per riga: somma pesata dei valori normalizzati; sopra il limite alto del range il punteggio prosegue oltre 1 (tetto PERICOLO_CAP) se la scala
+    oltre la saturazione e attiva (predefinito, edh_scala_pericolo), altrimenti e limitato a 1. cfg = {indicatore: (peso, (basso, alto))}."""
     use = {k: v for k, v in cfg.items() if k in table.columns}
     if not use:
         raise ValueError("Nessun indicatore del cfg e presente nella tabella")
     tw = sum(v[0] for v in use.values())
-    return sum((v[0] / tw) * ((table[k] - v[1][0]) / (v[1][1] - v[1][0])).clip(0, 1) for k, v in use.items())
+    return sum((v[0] / tw) * SP.norma_pericolo(table[k], v[1][0], v[1][1]) for k, v in use.items())
 
 
 def calibrate_cfg(table, weights, lo_q=0.05, hi_q=0.95, overrides=None, min_n=30):

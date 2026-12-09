@@ -99,10 +99,16 @@ def test_modula_H_peso_zero_clip_e_nan():
     H = pd.Series([0.5, 0.5, 0.95, 0.5, 0.5], index=list("abcde"))
     s = pd.Series([3.0, -3.0, 3.0, np.nan, 0.0], index=list("abcde"))
     assert SN.modula_H(H, s, peso=0.0).tolist() == H.tolist()                                  # peso 0: invariato
-    m = SN.modula_H(H, s, peso=0.10, scala_k=3.0)
-    assert m["a"] == pytest.approx(0.55) and m["b"] == pytest.approx(0.45) and m["c"] == 1.0 and m["d"] == 0.5 and m["e"] == 0.5     # clip a 1, NaN invariato
-    assert SN.modula_H(H, pd.Series([30.0] * 5, index=list("abcde")), 0.1, 3.0)["a"] == pytest.approx(0.55)                       # SUHI limitata a +-scala
-    assert (m >= 0).all() and (m <= 1).all()
+    import edh_scala_pericolo as SP
+    with SP.usa(False, 3.0):   # scala troncata a 1
+        m = SN.modula_H(H, s, peso=0.10, scala_k=3.0)
+        assert m["a"] == pytest.approx(0.55) and m["b"] == pytest.approx(0.45) and m["c"] == 1.0 and m["d"] == 0.5 and m["e"] == 0.5     # clip a 1, NaN invariato
+        assert SN.modula_H(H, pd.Series([30.0] * 5, index=list("abcde")), 0.1, 3.0)["a"] == pytest.approx(0.55)                       # SUHI limitata a +-scala
+        assert (m >= 0).all() and (m <= 1).all()
+    with SP.usa(True, 3.0):   # scala oltre la saturazione: tetto 3,0 al posto di 1
+        m2 = SN.modula_H(H, s, peso=0.10, scala_k=3.0)
+        assert m2["c"] == pytest.approx(0.95 * 1.1) and m2["a"] == pytest.approx(0.55) and (m2 <= 3.0).all()
+        assert SN.modula_H(pd.Series([2.9]), pd.Series([3.0]), 0.5, 3.0).iloc[0] == 3.0
 
 
 def _legacy_risk(z):
