@@ -1,0 +1,475 @@
+"""Parametri del notebook pipeline_unica_edh.ipynb: opzioni sempre attive e parametri «Avanzate» per sezione.
+
+La cella di configurazione in testa al notebook contiene solo i parametri essenziali (area, periodi, sezioni da eseguire, report, cartelle).
+I settaggi complessi stanno in una cella «⚙️ Avanzate – sezione X» subito sotto la descrizione di ciascuna sezione, prima della cella che la esegue.
+Questo modulo e la fonte unica di quei parametri:
+- SEMPRE_ATTIVI: opzioni non piu modificabili dal modulo del notebook (fissate in codice nella cella di configurazione);
+- SEZIONI: per ogni sezione titolo, descrizione breve e parametri (nome, valore predefinito, annotazione #@param, descrizione);
+- cella(sezione) genera il testo della cella del notebook (test_config_notebook.py controlla che il notebook coincida);
+- completa(ns) imposta i predefiniti dei parametri non ancora definiti (cella 1b: le sezioni funzionano anche se si salta una cella Avanzate);
+- applica(ns, sezione) controlla i valori della sezione, calcola i derivati e mostra il riepilogo (chiamata in fondo a ogni cella Avanzate).
+Provato con test sintetici (test_config_notebook.py); non eseguito in Colab.
+"""
+import json
+import math
+
+TITOLO_CELLA = "⚙️ Avanzate – sezione {sez}: {titolo}"
+
+SEMPRE_ATTIVI = {
+    "RISPARMIA_RAM": (True, "dati orari su disco, letti un anno alla volta: stessi risultati (test di equivalenza), picco di RAM piu basso"),
+    "RISCARICA": (False, "cache sempre usata: gli anni, le variabili e le tessere gia scaricati non si scaricano di nuovo in nessuna sezione"),
+    "RUN_MOBILITA": (True, "sezione 5d sempre eseguita; il sotto-indice «accessibilita e mobilita» entra nel rischio con pesi 0,10 in E e in V (docs/MOBILITA.md)"),
+    "RUN_SENTINEL": (True, "sezione 5e sempre eseguita; senza i Secrets CDSE_CLIENT_ID e CDSE_CLIENT_SECRET si salta con un messaggio, senza errore"),
+}
+
+_M = "#@markdown "
+
+# (nome, predefinito, annotazione #@param, descrizione) oppure una riga "#@markdown ..." da riportare cosi com'e
+SEZIONI = {
+    "2": dict(titolo="moduli di supporto, cache e download", descrizione=(
+        "Nomi in chiaro e scala dei colori nelle mappe, richieste in parallelo a Earth Data Hub, scadenza delle cache dei servizi esterni e limite di area "
+        "per OpenStreetMap. La cache dei dati e sempre attiva: nessun secondo download."), parametri=[
+        ("NOMI_IN_CHIARO", True, '{type:"boolean"}', "sigle e codici sostituiti da nomi in italiano in grafici e report (grafici CMCC esclusi)"),
+        ("SCALA_COLORI", True, '{type:"boolean"}', "scala dei colori sempre visibile nelle mappe statiche"),
+        ("PARALLELO_DOWNLOAD", 2, '{type:"integer"}', "richieste Earth Data Hub in parallelo (1-4); scende da sola dopo un errore. 1 = sequenziale"),
+        ("SCADENZE_SERVIZI_GIORNI", None, '{type:"raw"}', 'None = predefiniti; oppure ad es. {"istat": 365, "overture": 90, "overpass": 7, "pun": 14}; None come valore = non scade'),
+        ("OSM_MAX_AREA_KM2", 1000, '{type:"integer"}', "rettangolo massimo di una richiesta OpenStreetMap (Overpass), in km²"),
+    ]),
+    "4": dict(titolo="area di studio", descrizione=(
+        "Contatto per Nominatim e OpenStreetMap, scelta del candidato dell'indirizzo, sfondo della mappa di disegno e anteprima dell'area."), parametri=[
+        ("USER_AGENT", "analisi-climatiche/1.0 (+https://github.com/LG-Uniroma1/Analisi-climatiche)", '{type:"string"}',
+         "contatto identificabile richiesto da Nominatim e Overpass (indirizzo web del progetto o e-mail)"),
+        ("ADDRESS_PICK", 0, '{type:"integer"}', "modalita indirizzo: numero del candidato da usare (0 = il primo)"),
+        ("AOI_BASEMAP", "satellite", '["stradale", "satellite"]', "modalita mappa: sfondo della mappa di disegno"),
+        ("ANTEPRIMA_AREA", True, '{type:"boolean"}', "mostra l'anteprima dell'area con sfondo satellitare (4b)"),
+    ]),
+    "5": dict(titolo="dati aperti", descrizione="Anno della copertura arborea Copernicus HRL Tree Cover Density.", parametri=[
+        ("TCD_YEAR", 2024, '{type:"integer"}', "anno HRL Tree Cover Density; se non ancora pubblicato si ripiega sull'anno precedente (dichiarato)"),
+    ]),
+    "5b": dict(titolo="funzioni sensibili", descrizione=(
+        "OpenStreetMap come ultimo ripiego, margine attorno alle zone, server Overpass ed elenchi ufficiali aggiuntivi."), parametri=[
+        ("USE_OSM", True, '{type:"boolean"}', "OpenStreetMap come ultimo ripiego dopo elenchi ufficiali e Overture"),
+        ("MARGINE_FUNZIONI_KM", 2.5, '{type:"slider", min:0.5, max:5, step:0.5}', "margine attorno alle zone per cercare le strutture (km)"),
+        ("OVERPASS_MIRRORS", ("https://overpass.private.coffee/api/interpreter", "https://overpass-api.de/api/interpreter"), '{type:"raw"}', "server Overpass, in ordine"),
+        ("OFFICIAL_SOURCES", [], '{type:"raw"}', "elenchi ufficiali aggiuntivi (vedi la descrizione della sezione 5b)"),
+    ]),
+    "5c": dict(titolo="ombreggiamento da edifici", descrizione=(
+        "File degli edifici o raster delle altezze (con SHADE_SOURCE = file), risoluzione e margine del calcolo, area GBA da scaricare."), parametri=[
+        ("BUILDINGS_PATH", "", '{type:"string"}', "edifici propri (GeoPackage, GeoJSON) con SHADE_SOURCE = file"),
+        ("HEIGHT_RASTER_PATH", "", '{type:"string"}', "raster delle altezze (GeoTIFF) con SHADE_SOURCE = file"),
+        ("HEIGHT_COL", "", '{type:"string"}', "colonna dell'altezza negli edifici propri; vuoto = automatica"),
+        ("HEIGHT_FACTOR", 1.0, '{type:"number"}', "fattore moltiplicativo delle altezze"),
+        ("SHADE_RES_M", 5.0, '{type:"number"}', "passo della griglia d'ombra (m)"),
+        ("SHADE_MARGIN_M", 200.0, '{type:"number"}', "margine attorno alle zone per gli edifici che fanno ombra (m)"),
+        ("GBA_CONTINENT", "", '{type:"string"}', "continente GBA; vuoto = automatico"),
+        ("GBA_MAX_GB", 3.0, '{type:"number"}', "dimensione massima dei file GBA da scaricare (GB)"),
+    ]),
+    "5d": dict(titolo="accessibilità e mobilità", descrizione=(
+        "Fonti facoltative (PUN, GTFS) e pesi del sotto-indice «accessibilità e mobilità» nel rischio. Pesi rivisti il 09/12/2026 con motivazione in docs/MOBILITA.md: "
+        "l'impermeabilizzazione resta solo in V (niente doppio conteggio)."), parametri=[
+        ("MOBILITA_PUN_CSV", None, '{type:"raw"}', "percorso di un CSV dei punti di ricarica PUN (colonne lat, lon, potenza, ...); ha la precedenza sul Cruscotto Italia"),
+        ("MOBILITA_PUN_COMUNI", False, '{type:"boolean"}', "punti PUN dal Cruscotto Italia (AgID) per i comuni delle zone (serve la colonna pro_com); cache 30 giorni"),
+        ("MOBILITA_GTFS_ZIP", None, '{type:"raw"}', "percorso di un GTFS (zip) per la frequenza del trasporto pubblico (facoltativo)"),
+        ("MOBILITA_NEL_RISCHIO", True, '{type:"boolean"}', "con il modello multi (sezione 6d) il sotto-indice entra in E e in V con i pesi qui sotto; non entra nel rischio legacy"),
+        ("MOBILITA_PESO_E", 0.10, '{type:"number"}', "peso del gruppo esposizione (strade, sosta) in E: densita e funzioni sensibili pesano 0,5 ciascuna, quindi circa il 9 %"),
+        ("MOBILITA_PESO_V", 0.10, '{type:"number"}', "peso del gruppo capacita (trasporto pubblico, ricarica, taxi) in V: circa il 9 %"),
+        ("PESI_MOBILITA", {}, '{type:"raw"}', 'pesi per indicatore, es. {"mob_strade_km_km2": 0.5}; vuoto = preimpostati (docs/MOBILITA.md)'),
+        ("RANGE_MOBILITA", {}, '{type:"raw"}', "range [min, max] per indicatore (min > max = indicatore di capacita); vuoto = preimpostati"),
+    ]),
+    "5e": dict(titolo="osservazioni satellitari", descrizione=(
+        "Estati e osservazioni da richiedere, tetto di Processing Unit e opzioni (spente) che fanno entrare LST e NDVI nel rischio. Fonti e limiti: docs/SENTINEL.md."), parametri=[
+        ("SENTINEL_ANNI", [], '{type:"raw"}', "estati (giugno-agosto) su cui prendere la mediana, es. [2023, 2024, 2025]; vuoto = le ultime tre estati concluse"),
+        ("SENTINEL_INDICATORI", ["ndvi", "lst_giorno", "lst_notte"], '{type:"raw"}', "osservazioni da richiedere: ndvi, lst_giorno, lst_notte"),
+        ("SENTINEL_PU_MAX", 1000, '{type:"number"}', "tetto di Processing Unit per esecuzione (quota mensile 10.000; non si supera comunque il 90 %)"),
+        ("LST_MODULA_PERICOLO", False, '{type:"boolean"}', "opt-in: modula il pericolo H con l'anomalia diurna di LST (ipotesi non calibrata)"),
+        ("LST_PESO_MODULATORE", 0.10, '{type:"number"}', "variazione relativa massima di H (0,10 = ±10 %)"),
+        ("LST_SCALA_SUHI_K", 3.0, '{type:"number"}', "kelvin di anomalia diurna a cui il modulatore raggiunge il massimo"),
+        ("NDVI_PESO_SUOLO_VERDE", 0.30, '{type:"number"}', "peso del verde da NDVI nel sotto-indice descrittivo «suolo e verde»"),
+        ("NDVI_PESO_IN_V", 0.0, '{type:"number"}', "peso del verde da NDVI nella vulnerabilita V (0 = solo descrittivo)"),
+    ]),
+    "6": dict(titolo="modello e pesi del rischio", descrizione=(
+        "Modello di rischio (multi = sotto-indici, predefinito; legacy = rischio standard), celle di margine, pesi relativi di pericolo, esposizione e vulnerabilita, "
+        "metodo di combinazione e analisi di sensibilita. I pesi sono scelte del valutatore, non validate: se la somma di un gruppo non e 1 vengono normalizzati; peso 0 = componente esclusa."),
+        parametri=[
+        ("MODELLO_RISCHIO", "multi", '["multi", "legacy"]', "multi = rischio a sotto-indici della 6d (solo caldo nel complessivo); legacy = rischio standard della sezione 6"),
+        ("PAD_CELLS", 1, '{type:"slider", min:0, max:3, step:1}', "celle di margine per lato attorno alle zone (usato anche dalla 13)"),
+        _M + "**Pericolo (H)** (ore o giorni all'anno sopra soglia)",
+        ("PESO_H_UTCI_GE32", 0.25, '{type:"number"}', ""),
+        ("PESO_H_UTCI_GE38", 0.15, '{type:"number"}', ""),
+        ("PESO_H_WBGT_GE28", 0.20, '{type:"number"}', ""),
+        ("PESO_H_WBGT_GE31", 0.10, '{type:"number"}', ""),
+        ("PESO_TROPICAL_NIGHTS", 0.15, '{type:"number"}', ""),
+        ("PESO_HEATWAVE_DAYS", 0.15, '{type:"number"}', ""),
+        _M + "**Esposizione (E)**",
+        ("PESO_E_DENSITA", 0.5, '{type:"number"}', ""),
+        ("PESO_E_FUNZIONI_SENSIBILI", 0.5, '{type:"number"}', ""),
+        _M + "**Vulnerabilità (V)**",
+        ("PESO_V_ANZIANI", 0.35, '{type:"number"}', ""),
+        ("PESO_V_IMPERMEABILIZZAZIONE", 0.35, '{type:"number"}', ""),
+        ("PESO_V_VERDE", 0.30, '{type:"number"}', ""),
+        _M + "**Combinazione e sensibilità**",
+        ("RISK_METHOD", "geometric", '["geometric", "product", "sum"]', ""),
+        ("SENS_N", 500, '{type:"integer"}', "estrazioni dell'analisi di sensibilita"),
+        ("SENS_SPREAD", 0.4, '{type:"number"}', "scarto relativo dei pesi nell'analisi di sensibilita (0-2)"),
+        ("PESI_SEED", 0, '{type:"integer"}', "seme delle estrazioni casuali (sensibilita e pesi Monte Carlo)"),
+    ]),
+    "6b": dict(titolo="calibrazione del pericolo", descrizione=(
+        "Raggio e modalita del campione ampio, applicazione dei range calibrati (opt-in) e calibrazione dei range dei sotto-indici (6c2)."), parametri=[
+        ("CAL_BUFFER_KM", 10, '{type:"slider", min:5, max:40, step:1}', "raggio del campione ampio (km): e la parte piu pesante del flusso"),
+        ("CAL_MODE", "timeseries", '["timeseries", "maps", "auto"]', "variante del dataset per il campione"),
+        ("APPLY_CALIBRATED", False, '{type:"boolean"}', "applica i range calibrati al rischio (altrimenti restano solo dichiarati)"),
+        ("CAL_SOTTOINDICI", False, '{type:"boolean"}', "calibra anche i range degli indicatori dei sotto-indici (cella 6c2)"),
+        ("CAL_PARZIALI", True, '{type:"boolean"}', "6c2: accetta calibrazioni parziali (indicatori senza campione esclusi, con avviso)"),
+        ("CAL_QUOTA_MAX_M", 500, '{type:"integer"}', "6c2: quota massima delle celle del campione (m)"),
+    ]),
+    "6c": dict(titolo="nuovi indici giornalieri", descrizione="Periodo di base dei percentili, durata minima dell'ondata Lancet e sezione del report.", parametri=[
+        ("INDICI_BASE_INIZIO", "", '{type:"string"}', "anno di inizio del periodo di base dei percentili; vuoto = automatico"),
+        ("INDICI_BASE_FINE", "", '{type:"string"}', "anno di fine; vuoto = automatico (ultimi 30 anni dello storico, o l'intero storico se piu corto)"),
+        ("INDICI_LANCET_MIN_GIORNI", 2, '{type:"integer"}', "durata minima dell'ondata Lancet: 2 (rapporti 2022-2025) o 3 (rapporto 2026)"),
+        ("INDICI_NEL_REPORT", True, '{type:"boolean"}', "il report Word include la sezione «Indici climatici aggiuntivi»"),
+    ]),
+    "6d": dict(titolo="rischio a sotto-indici", descrizione=(
+        "Metodo dei pesi (preimpostati o calcolati dai dati), pesi dei due sotto-indici del caldo, pesi per categoria di funzioni sensibili, pesi e range dei singoli "
+        "indicatori. Motivazioni in docs/SOTTOINDICI_PROPOSTA.md; scelte non validate."), parametri=[
+        ("PESI_METODO", "preimpostati", '["preimpostati", "uguali", "entropia", "critic", "monte_carlo", "lst_riferimento"]',
+         "preimpostati = pesi proposti; gli altri sono calcolati dai dati, mostrati accanto ai preimpostati e mai applicati in silenzio"),
+        ("PESI_N_MIN_ZONE", 5, '{type:"integer"}', "zone distinte minime per calcolare i pesi dai dati"),
+        ("PESI_MC_N", 200, '{type:"integer"}', "estrazioni del metodo monte_carlo"),
+        ("PESI_MC_LIMITE", 0.5, '{type:"number"}', "scarto massimo relativo dei pesi nel metodo monte_carlo (0-1)"),
+        _M + "**Pericolo del caldo (rischio complessivo)**: peso dei due sotto-indici",
+        ("PESO_SI_CALDO_DIURNO", 0.60, '{type:"number"}', ""),
+        ("PESO_SI_CALDO_NOTTURNO", 0.40, '{type:"number"}', ""),
+        _M + "**Funzioni sensibili**: peso per punto di ogni categoria",
+        ("PESO_CAT_OSPEDALE", 1.5, '{type:"number"}', ""),
+        ("PESO_CAT_SCUOLA", 1.0, '{type:"number"}', ""),
+        ("PESO_CAT_STRUTTURA_ANZIANI", 1.5, '{type:"number"}', ""),
+        _M + "**Pesi e range di singoli indicatori**: `{\"rx1day\": 0.4}` e `{\"rx1day\": (20, 120)}`; vuoto = preimpostati, un nome sconosciuto è un errore",
+        ("PESI_INDICATORI", {}, '{type:"raw"}', ""),
+        ("RANGE_INDICATORI", {}, '{type:"raw"}', ""),
+    ]),
+    "7c": dict(titolo="mappe di esposizione", descrizione=(
+        "Le mappe di esposizione sono singole, una per tema (esposizione_<tema>.png); la panoramica a sei pannelli e facoltativa e non va nel report."), parametri=[
+        ("ESPOSIZIONE_PANORAMICA", False, '{type:"boolean"}', "scrive anche esposizione.png con i sei pannelli insieme"),
+    ]),
+    "7b": dict(titolo="mappa per cella", descrizione="Scala dei colori delle mappe per cella e indici aggiuntivi nel selettore.", parametri=[
+        ("SCALA_MAPPE", "storico e futuro (stessa statistica)", '["storico e futuro (stessa statistica)", "storico, futuro e quattro statistiche", "una scala per ogni mappa (come prima)"]',
+         "scala comune tra periodi (e statistiche) o una scala per mappa"),
+        ("INDICI_NELLA_MAPPA", True, '{type:"boolean"}', "la mappa per cella mostra anche gli indici aggiuntivi (se mancano li calcola; saltati se la stima supera 15 minuti)"),
+    ]),
+    "8": dict(titolo="Excel", descrizione="Fogli con le serie orarie.", parametri=[
+        ("EXCEL_ORARIO", "automatico", '["automatico", "sì", "no"]', "automatico = omessi (con avviso) se superano 100000 righe"),
+    ]),
+    "9": dict(titolo="immagini PNG", descrizione="Numero massimo di indicatori da disegnare (con poca RAM).", parametri=[
+        ("IMG_MAX_INDICATORI", 0, '{type:"integer"}', "0 = tutti gli indicatori; con poca RAM prova 12"),
+    ]),
+    "10": dict(titolo="grafici CMCC", descrizione="Dati dei grafici: quelli gia scaricati (nessun download) o la serie continua (solo gli anni mancanti).", parametri=[
+        ("SERIE_CMCC", "dati gia scaricati (finestre storico e futuro)", '["dati gia scaricati (finestre storico e futuro)", "serie continua 1990-2049 (scarica anni mancanti)"]',
+         "la serie continua scarica solo gli anni che non sono in cache"),
+    ]),
+    "11": dict(titolo="report Word", descrizione="Schermata GIS propria dell'area da usare come inquadramento.", parametri=[
+        ("FRAME_PNG_PATH", "", '{type:"string"}', "PNG dell'inquadramento; vuoto = mappa generata"),
+    ]),
+    "13": dict(titolo="validazione ERA5", descrizione=(
+        "Anni validati, lettura a blocchi e thread per la validazione storica (la correzione QDM si attiva con ERA5_COMPLETA nella configurazione)."), parametri=[
+        ("ERA5_ANNI_MAX", 10, '{type:"raw"}', "anni validati = ULTIMI N della finestra storica (10 bastano per le distribuzioni); None = tutti. Dichiarato nel rapporto"),
+        ("ERA5_BLOCCO_ANNI", None, '{type:"raw"}', "anni letti insieme; None = automatico (allineato ai chunk di ERA5, al piu 5); 1 = un anno alla volta"),
+        ("ERA5_WORKERS", 1, '{type:"integer"}', "thread di lettura dask (1 = sincrono, picco di RAM minimo)"),
+    ]),
+}
+
+ORDINE = tuple(SEZIONI)
+
+
+def _voci(sezione):
+    return [p for p in SEZIONI[sezione]["parametri"] if not isinstance(p, str)]
+
+
+def nomi(sezione=None):
+    """Nomi dei parametri avanzati (di una sezione o di tutte)."""
+    return [p[0] for s in ([sezione] if sezione else ORDINE) for p in _voci(s)]
+
+
+def predefiniti(sezione=None):
+    """Dict nome -> valore predefinito (copia) dei parametri avanzati."""
+    import copy
+    return {p[0]: copy.deepcopy(p[1]) for s in ([sezione] if sezione else ORDINE) for p in _voci(s)}
+
+
+def sezione_di(nome):
+    for s in ORDINE:
+        if nome in nomi(s):
+            return s
+    return None
+
+
+def _lit(v):
+    """Letterale Python con virgolette doppie (come i moduli di Colab)."""
+    if isinstance(v, str):
+        return json.dumps(v, ensure_ascii=False)
+    if isinstance(v, bool) or v is None:
+        return repr(v)
+    if isinstance(v, float):
+        return repr(v)
+    if isinstance(v, tuple):
+        return "(" + ", ".join(_lit(x) for x in v) + ("," if len(v) == 1 else "") + ")"
+    if isinstance(v, list):
+        return "[" + ", ".join(_lit(x) for x in v) + "]"
+    if isinstance(v, dict):
+        return "{" + ", ".join(f"{_lit(k)}: {_lit(x)}" for k, x in v.items()) + "}"
+    return repr(v)
+
+
+def cella(sezione):
+    """Testo della cella «⚙️ Avanzate – sezione X» del notebook (form di Colab)."""
+    d = SEZIONI[sezione]
+    righe = [f"#@title {TITOLO_CELLA.format(sez=sezione, titolo=d['titolo'])} {{ display-mode: \"form\" }}",
+             _M + d["descrizione"]]
+    for p in d["parametri"]:
+        if isinstance(p, str):
+            righe.append(p)
+            continue
+        n, v, ann, desc = p
+        righe.append(f"{n} = {_lit(v)}  #@param {ann}" + (f"   # {desc}" if desc else ""))
+    righe += ["import edh_config as CFG", f"CFG.applica(globals(), {json.dumps(sezione)})   # controlla i valori, calcola i derivati e mostra il riepilogo"]
+    return "\n".join(righe)
+
+
+# ---------------------------------------------------------------- derivati e controlli
+def _testo_o_none(x):
+    return (x.strip() or None) if isinstance(x, str) else x
+
+
+def deriva(ns, sezione=None):
+    """Valori derivati dai parametri avanzati (percorsi vuoti -> None, scelte dei menu -> codici). Modifica ns sul posto."""
+    s = sezione
+    if s in (None, "5c"):
+        ns["BUILDINGS_PATH"] = _testo_o_none(ns.get("BUILDINGS_PATH"))
+        ns["HEIGHT_RASTER"] = _testo_o_none(ns.get("HEIGHT_RASTER_PATH"))
+        ns["HEIGHT_COL"] = _testo_o_none(ns.get("HEIGHT_COL"))
+        ns["GBA_CONTINENT"] = _testo_o_none(ns.get("GBA_CONTINENT"))
+    if s in (None, "7b"):
+        ns["SCALA_MAPPE_MODE"] = {"storico e futuro (stessa statistica)": "periodi", "storico, futuro e quattro statistiche": "periodi_e_statistiche",
+                                  "una scala per ogni mappa (come prima)": "singola"}[ns["SCALA_MAPPE"]]
+    if s in (None, "8"):
+        ns["EXCEL_ORARIO_MODE"] = {"automatico": "auto", "sì": True, "no": False}[ns["EXCEL_ORARIO"]]
+    if s in (None, "9"):
+        ns["IMG_MAX_IND"] = int(ns["IMG_MAX_INDICATORI"]) if int(ns["IMG_MAX_INDICATORI"]) > 0 else None
+    if s in (None, "10"):
+        ns["SERIE_CONTINUA"] = str(ns["SERIE_CMCC"]).startswith("serie continua")
+    if s in (None, "11"):
+        ns["FRAME_PNG"] = _testo_o_none(ns.get("FRAME_PNG_PATH"))
+    return ns
+
+
+def _numero(x):
+    return not isinstance(x, bool) and isinstance(x, (int, float)) and math.isfinite(float(x))
+
+
+def _intero(x):
+    return not isinstance(x, bool) and isinstance(x, int)
+
+
+def _pesi(ns, gruppi, err):
+    for g, nn in gruppi.items():
+        v = [ns[n] for n in nn]
+        if any(not _numero(x) for x in v):
+            err.append(f"pesi {g}: servono numeri")
+        elif any(x < 0 for x in v):
+            err.append(f"pesi {g}: i valori negativi non sono ammessi")
+        elif sum(v) <= 0:
+            err.append(f"pesi {g}: almeno un peso deve essere maggiore di zero")
+
+
+def controlla(ns, sezione):
+    """Elenco dei problemi (stringhe in italiano) nei parametri avanzati di una sezione; vuoto se tutto va bene."""
+    e = []
+    g = ns.get
+    if sezione == "2":
+        if not _intero(g("PARALLELO_DOWNLOAD")) or g("PARALLELO_DOWNLOAD") not in (1, 2, 3, 4):
+            e.append("PARALLELO_DOWNLOAD: da 1 a 4")
+        if g("SCADENZE_SERVIZI_GIORNI") is not None and not isinstance(g("SCADENZE_SERVIZI_GIORNI"), dict):
+            e.append("SCADENZE_SERVIZI_GIORNI: None oppure un dizionario {servizio: giorni}")
+        if not _numero(g("OSM_MAX_AREA_KM2")) or g("OSM_MAX_AREA_KM2") <= 0:
+            e.append("OSM_MAX_AREA_KM2: numero maggiore di zero")
+    elif sezione == "4":
+        ua = str(g("USER_AGENT") or "")
+        if "INSERISCI-CONTATTO" in ua and (g("AOI_MODE") == "indirizzo" or g("USE_OSM", True)):
+            e.append("USER_AGENT: sostituisci INSERISCI-CONTATTO con un contatto reale (richiesto da Nominatim e Overpass)")
+        if not _intero(g("ADDRESS_PICK")) or g("ADDRESS_PICK") < 0:
+            e.append("ADDRESS_PICK: intero da 0 in su")
+        if g("AOI_BASEMAP") not in ("stradale", "satellite"):
+            e.append("AOI_BASEMAP: stradale oppure satellite")
+    elif sezione == "5":
+        if not _intero(g("TCD_YEAR")) or not 2012 <= g("TCD_YEAR") <= 2100:
+            e.append("TCD_YEAR: anno intero (dal 2012)")
+    elif sezione == "5b":
+        if g("USE_OSM") and "INSERISCI-CONTATTO" in str(g("USER_AGENT") or ""):
+            e.append("USE_OSM attivo: sostituisci INSERISCI-CONTATTO in USER_AGENT (Avanzate – sezione 4) con un contatto reale")
+        if not _numero(g("MARGINE_FUNZIONI_KM")) or g("MARGINE_FUNZIONI_KM") <= 0:
+            e.append("MARGINE_FUNZIONI_KM: maggiore di zero")
+        if not isinstance(g("OVERPASS_MIRRORS"), (list, tuple)) or not g("OVERPASS_MIRRORS"):
+            e.append("OVERPASS_MIRRORS: elenco di indirizzi")
+        if not isinstance(g("OFFICIAL_SOURCES"), (list, tuple)):
+            e.append("OFFICIAL_SOURCES: elenco (anche vuoto)")
+    elif sezione == "5c":
+        if g("SHADE_SOURCE") == "file" and not (_testo_o_none(g("BUILDINGS_PATH")) or _testo_o_none(g("HEIGHT_RASTER_PATH"))):
+            e.append("SHADE_SOURCE = file: indica BUILDINGS_PATH oppure HEIGHT_RASTER_PATH")
+        for n in ("HEIGHT_FACTOR", "SHADE_RES_M", "GBA_MAX_GB"):
+            if not _numero(g(n)) or g(n) <= 0:
+                e.append(f"{n}: maggiore di zero")
+        if not _numero(g("SHADE_MARGIN_M")) or g("SHADE_MARGIN_M") < 0:
+            e.append("SHADE_MARGIN_M: zero o piu")
+    elif sezione == "5d":
+        for n in ("MOBILITA_PESO_E", "MOBILITA_PESO_V"):
+            if not _numero(g(n)) or g(n) < 0:
+                e.append(f"{n}: numero non negativo")
+        for n in ("PESI_MOBILITA", "RANGE_MOBILITA"):
+            if not isinstance(g(n), dict):
+                e.append(f"{n}: dizionario (anche vuoto)")
+        if not isinstance(g("MOBILITA_NEL_RISCHIO"), bool):
+            e.append("MOBILITA_NEL_RISCHIO: True o False")
+        if not e:
+            try:
+                import edh_rischio_sottoindici as RM
+                RM.applica_override(RM.config_predefinita(), mobilita_attiva=g("MOBILITA_NEL_RISCHIO"), pesi_mobilita=g("PESI_MOBILITA") or None,
+                                    range_mobilita=g("RANGE_MOBILITA") or None, peso_mob_E=g("MOBILITA_PESO_E"), peso_mob_V=g("MOBILITA_PESO_V"))
+            except ValueError as ex:
+                e.append(f"mobilita: {ex}")
+    elif sezione == "5e":
+        anni = g("SENTINEL_ANNI")
+        if not isinstance(anni, (list, tuple)) or any(not _intero(a) or a < 2016 for a in anni):
+            e.append("SENTINEL_ANNI: elenco di anni interi dal 2016 (es. [2023, 2024, 2025]) oppure vuoto")
+        ind = g("SENTINEL_INDICATORI")
+        if not isinstance(ind, (list, tuple)) or not ind or not set(ind) <= {"ndvi", "lst_giorno", "lst_notte"}:
+            e.append("SENTINEL_INDICATORI: elenco con ndvi, lst_giorno e/o lst_notte")
+        if not all(_numero(g(n)) for n in ("SENTINEL_PU_MAX", "LST_SCALA_SUHI_K", "LST_PESO_MODULATORE", "NDVI_PESO_SUOLO_VERDE", "NDVI_PESO_IN_V")) or \
+                g("SENTINEL_PU_MAX") <= 0 or g("LST_SCALA_SUHI_K") <= 0 or min(g("LST_PESO_MODULATORE"), g("NDVI_PESO_SUOLO_VERDE"), g("NDVI_PESO_IN_V")) < 0:
+            e.append("SENTINEL_PU_MAX e LST_SCALA_SUHI_K maggiori di zero; LST_PESO_MODULATORE, NDVI_PESO_SUOLO_VERDE e NDVI_PESO_IN_V non negativi")
+    elif sezione == "6":
+        if g("MODELLO_RISCHIO") not in ("multi", "legacy"):
+            e.append("MODELLO_RISCHIO: multi oppure legacy")
+        if not _intero(g("PAD_CELLS")) or not 0 <= g("PAD_CELLS") <= 3:
+            e.append("PAD_CELLS: intero da 0 a 3")
+        _pesi(ns, {"pericolo (H)": ("PESO_H_UTCI_GE32", "PESO_H_UTCI_GE38", "PESO_H_WBGT_GE28", "PESO_H_WBGT_GE31", "PESO_TROPICAL_NIGHTS", "PESO_HEATWAVE_DAYS"),
+                   "esposizione (E)": ("PESO_E_DENSITA", "PESO_E_FUNZIONI_SENSIBILI"), "vulnerabilità (V)": ("PESO_V_ANZIANI", "PESO_V_IMPERMEABILIZZAZIONE", "PESO_V_VERDE")}, e)
+        if g("RISK_METHOD") not in ("geometric", "product", "sum"):
+            e.append("RISK_METHOD: geometric, product oppure sum")
+        if not _intero(g("SENS_N")) or g("SENS_N") < 10:
+            e.append("SENS_N: servono almeno 10 estrazioni per l'analisi di sensibilità")
+        if not _numero(g("SENS_SPREAD")) or not 0 < g("SENS_SPREAD") <= 2:
+            e.append("SENS_SPREAD deve essere maggiore di 0 e al massimo 2")
+        if not _intero(g("PESI_SEED")):
+            e.append("PESI_SEED: numero intero")
+    elif sezione == "6b":
+        if not _numero(g("CAL_BUFFER_KM")) or g("CAL_BUFFER_KM") <= 0:
+            e.append("CAL_BUFFER_KM: maggiore di zero")
+        if g("CAL_MODE") not in ("timeseries", "maps", "auto"):
+            e.append("CAL_MODE: timeseries, maps oppure auto")
+        if not _numero(g("CAL_QUOTA_MAX_M")) or g("CAL_QUOTA_MAX_M") <= 0:
+            e.append("CAL_QUOTA_MAX_M: deve essere maggiore di zero (metri)")
+    elif sezione == "6c":
+        for n in ("INDICI_BASE_INIZIO", "INDICI_BASE_FINE"):
+            v = str(g(n) or "").strip()
+            if v and not v.isdigit():
+                e.append(f"{n}: anno (es. 1991) oppure vuoto")
+        if not _intero(g("INDICI_LANCET_MIN_GIORNI")) or g("INDICI_LANCET_MIN_GIORNI") < 1:
+            e.append("INDICI_LANCET_MIN_GIORNI: intero da 1 in su (2 o 3)")
+    elif sezione == "6d":
+        if g("PESI_METODO") not in ("preimpostati", "uguali", "entropia", "critic", "monte_carlo", "lst_riferimento"):
+            e.append("PESI_METODO: preimpostati, uguali, entropia, critic, monte_carlo oppure lst_riferimento")
+        if g("PESI_METODO") == "lst_riferimento" and not g("RUN_SENTINEL", True):
+            e.append("PESI_METODO = lst_riferimento richiede la sezione 5e (LST di zona)")
+        _pesi(ns, {"caldo diurno e notturno": ("PESO_SI_CALDO_DIURNO", "PESO_SI_CALDO_NOTTURNO"),
+                   "categorie di funzioni sensibili": ("PESO_CAT_OSPEDALE", "PESO_CAT_SCUOLA", "PESO_CAT_STRUTTURA_ANZIANI")}, e)
+        if not isinstance(g("PESI_INDICATORI"), dict) or not isinstance(g("RANGE_INDICATORI"), dict):
+            e.append("PESI_INDICATORI e RANGE_INDICATORI devono essere dizionari (anche vuoti)")
+        if not _intero(g("PESI_N_MIN_ZONE")) or g("PESI_N_MIN_ZONE") < 3 or not _intero(g("PESI_MC_N")) or g("PESI_MC_N") < 10 or \
+                not _numero(g("PESI_MC_LIMITE")) or not 0 < g("PESI_MC_LIMITE") < 1:
+            e.append("PESI_N_MIN_ZONE almeno 3, PESI_MC_N almeno 10, PESI_MC_LIMITE tra 0 e 1 (esclusi)")
+    elif sezione == "7c":
+        if not isinstance(g("ESPOSIZIONE_PANORAMICA"), bool):
+            e.append("ESPOSIZIONE_PANORAMICA: True o False")
+    elif sezione == "7b":
+        if g("SCALA_MAPPE") not in ("storico e futuro (stessa statistica)", "storico, futuro e quattro statistiche", "una scala per ogni mappa (come prima)"):
+            e.append("SCALA_MAPPE: una delle tre scelte del menu")
+    elif sezione == "8":
+        if g("EXCEL_ORARIO") not in ("automatico", "sì", "no"):
+            e.append("EXCEL_ORARIO: automatico, sì oppure no")
+    elif sezione == "9":
+        if not _intero(g("IMG_MAX_INDICATORI")) or g("IMG_MAX_INDICATORI") < 0:
+            e.append("IMG_MAX_INDICATORI: intero da 0 in su (0 = tutti)")
+    elif sezione == "10":
+        if not str(g("SERIE_CMCC")).startswith(("dati gia scaricati", "serie continua")):
+            e.append("SERIE_CMCC: una delle due scelte del menu")
+    elif sezione == "11":
+        if not isinstance(g("FRAME_PNG_PATH"), str):
+            e.append("FRAME_PNG_PATH: percorso (anche vuoto)")
+    elif sezione == "13":
+        a = g("ERA5_ANNI_MAX")
+        if a is not None and (not _intero(a) or a < 1):
+            e.append("ERA5_ANNI_MAX: numero intero >= 1 oppure None (tutti gli anni della finestra storica)")
+        b = g("ERA5_BLOCCO_ANNI")
+        if b is not None and (not _intero(b) or b < 1):
+            e.append("ERA5_BLOCCO_ANNI: numero intero >= 1 oppure None (automatico)")
+        if g("ERA5_WORKERS") not in (1, 2) or isinstance(g("ERA5_WORKERS"), bool):
+            e.append("ERA5_WORKERS: 1 (sincrono) o 2")
+    else:
+        raise KeyError(f"Sezione senza parametri avanzati: {sezione!r} (valide: {', '.join(ORDINE)})")
+    return e
+
+
+def tabella(ns, sezione=None):
+    """DataFrame Sezione, Parametro, Valore, Predefinito (si/no) dei parametri avanzati."""
+    import pandas as pd
+    righe = []
+    for s in ([sezione] if sezione else ORDINE):
+        for n, v0, _a, _d in _voci(s):
+            v = ns.get(n, v0)
+            uguale = v == v0 or (v in (None, "") and v0 in (None, ""))   # i percorsi vuoti diventano None (deriva)
+            righe.append({"Sezione": s, "Parametro": n, "Valore": _lit(v), "Predefinito": "sì" if uguale else "no (modificato)"})
+    return pd.DataFrame(righe)
+
+
+def _mostra(df, titolo):
+    try:
+        from IPython.display import display
+        print(titolo)
+        display(df.drop(columns=["Sezione"]))
+    except Exception:
+        print(titolo)
+        print(df.drop(columns=["Sezione"]).to_string(index=False))
+
+
+def applica(ns, sezione, mostra=True):
+    """Controlla i parametri avanzati della sezione (ValueError con l'elenco dei problemi), calcola i derivati e, se mostra, stampa il riepilogo."""
+    mancanti = [n for n in nomi(sezione) if n not in ns]
+    if mancanti:
+        raise ValueError(f"{TITOLO_CELLA.format(sez=sezione, titolo=SEZIONI[sezione]['titolo'])}: parametri mancanti {mancanti}")
+    err = controlla(ns, sezione)
+    if err:
+        raise ValueError(f"{TITOLO_CELLA.format(sez=sezione, titolo=SEZIONI[sezione]['titolo'])}: valori non validi:\n - " + "\n - ".join(err))
+    deriva(ns, sezione)
+    if mostra:
+        t = tabella(ns, sezione)
+        n_mod = int((t["Predefinito"] != "sì").sum())
+        _mostra(t, f"Avanzate – sezione {sezione}: {len(t)} parametri, {n_mod} modificati rispetto ai predefiniti.")
+    return ns
+
+
+def completa(ns):
+    """Imposta i predefiniti dei parametri avanzati non ancora definiti in ns e calcola i derivati. Ritorna l'elenco dei nomi impostati.
+    Chiamata dalla cella 1b: se si salta una cella Avanzate, la sezione usa i predefiniti invece di fermarsi con NameError."""
+    nuovi = []
+    for n, v in predefiniti().items():
+        if n not in ns:
+            ns[n] = v
+            nuovi.append(n)
+    for n, (v, _d) in SEMPRE_ATTIVI.items():
+        ns.setdefault(n, v)
+    deriva(ns)
+    return nuovi
+
+
+def sempre_attivi_testo():
+    """Righe descrittive delle opzioni sempre attive (per il riepilogo della configurazione e i documenti)."""
+    return [f"{n} = {v!r}: {d}" for n, (v, d) in SEMPRE_ATTIVI.items()]

@@ -16,11 +16,10 @@ HZ = S.HAZARD_SUN_CFG["caldo_sole"]
 
 
 def _cella_config():
-    for c in json.loads(NB.read_text(encoding="utf-8"))["cells"]:
-        s = "".join(c["source"])
-        if c["cell_type"] == "code" and "PESO_H_UTCI_GE32" in s:
-            return s
-    raise AssertionError("cella di configurazione con i pesi non trovata nel notebook")
+    """Pesi del rischio: dal 09/12/2026 sono nelle celle «Avanzate – sezione 6» (cav006000) e «Avanzate – sezione 6d» (cav06d000)."""
+    celle = {c["id"]: "".join(c["source"]) for c in json.loads(NB.read_text(encoding="utf-8"))["cells"] if c["cell_type"] == "code"}
+    assert "PESO_H_UTCI_GE32" in celle["cav006000"] and "PESO_SI_CALDO_DIURNO" in celle["cav06d000"], "celle Avanzate con i pesi non trovate nel notebook"
+    return celle["cav006000"] + "\n" + celle["cav06d000"]
 
 
 def _valori_notebook():

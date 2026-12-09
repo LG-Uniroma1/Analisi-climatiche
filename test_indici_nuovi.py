@@ -521,12 +521,13 @@ def _celle_notebook():
     return {c["id"]: "".join(c["source"]) for c in nb["cells"]}, [("".join(c["source"])) for c in nb["cells"]]
 
 
-def test_notebook_parametri_lancet_e_base_nella_prima_cella_di_configurazione():
-    _, tutte = _celle_notebook()
-    prima = next(s for s in tutte if "#@param" in s)
-    assert 'INDICI_LANCET_MIN_GIORNI = 2  #@param {type:"integer"}' in prima
-    assert 'INDICI_BASE_INIZIO = ""  #@param {type:"string"}' in prima and 'INDICI_BASE_FINE = ""  #@param {type:"string"}' in prima
-    assert "RUN_INDICI_NUOVI = True" in prima and "INDICI_NEL_REPORT = True  #@param" in prima and "RUN_MAPPE_DATI = True" in prima      # default True per decisione del proprietario (costo: docs/MEMORIA.md)
+def test_notebook_parametri_lancet_e_base_nella_cella_avanzate_6c():
+    celle, tutte = _celle_notebook()
+    prima = next(s for s in tutte if "#@param" in s)              # configurazione: solo gli interruttori
+    av = celle["cav06c000"]                                       # dal 09/12/2026 i parametri sono in «Avanzate – sezione 6c»
+    assert 'INDICI_LANCET_MIN_GIORNI = 2  #@param {type:"integer"}' in av
+    assert 'INDICI_BASE_INIZIO = ""  #@param {type:"string"}' in av and 'INDICI_BASE_FINE = ""  #@param {type:"string"}' in av
+    assert "RUN_INDICI_NUOVI = True" in prima and "INDICI_NEL_REPORT = True  #@param" in av and "RUN_MAPPE_DATI = True" in prima      # default True per decisione del proprietario (costo: docs/MEMORIA.md)
 
 
 def _esegui_6c(tmp_path, **cfg):

@@ -1,0 +1,224 @@
+"""Cella di configurazione essenziale e celle «⚙️ Avanzate – sezione X» del notebook (edh_config.py).
+
+Controlla: predefiniti delle celle Avanzate = edh_config.SEZIONI; ogni cella Avanzate sta subito prima della cella che esegue la sezione;
+opzioni sempre attive fissate in codice (non piu #@param); MODELLO_RISCHIO = "multi" predefinito con legacy selezionabile; controlli dei valori;
+celle rimosse assenti e celle da conservare presenti; sezione 5e senza credenziali saltata con messaggio. Solo dati sintetici, nessuna rete.
+"""
+import json
+import re
+import sys
+import types
+from pathlib import Path
+
+import pytest
+
+import edh_config as CFG
+
+ROOT = Path(__file__).parent
+NB = json.loads((ROOT / "pipeline_unica_edh.ipynb").read_text(encoding="utf-8"))
+CELLE = NB["cells"]
+IDS = [c["id"] for c in CELLE]
+
+
+def _src(id_):
+    return "".join(CELLE[IDS.index(id_)]["source"])
+
+
+def _params(testo):
+    return re.findall(r"^([A-Z][A-Z0-9_]*) = .*#@param", testo, re.M)
+
+
+def _id_avanzate(sez):
+    return "cav" + sez.zfill(3) + "000"
+
+
+PRIMA_DI = {"2": "c02e00001", "4": "c0872dfee", "5": "c1030aa02", "5b": "c1030aa04", "5c": "c1030aa06", "5d": "c5d0000002", "5e": "c5e000002",
+            "6": "c128eb1fa", "6b": "c6b000002", "6c": "c6c000002", "6d": "c6d000002", "7c": "c7d000002", "7b": "c1636027d", "8": "c18e79ab3",
+            "9": "c2039bd6b", "10": "c2266c525", "11": "c241e1b60", "13": "c28a38d08"}
+
+
+def test_ogni_sezione_ha_la_sua_cella_avanzate_subito_prima_della_cella_che_la_esegue():
+    assert set(PRIMA_DI) == set(CFG.ORDINE)
+    for sez, cid in PRIMA_DI.items():
+        i = IDS.index(_id_avanzate(sez))
+        assert IDS[i + 1] == cid, sez
+        assert CELLE[i]["cell_type"] == "code" and CELLE[i]["outputs"] == [] and CELLE[i]["execution_count"] is None
+        testo = _src(_id_avanzate(sez))
+        assert testo.splitlines()[0].startswith(f"#@title ⚙️ Avanzate – sezione {sez}:") and 'display-mode: "form"' in testo.splitlines()[0]
+        assert testo.splitlines()[1].startswith("#@markdown ")   # descrizione breve in italiano
+        assert testo == CFG.cella(sez), f"la cella Avanzate {sez} non coincide con edh_config.cella({sez!r})"
+
+
+def test_predefiniti_delle_celle_avanzate_coincidono_con_edh_config():
+    for sez in CFG.ORDINE:
+        g = {"SHADE_SOURCE": "gba", "AOI_MODE": "coordinate", "display": lambda x: None}
+        exec(compile(_src(_id_avanzate(sez)), f"avanzate_{sez}", "exec"), g)
+        for n, v in CFG.predefiniti(sez).items():
+            assert g[n] == v or (v == "" and g[n] is None), (sez, n)   # i percorsi vuoti diventano None
+        assert (CFG.tabella(g, sez)["Predefinito"] == "sì").all(), sez
+
+
+def test_parametri_essenziali_e_avanzati_non_si_sovrappongono():
+    cfg = _src("c00cfg001")
+    essenziali = set(_params(cfg))
+    avanzati = set(CFG.nomi())
+    assert not essenziali & avanzati
+    tutti = [n for c in CELLE if c["cell_type"] == "code" for n in _params("".join(c["source"]))]
+    doppi = {n for n in tutti if tutti.count(n) > 1}
+    assert not doppi, f"parametri definiti in piu celle: {doppi}"
+    assert essenziali == {"AOI_MODE", "LAT", "LON", "BUFFER_KM", "ADDRESS", "FILE_PATH", "GEOJSON_TEXT", "HIST_START", "HIST_END", "FUT_START", "FUT_END",
+                          "WITH_RADIATION", "WITH_UTCI", "IMPERVIOUS_TIF_PATH", "SHADE_SOURCE", "LOCATION_NAME", "REPORT_TITLE", "AUTHOR", "BASEMAP_SOURCE",
+                          "IMG_DPI", "RUN_CALIBRAZIONE", "RUN_INDICI_NUOVI", "RUN_MAPPE_RISCHIO", "RUN_MAPPE_DATI", "RUN_MAPPA_CELLE", "RUN_EXCEL",
+                          "RUN_IMMAGINI", "RUN_CMCC", "RUN_REPORT", "RUN_ZIP", "SCARICA_FILE", "RUN_ERA5", "ERA5_COMPLETA", "RUN_TESTS", "OUTDIR", "DATI_DIR"}
+
+
+def test_sempre_attivi_fissati_in_codice_e_non_piu_nel_modulo():
+    cfg = _src("c00cfg001")
+    for n, (v, _d) in CFG.SEMPRE_ATTIVI.items():
+        assert re.search(rf"^{n} = {v!r}\s+#", cfg, re.M), n
+        assert not re.search(rf"^{n} = .*#@param", cfg, re.M), n
+    testo = "\n".join("".join(c["source"]) for c in CELLE if c["cell_type"] == "code")
+    for n in CFG.SEMPRE_ATTIVI:
+        assert not re.search(rf"^\s*{n} = (?!{CFG.SEMPRE_ATTIVI[n][0]!r})", testo, re.M), f"{n} riassegnato altrove"
+    assert "VERIFICA_CATALOGO" not in json.dumps(NB, ensure_ascii=False)
+
+
+def test_modello_multi_predefinito_e_legacy_selezionabile_solo_in_avanzate():
+    av6 = _src(_id_avanzate("6"))
+    assert 'MODELLO_RISCHIO = "multi"  #@param ["multi", "legacy"]' in av6
+    assert CFG.predefiniti()["MODELLO_RISCHIO"] == "multi" and "MODELLO_RISCHIO" not in _src("c00cfg001").split("# --- sempre attivi")[0].replace("Modello di rischio predefinito", "")
+
+
+def _esegui_config(monkeypatch, **campi):
+    mem = types.ModuleType("edh_memoria")
+    mem.attiva_registro = lambda *a, **k: None
+    mem.stampa_ram = lambda *a, **k: None
+    monkeypatch.setitem(sys.modules, "edh_memoria", mem)
+    testo = _src("c00cfg001")
+    for n, v in campi.items():
+        testo, k = re.subn(rf"^{n} = .*$", f"{n} = {v!r}", testo, count=1, flags=re.M)
+        assert k == 1, n
+    g = {}
+    exec(compile(testo, "configurazione", "exec"), g)
+    return g
+
+
+def test_cella_di_configurazione_esegue_controlla_e_mostra_il_riepilogo(monkeypatch):
+    mostrati = []
+    ip, ipd = types.ModuleType("IPython"), types.ModuleType("IPython.display")   # IPython puo mancare fuori da Colab
+    ipd.HTML = lambda s: s
+    ipd.display = mostrati.append
+    ip.display = ipd
+    monkeypatch.setitem(sys.modules, "IPython", ip)
+    monkeypatch.setitem(sys.modules, "IPython.display", ipd)
+    g = _esegui_config(monkeypatch)
+    assert g["HIST_WINDOW"] == (1990, 2014) and g["FUT_WINDOW"] == (2026, 2049) and g["IMPERVIOUS_TIF"] is None
+    assert g["RISPARMIA_RAM"] is True and g["RISCARICA"] is False and g["RUN_MOBILITA"] is True and g["RUN_SENTINEL"] is True
+    html = mostrati[-1]
+    for n in ("AOI_MODE", "HIST_WINDOW", "RUN_ERA5", "ERA5_COMPLETA", "RISPARMIA_RAM", "RISCARICA", "RUN_MOBILITA", "RUN_SENTINEL", "Sempre attivi", "multi"):
+        assert n in html, n
+    with pytest.raises(ValueError, match="periodo storico deve stare"):
+        _esegui_config(monkeypatch, HIST_START=1980)
+    with pytest.raises(ValueError, match="GEOJSON_TEXT"):
+        _esegui_config(monkeypatch, AOI_MODE="geojson")
+
+
+def test_completa_imposta_i_predefiniti_e_i_derivati_senza_toccare_i_valori_gia_scelti():
+    ns = {"PESO_V_VERDE": 0.9, "SHADE_SOURCE": "gba"}
+    nuovi = CFG.completa(ns)
+    assert "PESO_V_VERDE" not in nuovi and ns["PESO_V_VERDE"] == 0.9
+    assert ns["MODELLO_RISCHIO"] == "multi" and ns["MOBILITA_NEL_RISCHIO"] is True and ns["MOBILITA_PESO_E"] == 0.10 and ns["MOBILITA_PESO_V"] == 0.10
+    assert ns["ESPOSIZIONE_PANORAMICA"] is False and ns["ERA5_ANNI_MAX"] == 10
+    assert ns["BUILDINGS_PATH"] is None and ns["FRAME_PNG"] is None and ns["SERIE_CONTINUA"] is False and ns["SCALA_MAPPE_MODE"] == "periodi"
+    assert ns["EXCEL_ORARIO_MODE"] == "auto" and ns["IMG_MAX_IND"] is None and ns["HEIGHT_RASTER"] is None
+    assert ns["RISCARICA"] is False and ns["RISPARMIA_RAM"] is True
+    for sez in CFG.ORDINE:   # i predefiniti superano tutti i controlli
+        assert CFG.controlla(dict(ns, AOI_MODE="coordinate"), sez) == [], sez
+
+
+@pytest.mark.parametrize("sez,modifica,messaggio", [
+    ("6", {"MODELLO_RISCHIO": "altro"}, "MODELLO_RISCHIO"),
+    ("6", {"PESO_V_ANZIANI": -1}, "negativi"),
+    ("6", {"SENS_SPREAD": 0}, "SENS_SPREAD"),
+    ("2", {"PARALLELO_DOWNLOAD": 9}, "PARALLELO_DOWNLOAD"),
+    ("4", {"USER_AGENT": "INSERISCI-CONTATTO", "AOI_MODE": "indirizzo"}, "USER_AGENT"),
+    ("5c", {"SHADE_SOURCE": "file"}, "BUILDINGS_PATH"),
+    ("5d", {"MOBILITA_PESO_E": -0.1}, "MOBILITA_PESO_E"),
+    ("5d", {"PESI_MOBILITA": {"sconosciuto": 1.0}}, "mobilita"),
+    ("5e", {"SENTINEL_INDICATORI": ["xx"]}, "SENTINEL_INDICATORI"),
+    ("6d", {"PESI_METODO": "boh"}, "PESI_METODO"),
+    ("13", {"ERA5_ANNI_MAX": 0}, "ERA5_ANNI_MAX"),
+])
+def test_applica_rifiuta_i_valori_non_validi_con_messaggio_chiaro(sez, modifica, messaggio):
+    ns = {"SHADE_SOURCE": "gba", "AOI_MODE": "coordinate"}
+    CFG.completa(ns)
+    ns.update(modifica)
+    with pytest.raises(ValueError, match=f"Avanzate – sezione {sez}") as e:
+        CFG.applica(ns, sez, mostra=False)
+    assert messaggio in str(e.value)
+
+
+def test_applica_mostra_quali_parametri_sono_modificati(capsys):
+    ns = {"SHADE_SOURCE": "gba", "AOI_MODE": "coordinate"}
+    CFG.completa(ns)
+    ns["SCALA_MAPPE"] = "una scala per ogni mappa (come prima)"
+    CFG.applica(ns, "7b", mostra=False)
+    assert ns["SCALA_MAPPE_MODE"] == "singola"
+    t = CFG.tabella(ns, "7b")
+    assert t.loc[t.Parametro == "SCALA_MAPPE", "Predefinito"].iloc[0] == "no (modificato)"
+    with pytest.raises(ValueError, match="parametri mancanti"):
+        CFG.applica({}, "8", mostra=False)
+
+
+def test_celle_rimosse_assenti_e_celle_da_conservare_presenti():
+    for id_ in ("c0567e85f", "c06723842"):   # sezione 3 «Verifica del catalogo EDH»
+        assert id_ not in IDS
+    for id_ in ("c27a88bc0", "c28a38d08", "c13d000001", "c13d000002", "c27a88c14", "c27a88c15"):   # 13, 13a e test
+        assert id_ in IDS
+    assert "run_epw" not in _src("c28a38d08") and "raw_site" not in _src("c28a38d08")
+    assert "lettura ok" not in _src("c6b000002")
+    assert len(IDS) == len(set(IDS))
+
+
+def test_cella_1b_completa_i_parametri_avanzati():
+    s = _src("c02db96f4")
+    assert "import edh_config as CFG" in s and "CFG.completa(globals())" in s
+    assert s.index("sys.path.insert") < s.index("CFG.completa")
+
+
+def test_sezione_5e_senza_credenziali_si_salta_con_un_messaggio(capsys, monkeypatch):
+    chiamato = []
+    se = types.ModuleType("edh_sentinel")
+    se.esegui = lambda *a, **k: chiamato.append(k)
+    sa = types.ModuleType("edh_sentinel_analisi")
+    monkeypatch.setitem(sys.modules, "edh_sentinel", se)
+    monkeypatch.setitem(sys.modules, "edh_sentinel_analisi", sa)
+    import os
+    g = {"_richiede": lambda *n: None, "_secret": lambda k: None, "RUN_SENTINEL": True, "zones": None, "DATI_DIR": "/tmp", "os": os,
+         **CFG.predefiniti("5e")}
+    exec(compile(_src("c5e000002"), "cella_5e", "exec"), g)
+    out = capsys.readouterr().out
+    assert g["SENTINEL"] is None and not chiamato
+    assert "mancano i Secrets CDSE_CLIENT_ID e CDSE_CLIENT_SECRET" in out and "Non è un errore" in out
+    # con un solo secret: messaggio con quello mancante, ancora nessuna richiesta
+    g2 = dict(g, _secret=lambda k: "x" if k == "CDSE_CLIENT_ID" else None)
+    exec(compile(_src("c5e000002"), "cella_5e", "exec"), g2)
+    assert "mancano i Secrets CDSE_CLIENT_SECRET" in capsys.readouterr().out and not chiamato
+
+
+def test_sezione_5e_con_credenziali_chiama_sentinel_senza_riscaricare(capsys, monkeypatch):
+    import os
+    chiamato = []
+    se = types.ModuleType("edh_sentinel")
+    se.esegui = lambda zones, **k: chiamato.append(k) or {"meta": {"avvisi": [], "stato": "ok", "quota": {"richieste_esecuzione": 0, "pu_stimate_esecuzione": 0}}, "tab": None}
+    sa = types.ModuleType("edh_sentinel_analisi")
+    sa.aggiungi_a_zone = lambda z, t: z
+    sa.disponibili = lambda z: []
+    monkeypatch.setitem(sys.modules, "edh_sentinel", se)
+    monkeypatch.setitem(sys.modules, "edh_sentinel_analisi", sa)
+    monkeypatch.delenv("CDSE_CLIENT_ID", raising=False)
+    monkeypatch.delenv("CDSE_CLIENT_SECRET", raising=False)
+    g = {"_richiede": lambda *n: None, "_secret": lambda k: "finto", "RUN_SENTINEL": True, "zones": "Z", "DATI_DIR": "/tmp", "os": os, **CFG.predefiniti("5e")}
+    exec(compile(_src("c5e000002"), "cella_5e", "exec"), g)
+    assert len(chiamato) == 1 and chiamato[0]["riscarica"] is False and g["SENTINEL"]["meta"]["stato"] == "ok"
+    assert "finto" not in capsys.readouterr().out   # i valori dei Secrets non sono stampati
