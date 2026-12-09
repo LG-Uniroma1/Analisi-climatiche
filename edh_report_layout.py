@@ -410,7 +410,7 @@ def build_report(out, path, location="Area di studio", figures=None, title="Anal
     if zones is not None:
         doc.add_paragraph(f"Zone analizzate: {len(zones)}.")
     for v in [v for v in map_vars if v in tab.index and "latitude" in clim["ind_h"].dims]:
-        p = (screens or {}).get(v) or (R._have(images_dir, f"delta_{v}.png") if reuse else None) or R.delta_map_png(clim, v, tmp / f"mappa_{v}.png", zones)
+        p = (screens or {}).get(v) or (R._have(images_dir, f"delta_{v}.png") if reuse else None) or R.delta_map_png(clim, v, tmp / f"mappa_{v}.png", zones, basemap=basemap, basemap_source=basemap_source)
         _picture(doc, p, 11)
         R._caption(doc, state, f"Variazione futuro - storico di {R.label(v)} per cella della griglia climatica (contorni blu: zone).")
 
@@ -476,7 +476,7 @@ def build_report(out, path, location="Area di studio", figures=None, title="Anal
     if mobilita is not None and mobilita is not False:
         import edh_mobilita as MOB
         n += 1
-        MOB.add_section(doc, state, n, mobilita)
+        MOB.add_section(doc, state, n, mobilita, zones=zones, png_dir=png_dir, basemap=basemap, basemap_source=basemap_source, dpi=min(int(png_dpi), 150))
 
     n += 1
     doc.add_heading(f"{n}. Rischio per zona: analisi finale", 1); S.add_assumptions(doc, "rischio", ctx)
@@ -491,12 +491,26 @@ def build_report(out, path, location="Area di studio", figures=None, title="Anal
         R._table(doc, t2.head(15), size=8)
         if len(t2) > 15:
             doc.add_paragraph(f"Prime 15 zone su {len(t2)}; elenco completo nell'appendice sugli output in forma di dati e nel file Excel.").runs[0].font.size = Pt(9)
-        for nm, cap in (("rischio_R_storico.png", "Mappa del rischio storico per zona"), ("rischio_R_futuro.png", "Mappa del rischio futuro per zona"),
-                        ("rischio_dR.png", "Variazione del rischio per zona"), ("classifica_rischio.png", "Classifica del rischio")):
+        import edh_report_sottoindici as RS
+        rs = pd.DataFrame({"R storico": risk["R_storico"], "R futuro": risk["R_futuro"], "Variazione (dR)": risk["dR"]})
+        doc.add_paragraph("Valori d'area tra le zone (minimo, mediana, media e massimo del punteggio):").runs[0].font.size = Pt(9)
+        R._table(doc, RS.tabella_sintesi_testo(rs), widths=[4.5, 1.6, 2.4, 2.4, 2.4, 2.4], size=8)
+        for col, nm, cap in (("R_storico", "rischio_R_storico.png", "Mappa del rischio storico per zona"), ("R_futuro", "rischio_R_futuro.png", "Mappa del rischio futuro per zona"),
+                             ("dR", "rischio_dR.png", "Variazione del rischio per zona"), (None, "classifica_rischio.png", "Classifica del rischio")):
             p = R._have(images_dir, nm) if reuse else None
+            riuso = p is not None
+            if p is None and col is not None and col in risk.columns:      # mappa mancante: la si genera qui (sfondo Esri, nota se non scaricabile)
+                import edh_export as X
+                lo = risk.copy()
+                if col == "dR":
+                    lo[col] = (lo[col] + 1) / 2
+                p = png_dir / "rischio" / nm
+                fig, _ = X.static_risk_map(lo, col, title=cap, basemap=basemap, basemap_source=basemap_source, path=p, dpi=min(int(png_dpi), 150),
+                                           scale_labels=(-1, 1) if col == "dR" else None)
+                plt.close(fig)
             if p is not None:
                 _picture(doc, p, 11)
-                R._caption(doc, state, f"{cap} (immagine riusata dall'elaborazione).")
+                R._caption(doc, state, f"{cap} (" + ("immagine riusata dall'elaborazione" if riuso else "generata per il report, sfondo Esri satellite") + ").")
     else:
         doc.add_paragraph("Analisi di rischio non inclusa: in questa elaborazione non è stata calcolata (compute_risk_flag=False oppure zone senza le colonne di esposizione e vulnerabilità E/V). "
                           "Per includerla: arricchire le zone (edh_socio.py, enrich_zones_socio), impostare compute_risk_flag=True in run_pipeline e rigenerare il report. "
@@ -505,7 +519,7 @@ def build_report(out, path, location="Area di studio", figures=None, title="Anal
     if has_risk and (sottoindici is True or (sottoindici == "auto" and (getattr(risk, "attrs", None) or {}).get("modello") == "multi")):
         import edh_report_sottoindici as RS
         n += 1
-        files_si = RS.mappe(risk, Path(png_dir or images_dir or (Path(path).parent / "report_png")) / "sottoindici", basemap=False, dpi=min(int(png_dpi), 150))
+        files_si = RS.mappe(risk, Path(png_dir or images_dir or (Path(path).parent / "report_png")) / "sottoindici", basemap=basemap, basemap_source=basemap_source, dpi=min(int(png_dpi), 150))
         RS.add_section(doc, state, n, risk, files_si, sens)
 
     n = S.add_appendices(doc, n, tab, cards, risk, sens, out.get("outdir"), path, images_dir, png_dir, figures, ctx, **({"cards_extra": cards_nuovi} if cards_nuovi else {}))

@@ -49,7 +49,7 @@ def _fake_modules(monkeypatch):
     R.indicator_table = lambda clim: pd.DataFrame({"unita": ["degC"], "h_mean": [1.0], "h_min": [0.0], "h_max": [2.0], "f_mean": [2.0], "f_min": [1.0], "f_max": [3.0], "delta": [1.0],
                                                   "delta_pct": [np.nan], "rumore": [False]}, index=["tmean"])
     R.highlights = lambda tab, risk=None: ["Frase di sintesi."]
-    R.delta_map_png = lambda clim, v, path, zones=None: _png(Path(path))
+    R.delta_map_png = lambda clim, v, path, zones=None, **kw: _png(Path(path))
     S = types.ModuleType("edh_report_sections")
     S.INVENTORY = [("Warming stripes (anomalia termica)", "Anomalia_T_", (".png",), "o", "w", "cmcc"), ("Radar Tmin-Tmax", "radar_T_", (".png",), "o", "w", "cmcc"), ("Rosa dei venti", "rosa_venti_", (".png",), "o", "w", "cmcc"),
                    ("Soglie mensili di temperatura", "soglie_temperatura_", (".png",), "o", "w", "cmcc"), ("Heat Index: massimi annui e trend", "heat_index_massimi", (".png",), "o", "w", "cmcc"),
@@ -70,6 +70,7 @@ def _fake_modules(monkeypatch):
     V.variable_cards = lambda clim, zones, **k: CARDS
     X = types.ModuleType("edh_export")
     X._add_basemap = lambda ax, crs=4326, source="": False
+    X.sfondo_con_nota = lambda ax, crs=4326, source="": False
     for nm, m in (("edh_report", R), ("edh_report_sections", S), ("edh_report_vars", V), ("edh_export", X)):
         monkeypatch.setitem(sys.modules, nm, m)
     return R

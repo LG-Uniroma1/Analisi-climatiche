@@ -10,7 +10,7 @@ import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
 from docx.enum.text import WD_ALIGN_PARAGRAPH
-from docx.shared import Cm
+from docx.shared import Cm, Pt
 import edh_climate as E
 import edh_raw as RAW
 import edh_excel as X
@@ -99,6 +99,19 @@ def _make_month_plot(c, path, dpi):
     IX.save_figure(fig, path, dpi); plt.close(fig)
 
 
+def valori_celle(mh, mf):
+    """Valori rappresentativi tra le celle: DataFrame (Periodo, Celle, Min, Mediana, Media, Max) per storico, futuro e differenza futuro - storico.
+    Mediana e media sono pesate con cos(latitudine) (edh_report_indici_nuovi.statistiche_spaziali). None se manca la griglia."""
+    if mh is None or mf is None:
+        return None
+    import edh_report_indici_nuovi as RN
+    rows = []
+    for nome, m in (("Storico", mh), ("Futuro", mf), ("Differenza", mf - mh)):
+        s = RN.statistiche_spaziali(m)
+        rows.append([nome, s["n"], s["minimo"], s["mediana"], s["media"], s["massimo"]])
+    return pd.DataFrame(rows, columns=["Periodo", "Celle", "Min", "Mediana", "Media", "Max"])
+
+
 def _card(clim, v, kind, zones, outdir, images_dir, reuse, basemap, basemap_source, screens, dpi):
     d = _annual(clim, v) if kind == "annuale" else _hourly(clim, v)
     unit = X.indicator_unit(v) if kind == "annuale" else X.HOURLY_UNITS.get(v, "")
@@ -108,6 +121,7 @@ def _card(clim, v, kind, zones, outdir, images_dir, reuse, basemap, basemap_sour
     rows = [[f"Storico {d['h']['window'][0]}-{d['h']['window'][1]}"] + [s(sh) for s in stats], [f"Futuro {d['f']['window'][0]}-{d['f']['window'][1]}"] + [s(sf) for s in stats]]
     rows.append(["Differenza"] + [rows[1][i] - rows[0][i] for i in range(1, 5)] + [np.nan])
     c["table"] = pd.DataFrame(rows, columns=["Periodo", "Min", "Max", "Mediana", "Media", "Dev. std."])
+    c["valori"] = valori_celle(d["h"]["map"], d["f"]["map"])      # min, mediana, media e massimo tra le celle (None senza griglia)
     dm = float(sf.mean() - sh.mean()); pct = 100 * dm / sh.mean() if unit not in X.NO_PCT_UNITS and abs(sh.mean()) > 1e-12 else np.nan
     t = f"Media d'area {R.fnum(sh.mean())} → {R.fnum(sf.mean())} {c['unit_d']} (variazione {dm:+.1f}".replace(".", ",") + (f", {R.pct_txt(pct)})" if np.isfinite(pct) else ")")
     dl = (d["f"]["map"] - d["h"]["map"]).values if d["h"]["map"] is not None else None
@@ -166,6 +180,13 @@ def add_cards(doc, cards, state, number):
         for col in tb.columns[1:]:
             tb[col] = tb[col].map(lambda x: "-" if not np.isfinite(x) else R.fnum(x, 2))
         R._table(doc, tb, widths=[4, 2.4, 2.4, 2.4, 2.4, 2.4], size=8)
+        if c.get("valori") is not None and len(c["valori"]):
+            doc.add_paragraph("Valori tra le celle dell'area (media di finestra di ogni cella; mediana e media pesate con cos lat):").runs[0].font.size = Pt(9)
+            vt = c["valori"].copy()
+            vt["Celle"] = vt["Celle"].astype(int).astype(str)
+            for col in ("Min", "Mediana", "Media", "Max"):
+                vt[col] = vt[col].map(lambda x: "-" if not np.isfinite(x) else R.fnum(x, 2))
+            R._table(doc, vt, widths=[4, 1.8, 2.4, 2.4, 2.4, 2.4], size=8)
         if c["map_png"] is not None:
             doc.add_picture(str(c["map_png"]), width=Cm(11)); doc.paragraphs[-1].alignment = WD_ALIGN_PARAGRAPH.CENTER
             R._caption(doc, state, f"{c['label']}: mappa futuro - storico per cella ({c['map_src']}); contorni blu: zone.")

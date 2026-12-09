@@ -38,15 +38,35 @@ def colonne_mappa(risk, periodi=("storico", "futuro")):
     return [x for x in c if x[0] in risk.columns and risk[x[0]].notna().any()]
 
 
-def mappe(risk, outdir, basemap=False, dpi=150, periodi=("storico", "futuro")):
-    """PNG per zona (scala 0-1) di H per sotto-indice, E, V, R e R per pericolo. Ritorna [{'colonna', 'titolo', 'file'}]. Usa edh_export.static_risk_map."""
+def sintesi_zone(tab, colonne=None):
+    """Valori rappresentativi tra le zone: DataFrame (Voce, Zone, Min, Mediana, Media, Max) per le colonne numeriche indicate (o tutte tranne zone_id).
+    I valori mancanti non entrano nelle statistiche."""
+    rows = []
+    for c in (colonne or [c for c in tab.columns if c != "zone_id"]):
+        v = pd.to_numeric(tab[c], errors="coerce").dropna()
+        st = (v.min(), v.median(), v.mean(), v.max()) if len(v) else (np.nan,) * 4
+        rows.append([str(c), int(len(v)), *(float(x) for x in st)])
+    return pd.DataFrame(rows, columns=["Voce", "Zone", "Min", "Mediana", "Media", "Max"])
+
+
+def tabella_sintesi_testo(tab, colonne=None, nd=2):
+    """sintesi_zone con numeri in formato italiano (stringhe), pronta per la tabella del report."""
+    s = sintesi_zone(tab, colonne)
+    s["Zone"] = s["Zone"].astype(str)
+    for c in ("Min", "Mediana", "Media", "Max"):
+        s[c] = s[c].map(lambda x: _f(x, nd))
+    return s
+
+
+def mappe(risk, outdir, basemap=True, dpi=150, periodi=("storico", "futuro"), basemap_source="Esri.WorldImagery"):
+    """PNG per zona (scala 0-1) di H per sotto-indice, E, V, R e R per pericolo. Ritorna [{'colonna', 'titolo', 'file'}]. Usa edh_export.static_risk_map (sfondo Esri satellite per predefinito, con nota se non scaricabile)."""
     import matplotlib.pyplot as plt
     import edh_export as X
     out = Path(outdir)
     out.mkdir(parents=True, exist_ok=True)
     res = []
     for col, titolo, nome in colonne_mappa(risk, periodi):
-        fig, _ = X.static_risk_map(risk, column=col, title=titolo, basemap=basemap, path=out / nome, dpi=dpi)
+        fig, _ = X.static_risk_map(risk, column=col, title=titolo, basemap=basemap, path=out / nome, dpi=dpi, basemap_source=basemap_source)
         plt.close(fig)
         res.append({"colonna": col, "titolo": titolo, "file": out / nome})
     return res
@@ -217,6 +237,8 @@ def add_section(doc, state, n, risk, files=None, sens=None):
         R._table(doc, tab.head(15), size=7)
         if len(tab) > 15:
             doc.add_paragraph(f"Prime 15 zone su {len(tab)}; elenco completo in sottoindici_riepilogo_{per}.csv.").runs[0].font.size = Pt(9)
+        doc.add_paragraph(f"Valori d'area tra le zone, periodo {per} (minimo, mediana, media e massimo dei punteggi 0-1):").runs[0].font.size = Pt(9)
+        R._table(doc, tabella_sintesi_testo(tab), widths=[4.5, 1.6, 2.4, 2.4, 2.4, 2.4], size=8)
     if files:
         doc.add_heading(f"{n}.4 Mappe per zona", 2)
         for f in files:

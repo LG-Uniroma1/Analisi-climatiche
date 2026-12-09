@@ -144,17 +144,22 @@ def _caption(doc, state, text):
     p = doc.add_paragraph(); r = p.add_run(f"Figura {state['fig']}. {text}"); r.italic = True; r.font.size = Pt(9); p.alignment = WD_ALIGN_PARAGRAPH.CENTER
 
 
-def delta_map_png(clim, var, path, zones=None):
+def delta_map_png(clim, var, path, zones=None, basemap=True, basemap_source="Esri.WorldImagery"):
     """Mappa statica di riserva della variazione futuro - storico (usata solo se manca il PNG dell'elaborazione).
-    La scala di colore e in alto a sinistra su riquadro semitrasparente (edh_maplegend), come nelle altre mappe."""
+    La scala di colore e in alto a sinistra su riquadro semitrasparente (edh_maplegend), come nelle altre mappe.
+    Sfondo satellitare Esri con attribuzione (basemap=True); senza rete la mappa si salva con la nota «Sfondo cartografico non disponibile»."""
     (h0, h1), (f0, f1) = clim["windows"]
     d = (clim["ind_f"].sel(year=slice(f0, f1)).mean("year") - clim["ind_h"].sel(year=slice(h0, h1)).mean("year"))[var].transpose("latitude", "longitude")
     lat, lon = d["latitude"].values, d["longitude"].values
     dl = float(np.abs(np.diff(lat)).mean()) if len(lat) > 1 else 0.05; dn = float(np.abs(np.diff(lon)).mean()) if len(lon) > 1 else 0.05
     fig, ax = plt.subplots(figsize=(6.5, 5))
-    m = ax.pcolormesh(np.r_[lon - dn / 2, lon[-1] + dn / 2], np.r_[lat - dl / 2, lat[-1] + dl / 2], d.values, cmap="YlOrRd", edgecolors="k", linewidth=0.3)
+    m = ax.pcolormesh(np.r_[lon - dn / 2, lon[-1] + dn / 2], np.r_[lat - dl / 2, lat[-1] + dl / 2], d.values, cmap="YlOrRd", edgecolors="k", linewidth=0.3, alpha=0.7 if basemap else 1.0)
     if zones is not None:
         zones.to_crs(4326).boundary.plot(ax=ax, color="blue", linewidth=1.8)
+    if basemap:
+        ax.set_xlim(float(lon.min() - dn / 2), float(lon.max() + dn / 2)); ax.set_ylim(float(lat.min() - dl / 2), float(lat.max() + dl / 2))
+        import edh_export as IX
+        IX.sfondo_con_nota(ax, 4326, basemap_source)
     vmin, vmax = m.get_clim()
     vmin, vmax = (float(vmin), float(vmax)) if np.isfinite(vmin) and np.isfinite(vmax) else (0.0, 1.0)
     if vmin == vmax:
@@ -233,7 +238,7 @@ def build_report(out, path, location="Area di studio", figures=None, title="Anal
     if zones is not None:
         doc.add_paragraph(f"Zone analizzate: {len(zones)}.")
     for v in [v for v in map_vars if v in tab.index and "latitude" in clim["ind_h"].dims]:
-        p = (screens or {}).get(v) or (_have(images_dir, f"delta_{v}.png") if reuse else None) or delta_map_png(clim, v, tmp / f"mappa_{v}.png", zones)
+        p = (screens or {}).get(v) or (_have(images_dir, f"delta_{v}.png") if reuse else None) or delta_map_png(clim, v, tmp / f"mappa_{v}.png", zones, basemap=basemap, basemap_source=basemap_source)
         doc.add_picture(str(p), width=Cm(11)); doc.paragraphs[-1].alignment = WD_ALIGN_PARAGRAPH.CENTER
         _caption(doc, state, f"Variazione futuro - storico di {label(v)} per cella della griglia climatica (contorni blu: zone).")
 

@@ -18,6 +18,7 @@ import math
 import re
 import time
 from datetime import datetime, timezone
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -757,7 +758,84 @@ def testo_limiti(meta):
     return list(dict.fromkeys(f))
 
 
-def add_section(doc, state, n, mob):
+INDICATORI_SINTESI = ("strade_km_km2", "tpl_fermate_n", "tpl_fermate_km2", "tpl_cop300_pct", "tpl_cop500_pct", "tpl_cop500_rapido_pct", "tpl_dist_centroide_m",
+                      "taxi_n", "sosta_stalli_noti", "ricarica_n", "ricarica_n_km2")
+
+
+def conteggi_categorie(mob):
+    """DataFrame (Categoria, Punti): punti per categoria presenti nello strato della mappa (al massimo `tetto` per categoria)."""
+    st = mob.get("strati")
+    if st is None or not len(st):
+        return pd.DataFrame(columns=["Categoria", "Punti"])
+    c = st.groupby("categoria").size()
+    return pd.DataFrame({"Categoria": [CATEGORIE.get(k, (k,))[0] for k in c.index], "Punti": c.values.astype(int)})
+
+
+def sintesi_valori(tab):
+    """Valori di sintesi tra le zone per gli indicatori di accessibilita (conteggi, distanze, coperture): Indicatore, Zone con dato, Min, Mediana, Media, Max.
+    I valori mancanti (n.d.) non entrano nelle statistiche e non valgono zero."""
+    rows = []
+    for col in INDICATORI_SINTESI:
+        if col not in tab.columns:
+            continue
+        v = pd.to_numeric(tab[col], errors="coerce").dropna()
+        st = (v.min(), v.median(), v.mean(), v.max()) if len(v) else (np.nan,) * 4
+        rows.append([ETICHETTE[col], int(len(v)), *(float(x) for x in st)])
+    return pd.DataFrame(rows, columns=["Indicatore", "Zone con dato", "Min", "Mediana", "Media", "Max"])
+
+
+def mappa_png(mob, zones, path, dpi=150, basemap=True, basemap_source="Esri.WorldImagery"):
+    """PNG della mobilita: punti per categoria (colori e conteggi in legenda) e contorni delle zone su sfondo satellitare Esri con attribuzione.
+    Senza rete il PNG si salva con la nota «Sfondo cartografico non disponibile». Usa Figure (nessun pyplot). Ritorna il percorso, o None se non ci sono ne punti ne zone."""
+    from matplotlib.figure import Figure
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib.lines import Line2D
+    st = mob.get("strati")
+    pts = st if st is not None and len(st) else None
+    if pts is None and (zones is None or not len(zones)):
+        return None
+    z = zones.to_crs(4326) if zones is not None and len(zones) else None
+    bb = [z.total_bounds] if z is not None else []
+    if pts is not None:
+        bb.append(pts.total_bounds)
+    bb = np.array(bb)
+    w, s, e, n = float(bb[:, 0].min()), float(bb[:, 1].min()), float(bb[:, 2].max()), float(bb[:, 3].max())
+    mx, my = max((e - w) * 0.08, 1e-4), max((n - s) * 0.08, 1e-4)
+    fig = Figure(figsize=(8, 6.4), dpi=dpi)
+    FigureCanvasAgg(fig)
+    ax = fig.subplots()
+    ax.set_xlim(w - mx, e + mx); ax.set_ylim(s - my, n + my)
+    coslat = max(float(np.cos(np.radians((s + n) / 2))), 0.05)
+    ax.set_aspect(1 / coslat)
+    ax.set_title("Accessibilita e mobilita: punti per categoria", fontsize=11)
+    ax.set_xlabel("Longitudine (°)", fontsize=8); ax.set_ylabel("Latitudine (°)", fontsize=8); ax.tick_params(labelsize=7)
+    if basemap:
+        import edh_export as X
+        X.sfondo_con_nota(ax, 4326, basemap_source)
+        ax.set_aspect(1 / coslat)
+    if z is not None:
+        z.boundary.plot(ax=ax, color="#0057b8", linewidth=1.6, zorder=4)
+    h = []
+    if pts is not None:
+        for cat, (nome, col) in CATEGORIE.items():
+            sub = pts[pts["categoria"] == cat]
+            if len(sub):
+                ax.scatter(sub.geometry.x, sub.geometry.y, s=18, c=col, edgecolors="white" if basemap else "#222222", linewidths=0.4, zorder=5)
+                h.append(Line2D([0], [0], marker="o", linestyle="", markerfacecolor=col, markeredgecolor="#222222", label=f"{nome} ({len(sub)})"))
+    else:
+        ax.text(0.5, 0.5, "nessun punto di mobilita disponibile", transform=ax.transAxes, ha="center", va="center", fontsize=10,
+                bbox=dict(facecolor="white", alpha=0.85, edgecolor="none", pad=3), zorder=30)
+    if h:
+        ax.legend(handles=h, fontsize=7, loc="upper right", framealpha=0.9)
+    fig.text(0.5, 0.01, "Bordo blu: zone di analisi. OpenStreetMap e incompleta: i punti sono un minimo noto.", ha="center", fontsize=7, color="#444444")
+    fig.tight_layout(rect=(0, 0.03, 1, 1))
+    p = Path(path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(p, dpi=dpi)
+    return p
+
+
+def add_section(doc, state, n, mob, zones=None, png_dir=None, basemap=True, basemap_source="Esri.WorldImagery", dpi=150):
     """Sezione «Accessibilita e mobilita» del report Word (richiamata da edh_report_layout.build_report con mobilita=...). mob: risultato di esegui()."""
     import edh_report as R
     from docx.shared import Pt
@@ -766,6 +844,30 @@ def add_section(doc, state, n, mob):
     doc.add_paragraph("Offerta di rete stradale, trasporto pubblico, taxi, sosta e ricarica elettrica per zona. Sono indicatori descrittivi dell'offerta: non misurano l'uso dei servizi "
                       "e non entrano nel rischio complessivo, salvo che il sotto-indice «accessibilita e mobilita» sia attivato nella configurazione (opt-in, diagnostico).")
     R._table(doc, tabella_report(tab), size=7)
+    sv = sintesi_valori(tab)
+    if len(sv):
+        doc.add_paragraph("Valori di sintesi tra le zone (conteggi, distanze, accessibilita; n.d. escluso dalle statistiche):").runs[0].font.size = Pt(9)
+        sv = sv.copy()
+        sv["Zone con dato"] = sv["Zone con dato"].astype(int).astype(str)
+        for col in ("Min", "Mediana", "Media", "Max"):
+            sv[col] = sv[col].map(lambda x: _f(x, 1))
+        R._table(doc, sv, widths=[7, 1.8, 2, 2, 2, 2], size=8)
+    cc = conteggi_categorie(mob)
+    if len(cc):
+        doc.add_paragraph("Punti per categoria nella mappa (al massimo " + str(mob["strati"].attrs.get("tetto", TETTO_PUNTI_MAPPA)) + " per categoria):").runs[0].font.size = Pt(9)
+        cc = cc.copy(); cc["Punti"] = cc["Punti"].astype(str)
+        R._table(doc, cc, widths=[8, 2.5], size=8)
+    if png_dir is not None or zones is not None:
+        try:
+            pm = mappa_png(mob, zones, Path(png_dir or ".") / "mobilita_poi.png", dpi=dpi, basemap=basemap, basemap_source=basemap_source)
+        except Exception as ex:
+            pm = None
+            doc.add_paragraph(f"Mappa dei punti di mobilita non prodotta ({type(ex).__name__}: {ex}).").runs[0].font.size = Pt(9)
+        if pm is not None:
+            from docx.shared import Cm
+            from docx.enum.text import WD_ALIGN_PARAGRAPH
+            doc.add_picture(str(pm), width=Cm(13)); doc.paragraphs[-1].alignment = WD_ALIGN_PARAGRAPH.CENTER
+            R._caption(doc, state, "Punti di mobilita per categoria su sfondo satellitare Esri World Imagery; contorni blu: zone.")
     fonti = list(dict.fromkeys(meta.get("fonti", [])))
     if fonti:
         doc.add_paragraph("Fonti: " + "; ".join(fonti) + ".").runs[0].font.size = Pt(9)

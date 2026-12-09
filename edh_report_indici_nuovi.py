@@ -230,7 +230,16 @@ def _dict_classi(var, titolo, nomi, vh, vf, f_classe, area_h, area_f):
     kf = int(np.asarray(f_classe(xr_scalar(area_f))).item()) if np.isfinite(area_f) else None
     tab = pd.DataFrame({"Classe": nomi, "Area storico (%)": _frequenze(ch, 5), "Area futuro (%)": _frequenze(cf, 5)})
     return dict(var=var, titolo=titolo, nomi=nomi, classe_media_h=kh, classe_media_f=kf, valore_medio_h=area_h, valore_medio_f=area_f,
-                mappa_h=ch, mappa_f=cf, tabella=tab)
+                mappa_h=ch, mappa_f=cf, tabella=tab, valori=_valori_classi(vh, vf, area_h, area_f))
+
+
+def _valori_classi(vh, vf, area_h, area_f):
+    """Valori del campo sottostante alla classe (GDD o P/ET0) tra le celle: Periodo, Celle, Min, Mediana, Media, Max (la media e quella d'area usata per la classe)."""
+    rows = []
+    for nome, m, a in (("Storico", vh, area_h), ("Futuro", vf, area_f)):
+        s = statistiche_spaziali(m)
+        rows.append([nome, s["n"], s["minimo"], s["mediana"], a if np.isfinite(a) else s["media"], s["massimo"]])
+    return pd.DataFrame(rows, columns=["Periodo", "Celle", "Min", "Mediana", "Media", "Max"])
 
 
 def xr_scalar(x):
@@ -267,7 +276,7 @@ def _gruppo_di(v):
     return ""
 
 
-def _mappa_classi_png(path, d, zones, dpi=150, colori=None):
+def _mappa_classi_png(path, d, zones, dpi=150, colori=None, basemap=True, basemap_source="Esri.WorldImagery"):
     from matplotlib.figure import Figure
     from matplotlib.colors import ListedColormap
     from matplotlib.ticker import MaxNLocator
@@ -284,12 +293,18 @@ def _mappa_classi_png(path, d, zones, dpi=150, colori=None):
                 m = (x[1:] + x[:-1]) / 2
                 return np.concatenate([[x[0] - (m[0] - x[0])], m, [x[-1] + (x[-1] - m[-1])]])
             return np.array([x[0] - 0.022, x[0] + 0.022])
-        ax.pcolormesh(bordi(lon), bordi(lat), np.ma.masked_invalid(da.values), cmap=cmap, vmin=-0.5, vmax=4.5)
+        bx, by = bordi(lon), bordi(lat)
+        ax.pcolormesh(bx, by, np.ma.masked_invalid(da.values), cmap=cmap, vmin=-0.5, vmax=4.5, alpha=0.7 if basemap else 1.0)
         if zones is not None:
             try:
                 zones.to_crs(4326).boundary.plot(ax=ax, color="#1f4e9c", linewidth=0.8)
             except Exception:
                 pass
+        ax.set_xlim(bx[0], bx[-1]); ax.set_ylim(by[0], by[-1])
+        if basemap:
+            import edh_export as X
+            X.sfondo_con_nota(ax, 4326, basemap_source)
+            ax.set_xlim(bx[0], bx[-1]); ax.set_ylim(by[0], by[-1])
         ax.set_title(tit, fontsize=10); ax.set_xlabel("longitudine"); ax.set_ylabel("latitudine"); ax.tick_params(labelsize=7); ax.xaxis.set_major_locator(MaxNLocator(3)); ax.yaxis.set_major_locator(MaxNLocator(4))
     fig.legend(handles=[Patch(color=cmap(i), label=n.split(" (")[0]) for i, n in enumerate(d["nomi"])], loc="lower center", ncol=5, fontsize=7, frameon=False)
     fig.subplots_adjust(bottom=0.3, wspace=0.3)
@@ -312,11 +327,11 @@ def schede(clim, res, zones=None, outdir="report_png", basemap=True, basemap_sou
     for v in ORDINE:
         if v == "winkler_class":
             if v in _vars(res) and "winkler_class" in cl:
-                out.append(_scheda_classe(clim, res, cl["winkler_class"], v, zones, outdir, dpi))
+                out.append(_scheda_classe(clim, res, cl["winkler_class"], v, zones, outdir, dpi, basemap, basemap_source))
             continue
         if v == "aridity_class":      # scheda propria come la regione Winkler: mappa a classi, tabella delle frequenze, classe sulla media
             if "aridity_index" in cl:
-                out.append(_scheda_classe(clim, res, cl["aridity_index"], v, zones, outdir, dpi))
+                out.append(_scheda_classe(clim, res, cl["aridity_index"], v, zones, outdir, dpi, basemap, basemap_source))
             continue
         c = cards.get(v)
         if c is None:
@@ -327,9 +342,9 @@ def schede(clim, res, zones=None, outdir="report_png", basemap=True, basemap_sou
     return out
 
 
-def _scheda_classe(clim, res, d, v, zones, outdir, dpi):
+def _scheda_classe(clim, res, d, v, zones, outdir, dpi, basemap=True, basemap_source="Esri.WorldImagery"):
     (hw, fw) = clim["windows"]
-    png = _mappa_classi_png(Path(outdir) / f"classi_{v.replace('_class', '').replace('aridity', 'unep')}.png", d, zones, dpi=min(dpi, 150), colori=COLORI_CLASSI.get(v))
+    png = _mappa_classi_png(Path(outdir) / f"classi_{v.replace('_class', '').replace('aridity', 'unep')}.png", d, zones, dpi=min(dpi, 150), colori=COLORI_CLASSI.get(v), basemap=basemap, basemap_source=basemap_source)
     kh, kf = d["classe_media_h"], d["classe_media_f"]
     nh, nf = (d["nomi"][kh].split(" (")[0] if kh is not None else "-"), (d["nomi"][kf].split(" (")[0] if kf is not None else "-")
     if v == "winkler_class":
@@ -342,7 +357,7 @@ def _scheda_classe(clim, res, d, v, zones, outdir, dpi):
     import edh_labels as LB
     return dict(var=v, kind="annuale", label=IN.NOMI_BREVI.get(v) or LB.indicator_label(v), unit=IN.UNITA.get(v, ""), unit_d="", d=None, table=d["tabella"], text=txt,
                 map_png=png, series_png=None, map_src="generata", series_src="", nuovo=True, gruppo=_gruppo_di(v), tipo="classe",
-                spaziale=pd.DataFrame(), classi=d)
+                spaziale=pd.DataFrame(), classi=d, valori=d["valori"])
 
 
 def _f(x, k=1):
@@ -387,6 +402,13 @@ def _scheda_doc(doc, c, state, numero):
         for col in t.columns[1:]:
             t[col] = t[col].map(lambda x: _f(x, 0))
         R._table(doc, t, widths=[8, 3, 3], size=8)
+        if c.get("valori") is not None and len(c["valori"]):
+            doc.add_paragraph("Valore su cui si classifica (GDD per Winkler, P/ET0 per UNEP), tra le celle; la media è quella d'area usata per la classe:").runs[0].font.size = Pt(9)
+            vt = c["valori"].copy()
+            vt["Celle"] = vt["Celle"].astype(int).astype(str)
+            for col in ("Min", "Mediana", "Media", "Max"):
+                vt[col] = vt[col].map(lambda x: _f(x, 2))
+            R._table(doc, vt, widths=[3.5, 1.8, 2.4, 2.4, 2.4, 2.4], size=8)
     else:
         tb = c["table"].copy()
         for col in tb.columns[1:]:
