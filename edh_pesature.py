@@ -18,7 +18,6 @@ import xarray as xr
 
 PESATURE = ("area", "popolazione", "celle")
 CRS_AREA = 6933
-RAGGIO_TERRA_KM = 6371.0088
 
 REGOLA_MAPPA = {
     "intersezione_qualsiasi_punto": "la cella e colorata se il suo poligono interseca la geometria dell'area in almeno un punto (anche solo sul bordo); scopo: contesto visivo",

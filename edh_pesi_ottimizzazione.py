@@ -63,10 +63,6 @@ def _set(cfg, p, v):
         cfg["category_weights"][p[1]] = float(v)
 
 
-def _voce(p):
-    return p[-1] if p[0] != "H" else M.SOTTOINDICI[p[1]][0]
-
-
 def pesi_uguali(cfg):
     """Copia di cfg con pesi uguali (1/n) dentro ogni gruppo; le categorie valgono tutte 1."""
     c = copy.deepcopy(cfg)

@@ -39,7 +39,7 @@ Scelte e limiti dichiarati (da non presentare come provati):
   attributi periodo_base_avviso): meno di 30 anni rendono i percentili meno stabili. Override manuale: base=(inizio, fine), oppure inizio e/o
   fine con risolvi_base (se ne manca uno e automatico: fine = ultimo anno dello storico, inizio = max(primo anno, fine - 29)). Il periodo effettivo
   e negli attributi di ogni indice e del Dataset (periodo_base, periodo_base_anni, periodo_base_origine). I risultati non sono confrontabili con
-  quelli calcolati su altre basi. BASE_PROGETTO = (1995, 2014) resta solo come costante storica (non piu usata come predefinita).
+  quelli calcolati su altre basi.
 - Percentili di calendario (TX10p, TN10p, TX90p, TN90p, WSDI, CSDI): per ogni giorno del calendario (366 chiavi, 29 febbraio compreso) i campioni sono
   i giorni dell'anno nella finestra centrata di 5 giorni su tutti gli anni di `base`, quantile di tipo 8. Il bootstrap di Zhang et al. 2005 per gli anni
   interni alla base NON e implementato: per quegli anni la frequenza e leggermente distorta (gli anni futuri non sono toccati).
@@ -59,7 +59,6 @@ import pandas as pd
 import xarray as xr
 import edh_registro_indici as _REG
 
-BASE_PROGETTO = (1995, 2014)
 LANCET_MIN_GIORNI = {"2022-2025": 2, "2026": 3}
 QUANTILE_METODO = "median_unbiased"   # tipo 8 di Hyndman e Fan = climdex.quantile
 FINESTRA_GIORNI = 5                   # ETCCDI: finestra centrata di 5 giorni

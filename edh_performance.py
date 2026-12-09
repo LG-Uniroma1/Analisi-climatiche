@@ -15,7 +15,6 @@ import edh_cronometri as CR
 import edh_metadata as MD
 
 SCHEMA_VERSION = 1
-FASI = ("zone", "estrazione", "indicatori", "radiazione", "rischio", "sensibilita", "export")
 _SEGRETO = re.compile(r"(?i)\b(token|secret|password|passwd|api[_-]?key|apikey|authorization|bearer)\b\s*[=:]?\s*\S+")
 _QUERY = re.compile(r"\?[^\s\"']+")
 

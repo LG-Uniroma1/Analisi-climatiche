@@ -24,13 +24,6 @@ NOTA_DOPPIO = ("Doppio conteggio: le ore >= 38 sono comprese nelle ore >= 32 (st
                "va decisa dopo un'analisi di correlazione sui dati reali.")
 
 
-def _titolo(col):
-    s = col.replace("SI_", "H ").replace("R_", "R ")
-    for sub, (nome, _) in {**M.SOTTOINDICI, **M.INFO}.items():
-        s = s.replace(sub, nome.lower())
-    return s.replace("_storico", " (storico)").replace("_futuro", " (futuro)").replace("_", " ")
-
-
 def colonne_mappa(risk, periodi=("storico", "futuro")):
     """[(colonna, titolo, file)] delle mappe del modello multi (solo colonne presenti)."""
     c = [("E", "Esposizione E", "sottoindici_E.png"), ("V", "Vulnerabilita V", "sottoindici_V.png")]
@@ -57,10 +50,6 @@ def mappe(risk, outdir, basemap=False, dpi=150, periodi=("storico", "futuro")):
         plt.close(fig)
         res.append({"colonna": col, "titolo": titolo, "file": out / nome})
     return res
-
-
-def _persone(x):
-    return None if x is None or (isinstance(x, float) and not np.isfinite(x)) else x
 
 
 def _range_cal(cal, s, k):

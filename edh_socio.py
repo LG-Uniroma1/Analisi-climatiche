@@ -38,17 +38,6 @@ def municipality_zone(lat, lon, comuni, name_col=None, name="comune"):
     return gpd.GeoDataFrame({"zone_id": [zid]}, geometry=[row.geometry], crs=comuni.crs).to_crs(4326)
 
 
-def point_zones(lat, lon, mode="radius", radius_km=1.0, comuni=None, name_col=None, name="punto"):
-    """mode 'radius' (predefinito) | 'municipality'."""
-    if mode == "radius":
-        return point_zone(lat, lon, radius_km, name)
-    if mode == "municipality":
-        if comuni is None:
-            raise ValueError("mode='municipality' richiede il GeoDataFrame dei comuni")
-        return municipality_zone(lat, lon, comuni, name_col, name)
-    raise ValueError("mode: radius | municipality")
-
-
 # ---------------------------------------------------------------- conteggi per area
 def aggregate_counts(zones, source, count_cols, id_col="zone_id", min_coverage=0.9):
     """Ripartisce i conteggi delle geometrie sorgente (sezioni, celle) sulle zone in proporzione all'area intersecata.

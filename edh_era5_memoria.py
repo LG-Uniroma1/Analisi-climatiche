@@ -9,7 +9,6 @@ ANNI_MAX_PREDEFINITO = 10        # ultimi anni della finestra storica usati per 
 BLOCCO_MAX_ANNI = 5              # tetto del blocco automatico
 ORE_ANNO = 8766.0
 FATTORE_PICCO = 2.0              # un chunk compresso + il chunk decompresso/convertito
-MB_DISCO_CELLA_ORA = 5 * 4 * 0.6 / 1e6     # variabili x 4 byte x ~60% (compressione netcdf non attiva: prudenza); usato solo per la stima del disco
 
 
 def finestra_ridotta(hist_window, anni_max=ANNI_MAX_PREDEFINITO):

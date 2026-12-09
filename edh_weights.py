@@ -32,14 +32,6 @@ EV_VARS = {
 METHODS = ("geometric", "product", "sum")
 
 
-def default_hazard_weights(hazard=HAZARD):
-    return {k: float(v[0]) for k, v in S.HAZARD_SUN_CFG[hazard].items()}
-
-
-def default_ev_weights():
-    return {k: float(v["weight"]) for k, v in N.EV_SPEC.items()}
-
-
 def _check_numbers(weights, nome):
     for k, w in weights.items():
         if isinstance(w, bool) or not isinstance(w, (int, float)) or not math.isfinite(w):
