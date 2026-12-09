@@ -43,7 +43,7 @@ def _nuovi_manuale():
 def test_famiglie_coprono_gli_indici_e_non_si_sovrappongono():
     tutti = [k for ks in G.FAMIGLIE.values() for k in ks]
     assert len(tutti) == len(set(tutti))
-    assert set(tutti) - {"HDD_eurostat", "CDD_eurostat"} == set(IN.ETICHETTE)           # ogni indice aggiuntivo ha una famiglia
+    assert set(tutti) - {"HDD_eurostat", "CDD_eurostat", "aridity_class"} == set(IN.ETICHETTE)           # ogni indice aggiuntivo ha una famiglia
     assert G.famiglia_indice("tmean") == G.G_ANN and G.famiglia_indice("HDD_eurostat") == "Gradi-giorno (Eurostat)"
     assert G.famiglia_indice("sconosciuto", "Altro") == "Altro"
     assert G.ORDINE_GRUPPI[0] == G.G_ANN and G.ORDINE_GRUPPI[-1] == G.G_HOUR
@@ -210,5 +210,87 @@ def test_browser_selettore_con_famiglie_legenda_e_download(tmp_path):
             out = tmp_path / "g.png"
             d.value.save_as(str(out))
             assert out.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n" and out.stat().st_size > 3000 and errori == []
+        finally:
+            b.close()
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Classi per cella (regione Winkler, classe UNEP): classe sulla media di finestra, mai media di classi
+# ---------------------------------------------------------------------------------------------------------------
+def _nuovi_classi():
+    """Un solo cella 'critica' (indice 0) con valori che alternano tra gli anni: la classe della media differisce dalla media delle classi."""
+    def ds(anni, gdd, et0, cwb):
+        d = xr.Dataset(coords={"year": anni, "latitude": [41.8, 41.85], "longitude": [12.4, 12.45, 12.5]})
+        for k, v in (("GDD_winkler", gdd), ("et0_hargreaves", et0), ("cwb", cwb)):
+            a = np.zeros((len(anni), 2, 3))
+            for i in range(len(anni)):
+                a[i] = v[i % 2]
+            d[k] = (("year", "latitude", "longitude"), a)
+        return d
+    # GDD: anni alternati 1000 e 2300 -> media 1650 (regione II); la media dei codici darebbe la III
+    # ET0 alternata 500 e 1500 con P = 450 costante (cwb = P - ET0): rapporto delle medie 450/1000 = 0,45 (semiarido); la media dei rapporti (0,9 e 0,3) = 0,6 darebbe subumido secco
+    h = ds([2010, 2011, 2012, 2013], (1000.0, 2300.0), (500.0, 1500.0), (-50.0, -1050.0))
+    f = ds([2030, 2031, 2032, 2033], (2300.0, 2300.0), (1000.0, 1000.0), (-550.0, -550.0))
+    return {"ind_h": h, "ind_f": f, "base": {}}
+
+
+def test_cell_stats_classi_sulla_media_con_valori_a_mano():
+    res = _res_manuale()
+    cs = G.cell_stats(res, include_hourly=False, indici_nuovi=_nuovi_classi())
+    chiavi = [k for k, _, _ in cs["vars"]]
+    assert "winkler_class" in chiavi and "aridity_class" in chiavi
+    w, a = cs["data"]["winkler_class"], cs["data"]["aridity_class"]
+    assert (w["storico"]["media"] == 1).all() and (w["futuro"]["media"] == 4).all() and (w["differenza"]["media"] == 3).all()      # II -> V
+    assert (a["storico"]["media"] == 2).all() and (a["futuro"]["media"] == 2).all() and (a["differenza"]["minimo"] == 0).all()    # semiarido in entrambe le finestre
+    for s in G.STATS:                                  # la statistica scelta non cambia la classe
+        assert (w["storico"][s] == w["storico"]["media"]).all()
+    assert cs["classi"]["aridity_class"]["freq"]["storico"] == [0.0, 0.0, 100.0, 0.0, 0.0] and cs["classi"]["winkler_class"]["freq"]["futuro"][4] == 100.0
+    assert cs["classi"]["aridity_class"]["nomi"][2].startswith("Semiarido") and cs["classi"]["aridity_class"]["media"]["storico"] == 2
+    assert [g for k, g, _ in cs["vars"] if k == "aridity_class"] == ["Aridita e bilancio idrico"]
+
+
+def test_html_classi_ha_legenda_a_classi_e_frequenze():
+    cs = G.cell_stats(_res_manuale(), include_hourly=False, indici_nuovi=_nuovi_classi())
+    html = G.make_stat_map_html(cs, title="t")
+    assert "Classe UNEP di arid" in html and "Regione Winkler" in html      # il JSON dei dati e in ASCII (aridit\u00e0)
+    assert "mai media di classi" in html and "drawClassLegend" in html and '"classi": {"nomi"' in html
+    assert "aridity_class" not in re.findall(r'<option[^>]*>([^<]*)</option>', html)      # nel selettore solo il nome italiano
+
+
+def test_browser_classi_legenda_a_classi_colori_e_differenza(tmp_path):
+    import html as _h
+    from playwright.sync_api import sync_playwright
+    cs = G.cell_stats(_res_manuale(), include_hourly=False, indici_nuovi=_nuovi_classi())
+    page = G.save_stat_map(cs, tmp_path / "c.html", title="Prova classi").read_text(encoding="utf-8")
+    with sync_playwright() as pw:
+        b = pw.chromium.launch()
+        try:
+            pg = b.new_context(viewport={"width": 1300, "height": 800}).new_page()
+            errori = []
+            pg.on("pageerror", lambda e: errori.append(str(e)))
+            import test_mappa_web as TW
+            pg.route(re.compile(r".*(arcgisonline|tile\.openstreetmap)\..*"), lambda r: r.fulfill(status=200, body=TW._TILE, headers={"content-type": "image/png", "access-control-allow-origin": "*"}))
+            pg.set_content('<body style="margin:0"><iframe id="f" sandbox="allow-scripts allow-same-origin" srcdoc="' + _h.escape(page, quote=True) + '" width="100%" height="760" style="border:0"></iframe></body>')
+            pg.wait_for_selector("#f")
+            fr = None
+            for _ in range(50):
+                fs = [f for f in pg.frames if f != pg.main_frame]
+                if fs:
+                    fr = fs[0]
+                    break
+                pg.wait_for_timeout(100)
+            fr.wait_for_selector("#selv", timeout=30000)
+            fr.select_option("#selv", "aridity_class")
+            fr.select_option("#selp", "storico")
+            testo = fr.locator(".legend").inner_text()
+            assert "Classe UNEP di aridità" in testo and "Semiarido" in testo and "100.0" in testo and "mai media di classi" in testo and "Iperarido" in testo
+            colori = fr.evaluate("() => Array.from(document.querySelectorAll('path.leaflet-interactive')).map(p => p.getAttribute('fill')).filter(c => c && c !== 'none')")
+            assert colori and set(colori) == {"#f6e8c3"}                  # tutte le celle semiaride: terzo colore della scala UNEP
+            fr.select_option("#selp", "differenza")
+            testo = fr.locator(".legend").inner_text()
+            assert "numero di classi" in testo and "% celle" not in testo
+            fr.select_option("#selv", "winkler_class")
+            fr.select_option("#selp", "futuro")
+            assert "Regione V" in fr.locator(".legend").inner_text() and errori == []
         finally:
             b.close()

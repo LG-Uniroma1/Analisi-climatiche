@@ -35,6 +35,7 @@ DESCR = {"tmean": "Media annua della temperatura a 2 m.", "TXx": "Valore massimo
          "t2m_c": "Serie oraria della temperatura a 2 m (media d'area).", "rh": "Serie oraria dell'umidità relativa (media d'area).",
          "wind10": "Serie oraria della velocità del vento a 10 m (media d'area).", "pr_mm_h": "Serie oraria dell'intensità di precipitazione (media d'area)."}
 DESCR.update(_DESCR_NUOVI)   # nuovi indici giornalieri (edh_indici_nuovi, Fase C)
+DESCR.update({"aridity_class": "Classe UNEP di aridità (iperarido, arido, semiarido, subumido secco, umido) calcolata sul rapporto P/ET0 delle medie di finestra di ogni cella."})
 for _k, _v in _NOMI_NUOVI.items():
     R.LABELS.setdefault(_k, _v)   # nomi brevi nelle schede e nei grafici; non tocca gli indicatori esistenti
 

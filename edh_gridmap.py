@@ -38,7 +38,7 @@ FAMIGLIE = {
     "ETCCDI: precipitazione": ("R10mm", "SDII", "CWD", "R95pTOT", "R99pTOT"),
     "Ondate di calore: EHF": ("EHF_max", "EHF_giorni", "EHF_severi", "EHF_estremi"),
     "Ondate di calore: Lancet Countdown": ("lancet_giorni", "lancet_eventi"),
-    "Aridita e bilancio idrico": ("et0_hargreaves", "aridity_index", "cwb"),
+    "Aridita e bilancio idrico": ("et0_hargreaves", "aridity_index", "cwb", "aridity_class"),
     "Viticoltura: Winkler e Huglin": ("GDD_winkler", "winkler_class", "huglin"),
 }
 ORDINE_GRUPPI = (G_ANN,) + tuple(FAMIGLIE) + (G_HOUR,)
@@ -88,9 +88,17 @@ def cell_stats(res, include_hourly=True, hourly_vars=HOURLY_VARS, indici_nuovi=N
     for v in ind_h.data_vars:
         if "year" in ind_h[v].dims:
             add(v, famiglia_indice(v), X.indicator_unit(v), {s: sh[s][v] for s in STATS}, {s: sf[s][v] for s in STATS})
+    classi = {}
     if indici_nuovi is not None:
         import edh_indici_nuovi as IN
         nh, nf = indici_nuovi["ind_h"], indici_nuovi["ind_f"]
+        for key, d in _classi_per_cella(res, indici_nuovi).items():     # regione Winkler e classe UNEP: classe sulla MEDIA di finestra della cella, mai media di classi
+            ch, cf = _grid(d["mappa_h"]), _grid(d["mappa_f"])
+            data[key] = {"storico": {s: ch for s in STATS}, "futuro": {s: cf for s in STATS}, "differenza": {s: cf - ch for s in STATS}}
+            vars_.append((key, famiglia_indice(key, "Indici aggiuntivi"), ""))
+            classi[key] = dict(nomi=[n.split(" (")[0] for n in d["nomi"]], colori=COLORI_CLASSI[key], descr=d["nomi"],
+                               freq={"storico": [_fin(x) for x in d["tabella"]["Area storico (%)"]], "futuro": [_fin(x) for x in d["tabella"]["Area futuro (%)"]]},
+                               media={"storico": d["classe_media_h"], "futuro": d["classe_media_f"]})
         if "latitude" not in nh.dims:
             raise ValueError("Gli indici aggiuntivi per cella richiedono un'estrazione per AREA (griglia latitude/longitude).")
         nsh, nsf = _stats(nh.sel(year=slice(h0, h1)), "year"), _stats(nf.sel(year=slice(f0, f1)), "year")
@@ -116,7 +124,29 @@ def cell_stats(res, include_hourly=True, hourly_vars=HOURLY_VARS, indici_nuovi=N
                 for s in data[k][p]:
                     data[k][p][s] = np.where(m, data[k][p][s], np.nan)
     vars_.sort(key=lambda t: ORDINE_GRUPPI.index(t[1]) if t[1] in ORDINE_GRUPPI else len(ORDINE_GRUPPI) - 1)   # ordinamento stabile: l'ordine dentro ogni gruppo resta quello di arrivo
-    return dict(lat=lat, lon=lon, vars=vars_, data=data, windows=res["windows"])
+    return dict(lat=lat, lon=lon, vars=vars_, data=data, windows=res["windows"], classi=classi)
+
+
+COLORI_CLASSI = {"winkler_class": ["#2b83ba", "#abdda4", "#ffffbf", "#fdae61", "#d7191c"],      # dal fresco al caldo
+                 "aridity_class": ["#8c510a", "#d8b365", "#f6e8c3", "#80cdc1", "#01665e"]}       # da iperarido a umido
+
+
+def _fin(x):
+    x = float(x)
+    return x if np.isfinite(x) else 0.0
+
+
+def _classi_per_cella(res, indici_nuovi):
+    """{chiave: dict classi} per la regione Winkler e per la classe UNEP, calcolate sulla media di finestra di ogni cella (edh_report_indici_nuovi.tabella_classi).
+    Chiave della classe UNEP: aridity_class. Vuoto se mancano i dati di base o se il calcolo non riesce."""
+    try:
+        import edh_report_indici_nuovi as RN
+        out = {}
+        for d in RN.tabella_classi(res, indici_nuovi):
+            out["aridity_class" if d["var"] == "aridity_index" else d["var"]] = d
+        return out
+    except Exception:
+        return {}
 
 
 # ---------------------------------------------------------------- indici aggiuntivi per la mappa
@@ -191,7 +221,8 @@ def export_cell_stats(cs, outdir):
     out = Path(outdir); out.mkdir(parents=True, exist_ok=True)
     g, long_ = cell_stats_tables(cs)
     g.to_file(out / "statistiche_per_cella.gpkg", driver="GPKG")
-    long_.to_csv(out / "statistiche_per_cella.csv", index=False, sep=";", decimal=",", encoding="utf-8-sig")
+    csv = long_.assign(variabile=long_["variabile_nome"]).drop(columns="variabile_nome")      # nome italiano nel CSV; gli identificativi tecnici restano solo nei nomi dei campi del GeoPackage
+    csv.to_csv(out / "statistiche_per_cella.csv", index=False, sep=";", decimal=",", encoding="utf-8-sig")
     return out / "statistiche_per_cella.gpkg", out / "statistiche_per_cella.csv"
 
 
@@ -241,20 +272,24 @@ _JS = r"""
   function unitTxt(m) { return m.unit ? ' ' + m.unit : ''; }
   function recompute() {
     arr = DATA.v[sel.v][sel.p][sel.s];
+    var cm = DATA.meta[sel.v].classi;
     var vals = arr.filter(function (x) { return x !== null; });
     lo = vals.length ? Math.min.apply(null, vals) : 0; hi = vals.length ? Math.max.apply(null, vals) : 1;
     if (sel.p === 'differenza') { var m = Math.max(Math.abs(lo), Math.abs(hi)); lo = -m; hi = m; pal = DIV; } else { pal = SEQ; }
     if (hi === lo) { hi = lo + 1e-9; }
   }
   function style(f) {
-    var x = arr[f.properties.i];
+    var x = arr[f.properties.i], cm = DATA.meta[sel.v].classi;
     if (x === null || x === undefined || !isFinite(x)) { return {fillOpacity: 0, color: 'none', weight: 0}; }
+    if (cm && sel.p !== 'differenza') { return {fillColor: cm.colori[Math.max(0, Math.min(cm.colori.length - 1, Math.round(x)))], fillOpacity: 0.7, color: 'none', weight: 0}; }
     return {fillColor: color(pal, (x - lo) / (hi - lo)), fillOpacity: 0.65, color: 'none', weight: 0};
   }
   recompute();
   var cells = L.geoJSON(CELLS, {style: style, onEachFeature: function (f, l) {
     l.bindTooltip(function () {
-      var m = DATA.meta[sel.v]; return '<b>' + m.label + '</b><br>' + DATA.plabels[sel.p] + ' &mdash; ' + DATA.slabels[sel.s] + '<br>' + fmt(arr[f.properties.i]) + unitTxt(m);
+      var m = DATA.meta[sel.v], x = arr[f.properties.i];
+      if (m.classi) { return '<b>' + m.label + '</b><br>' + DATA.plabels[sel.p] + '<br>' + ((x === null || x === undefined || !isFinite(x)) ? 'n.d.' : (sel.p === 'differenza' ? (x > 0 ? '+' : '') + x + (Math.abs(x) === 1 ? ' classe' : ' classi') : m.classi.descr[Math.round(x)])); }
+      return '<b>' + m.label + '</b><br>' + DATA.plabels[sel.p] + ' &mdash; ' + DATA.slabels[sel.s] + '<br>' + fmt(x) + unitTxt(m);
     }, {sticky: true});
   }}).addTo(map);
   var grid = L.geoJSON(CELLS, {style: {fill: false, color: 'black', weight: 0.6}}).addTo(map);
@@ -266,8 +301,26 @@ _JS = r"""
   var legend = L.control({position: 'topleft'});
   legend.onAdd = function () { this._div = L.DomUtil.create('div', 'legend'); return this._div; };
   legend.addTo(map);
+  function drawClassLegend(m) {
+    var cm = m.classi, fr = sel.p === 'differenza' ? null : cm.freq[sel.p];
+    var h = '<div><b>' + m.label + '</b></div><div>' + DATA.plabels[sel.p] + '</div>';
+    if (!fr) {
+      return h + "<div style='font-size:11px;color:#555'>Differenza tra la classe futura e quella storica di ogni cella, in numero di classi (positivo = classe successiva).</div>" +
+        "<div style='height:12px;background:linear-gradient(to right," + [0, 0.25, 0.5, 0.75, 1].map(function (t) { return color(pal, t); }).join(',') + ");margin:4px 0;border:1px solid #888'></div>" +
+        "<div style='display:flex;justify-content:space-between'><span>" + fmt(lo) + "</span><span>0</span><span>" + fmt(hi) + "</span></div>";
+    }
+    h += "<table style='border-collapse:collapse;font-size:12px'><tr><td></td><td></td><td style='padding-left:6px'>% celle</td></tr>";
+    cm.nomi.forEach(function (n, i) {
+      h += "<tr><td><span style='display:inline-block;width:14px;height:12px;background:" + cm.colori[i] + ";border:1px solid #888'></span></td><td style='padding-left:4px'>" + n + "</td><td style='text-align:right;padding-left:6px'>" + fr[i].toFixed(1) + "</td></tr>";
+    });
+    var k = cm.media[sel.p];
+    return h + "</table><div style='font-size:11px;color:#555;margin-top:3px'>Classe calcolata sulla media di finestra di ogni cella (mai media di classi); la statistica scelta non si applica." +
+      (k === null || k === undefined ? '' : " Classe sulla media d'area: " + cm.nomi[k] + '.') + '</div>';
+  }
   function drawLegend() {
-    var m = DATA.meta[sel.v], stops = [0, 0.25, 0.5, 0.75, 1].map(function (t) { return color(pal, t); }).join(',');
+    var m = DATA.meta[sel.v];
+    if (m.classi) { legend._div.innerHTML = drawClassLegend(m); return; }
+    var stops = [0, 0.25, 0.5, 0.75, 1].map(function (t) { return color(pal, t); }).join(',');
     legend._div.innerHTML = '<div><b>' + m.label + '</b></div>' + (m.desc ? "<div style='font-size:11px;color:#555'>" + m.desc + '</div>' : '') + '<div>' + DATA.plabels[sel.p] + ' &mdash; ' + DATA.slabels[sel.s] + (m.unit ? ' [' + m.unit + ']' : '') + '</div>' +
       "<div style='height:12px;background:linear-gradient(to right," + stops + ");margin:4px 0;border:1px solid #888'></div>" +
       "<div style='display:flex;justify-content:space-between'><span>" + fmt(lo) + "</span><span>" + fmt((lo + hi) / 2) + "</span><span>" + fmt(hi) + "</span></div>";
@@ -361,7 +414,7 @@ def make_stat_map_html(cs, gdf_user=None, title="Statistiche per cella", max_cel
     cells = json.loads(gpd.GeoDataFrame({"i": np.arange(len(polys))}, geometry=polys, crs=4326).to_json())
     data = {"vars": keys, "periods": list(PERIODS), "stats": list(STATS),
             "plabels": period_labels(cs["windows"]), "slabels": dict(STAT_LABELS),
-            "meta": {k: {"group": g, "unit": LB.unit_label(u), "label": _etichetta_breve(k), "desc": _descrizione(k)} for k, g, u in cs["vars"]},
+            "meta": {k: {"group": g, "unit": LB.unit_label(u), "label": _etichetta_breve(k), "desc": _descrizione(k), "classi": (cs.get("classi") or {}).get(k)} for k, g, u in cs["vars"]},
             "v": {k: {p: {s: _num(cs["data"][k][p][s]) for s in STATS} for p in PERIODS} for k in keys},
             "bounds": [[float(cs["lat"].min()) - 0.02, float(cs["lon"].min()) - 0.02], [float(cs["lat"].max()) + 0.02, float(cs["lon"].max()) + 0.02]]}
     user = json.loads(gdf_user[["geometry"]].to_crs(4326).to_json()) if gdf_user is not None else None

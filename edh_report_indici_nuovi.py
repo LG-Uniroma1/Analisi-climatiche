@@ -24,10 +24,11 @@ GRUPPI = [
     ("Precipitazione (ETCCDI)", ["R10mm", "SDII", "CWD", "R95pTOT", "R99pTOT"]),
     ("Ondate di calore: EHF", ["EHF_max", "EHF_giorni", "EHF_severi", "EHF_estremi"]),
     ("Ondate di calore: Lancet Countdown", ["lancet_giorni", "lancet_eventi"]),
-    ("Evapotraspirazione e aridità", ["et0_hargreaves", "aridity_index", "cwb"]),
+    ("Evapotraspirazione e aridità", ["et0_hargreaves", "aridity_index", "cwb", "aridity_class"]),
     ("Viticoltura", ["GDD_winkler", "winkler_class", "huglin"]),
 ]
 ORDINE = [v for _, vs in GRUPPI for v in vs]
+DERIVATE = {"aridity_class"}      # variabili calcolate dal report (classe sulla media), non presenti nei dataset annuali
 
 TIPO = {}
 for _v in ("ID", "GSL", "WSDI", "CSDI", "R10mm", "CWD", "EHF_giorni", "EHF_severi", "EHF_estremi", "lancet_giorni", "lancet_eventi"):
@@ -39,6 +40,10 @@ for _v in ("TXn", "EHF_max"):
 for _v in ("DTR", "SDII", "et0_hargreaves", "aridity_index", "cwb", "GDD_winkler", "huglin"):
     TIPO[_v] = "continuo"
 TIPO["winkler_class"] = "classe"
+TIPO["aridity_class"] = "classe"      # variabile derivata: classe UNEP sul rapporto delle medie di finestra (non e una colonna del dataset annuale)
+
+COLORI_CLASSI = {"winkler_class": ["#2b83ba", "#abdda4", "#ffffbf", "#fdae61", "#d7191c"],      # fresco -> caldo
+                 "aridity_class": ["#8c510a", "#d8b365", "#f6e8c3", "#80cdc1", "#01665e"]}       # iperarido -> umido
 
 # tipo -> (statistiche mostrate, motivo, statistiche non mostrate)
 STATISTICHE_PER_TIPO = {
@@ -262,13 +267,13 @@ def _gruppo_di(v):
     return ""
 
 
-def _mappa_classi_png(path, d, zones, dpi=150):
+def _mappa_classi_png(path, d, zones, dpi=150, colori=None):
     from matplotlib.figure import Figure
     from matplotlib.colors import ListedColormap
     from matplotlib.ticker import MaxNLocator
     from matplotlib.patches import Patch
     fig = Figure(figsize=(9, 3.6), dpi=dpi)
-    cmap = ListedColormap(["#2b83ba", "#abdda4", "#ffffbf", "#fdae61", "#d7191c"])
+    cmap = ListedColormap(colori or COLORI_CLASSI["winkler_class"])
     axs = fig.subplots(1, 2)
     for ax, key, tit in ((axs[0], "mappa_h", "Storico"), (axs[1], "mappa_f", "Futuro")):
         da = d[key].transpose("latitude", "longitude")
@@ -309,6 +314,10 @@ def schede(clim, res, zones=None, outdir="report_png", basemap=True, basemap_sou
             if v in _vars(res) and "winkler_class" in cl:
                 out.append(_scheda_classe(clim, res, cl["winkler_class"], v, zones, outdir, dpi))
             continue
+        if v == "aridity_class":      # scheda propria come la regione Winkler: mappa a classi, tabella delle frequenze, classe sulla media
+            if "aridity_index" in cl:
+                out.append(_scheda_classe(clim, res, cl["aridity_index"], v, zones, outdir, dpi))
+            continue
         c = cards.get(v)
         if c is None:
             continue
@@ -320,12 +329,18 @@ def schede(clim, res, zones=None, outdir="report_png", basemap=True, basemap_sou
 
 def _scheda_classe(clim, res, d, v, zones, outdir, dpi):
     (hw, fw) = clim["windows"]
-    png = _mappa_classi_png(Path(outdir) / "classi_winkler.png", d, zones, dpi=min(dpi, 150))
+    png = _mappa_classi_png(Path(outdir) / f"classi_{v.replace('_class', '').replace('aridity', 'unep')}.png", d, zones, dpi=min(dpi, 150), colori=COLORI_CLASSI.get(v))
     kh, kf = d["classe_media_h"], d["classe_media_f"]
-    txt = (f"Regione Winkler calcolata sul GDD medio di finestra di ogni cella ({hw[0]}-{hw[1]} e {fw[0]}-{fw[1]}); sulla media d'area: "
-           f"{d['nomi'][kh].split(' (')[0] if kh is not None else '-'} (storico) e {d['nomi'][kf].split(' (')[0] if kf is not None else '-'} (futuro), "
-           f"GDD medio d'area {_f(d['valore_medio_h'])} → {_f(d['valore_medio_f'])} °C giorno. La classe è di cella o d'area: non si media tra classi.")
-    return dict(var=v, kind="annuale", label=IN.NOMI_BREVI.get(v, v), unit=IN.UNITA.get(v, ""), unit_d="", d=None, table=d["tabella"], text=txt,
+    nh, nf = (d["nomi"][kh].split(" (")[0] if kh is not None else "-"), (d["nomi"][kf].split(" (")[0] if kf is not None else "-")
+    if v == "winkler_class":
+        txt = (f"Regione Winkler calcolata sul GDD medio di finestra di ogni cella ({hw[0]}-{hw[1]} e {fw[0]}-{fw[1]}); sulla media d'area: {nh} (storico) e {nf} (futuro), "
+               f"GDD medio d'area {_f(d['valore_medio_h'])} → {_f(d['valore_medio_f'])} °C giorno. La classe è di cella o d'area: non si media tra classi.")
+    else:
+        txt = (f"Classe UNEP di aridità calcolata sul rapporto P/ET0 delle medie di finestra di ogni cella ({hw[0]}-{hw[1]} e {fw[0]}-{fw[1]}); sulla media d'area: {nh} (storico) e {nf} (futuro), "
+               f"P/ET0 d'area {_f(d['valore_medio_h'], 2)} → {_f(d['valore_medio_f'], 2)}. La classe è di cella o d'area: non si media tra classi. "
+               "La classificazione UNEP è definita su medie di 30 anni: qui si usano le finestre di 20 anni, quindi è indicativa.")
+    import edh_labels as LB
+    return dict(var=v, kind="annuale", label=IN.NOMI_BREVI.get(v) or LB.indicator_label(v), unit=IN.UNITA.get(v, ""), unit_d="", d=None, table=d["tabella"], text=txt,
                 map_png=png, series_png=None, map_src="generata", series_src="", nuovo=True, gruppo=_gruppo_di(v), tipo="classe",
                 spaziale=pd.DataFrame(), classi=d)
 
@@ -472,4 +487,4 @@ def add_section(doc, state, n, clim, res, cards, location=None):
 def aggiungi_gruppi_metodo_ok():
     """Controllo: ogni indice ha un gruppo di formule in edh_report_methods (usato dai test)."""
     import edh_report_methods as M
-    return all(any(v in g["exact"] for g in M.GROUPS) for v in ORDINE)
+    return all(any(v in g["exact"] for g in M.GROUPS) for v in ORDINE if v not in DERIVATE)

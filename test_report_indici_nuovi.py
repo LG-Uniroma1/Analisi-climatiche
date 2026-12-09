@@ -69,9 +69,10 @@ def test_mappa_finestra_maschera_e_punti():
 # ---------------------------------------------------------------------------------------------------------------
 def test_tipi_coprono_tutti_gli_indici_annuali():
     annuali = {v for v in IN.ETICHETTE if v in IN.UNITA}
-    assert set(RN.ORDINE) == set(RN.TIPO) and set(RN.ORDINE) <= annuali and len(RN.ORDINE) == len(set(RN.ORDINE)) == 27
+    assert set(RN.ORDINE) == set(RN.TIPO) and set(RN.ORDINE) - {"aridity_class"} <= annuali and len(RN.ORDINE) == len(set(RN.ORDINE)) == 28   # 27 annuali + la classe UNEP derivata
     assert set(RN.TIPO.values()) <= set(RN.STATISTICHE_PER_TIPO)
-    assert all(v in IN.NOMI_BREVI for v in RN.ORDINE) and all(R.label(v) == IN.NOMI_BREVI[v] for v in RN.ORDINE)
+    assert all(v in IN.NOMI_BREVI for v in RN.ORDINE if v not in RN.DERIVATE) and all(R.label(v) == IN.NOMI_BREVI[v] for v in RN.ORDINE if v not in RN.DERIVATE)
+    assert R.label("aridity_class").startswith("Classe UNEP")
     # percentili: nessun minimo e massimo; conteggi, continui ed estremi: min, mediana, media e max
     assert RN.STATISTICHE_PER_TIPO["percentile"][0] == ("p25", "mediana", "media", "p75")
     assert RN.STATISTICHE_PER_TIPO["conteggio"][0] == ("minimo", "mediana", "media", "massimo")
@@ -231,11 +232,16 @@ def test_report_con_indici_nuovi_contenuti(ctx):
 def test_schede_ordine_flag_e_tre_indici_eurostat_etccdi(ctx):
     cards = RN.schede(ctx["out"]["climate"], ctx["res"], ctx["out"]["zones"], outdir=ctx["dir"] / "png_s", basemap=False, dpi=60)
     vs = [c["var"] for c in cards]
-    assert vs == [v for v in RN.ORDINE if v in vs] and len(vs) == 27
+    assert vs == [v for v in RN.ORDINE if v in vs] and len(vs) == 28 and "aridity_class" in vs
     assert all(c["nuovo"] and c["tipo"] == RN.TIPO[c["var"]] and c["gruppo"] for c in cards)
     by = {c["var"]: c for c in cards}
     assert by["TX90p"]["label"] == IN.NOMI_BREVI["TX90p"] and by["winkler_class"]["tipo"] == "classe" and by["winkler_class"]["map_png"].exists()
     assert by["aridity_index"]["classi"] is not None and by["TX90p"]["classi"] is None
+    # scheda propria della classe UNEP, come la regione Winkler: mappa a classi, tabella delle frequenze, classe sulla media
+    u = by["aridity_class"]
+    assert u["tipo"] == "classe" and u["map_png"].exists() and u["map_png"].name == "classi_unep.png" and u["label"].startswith("Classe UNEP")
+    assert list(u["table"].columns)[0] and u["table"]["Area storico (%)"].sum() == pytest.approx(100) and u["table"]["Area futuro (%)"].sum() == pytest.approx(100)
+    assert "non si media tra classi" in u["text"] and u["classi"]["classe_media_h"] == by["aridity_index"]["classi"]["classe_media_h"]
     assert not by["TX90p"]["spaziale"].empty and by["TX90p"]["map_png"].exists() and by["TX90p"]["series_png"].exists()
     # SDII non definito (nessun giorno con almeno 1 mm nei dati sintetici): niente mappa e nessun errore
     assert by["SDII"]["map_png"] is None and "non definito" in by["SDII"]["text"]
