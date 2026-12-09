@@ -90,7 +90,20 @@ def _add_basemap(ax, crs=4326, source=DEFAULT_BASEMAP):
         return False
 
 
-def static_map(da, gdf_user=None, title="", cmap="YlOrRd", vmin=None, vmax=None, basemap=False,
+NOTA_SENZA_SFONDO = "Sfondo cartografico non disponibile (rete o contextily assenti)"
+
+
+def sfondo_con_nota(ax, crs=4326, source=DEFAULT_BASEMAP):
+    """Aggiunge lo sfondo (Esri satellite per predefinito, con attribuzione) all'asse; se il download fallisce scrive la nota
+    NOTA_SENZA_SFONDO nella mappa (cosi chi legge sa che manca) e ritorna False. Da chiamare dopo aver fissato i limiti dell'asse."""
+    ok = _add_basemap(ax, crs, source)
+    if not ok:
+        ax.text(0.99, 0.01, NOTA_SENZA_SFONDO, transform=ax.transAxes, ha="right", va="bottom", fontsize=6, color="#555555",
+                bbox=dict(facecolor="white", alpha=0.7, edgecolor="none", pad=1.5), zorder=30)
+    return ok
+
+
+def static_map(da, gdf_user=None, title="", cmap="YlOrRd", vmin=None, vmax=None, basemap=True,
                show_grid=True, path=None, dpi=200, figsize=(7, 6), label="", basemap_source=DEFAULT_BASEMAP):
     """Mappa statica di un campo 2D (latitude, longitude) con celle del modello, griglia e zone utente. Salva se path e indicato.
     La scala di colore e in alto a sinistra su riquadro bianco semitrasparente."""
@@ -111,7 +124,7 @@ def static_map(da, gdf_user=None, title="", cmap="YlOrRd", vmin=None, vmax=None,
     ax.set_xlim(b[0], b[2]); ax.set_ylim(b[1], b[3])
     ax.set_xlabel("Longitudine"); ax.set_ylabel("Latitudine"); ax.set_title(title)
     if basemap:
-        _add_basemap(ax, 4326, basemap_source)
+        sfondo_con_nota(ax, 4326, basemap_source)
     ax.set_aspect(1 / np.cos(np.deg2rad((b[1] + b[3]) / 2)))
     ML.add_inset_colorbar(ax, ML.scalar_mappable(cmap, vmin, vmax), label=label or title)
     if path is not None:
@@ -119,7 +132,7 @@ def static_map(da, gdf_user=None, title="", cmap="YlOrRd", vmin=None, vmax=None,
     return fig, ax
 
 
-def static_risk_map(risk_gdf, column="R_futuro", title="Rischio", cmap="YlOrRd", basemap=False, path=None, dpi=200,
+def static_risk_map(risk_gdf, column="R_futuro", title="Rischio", cmap="YlOrRd", basemap=True, path=None, dpi=200,
                     figsize=(7, 6), annotate=True, basemap_source=DEFAULT_BASEMAP, scale_labels=None):
     """Mappa statica delle zone colorate per indice di rischio [0-1], con etichette zone_id e scala in alto a sinistra.
     scale_labels=(a, b): valori mostrati sulla scala al posto di 0..1 (per dR salvato come (dR+1)/2: (-1, 1))."""
@@ -135,7 +148,7 @@ def static_risk_map(risk_gdf, column="R_futuro", title="Rischio", cmap="YlOrRd",
     ax.set_xlim(b[0], b[2]); ax.set_ylim(b[1], b[3])
     ax.set_xlabel("Longitudine"); ax.set_ylabel("Latitudine"); ax.set_title(title)
     if basemap:
-        _add_basemap(ax, 4326, basemap_source)
+        sfondo_con_nota(ax, 4326, basemap_source)
     ax.set_aspect(1 / np.cos(np.deg2rad((b[1] + b[3]) / 2)))
     ML.add_inset_colorbar(ax, ML.scalar_mappable(cmap, 0, 1), label=title, value_range=scale_labels)
     if path is not None:
@@ -151,7 +164,7 @@ def _try_html(build, path):
         return None
 
 
-def export_images(out, outdir, indicators=None, fmt="png", dpi=200, basemap=False, html=True, max_indicators=12,
+def export_images(out, outdir, indicators=None, fmt="png", dpi=200, basemap=True, html=True, max_indicators=12,
                   basemap_source=DEFAULT_BASEMAP, n_series=3):
     """Salva immagini (e HTML) dai risultati di run_pipeline: mappe delta (futuro - storico), mappe di rischio,
     classifica del rischio e serie annuali. max_indicators e n_series: None = tutti. basemap_source: es. "Esri.WorldImagery" (satellite).

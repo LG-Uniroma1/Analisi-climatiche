@@ -574,7 +574,8 @@ def make_map(da, gdf_user=None, title="", cmap="YlOrRd", vmin=None, vmax=None, s
     cm = LinearColormap(cols, vmin=vmin, vmax=vmax, caption=title)
     b = g.total_bounds
     m = folium.Map(location=[(b[1] + b[3]) / 2, (b[0] + b[2]) / 2], zoom_start=9, tiles=None, control_scale=True)
-    folium.TileLayer("OpenStreetMap", name="Stradale (OSM)").add_to(m)
+    folium.TileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
+                     attr="Tiles &copy; Esri &mdash; Esri, HERE, Garmin, USGS, &copy; OpenStreetMap contributors, and the GIS User Community", name="Stradale (Esri World Street Map)").add_to(m)
     folium.TileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
                      attr="Esri World Imagery", name="Satellite / ortofoto (Esri)").add_to(m)
     folium.TileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}",
@@ -801,7 +802,8 @@ def make_risk_map(risk_gdf, column="R_futuro", title="Rischio", cmap="YlOrRd", s
     cm = LinearColormap(cols, vmin=0, vmax=1, caption=title)
     b = g.total_bounds
     m = folium.Map(location=[(b[1] + b[3]) / 2, (b[0] + b[2]) / 2], zoom_start=12, tiles=None, control_scale=True)
-    folium.TileLayer("OpenStreetMap", name="Stradale (OSM)").add_to(m)
+    folium.TileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
+                     attr="Tiles &copy; Esri &mdash; Esri, HERE, Garmin, USGS, &copy; OpenStreetMap contributors, and the GIS User Community", name="Stradale (Esri World Street Map)").add_to(m)
     folium.TileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
                      attr="Esri World Imagery", name="Satellite / ortofoto (Esri)").add_to(m)
     keep = ["zone_id", column, "H_futuro", "E", "V", "classe_storico", "classe_futuro", "geometry"]

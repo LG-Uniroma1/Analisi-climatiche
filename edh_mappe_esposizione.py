@@ -279,7 +279,8 @@ def mappa_interattiva(strati, titolo="Esposizione e vulnerabilita", opacita=0.65
     bb = np.array(bb)
     w, s, e, n = float(bb[:, 0].min()), float(bb[:, 1].min()), float(bb[:, 2].max()), float(bb[:, 3].max())
     m = folium.Map(location=[(s + n) / 2, (w + e) / 2], zoom_start=13, tiles=None, control_scale=True)
-    folium.TileLayer("OpenStreetMap", name="Stradale (OSM)").add_to(m)
+    folium.TileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
+                     attr="Esri World Street Map", name="Stradale (Esri World Street Map)").add_to(m)
     folium.TileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
                      attr="Esri World Imagery", name="Satellite / ortofoto (Esri)").add_to(m)
 
@@ -438,9 +439,11 @@ def mappa_html(strati, path, titolo="Esposizione e vulnerabilita", nome_png="esp
 
 
 # ---------------------------------------------------------------- PNG statico
-def png_esposizione(strati, path, dpi=150, titolo="Esposizione e vulnerabilita"):
+def png_esposizione(strati, path, dpi=150, titolo="Esposizione e vulnerabilita", basemap=True, basemap_source="Esri.WorldImagery"):
     """PNG con sei pannelli: densita ISTAT, anziani ISTAT, funzioni sensibili, impermeabilizzazione, verde, consumo di suolo. Gli strati assenti mostrano 'dato non disponibile'.
-    Ritorna il percorso. Usa Figure (nessun pyplot): non altera rcParams ne figure aperte."""
+    Ritorna il percorso. Usa Figure (nessun pyplot): non altera rcParams ne figure aperte.
+    basemap=True (predefinito): sfondo satellitare Esri World Imagery con attribuzione sotto i livelli (resi semitrasparenti); se il download fallisce
+    il PNG si salva comunque con la nota «Sfondo cartografico non disponibile» in ogni pannello."""
     from matplotlib.figure import Figure
     from matplotlib.backends.backend_agg import FigureCanvasAgg
     from matplotlib.patches import Patch
@@ -466,6 +469,7 @@ def png_esposizione(strati, path, dpi=150, titolo="Esposizione e vulnerabilita")
     axs = fig.subplots(2, 3).ravel()
     fig.suptitle(titolo, fontsize=13)
     coslat = max(np.cos(np.radians((s + n) / 2)), 0.05)
+    alfa = 0.7 if basemap else 1.0
 
     def base(ax, t):
         ax.set_xlim(w - mx, e + mx); ax.set_ylim(s - my, n + my)
@@ -475,15 +479,19 @@ def png_esposizione(strati, path, dpi=150, titolo="Esposizione e vulnerabilita")
         ax.set_xlabel("Longitudine (°)", fontsize=7); ax.set_ylabel("Latitudine (°)", fontsize=7)
         if zone is not None and len(zone):
             zone.boundary.plot(ax=ax, color="#0057b8", linewidth=1.4)
+        if basemap:
+            import edh_export as X
+            X.sfondo_con_nota(ax, 4326, basemap_source)
+            ax.set_aspect(1 / coslat)
 
     def assente(ax, t):
         base(ax, t)
-        ax.text(0.5, 0.5, "dato non disponibile", transform=ax.transAxes, ha="center", va="center", fontsize=10, color="#666666")
+        ax.text(0.5, 0.5, "dato non disponibile", transform=ax.transAxes, ha="center", va="center", fontsize=10, color="#444444", bbox=dict(facecolor="white", alpha=0.8, edgecolor="none", pad=3), zorder=30)
 
     ist = strati.get("istat")
     for ax, col, t, cmap in ((axs[0], "densita_ab_km2", "Densita di popolazione (ab/km2), sezioni ISTAT", "YlOrRd"), (axs[1], "anziani_pct", "Anziani 65+ (%), sezioni ISTAT", "PuRd")):
         if ist is not None and len(ist) and pd.to_numeric(ist[col], errors="coerce").notna().any():
-            ist.plot(ax=ax, column=col, cmap=cmap, legend=True, linewidth=0.2, edgecolor="#777777", missing_kwds={"color": "#dddddd"}, legend_kwds={"shrink": 0.7})
+            ist.plot(ax=ax, column=col, cmap=cmap, legend=True, alpha=alfa, linewidth=0.2, edgecolor="#777777", missing_kwds={"color": "#dddddd"}, legend_kwds={"shrink": 0.7})
             base(ax, t)
         else:
             assente(ax, t)
@@ -495,7 +503,7 @@ def png_esposizione(strati, path, dpi=150, titolo="Esposizione e vulnerabilita")
         for cat, (nome, col) in CATEGORIE.items():
             sub = f[f["categoria"] == cat]
             if len(sub):
-                ax.scatter(sub.geometry.x, sub.geometry.y, s=26, c=col, edgecolors="#222222", linewidths=0.5, zorder=3)
+                ax.scatter(sub.geometry.x, sub.geometry.y, s=26, c=col, edgecolors="#222222" if not basemap else "white", linewidths=0.5, zorder=3)
             h.append(Line2D([0], [0], marker="o", linestyle="", markerfacecolor=col, markeredgecolor="#222222", label=f"{nome} ({len(sub)})"))
         ax.legend(handles=h, fontsize=7, loc="upper right", framealpha=0.85)
     else:
@@ -511,7 +519,7 @@ def png_esposizione(strati, path, dpi=150, titolo="Esposizione e vulnerabilita")
                 ax.texts[-1].set_text("raster non indicato:\nle zone usano il consumo di suolo" if stato_imp in ("proxy", "proxy_con_raster_visualizzato") else "dato non disponibile")
             continue
         ww, ss, ee, nn = ov["bounds"]
-        im = ax.imshow(np.ma.masked_invalid(ov["valori"]), extent=(ww, ee, ss, nn), origin="upper", cmap=ov["cmap"], vmin=ov["vmin"], vmax=ov["vmax"], interpolation="nearest", aspect="auto")
+        im = ax.imshow(np.ma.masked_invalid(ov["valori"]), extent=(ww, ee, ss, nn), origin="upper", cmap=ov["cmap"], vmin=ov["vmin"], vmax=ov["vmax"], interpolation="nearest", aspect="auto", alpha=alfa)
         fig.colorbar(im, ax=ax, shrink=0.7)
         base(ax, t)
     ax, ov = axs[5], strati.get("suolo")
@@ -520,7 +528,7 @@ def png_esposizione(strati, path, dpi=150, titolo="Esposizione e vulnerabilita")
         assente(ax, t_suolo)
     else:
         ww, ss, ee, nn = ov["bounds"]
-        ax.imshow(rgba(ov, 255), extent=(ww, ee, ss, nn), origin="upper", interpolation="nearest", aspect="auto")
+        ax.imshow(rgba(ov, 255), extent=(ww, ee, ss, nn), origin="upper", interpolation="nearest", aspect="auto", alpha=alfa)
         base(ax, t_suolo)
         ax.legend(handles=[Patch(color=c, label=nm) for nm, c in ov["classi"].values()], fontsize=7, loc="upper right", framealpha=0.85)
     fig.text(0.5, 0.005, AVVERTENZA_ZERO + " Bordo blu: zone di analisi.", ha="center", fontsize=8, color="#444444")
@@ -531,7 +539,7 @@ def png_esposizione(strati, path, dpi=150, titolo="Esposizione e vulnerabilita")
     return p
 
 
-def salva_mappe(strati, outdir, nome="esposizione", dpi=150, screenshot=True):
+def salva_mappe(strati, outdir, nome="esposizione", dpi=150, screenshot=True, basemap=True, basemap_source="Esri.WorldImagery"):
     """Scrive outdir/<nome>.html (pagina Leaflet autonoma di edh_mappa_web, da mostrare con edh_mappa_web.mostra_html) e outdir/<nome>.png.
     Ritorna dict(html, png, mappa, errori): `mappa` e sempre None (prima era la folium.Map, che in Colab compariva come riquadro bianco; `mappa_interattiva` resta disponibile).
     Un file che non si riesce a scrivere non blocca l'altro. screenshot=False toglie il pulsante PNG dalla pagina."""
@@ -544,7 +552,7 @@ def salva_mappe(strati, outdir, nome="esposizione", dpi=150, screenshot=True):
     except Exception as ex:
         out["errori"].append(f"mappa interattiva: {type(ex).__name__}: {ex}")
     try:
-        out["png"] = png_esposizione(strati, od / f"{nome}.png", dpi=dpi)
+        out["png"] = png_esposizione(strati, od / f"{nome}.png", dpi=dpi, basemap=basemap, basemap_source=basemap_source)
     except Exception as ex:
         out["errori"].append(f"PNG: {type(ex).__name__}: {ex}")
     return out
