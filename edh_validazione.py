@@ -380,19 +380,35 @@ def valida(modello, riferimento, etichette=None, tolleranze=None, giornalieri=Fa
     return rep
 
 
-def valida_da_confronto(confronto, etichette=None, tolleranze=None):
+def valida_da_confronto(confronto, etichette=None, tolleranze=None, area=None):
     """Rapporto da un risultato di era5_compare.run_era5_comparison / edh_pipeline.run_era5_validation: usa fields_m (modello) e fields_o (ERA5)."""
     for k in ("fields_m", "fields_o"):
         if k not in confronto:
             raise ValueError(f"il confronto non contiene '{k}': serve il risultato di run_era5_validation")
     et = {"modello": "Climate DT historical (IFS-NEMO)", "riferimento": "ERA5 (rianalisi)"}
     et.update(etichette or {})
+    if area is not None and not str(et.get("area") or "").strip():
+        et["area"] = area if isinstance(area, str) else descrivi_area(area)
+    if not str(et.get("area") or "").strip():
+        et["area"] = confronto.get("area_descrizione")      # scritta da era5_compare con le coordinate dell'area d'analisi
     av = confronto.get("anni_validazione")      # Blocco 1: anni effettivamente validati (ERA5_ANNI_MAX), dichiarati nel rapporto
     if av:
         et["finestra_validata"] = f"{av['finestra_validata'][0]}-{av['finestra_validata'][1]}"
         et["anni_validati"] = av["anni_validati"]
         et["note"] = (str(et.get("note") or "").rstrip(". ") + ". " if et.get("note") else "") + av["testo"]
     return valida(confronto["fields_m"], confronto["fields_o"], et, tolleranze)
+
+
+def descrivi_area(gdf=None, nome=None):
+    """Descrizione leggibile dell'area di studio per il rapporto: nome (se noto), numero di zone o punti e rettangolo WGS84 (ovest, sud, est, nord).
+    gdf: GeoDataFrame delle zone o dell'area d'analisi (qualsiasi CRS; se manca il CRS si assume gia in gradi). Senza dati ritorna None."""
+    parti = [str(nome).strip()] if nome is not None and str(nome).strip() else []
+    if gdf is not None and len(gdf):
+        g = gdf if getattr(gdf, "crs", None) is None else gdf.to_crs(4326)
+        w, s_, e, n = (float(x) for x in g.total_bounds)
+        tipo = "punto" if set(g.geom_type) <= {"Point"} and len(g) == 1 else ("punti" if set(g.geom_type) <= {"Point", "MultiPoint"} else "zone")
+        parti.append(f"{len(g)} {tipo}; rettangolo WGS84 (ovest, sud, est, nord): {w:.5f}, {s_:.5f}, {e:.5f}, {n:.5f}")
+    return " - ".join(parti) if parti else None
 
 
 def _f(x, n=3):
@@ -403,7 +419,7 @@ def rapporto_markdown(rep):
     """Rapporto Markdown leggibile dal rapporto dict (nessun calcolo nuovo)."""
     L = ["# Rapporto di validazione modello contro riferimento", ""]
     et = rep.get("etichette", {})
-    L += [f"- Modello: {et.get('modello', '-')}", f"- Riferimento: {et.get('riferimento', '-')}", f"- Area: {et.get('area', '-')}", f"- Note: {et.get('note', '-')}",
+    L += [f"- Modello: {et.get('modello', '-')}", f"- Riferimento: {et.get('riferimento', '-')}", f"- Area: {et.get('area') or 'non indicata (nessun nome ne coordinate forniti)'}", f"- Note: {et.get('note', '-')}",
           f"- Impronta del contenuto (SHA-256): `{rep['contenuto_sha256']}`", "- Versioni: " + ", ".join(f"{k} {v}" for k, v in rep["software"].items()),
           f"- Giudizio: {rep['giudizio']}", "", "## Avvertenze", ""] + [f"- {a}" for a in rep["avvertenze"]]
     L += ["", "Metriche volutamente non usate: " + "; ".join(rep["metriche_non_usate"]) + ".", "", "## Ingressi", "", "| ruolo | sito | inizio | fine | giorni | calendario | SHA-256 |", "|---|---|---|---|---|---|---|"]

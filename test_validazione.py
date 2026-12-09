@@ -228,3 +228,25 @@ def test_valida_da_confronto_usa_fields_m_e_fields_o():
     assert rep["etichette"]["riferimento"].startswith("ERA5") and rep["etichette"]["area"] == "Roma"
     with pytest.raises(ValueError, match="fields_o"):
         V.valida_da_confronto({"fields_m": m})
+
+
+def test_area_del_rapporto_mai_vuota():
+    """Colab mostrava «Area: -»: il rapporto riporta nome, numero di zone e rettangolo WGS84, o dichiara che l'area non e indicata."""
+    import geopandas as gpd
+    from shapely.geometry import box
+    zone = gpd.GeoDataFrame({"zone_id": ["Z1", "Z2"]}, geometry=[box(12.45, 41.88, 12.47, 41.90), box(12.47, 41.88, 12.50, 41.91)], crs=4326)
+    testo = V.descrivi_area(zone, "Roma centro")
+    assert testo.startswith("Roma centro - 2 zone") and "12.45000, 41.88000, 12.50000, 41.91000" in testo
+    assert V.descrivi_area(None, None) is None and V.descrivi_area(None, " ") is None
+    assert "12.45000, 41.88000, 12.50000, 41.91000" in V.descrivi_area(zone.to_crs(32633))     # CRS proiettato: ricondotto a WGS84
+    m, o = _orario(3 * 365, seed=1), _orario(3 * 365, seed=2)
+    conf = {"fields_m": m, "fields_o": o, "area_descrizione": "Roma - 1 zona; rettangolo WGS84 (ovest, sud, est, nord): 12, 41, 13, 42"}
+    rep = V.valida_da_confronto(conf)                                    # dal confronto (era5_compare)
+    assert rep["etichette"]["area"].startswith("Roma - 1 zona") and "Area: Roma - 1 zona" in V.rapporto_markdown(rep)
+    rep2 = V.valida_da_confronto(conf, area=zone)                         # argomento esplicito sulle zone
+    assert "2 zone" in rep2["etichette"]["area"]
+    rep3 = V.valida_da_confronto(conf, etichette={"area": "Area scelta"}, area=zone)   # l'etichetta esplicita non si sovrascrive
+    assert rep3["etichette"]["area"] == "Area scelta"
+    rep4 = V.valida_da_confronto({"fields_m": m, "fields_o": o})
+    md = V.rapporto_markdown(rep4)
+    assert "- Area: non indicata" in md and "- Area: -" not in md
