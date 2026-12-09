@@ -215,6 +215,7 @@ def build_report(out, path, location="Area di studio", figures=None, title="Anal
     c.paragraphs[0].runs[0].font.size = Pt(9)
     doc.add_paragraph(); _field(doc.add_paragraph(), " ".join(["TOC", BS + "o", '"1-2"', BS + "h", BS + "z", BS + "u"])); doc.add_page_break()
     import edh_report_normativa as RN; RN.add_premessa(doc)   # premessa normativa non numerata (rimandi [N#] e [D#] alla bibliografia)
+    import edh_report_riepilogo as RP; RP.aggiungi(doc, risk if has_risk else None, zones, png_dir=tmp, dpi=min(int(png_dpi), 150), state=state)   # valutazione riassuntiva dopo la premessa
 
     n = 1
     doc.add_heading(f"{n}. Sintesi esecutiva", 1); S.add_assumptions(doc, "sintesi", ctx)

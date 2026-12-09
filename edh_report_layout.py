@@ -405,6 +405,7 @@ def build_report(out, path, location="Area di studio", figures=None, title="Anal
     c.paragraphs[0].runs[0].font.size = Pt(9)
     doc.add_paragraph(); R._field(doc.add_paragraph(), " ".join(["TOC", R.BS + "o", '"1-2"', R.BS + "h", R.BS + "z", R.BS + "u"])); doc.add_page_break()
     import edh_report_normativa as RN; RN.add_premessa(doc)   # premessa normativa non numerata (rimandi [N#] e [D#] alla bibliografia)
+    import edh_report_riepilogo as RP; RP.aggiungi(doc, risk if has_risk else None, zones, png_dir=png_dir, dpi=min(int(png_dpi), 150), state=state)   # valutazione riassuntiva dopo la premessa
 
     n = 1
     add_framing(doc, state, n, zones, clim, tmp, location, screens, frame_png, basemap, basemap_source, png_dpi)
