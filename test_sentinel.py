@@ -88,9 +88,10 @@ def test_emissivita_regole_e_continuita():
 
 def test_lst_da_bt_valori_noti():
     assert S.lst_da_bt(300.0, 1.0) == pytest.approx(300.0)            # emissivita 1: nessuna correzione
-    bt = 300.0 - 273.15
-    atteso = bt / (1 + (S.LAMBDA_M * bt / S.RHO_MK) * math.log(0.97)) + 273.15
+    atteso = 300.0 / (1 + (S.LAMBDA_M * 300.0 / S.RHO_MK) * math.log(0.97))   # BT in kelvin (Artis e Carnahan 1982)
     assert S.lst_da_bt(300.0, 0.97) == pytest.approx(atteso) and S.lst_da_bt(300.0, 0.97) > 300.0   # emissivita < 1: la LST e piu alta della BT
+    assert 1.5 < S.lst_da_bt(300.0, 0.97) - 300.0 < 2.5            # correzione di circa 2 K: la forma in Celsius darebbe circa 0,02 K
+    assert "var bt = s.B10;" in S.evalscript_lst_landsat() and "273.15" in S.evalscript_lst_landsat()   # stessa regola nell'evalscript, solo il filtro in gradi
     assert S.lst_da_bt(310.0, 0.97) > S.lst_da_bt(300.0, 0.97)
 
 

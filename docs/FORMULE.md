@@ -356,6 +356,6 @@ Fonti: ETCCDI https://etccdi.pacificclimate.org/list_27_indices.shtml ; climdex.
 
 ## 16. Osservazioni satellitari (opt-in; `docs/SENTINEL.md`)
 - NDVI = (B08 - B04) / (B08 + B04) (Sentinel-2 L2A, pixel con SCL 2, 4, 5, 7). Verde da NDVI [%] = 100 · clip((NDVI - 0,2) / 0,6, 0, 1)² (frazione di vegetazione, Carlson e Ripley 1997; soglie Sobrino e Raissouni 2000 e Jiménez-Muñoz et al. 2009).
-- Emissività: 0,991 acqua (NDWI > 0); 0,966 se NDVI < 0,2; 0,973 se NDVI > 0,8; altrimenti 0,973·Pv + 0,966·(1 - Pv) + 0,005. LST = BT / (1 + (λ·BT/ρ)·ln ε), BT in °C, λ = 10,895 µm, ρ = 14 380 µm·K (Artis e Carnahan 1982); senza correzione atmosferica.
+- Emissività: 0,991 acqua (NDWI > 0); 0,966 se NDVI < 0,2; 0,973 se NDVI > 0,8; altrimenti 0,973·Pv + 0,966·(1 - Pv) + 0,005. LST = BT / (1 + (λ·BT/ρ)·ln ε), BT in kelvin (LST poi in °C; con BT in °C la correzione sarebbe quasi nulla), λ = 10,895 µm, ρ = 14 380 µm·K (Artis e Carnahan 1982); senza correzione atmosferica.
 - Valore di zona = mediana, tra gli anni, della mediana dei giorni validi (≥ 50 % di pixel validi) delle medie zonali giornaliere. Anomalia (SUHI) = valore di zona - media d'area pesata per superficie.
 - Modulatore opzionale: H' = clip(H · (1 + p · clip(SUHI / s, -1, 1)), 0, 1), p = 0,10 e s = 3 K (ipotesi non calibrate), `LST_MODULA_PERICOLO = False` di default.

@@ -88,7 +88,7 @@ NDVI_VEG = 0.8            # NDVIv, Jimenez-Munoz et al. 2009
 EMISS_ACQUA = 0.991
 EMISS_SUOLO = 0.966
 EMISS_VEG = 0.973
-COSTANTE_C = 0.005        # Sobrino et al. 2008 (0,009 nello script originale)
+COSTANTE_C = 0.005        # Avdan e Jovanovska 2016 (0,009 nello script CDSE): scelta di progetto
 LAMBDA_M = 0.000010895    # lunghezza d'onda effettiva della banda 10 di Landsat 8 (m)
 RHO_MK = 0.01438          # h*c/sigma (m K), Artis & Carnahan 1982
 LST_MIN_C, LST_MAX_C = -20.0, 60.0   # intervallo fisicamente plausibile in estate; fuori: pixel scartato
@@ -116,10 +116,10 @@ def evalscript_lst_landsat():
             "  else if (ndvi < NDVIs) { e = ES; }\n"
             "  else if (ndvi > NDVIv) { e = EV; }\n"
             "  else { var pv = Math.pow((ndvi - NDVIs) / (NDVIv - NDVIs), 2); e = EV * pv + ES * (1 - pv) + C; }\n"
-            "  var bt = s.B10 - 273.15;\n"
+            "  var bt = s.B10;\n"
             "  var lst = bt / (1 + (LAMBDA * bt / RHO) * Math.log(e));\n"
-            "  ok = isFinite(lst) && lst > LMIN && lst < LMAX;\n"
-            "  return {lst: [ok ? lst + 273.15 : 0], dataMask: [ok ? 1 : 0]};\n"
+            "  ok = isFinite(lst) && lst - 273.15 > LMIN && lst - 273.15 < LMAX;\n"
+            "  return {lst: [ok ? lst : 0], dataMask: [ok ? 1 : 0]};\n"
             "}\n")
 
 
@@ -153,9 +153,11 @@ def emissivita(ndvi, acqua=False):
 
 
 def lst_da_bt(bt_kelvin, eps):
-    """LST (kelvin) dalla temperatura di brillanza (K) e dall'emissivita: BT/(1 + (lambda*BT/rho) ln eps), con BT in gradi Celsius come nello script CDSE."""
-    bt = float(bt_kelvin) - 273.15
-    return bt / (1.0 + (LAMBDA_M * bt / RHO_MK) * math.log(eps)) + 273.15
+    """LST (kelvin) dalla temperatura di brillanza (K) e dall'emissivita: LST = BT / (1 + (lambda BT / rho) ln eps), con BT in KELVIN (Artis e Carnahan 1982).
+    Lo script CDSE e Avdan e Jovanovska (2016) applicano la stessa espressione con BT in gradi Celsius: la correzione di emissivita diventa quasi nulla
+    (a 27 gradi e eps 0,97 circa +0,02 K invece di circa +2 K) e il risultato dipende dalla scala scelta; qui si usa la forma in kelvin (verificato 9/12/2026)."""
+    bt = float(bt_kelvin)
+    return bt / (1.0 + (LAMBDA_M * bt / RHO_MK) * math.log(eps))
 
 
 def verde_da_ndvi(ndvi):
