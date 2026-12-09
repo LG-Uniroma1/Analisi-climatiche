@@ -311,7 +311,7 @@ Prestazioni (`performance.json`, stesso `run_id` del manifest): per ogni fase (`
 
 ## 15. Qualita, calendari, pesature e validazione (Lotto 2: AC-08, AC-09, AC-10)
 
-Commit `ba19723` (AC-08), `fe282ea` (AC-09), `c439c77` (AC-10). Moduli nuovi: `edh_qualita_dati.py`, `edh_contesto_batch.py`, `edh_registro_indici.py`, `edh_pesature.py`, `edh_validazione.py`. R e i risultati esistenti non cambiano con dati completi; i tre cambi di risultato sono elencati in 15.5.
+Commit `ba19723` (AC-08), `fe282ea` (AC-09), `c439c77` (AC-10). Moduli nuovi: `edh_qualita_dati.py`, `edh_registro_indici.py`, `edh_pesature.py`, `edh_validazione.py`. R e i risultati esistenti non cambiano con dati completi; i tre cambi di risultato sono elencati in 15.5.
 
 ### 15.1 Completezza e giorni validi (AC-08)
 ```
@@ -328,7 +328,7 @@ Calendari supportati: `standard`/`gregorian`/`proleptic_gregorian`, `noleap`/`36
 
 Soglie percentili: `soglie_percentile(x, base, q)`: per ogni giorno di calendario il quantile di tipo 8 (`median_unbiased`) dei valori della base nella finestra centrata di 5 giorni; la base e un intervallo di anni scelto e registrato (`periodo_base`, `periodo_base_anni`, `periodo_base_origine`, `periodo_base_impronta`). L'impronta e lo SHA-256 (16 cifre) di periodo, calendario e valori della base; `avvisa_se_base_cambiata` avvisa se due risultati hanno basi diverse: la base non cambia in silenzio. Le soglie vengono SOLO dalla base storica e sono applicate anche al futuro (nessun dato futuro entra nelle soglie; test dedicato). Calendari diversi tra serie e riferimento: errore. Il bootstrap di Zhang et al. (2005) per gli anni in base NON e implementato.
 
-Sequenze: WSDI, CSDI e Lancet possono contare su serie continua con attribuzione esplicita (`conta_sequenze_continue`): `inizio` (la sequenza e dell'anno in cui comincia) o `giorni` (ogni giorno nell'anno in cui cade); senza parametro resta il taglio al 31 dicembre di prima. Rx5day e EHF su blocchi di anni usano `edh_contesto_batch`: margini per indice (`MARGINI_GIORNI`: rx5day 4 giorni prima, EHF 30 prima e 2 dopo, percentili 0, sequenze serie continua); `calcola_a_blocchi` verifica che seriale e a blocchi coincidano. Rx5day continuo e un indice nuovo, diverso da `indicators_year` (finestre dentro l'anno).
+Sequenze: WSDI, CSDI e Lancet possono contare su serie continua con attribuzione esplicita (`conta_sequenze_continue`): `inizio` (la sequenza e dell'anno in cui comincia) o `giorni` (ogni giorno nell'anno in cui cade); senza parametro resta il taglio al 31 dicembre di prima. Il registro (`edh_registro_indici`) riporta per indice il margine minimo di contesto per un calcolo a blocchi di anni (`margine_batch`: Rx5day 4 giorni prima, EHF 30 prima e 2 dopo, percentili 0, sequenze serie continua). Il modulo `edh_contesto_batch`, che eseguiva il calcolo a blocchi, e stato rimosso il 09/12/2026 perche non collegato alla pipeline (recupero: `git show 28e019d:edh_contesto_batch.py`).
 
 ### 15.3 Pesature delle statistiche tra celle (AC-09)
 ```

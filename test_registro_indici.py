@@ -1,4 +1,4 @@
-"""Test del registro unico degli indici (AC-08): coerenza con edh_indici_nuovi, edh_qualita_dati, edh_contesto_batch e documento generato."""
+"""Test del registro unico degli indici (AC-08): coerenza con edh_indici_nuovi, edh_qualita_dati e documento generato."""
 import os
 
 import numpy as np
@@ -6,7 +6,6 @@ import pandas as pd
 import pytest
 import xarray as xr
 
-import edh_contesto_batch as CB
 import edh_indici_nuovi as N
 import edh_qualita_dati as Q
 import edh_registro_indici as R
@@ -27,12 +26,6 @@ def test_tipo_e_soglia_coerenti_con_qualita_dati():
     for k, r in R.REGISTRO.items():
         assert r["tipo"] in Q.SOGLIE_COMPLETEZZA, k
         assert r["soglia_completezza"] == Q.SOGLIE_COMPLETEZZA[r["tipo"]], k
-
-
-def test_margini_coerenti_con_contesto_batch():
-    assert R.REGISTRO["EHF_max"]["margine_batch"] == CB.MARGINI_GIORNI["ehf"]
-    for k in ("WSDI", "CSDI", "CWD", "lancet_giorni", "lancet_eventi"):
-        assert R.REGISTRO[k]["margine_batch"] is None and CB.MARGINI_GIORNI["sequenze"] is None
 
 
 def test_percentili_dichiarano_base_quantile_e_metodo():
