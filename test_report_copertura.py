@@ -5,6 +5,7 @@ mobilita) con le schede del documento Word generato e FALLISCE se per un indicat
 Lo sfondo non si scarica: edh_export._add_basemap e sostituita da un registratore che ricorda la sorgente richiesta (deve essere sempre Esri.WorldImagery).
 Provato solo con dati sintetici; con la rete le tessere Esri sono scaricate (cache in memoria per area), senza rete le mappe restano e riportano la nota.
 """
+import re
 import inspect
 import warnings
 from pathlib import Path
@@ -206,7 +207,7 @@ def test_rischio_e_sottoindici_con_mappe_e_valori_d_area(ctx):
     testo = "\n".join(p.text for p in doc.paragraphs)
     for col, titolo, nome in attese:
         assert (ctx["png"] / "sottoindici" / nome).exists() and (ctx["png"] / "sottoindici" / nome).stat().st_size > 1000, nome
-        assert f"{titolo}." in testo, titolo
+        assert re.search(re.escape(titolo) + r"(, valori mostrati tra [^.]*)?\.", testo), titolo      # didascalia: titolo + valori della mappa
     # valori d'area (min, mediana, media, max tra le zone) per ogni periodo
     cont = [s for s in sez if s["livello"] == 2 and "Tabella per zona" in s["titolo"]]
     assert len(cont) == 2 and si["img"] == 0

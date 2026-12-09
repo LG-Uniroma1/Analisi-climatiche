@@ -19,6 +19,7 @@ from docx.shared import Cm, Pt
 import edh_climate as E
 import edh_excel as X
 import edh_maplegend as ML
+import edh_figure as F
 
 BS = chr(92)  # backslash per i codici di campo di Word
 KEY = ("tmean", "TXx", "TNn", "summer_days", "hot_days", "very_hot_days", "tropical_nights", "frost_days", "heatwave_days", "HDD", "CDD", "prcptot", "rx1day")
@@ -144,29 +145,18 @@ def _caption(doc, state, text):
     p = doc.add_paragraph(); r = p.add_run(f"Figura {state['fig']}. {text}"); r.italic = True; r.font.size = Pt(9); p.alignment = WD_ALIGN_PARAGRAPH.CENTER
 
 
-def delta_map_png(clim, var, path, zones=None, basemap=True, basemap_source="Esri.WorldImagery"):
-    """Mappa statica di riserva della variazione futuro - storico (usata solo se manca il PNG dell'elaborazione).
-    La scala di colore e in alto a sinistra su riquadro semitrasparente (edh_maplegend), come nelle altre mappe.
-    Sfondo satellitare Esri con attribuzione (basemap=True); senza rete la mappa si salva con la nota «Sfondo cartografico non disponibile»."""
+def delta_map_png(clim, var, path, zones=None, basemap=True, basemap_source="Esri.WorldImagery", dpi=150):
+    """Mappa statica di riserva della variazione futuro - storico per cella (usata solo se manca il PNG dell'elaborazione), con la maschera dell'area se presente
+    (come le tabelle delle schede). Impaginata per A4 da edh_export.mappa_differenza: scala divergente simmetrica se i valori hanno segno misto, sequenziale
+    sul minimo e massimo reali se di un solo segno, in una fascia sotto la mappa; sfondo satellitare Esri con attribuzione nel piede (basemap=True);
+    senza rete la mappa si salva con la nota «Sfondo cartografico non disponibile»."""
+    import edh_export as IX
     (h0, h1), (f0, f1) = clim["windows"]
     d = (clim["ind_f"].sel(year=slice(f0, f1)).mean("year") - clim["ind_h"].sel(year=slice(h0, h1)).mean("year"))[var].transpose("latitude", "longitude")
-    lat, lon = d["latitude"].values, d["longitude"].values
-    dl = float(np.abs(np.diff(lat)).mean()) if len(lat) > 1 else 0.05; dn = float(np.abs(np.diff(lon)).mean()) if len(lon) > 1 else 0.05
-    fig, ax = plt.subplots(figsize=(6.5, 5))
-    m = ax.pcolormesh(np.r_[lon - dn / 2, lon[-1] + dn / 2], np.r_[lat - dl / 2, lat[-1] + dl / 2], d.values, cmap="YlOrRd", edgecolors="k", linewidth=0.3, alpha=0.7 if basemap else 1.0)
-    if zones is not None:
-        zones.to_crs(4326).boundary.plot(ax=ax, color="blue", linewidth=1.8)
-    if basemap:
-        ax.set_xlim(float(lon.min() - dn / 2), float(lon.max() + dn / 2)); ax.set_ylim(float(lat.min() - dl / 2), float(lat.max() + dl / 2))
-        import edh_export as IX
-        IX.sfondo_con_nota(ax, 4326, basemap_source)
-    vmin, vmax = m.get_clim()
-    vmin, vmax = (float(vmin), float(vmax)) if np.isfinite(vmin) and np.isfinite(vmax) else (0.0, 1.0)
-    if vmin == vmax:
-        vmax = vmin + 1e-9
-    ML.add_inset_colorbar(ax, ML.scalar_mappable("YlOrRd", vmin, vmax), label=f"{label(var)} [{ud(X.indicator_unit(var))}]: futuro - storico")
-    ax.set_xlabel("Longitudine"); ax.set_ylabel("Latitudine"); ax.set_aspect(1 / np.cos(np.deg2rad(float(lat.mean()))))
-    fig.tight_layout(); Path(path).parent.mkdir(parents=True, exist_ok=True); fig.savefig(path, dpi=200); plt.close(fig)
+    if clim.get("mask") is not None:
+        d = d.where(clim["mask"] > 0.5)
+    fig, _ = IX.mappa_differenza(d, zones, label(var), ud(X.indicator_unit(var)), path=path, basemap=basemap, basemap_source=basemap_source, dpi=dpi, var=var)
+    plt.close(fig)
     return Path(path)
 
 
@@ -178,7 +168,7 @@ def _have(images_dir, name):
 def _add_figs(doc, state, figs, stems):
     n = 0
     for f in [f for f in figs if f.name.startswith(stems)]:
-        doc.add_picture(str(f), width=Cm(13 if f.name.startswith(("radar_T_", "rosa_venti")) else 15)); doc.paragraphs[-1].alignment = WD_ALIGN_PARAGRAPH.CENTER
+        F.inserisci(doc, f)
         _caption(doc, state, f.stem.replace("_", " ")); n += 1
     return n
 
@@ -204,7 +194,7 @@ def build_report(out, path, location="Area di studio", figures=None, title="Anal
     ctx = dict(h0=h0, h1=h1, f0=f0, f1=f1, risk=has_risk, prov=S.provenance(zones))
     doc = Document(template) if template else Document()
     st = doc.styles["Normal"]; st.font.name = "Calibri"; st.font.size = Pt(10.5)
-    sec = doc.sections[0]; sec.left_margin = sec.right_margin = Cm(2.2)
+    sec = doc.sections[0]; F.imposta_a4(doc)
     fp = sec.footer.paragraphs[0]; fp.alignment = WD_ALIGN_PARAGRAPH.CENTER; fp.add_run("Pagina "); _field(fp, "PAGE")
     state = {"fig": 0}
     tmp = Path(path).parent / "report_figure"; tmp.mkdir(parents=True, exist_ok=True)
@@ -239,8 +229,8 @@ def build_report(out, path, location="Area di studio", figures=None, title="Anal
         doc.add_paragraph(f"Zone analizzate: {len(zones)}.")
     for v in [v for v in map_vars if v in tab.index and "latitude" in clim["ind_h"].dims]:
         p = (screens or {}).get(v) or (_have(images_dir, f"delta_{v}.png") if reuse else None) or delta_map_png(clim, v, tmp / f"mappa_{v}.png", zones, basemap=basemap, basemap_source=basemap_source)
-        doc.add_picture(str(p), width=Cm(11)); doc.paragraphs[-1].alignment = WD_ALIGN_PARAGRAPH.CENTER
-        _caption(doc, state, f"Variazione futuro - storico di {label(v)} per cella della griglia climatica (contorni blu: zone).")
+        F.inserisci(doc, p)
+        _caption(doc, state, f"Variazione futuro - storico di {label(v)} per cella della griglia climatica (contorni blu: zone)" + F.testo_valori(p) + ".")
 
     n += 1
     doc.add_heading(f"{n}. Dati di base: variabili orarie del modello", 1); S.add_assumptions(doc, "base", ctx)
@@ -296,8 +286,8 @@ def build_report(out, path, location="Area di studio", figures=None, title="Anal
         for nm, cap in (("rischio_R_storico.png", "Mappa del rischio storico per zona"), ("rischio_R_futuro.png", "Mappa del rischio futuro per zona"), ("rischio_dR.png", "Variazione del rischio per zona"), ("classifica_rischio.png", "Classifica del rischio")):
             p = _have(images_dir, nm) if reuse else None
             if p is not None:
-                doc.add_picture(str(p), width=Cm(11)); doc.paragraphs[-1].alignment = WD_ALIGN_PARAGRAPH.CENTER
-                _caption(doc, state, f"{cap} (immagine riusata dall'elaborazione).")
+                F.inserisci(doc, p)
+                _caption(doc, state, f"{cap} (immagine riusata dall'elaborazione" + F.testo_valori(p, "; ") + ").")
     else:
         doc.add_paragraph("Analisi di rischio non inclusa: in questa elaborazione non è stata calcolata (compute_risk_flag=False oppure zone senza le colonne di esposizione e vulnerabilità E/V). "
                           "Per includerla: arricchire le zone (edh_socio.py, enrich_zones_socio), impostare compute_risk_flag=True in run_pipeline e rigenerare il report. "

@@ -787,8 +787,6 @@ def sintesi_valori(tab):
 def mappa_png(mob, zones, path, dpi=150, basemap=True, basemap_source="Esri.WorldImagery"):
     """PNG della mobilita: punti per categoria (colori e conteggi in legenda) e contorni delle zone su sfondo satellitare Esri con attribuzione.
     Senza rete il PNG si salva con la nota «Sfondo cartografico non disponibile». Usa Figure (nessun pyplot). Ritorna il percorso, o None se non ci sono ne punti ne zone."""
-    from matplotlib.figure import Figure
-    from matplotlib.backends.backend_agg import FigureCanvasAgg
     from matplotlib.lines import Line2D
     st = mob.get("strati")
     pts = st if st is not None and len(st) else None
@@ -798,41 +796,32 @@ def mappa_png(mob, zones, path, dpi=150, basemap=True, basemap_source="Esri.Worl
     bb = [z.total_bounds] if z is not None else []
     if pts is not None:
         bb.append(pts.total_bounds)
-    bb = np.array(bb)
-    w, s, e, n = float(bb[:, 0].min()), float(bb[:, 1].min()), float(bb[:, 2].max()), float(bb[:, 3].max())
-    mx, my = max((e - w) * 0.08, 1e-4), max((n - s) * 0.08, 1e-4)
-    fig = Figure(figsize=(8, 6.4), dpi=dpi)
-    FigureCanvasAgg(fig)
-    ax = fig.subplots()
-    ax.set_xlim(w - mx, e + mx); ax.set_ylim(s - my, n + my)
-    coslat = max(float(np.cos(np.radians((s + n) / 2))), 0.05)
-    ax.set_aspect(1 / coslat)
-    ax.set_title("Accessibilita e mobilita: punti per categoria", fontsize=11)
-    ax.set_xlabel("Longitudine (°)", fontsize=8); ax.set_ylabel("Latitudine (°)", fontsize=8); ax.tick_params(labelsize=7)
-    if basemap:
-        import edh_export as X
-        X.sfondo_con_nota(ax, 4326, basemap_source)
-        ax.set_aspect(1 / coslat)
-    if z is not None:
-        z.boundary.plot(ax=ax, color="#0057b8", linewidth=1.6, zorder=4)
-    h = []
+    import edh_figure as F
+    est = F.estensione(*bb, margine=0.08)
+    h, nomi = [], []
     if pts is not None:
         for cat, (nome, col) in CATEGORIE.items():
             sub = pts[pts["categoria"] == cat]
             if len(sub):
-                ax.scatter(sub.geometry.x, sub.geometry.y, s=18, c=col, edgecolors="white" if basemap else "#222222", linewidths=0.4, zorder=5)
-                h.append(Line2D([0], [0], marker="o", linestyle="", markerfacecolor=col, markeredgecolor="#222222", label=f"{nome} ({len(sub)})"))
-    else:
-        ax.text(0.5, 0.5, "nessun punto di mobilita disponibile", transform=ax.transAxes, ha="center", va="center", fontsize=10,
+                h.append((Line2D([0], [0], marker="o", linestyle="", markerfacecolor=col, markeredgecolor="#222222", label=f"{nome} ({len(sub)})"), sub, col))
+    L = F.Impaginazione(est, 1, titolo="Accessibilita e mobilita: punti per categoria", legende=[{"tipo": "voci", "nomi": [x[0].get_label() for x in h]}] if h else None,
+                        nota="Bordo blu: zone di analisi. OpenStreetMap e incompleta: i punti sono un minimo noto.", dpi=dpi)
+    ax = L.ax
+    if z is not None:
+        z.boundary.plot(ax=ax, color="#0057b8", linewidth=1.4, zorder=4)
+    for hd, sub, col in h:
+        ax.scatter(sub.geometry.x, sub.geometry.y, s=16, c=col, edgecolors="white" if basemap else "#222222", linewidths=0.4, zorder=5)
+    F.limiti(ax, est)
+    ok = F.sfondo(ax, est, basemap, basemap_source)
+    if pts is None:
+        ax.text(0.5, 0.5, "nessun punto di mobilita disponibile", transform=ax.transAxes, ha="center", va="center", fontsize=F.FS["legenda"],
                 bbox=dict(facecolor="white", alpha=0.85, edgecolor="none", pad=3), zorder=30)
     if h:
-        ax.legend(handles=h, fontsize=7, loc="upper right", framealpha=0.9)
-    fig.text(0.5, 0.01, "Bordo blu: zone di analisi. OpenStreetMap e incompleta: i punti sono un minimo noto.", ha="center", fontsize=7, color="#444444")
-    fig.tight_layout(rect=(0, 0.03, 1, 1))
-    p = Path(path)
-    p.parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(p, dpi=dpi)
-    return p
+        F.voci(L.legende[0], [x[0] for x in h])
+    L.chiudi(ok, basemap_source)
+    F.salva(L.fig, path, dpi, dict(tipo="mappa_punti", titolo="Accessibilita e mobilita: punti per categoria", legenda="punti", voci=[x[0].get_label() for x in h],
+                                   pannelli=1, sfondo=basemap_source if basemap else None, sfondo_ok=ok))
+    return Path(path)
 
 
 def add_section(doc, state, n, mob, zones=None, png_dir=None, basemap=True, basemap_source="Esri.WorldImagery", dpi=150):
@@ -864,9 +853,8 @@ def add_section(doc, state, n, mob, zones=None, png_dir=None, basemap=True, base
             pm = None
             doc.add_paragraph(f"Mappa dei punti di mobilita non prodotta ({type(ex).__name__}: {ex}).").runs[0].font.size = Pt(9)
         if pm is not None:
-            from docx.shared import Cm
-            from docx.enum.text import WD_ALIGN_PARAGRAPH
-            doc.add_picture(str(pm), width=Cm(13)); doc.paragraphs[-1].alignment = WD_ALIGN_PARAGRAPH.CENTER
+            import edh_figure as F
+            F.inserisci(doc, pm)
             R._caption(doc, state, "Punti di mobilita per categoria su sfondo satellitare Esri World Imagery; contorni blu: zone.")
     fonti = list(dict.fromkeys(meta.get("fonti", [])))
     if fonti:

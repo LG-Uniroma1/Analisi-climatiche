@@ -66,7 +66,8 @@ def mappe(risk, outdir, basemap=True, dpi=150, periodi=("storico", "futuro"), ba
     out.mkdir(parents=True, exist_ok=True)
     res = []
     for col, titolo, nome in colonne_mappa(risk, periodi):
-        fig, _ = X.static_risk_map(risk, column=col, title=titolo, basemap=basemap, path=out / nome, dpi=dpi, basemap_source=basemap_source)
+        fig, _ = X.static_risk_map(risk, column=col, title=titolo, basemap=basemap, path=out / nome, dpi=dpi, basemap_source=basemap_source,
+                                   label=f"Punteggio {titolo} (0-1, adimensionale)", meta=dict(indicatore=col, unita=""))
         plt.close(fig)
         res.append({"colonna": col, "titolo": titolo, "file": out / nome})
     return res
@@ -238,11 +239,18 @@ def add_section(doc, state, n, risk, files=None, sens=None):
         if len(tab) > 15:
             doc.add_paragraph(f"Prime 15 zone su {len(tab)}; elenco completo in sottoindici_riepilogo_{per}.csv.").runs[0].font.size = Pt(9)
         doc.add_paragraph(f"Valori d'area tra le zone, periodo {per} (minimo, mediana, media e massimo dei punteggi 0-1):").runs[0].font.size = Pt(9)
-        R._table(doc, tabella_sintesi_testo(tab), widths=[4.5, 1.6, 2.4, 2.4, 2.4, 2.4], size=8)
+        num = pd.DataFrame({v: r[c] for c, v in cols.items() if c != "zone_id"})           # statistiche sui valori numerici (tab contiene testo «0,22»: dava solo n.d.)
+        R._table(doc, tabella_sintesi_testo(num), widths=[4.5, 1.6, 2.4, 2.4, 2.4, 2.4], size=8)
     if files:
         doc.add_heading(f"{n}.4 Mappe per zona", 2)
+        descr = [(c, t) for c, t, _ in colonne_mappa(risk) if t.endswith("(descrittivo)")]
+        if descr:                  # le mappe descrittive (costanti nel tempo) non sono nelle tabelle per periodo: valori d'area qui, come nelle didascalie
+            doc.add_paragraph("Valori d'area tra le zone dei sotto-indici descrittivi (costanti nel tempo, punteggi 0-1):").runs[0].font.size = Pt(9)
+            nd_ = pd.DataFrame({t: pd.to_numeric(risk[c], errors="coerce").to_numpy() for c, t in descr})
+            R._table(doc, tabella_sintesi_testo(nd_), widths=[4.5, 1.6, 2.4, 2.4, 2.4, 2.4], size=8)
         for f in files:
             if Path(f["file"]).exists():
-                doc.add_picture(str(f["file"]), width=Cm(11)); doc.paragraphs[-1].alignment = WD_ALIGN_PARAGRAPH.CENTER
-                R._caption(doc, state, f"{f['titolo']}.")
+                import edh_figure as F
+                F.inserisci(doc, f["file"])
+                R._caption(doc, state, f"{f['titolo']}" + F.testo_valori(f["file"]) + ".")
     return n

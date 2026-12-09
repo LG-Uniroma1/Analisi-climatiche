@@ -155,12 +155,14 @@ def _nice_length(width_m):
 
 def frame_map(zones, clim, path, wide=False, basemap=True, basemap_source="Esri.WorldImagery", dpi=170, title=""):
     """Mappa PNG di inquadramento: sfondo satellitare, zone (contorno giallo, punti a stella), celle del modello (riquadri bianchi), scala e nord.
-    wide=True: contesto piu ampio con il riquadro dell'inquadramento in rosso. Ritorna (percorso, sfondo_ok)."""
+    wide=True: contesto piu ampio con il riquadro dell'inquadramento in rosso. Impaginata per A4 da edh_figure: larghezza utile, estensione = zone con margine
+    (nessuno stiramento), legenda dei simboli sotto la mappa, attribuzione Esri nel piede. Ritorna (percorso, sfondo_ok)."""
     import geopandas as gpd
     import shapely
     import matplotlib.patheffects as pe
     from matplotlib.lines import Line2D
     from matplotlib.patches import Patch, Rectangle
+    import edh_figure as F
     z = zones.to_crs(4326)
     utm = z.estimate_utm_crs()
     minx, miny, maxx, maxy = z.to_crs(utm).total_bounds
@@ -171,11 +173,17 @@ def frame_map(zones, clim, path, wide=False, basemap=True, basemap_source="Esri.
     def bounds(h):
         return gpd.GeoSeries([shapely.box(cx - h, cy - h, cx + h, cy + h)], crs=utm).to_crs(4326).total_bounds
 
-    bx, bd = bounds(half), bounds(half_d)
+    bd = bounds(half_d)
+    est = F.estensione(bounds(half) if wide else z.total_bounds, margine=0.0 if wide else 0.10, lato_min_gradi=0.02)
+    bx = [est["x0"], est["y0"], est["x1"], est["y1"]]
     lat0 = (bx[1] + bx[3]) / 2
-    fig, ax = plt.subplots(figsize=(7, 6.4))
-    ax.set_xlim(bx[0], bx[2]); ax.set_ylim(bx[1], bx[3]); ax.set_aspect(1 / np.cos(np.deg2rad(lat0)))
     handles = []
+    polys, pts = z[~z.geom_type.isin(["Point", "MultiPoint"])], z[z.geom_type.isin(["Point", "MultiPoint"])]
+    if len(polys):
+        handles.append(Patch(facecolor="#ffd400", edgecolor="#ffd400", alpha=0.6, label="Zone di studio"))
+    if len(pts):
+        handles.append(Line2D([0], [0], marker="*", color="none", markerfacecolor="#ffd400", markeredgecolor="black", markersize=12, label="Punto di interesse"))
+    cells = None
     try:
         import xarray as xr
         import edh_climate as E
@@ -185,53 +193,49 @@ def frame_map(zones, clim, path, wide=False, basemap=True, basemap_source="Esri.
         for d in [d for d in da.dims if d not in ("latitude", "longitude")]:
             da = da.isel({d: 0})
         cells = E.grid_gdf(xr.ones_like(da))
-        if len(cells) <= 4000:
-            cells.boundary.plot(ax=ax, color="white", linewidth=0.4 if wide else 0.9, alpha=0.75)
-            handles.append(Line2D([0], [0], color="white", lw=1.5, label="Celle del modello climatico"))
+        if len(cells) > 4000:
+            cells = None
+        else:
+            handles.append(Patch(facecolor="#9a9a9a", edgecolor="white", linewidth=1.2, label="Celle del modello climatico (contorno bianco)"))
     except Exception:
-        pass
-    polys, pts = z[~z.geom_type.isin(["Point", "MultiPoint"])], z[z.geom_type.isin(["Point", "MultiPoint"])]
+        cells = None
+    if wide:
+        handles.append(Line2D([0], [0], color="red", lw=2, label="Riquadro dell'inquadramento di dettaglio"))
+    L = F.Impaginazione(est, 1, titolo=title or None, legende=[{"tipo": "voci", "nomi": [h.get_label() for h in handles]}] if handles else None, dpi=dpi)
+    fig, ax = L.fig, L.ax
+    if cells is not None:
+        cells.boundary.plot(ax=ax, color="white", linewidth=0.4 if wide else 0.9, alpha=0.75, zorder=2)
     if len(polys):
-        polys.plot(ax=ax, facecolor="#ffd400", edgecolor="none", alpha=0.20)
-        polys.boundary.plot(ax=ax, color="#ffd400", linewidth=2.6)
-        handles.append(Patch(facecolor="#ffd400", edgecolor="#ffd400", alpha=0.6, label="Zone di studio"))
+        polys.plot(ax=ax, facecolor="#ffd400", edgecolor="none", alpha=0.20, zorder=3)
+        polys.boundary.plot(ax=ax, color="#ffd400", linewidth=2.2, zorder=3)
     if len(pts):
-        pts.plot(ax=ax, marker="*", color="#ffd400", edgecolor="black", markersize=260, zorder=5)
-        handles.append(Line2D([0], [0], marker="*", color="none", markerfacecolor="#ffd400", markeredgecolor="black", markersize=14, label="Punto di interesse"))
+        pts.plot(ax=ax, marker="*", color="#ffd400", edgecolor="black", markersize=220, zorder=5)
+    if wide:
+        ax.add_patch(Rectangle((bd[0], bd[1]), bd[2] - bd[0], bd[3] - bd[1], fill=False, edgecolor="red", linewidth=2.0, zorder=6))
+    F.limiti(ax, est)
+    ok = F.sfondo(ax, est, basemap, basemap_source)
     if not wide and len(z) <= 12:
         col = next((k for k in ("zone_id", "name", "nome") if k in z.columns), None)
-        for i, (_, r) in enumerate(z.iterrows()):
-            p = r.geometry.representative_point()
-            ax.annotate(str(r[col]) if col else str(i + 1), (p.x, p.y), ha="center", va="bottom" if len(pts) else "center", fontsize=9, color="white", fontweight="bold",
-                        path_effects=[pe.withStroke(linewidth=2.5, foreground="black")], zorder=6)
-    if wide:
-        ax.add_patch(Rectangle((bd[0], bd[1]), bd[2] - bd[0], bd[3] - bd[1], fill=False, edgecolor="red", linewidth=2.2, zorder=6))
-        handles.append(Line2D([0], [0], color="red", lw=2, label="Riquadro dell'inquadramento di dettaglio"))
-    ok = False
-    if basemap:
-        from edh_export import _add_basemap
-        ok = bool(_add_basemap(ax, 4326, basemap_source))
-        ax.set_xlim(bx[0], bx[2]); ax.set_ylim(bx[1], bx[3])
-    length = _nice_length(2 * half)
-    x0, y0 = bx[0] + 0.06 * (bx[2] - bx[0]), bx[1] + 0.06 * (bx[3] - bx[1])
+        zz = z.assign(_et=z[col].astype(str) if col else [str(i + 1) for i in range(len(z))])
+        F.etichette_zone(ax, zz, "_et", color="white", fontweight="bold", fontsize=9, bbox=None, va="bottom" if len(pts) else "center",
+                         path_effects=[pe.withStroke(linewidth=2.5, foreground="black")])
+    w_m = 2 * half if wide else (est["x1"] - est["x0"]) * 111320.0 * est["coslat"]
+    length = _nice_length(w_m)
+    x0, y0 = bx[0] + 0.05 * (bx[2] - bx[0]), bx[1] + 0.05 * (bx[3] - bx[1])
     dlon = length / (111320.0 * np.cos(np.deg2rad(lat0)))
     stroke = [pe.withStroke(linewidth=3.5, foreground="black")]
     ax.plot([x0, x0 + dlon], [y0, y0], color="white", linewidth=3, path_effects=stroke, zorder=7)
-    ax.text(x0 + dlon / 2, y0 + 0.012 * (bx[3] - bx[1]), f"{length / 1000:g} km" if length >= 1000 else f"{length} m", color="white", ha="center", va="bottom",
+    ax.text(x0 + dlon / 2, y0 + 0.015 * (bx[3] - bx[1]), f"{length / 1000:g} km".replace(".", ",") if length >= 1000 else f"{length} m", color="white", ha="center", va="bottom",
             fontsize=9, fontweight="bold", path_effects=[pe.withStroke(linewidth=2.5, foreground="black")], zorder=7)
-    ax.annotate("N", xy=(0.94, 0.94), xytext=(0.94, 0.84), xycoords="axes fraction", textcoords="axes fraction", ha="center", color="white", fontsize=12, fontweight="bold",
+    ax.annotate("N", xy=(0.95, 0.95), xytext=(0.95, 0.85), xycoords="axes fraction", textcoords="axes fraction", ha="center", va="top", color="white", fontsize=11, fontweight="bold",
                 arrowprops=dict(arrowstyle="-|>", color="white", lw=2), path_effects=[pe.withStroke(linewidth=2.5, foreground="black")], zorder=7)
-    ax.text(0.99, 0.01, "Sfondo: Esri World Imagery" if ok else "Sfondo cartografico non disponibile", transform=ax.transAxes, ha="right", va="bottom", fontsize=6.5,
-            color="white", bbox=dict(facecolor="black", alpha=0.45, pad=1.5, edgecolor="none"), zorder=8)
     if handles:
-        ax.legend(handles=handles, loc="upper left", fontsize=7.5, framealpha=0.85)
-    ax.set_xlabel("Longitudine"); ax.set_ylabel("Latitudine")
-    if title:
-        ax.set_title(title, fontsize=10)
-    Path(path).parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(path, dpi=dpi, bbox_inches="tight")
+        F.voci(L.legende[0], handles)
+    L.chiudi(ok if basemap else None, basemap_source)
+    meta = dict(tipo="mappa_inquadramento", titolo=title, legenda="voci", voci=[h.get_label() for h in handles], pannelli=1, sfondo=basemap_source if basemap else None, sfondo_ok=ok)
+    F.salva(fig, path, dpi, meta)
     plt.close(fig)
-    return Path(path), ok
+    return Path(path), bool(ok)
 
 
 # ---------------------------------------------------------------- costruzione del documento
@@ -243,8 +247,11 @@ def _box(doc, R, items):
     doc.add_paragraph()
 
 
-def _picture(doc, path, width_cm):
-    doc.add_picture(str(path), width=Cm(width_cm)); doc.paragraphs[-1].alignment = WD_ALIGN_PARAGRAPH.CENTER
+def _picture(doc, path, width_cm=None):
+    """Immagine centrata a larghezza utile della pagina (edh_figure.inserisci: rapporto dei lati mantenuto, altezza entro l'80% dell'area utile).
+    width_cm: ignorato se maggiore della larghezza utile (compatibilita con le chiamate precedenti, che usavano 11-16 cm)."""
+    import edh_figure as F
+    return F.inserisci(doc, path)
 
 
 def add_framing(doc, state, number, zones, clim, tmp, location, screens=None, frame_png=None, basemap=True, basemap_source="Esri.WorldImagery", dpi=170):
@@ -372,7 +379,9 @@ def build_report(out, path, location="Area di studio", figures=None, title="Anal
     ctx = dict(h0=h0, h1=h1, f0=f0, f1=f1, risk=has_risk, prov=S.provenance(zones))
     doc = Document(template) if template else Document()
     st = doc.styles["Normal"]; st.font.name = "Calibri"; st.font.size = Pt(10.5)
-    sec = doc.sections[0]; sec.left_margin = sec.right_margin = Cm(2.2)
+    sec = doc.sections[0]
+    import edh_figure as F
+    F.imposta_a4(doc)                     # A4 verticale (python-docx crea Letter): area utile 16,6 x 24,7 cm
     fp = sec.footer.paragraphs[0]; fp.alignment = WD_ALIGN_PARAGRAPH.CENTER; fp.add_run("Pagina "); R._field(fp, "PAGE")
     state = {"fig": 0}
     tmp = Path(path).parent / "report_figure"; tmp.mkdir(parents=True, exist_ok=True)
@@ -413,7 +422,8 @@ def build_report(out, path, location="Area di studio", figures=None, title="Anal
     for v in [v for v in map_vars if v in tab.index and "latitude" in clim["ind_h"].dims]:
         p = (screens or {}).get(v) or (R._have(images_dir, f"delta_{v}.png") if reuse else None) or R.delta_map_png(clim, v, tmp / f"mappa_{v}.png", zones, basemap=basemap, basemap_source=basemap_source)
         _picture(doc, p, 11)
-        R._caption(doc, state, f"Variazione futuro - storico di {R.label(v)} per cella della griglia climatica (contorni blu: zone).")
+        import edh_figure as F
+        R._caption(doc, state, f"Variazione futuro - storico di {R.label(v)} per cella della griglia climatica (contorni blu: zone)" + F.testo_valori(p) + ".")
 
     n += 1
     doc.add_heading(f"{n}. Dati di base: variabili orarie del modello", 1); S.add_assumptions(doc, "base", ctx)
@@ -507,16 +517,13 @@ def build_report(out, path, location="Area di studio", figures=None, title="Anal
             riuso = p is not None
             if p is None and col is not None and col in risk.columns:      # mappa mancante: la si genera qui (sfondo Esri, nota se non scaricabile)
                 import edh_export as X
-                lo = risk.copy()
-                if col == "dR":
-                    lo[col] = (lo[col] + 1) / 2
                 p = png_dir / "rischio" / nm
-                fig, _ = X.static_risk_map(lo, col, title=cap, basemap=basemap, basemap_source=basemap_source, path=p, dpi=min(int(png_dpi), 150),
-                                           scale_labels=(-1, 1) if col == "dR" else None)
+                fig, _ = X.mappa_rischio(risk, col, p, basemap=basemap, basemap_source=basemap_source, dpi=min(int(png_dpi), 150), title=cap)
                 plt.close(fig)
             if p is not None:
-                _picture(doc, p, 11)
-                R._caption(doc, state, f"{cap} (" + ("immagine riusata dall'elaborazione" if riuso else "generata per il report, sfondo Esri satellite") + ").")
+                _picture(doc, p)
+                import edh_figure as F
+                R._caption(doc, state, f"{cap} (" + ("immagine riusata dall'elaborazione" if riuso else "generata per il report, sfondo Esri satellite") + F.testo_valori(p, "; ") + ").")
     else:
         doc.add_paragraph("Analisi di rischio non inclusa: in questa elaborazione non è stata calcolata (compute_risk_flag=False oppure zone senza le colonne di esposizione e vulnerabilità E/V). "
                           "Per includerla: arricchire le zone (edh_socio.py, enrich_zones_socio), impostare compute_risk_flag=True in run_pipeline e rigenerare il report. "

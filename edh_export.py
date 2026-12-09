@@ -3,7 +3,8 @@
 Le mappe statiche usano matplotlib + geopandas (nessun browser necessario). Lo sfondo cartografico (contextily) e opzionale
 e richiede internet: se manca o fallisce, la mappa viene salvata senza sfondo con un avviso. Lo sfondo predefinito e il satellite/ortofoto
 "Esri.WorldImagery" (OpenStreetMap non e piu il predefinito: i suoi server possono bloccare le richieste senza identificazione).
-La scala di colore e in alto a sinistra su un riquadro bianco semitrasparente, con minimo, valore centrale e massimo (edh_maplegend).
+Le mappe statiche sono impaginate per A4 da edh_figure (09/12/2026): larghezza utile, scala dei colori in una fascia sotto la mappa (non copre zone ne celle),
+attribuzione dello sfondo nel piede; prima la scala era nel riquadro in alto a sinistra (edh_maplegend, che resta per le mappe folium e per edh_scale).
 """
 import gc
 import warnings
@@ -25,6 +26,12 @@ def save_figure(fig_or_ax, path, dpi=200):
     p.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(p, dpi=dpi, bbox_inches="tight")
     return p
+
+
+def salva_grafico(fig_or_ax, path, dpi=200, meta=None):
+    """Salva un grafico alla sua misura (edh_figure.salva: niente ritaglio, metadati nei PNG)."""
+    import edh_figure as F
+    return F.salva(getattr(fig_or_ax, "figure", fig_or_ax), path, dpi, meta)
 
 
 def save_map_html(m, path):
@@ -103,57 +110,132 @@ def sfondo_con_nota(ax, crs=4326, source=DEFAULT_BASEMAP):
     return ok
 
 
+def _bounds_utente(gdf_user):
+    try:
+        return gdf_user.to_crs(4326).total_bounds if gdf_user is not None and len(gdf_user) else None
+    except Exception:
+        return None
+
+
 def static_map(da, gdf_user=None, title="", cmap="YlOrRd", vmin=None, vmax=None, basemap=True,
-               show_grid=True, path=None, dpi=200, figsize=(7, 6), label="", basemap_source=DEFAULT_BASEMAP):
-    """Mappa statica di un campo 2D (latitude, longitude) con celle del modello, griglia e zone utente. Salva se path e indicato.
-    La scala di colore e in alto a sinistra su riquadro bianco semitrasparente."""
+               show_grid=True, path=None, dpi=200, figsize=None, label="", basemap_source=DEFAULT_BASEMAP, meta=None, nota=None):
+    """Mappa statica di un campo 2D (latitude, longitude): celle del modello, griglia e zone utente, impaginata per A4 (edh_figure): larghezza utile 16,6 cm,
+    estensione = celle + zone con margine (nessuno stiramento), scala dei colori in una fascia sotto la mappa (non copre i dati), attribuzione Esri nel piede.
+    vmin/vmax: estremi della scala (predefiniti: minimo e massimo reali). Salva se path e indicato; i PNG portano i metadati edh_figure (scala e statistiche
+    tra le celle, pesate cos lat come le tabelle del report). figsize e ignorato (compatibilita). Ritorna (fig, ax)."""
+    import edh_figure as F
     g = E.grid_gdf(da)
-    fig, ax = plt.subplots(figsize=figsize)
-    vmin = float(g.value.min()) if vmin is None else vmin
-    vmax = float(g.value.max()) if vmax is None else vmax
+    if len(g):
+        vmin = float(g.value.min()) if vmin is None else float(vmin)
+        vmax = float(g.value.max()) if vmax is None else float(vmax)
+    else:
+        vmin, vmax = (0.0 if vmin is None else float(vmin)), (1.0 if vmax is None else float(vmax))
     if vmin == vmax:
         vmax = vmin + 1e-9
-    g.plot(column="value", ax=ax, cmap=cmap, vmin=vmin, vmax=vmax, alpha=0.7 if basemap else 1.0,
-           edgecolor="black" if show_grid else "none", linewidth=0.3, legend=False)
-    if gdf_user is not None:
-        gdf_user.to_crs(4326).boundary.plot(ax=ax, color="blue", linewidth=2)
-        pts = gdf_user[gdf_user.geom_type == "Point"]
+    est = F.estensione(g.total_bounds if len(g) else None, _bounds_utente(gdf_user)) if (len(g) or _bounds_utente(gdf_user) is not None) else F.estensione([12.0, 41.0, 13.0, 42.0])
+    etichetta = label or title
+    L = F.Impaginazione(est, 1, titolo=title, legende=[{"tipo": "continua", "etichetta": etichetta}], nota=nota, dpi=dpi)
+    fig, ax = L.fig, L.ax
+    if len(g):
+        g.plot(column="value", ax=ax, cmap=cmap, vmin=vmin, vmax=vmax, alpha=0.7 if basemap else 1.0,
+               edgecolor="black" if show_grid else "none", linewidth=0.3, legend=False, zorder=2)
+    if gdf_user is not None and len(gdf_user):
+        gu = gdf_user.to_crs(4326)
+        pts = gu[gu.geom_type == "Point"]
+        if len(pts) < len(gu):
+            gu[gu.geom_type != "Point"].boundary.plot(ax=ax, color="blue", linewidth=1.6, zorder=3)
         if len(pts):
-            pts.plot(ax=ax, color="blue", markersize=40)
-    b = g.total_bounds
-    ax.set_xlim(b[0], b[2]); ax.set_ylim(b[1], b[3])
-    ax.set_xlabel("Longitudine"); ax.set_ylabel("Latitudine"); ax.set_title(title)
-    if basemap:
-        sfondo_con_nota(ax, 4326, basemap_source)
-    ax.set_aspect(1 / np.cos(np.deg2rad((b[1] + b[3]) / 2)))
-    ML.add_inset_colorbar(ax, ML.scalar_mappable(cmap, vmin, vmax), label=label or title)
+            pts.plot(ax=ax, color="blue", markersize=30, zorder=4)
+    F.limiti(ax, est)
+    ok = F.sfondo(ax, est, basemap, basemap_source)
+    st = F.statistiche_griglia(da) if len(g) else dict(n=0, minimo=np.nan, mediana=np.nan, media=np.nan, massimo=np.nan)
+    F.barra(L.legende[0], cmap, vmin, vmax, etichetta, dati=(st["minimo"], st["massimo"]))
+    L.chiudi(ok, basemap_source)
+    m = dict(tipo="mappa_continua", titolo=title, etichetta_legenda=etichetta, cmap=str(getattr(cmap, "name", cmap)), vmin=vmin, vmax=vmax, pannelli=1,
+             dati_n=st["n"], dati_min=st["minimo"], dati_mediana=st["mediana"], dati_media=st["media"], dati_max=st["massimo"], statistiche="celle, cos lat",
+             sfondo=basemap_source if basemap else None, sfondo_ok=ok)
+    m.update(meta or {})
+    fig._edh_meta = m
     if path is not None:
-        save_figure(fig, path, dpi)
+        F.salva(fig, path, dpi, m)
     return fig, ax
 
 
 def static_risk_map(risk_gdf, column="R_futuro", title="Rischio", cmap="YlOrRd", basemap=True, path=None, dpi=200,
-                    figsize=(7, 6), annotate=True, basemap_source=DEFAULT_BASEMAP, scale_labels=None):
-    """Mappa statica delle zone colorate per indice di rischio [0-1], con etichette zone_id e scala in alto a sinistra.
-    scale_labels=(a, b): valori mostrati sulla scala al posto di 0..1 (per dR salvato come (dR+1)/2: (-1, 1))."""
-    g = risk_gdf.to_crs(4326)
-    fig, ax = plt.subplots(figsize=figsize)
-    g.plot(column=column, ax=ax, cmap=cmap, vmin=0, vmax=1, edgecolor="black", linewidth=0.8,
-           alpha=0.75 if basemap else 1.0, legend=False)
+                    figsize=None, annotate=True, basemap_source=DEFAULT_BASEMAP, scale_labels=None, vmin=0.0, vmax=1.0, label=None, meta=None, nota=None):
+    """Mappa statica delle zone colorate per una colonna (predefinito: indice di rischio su scala 0-1), con etichette zone_id senza sovrapposizioni,
+    impaginata per A4 come static_map (scala sotto la mappa, attribuzione nel piede, estensione = zone con margine).
+    vmin/vmax: estremi della scala; None = minimo e massimo reali. scale_labels=(a, b): la colonna e stata salvata come (x - a)/(b - a) su 0..1 (vecchio formato di dR):
+    i valori sono riportati su a..b prima di disegnare. Zone senza valore: solo contorno. Statistiche nei metadati: tra le zone, non pesate (come le tabelle «Valori d'area»)."""
+    import edh_figure as F
+    g = risk_gdf.to_crs(4326).copy()
+    vals = pd_numeric(g[column]) if column in g.columns else np.full(len(g), np.nan)
+    if scale_labels is not None:
+        a, b = scale_labels
+        vals = a + vals * (b - a)
+        vmin, vmax = (a if vmin == 0.0 else vmin), (b if vmax == 1.0 else vmax)
+    g["_v"] = vals
+    fin = np.isfinite(vals)
+    if vmin is None:
+        vmin = float(np.nanmin(vals)) if fin.any() else 0.0
+    if vmax is None:
+        vmax = float(np.nanmax(vals)) if fin.any() else 1.0
+    vmin, vmax = float(vmin), float(vmax)
+    if vmin == vmax:
+        vmax = vmin + 1e-9
+    est = F.estensione(g.total_bounds)
+    etichetta = label or title
+    L = F.Impaginazione(est, 1, titolo=title, legende=[{"tipo": "continua", "etichetta": etichetta}], nota=nota, dpi=dpi)
+    fig, ax = L.fig, L.ax
+    if fin.any():
+        g[fin].plot(column="_v", ax=ax, cmap=cmap, vmin=vmin, vmax=vmax, edgecolor="black", linewidth=0.8, alpha=0.75 if basemap else 1.0, legend=False, zorder=2)
+    if (~fin).any():
+        g[~fin].boundary.plot(ax=ax, color="black", linewidth=0.8, linestyle="--", zorder=2)
+    F.limiti(ax, est)
+    ok = F.sfondo(ax, est, basemap, basemap_source)
     if annotate and "zone_id" in g.columns:
-        for _, r in g.iterrows():
-            c = r.geometry.representative_point()
-            ax.annotate(str(r["zone_id"]), (c.x, c.y), ha="center", fontsize=7)
-    b = g.total_bounds
-    ax.set_xlim(b[0], b[2]); ax.set_ylim(b[1], b[3])
-    ax.set_xlabel("Longitudine"); ax.set_ylabel("Latitudine"); ax.set_title(title)
-    if basemap:
-        sfondo_con_nota(ax, 4326, basemap_source)
-    ax.set_aspect(1 / np.cos(np.deg2rad((b[1] + b[3]) / 2)))
-    ML.add_inset_colorbar(ax, ML.scalar_mappable(cmap, 0, 1), label=title, value_range=scale_labels)
+        F.etichette_zone(ax, g)
+    st = F.statistiche_zone(vals)
+    F.barra(L.legende[0], cmap, vmin, vmax, etichetta, dati=(st["minimo"], st["massimo"]))
+    L.chiudi(ok, basemap_source)
+    m = dict(tipo="mappa_continua", titolo=title, etichetta_legenda=etichetta, colonna=column, cmap=str(getattr(cmap, "name", cmap)), vmin=vmin, vmax=vmax, pannelli=1,
+             dati_n=st["n"], dati_min=st["minimo"], dati_mediana=st["mediana"], dati_media=st["media"], dati_max=st["massimo"], statistiche="zone, non pesate",
+             sfondo=basemap_source if basemap else None, sfondo_ok=ok)
+    m.update(meta or {})
+    fig._edh_meta = m
     if path is not None:
-        save_figure(fig, path, dpi)
+        F.salva(fig, path, dpi, m)
     return fig, ax
+
+
+def pd_numeric(s):
+    import pandas as pd
+    return pd.to_numeric(pd.Series(s), errors="coerce").to_numpy(dtype=float)
+
+
+TITOLI_RISCHIO = {"R_storico": ("Rischio storico per zona", "Indice di rischio R, periodo storico (0-1, adimensionale)"),
+                  "R_futuro": ("Rischio futuro per zona", "Indice di rischio R, periodo futuro (0-1, adimensionale)"),
+                  "dR": ("Variazione del rischio per zona (futuro - storico)", "Variazione dell'indice di rischio dR = R futuro - R storico (adimensionale)")}
+
+
+def mappa_rischio(rg, col, path, basemap=True, basemap_source=DEFAULT_BASEMAP, dpi=150, title=None):
+    """Mappa di R_storico, R_futuro (scala 0-1) o dR (valori reali: scala divergente se di segno misto, sequenziale se di un solo segno), titoli in italiano."""
+    import edh_figure as F
+    tit, lab = TITOLI_RISCHIO[col]
+    if col == "dR":
+        cmap, a, b = F.scala_differenza(pd_numeric(rg[col]))
+        return static_risk_map(rg, col, title=title or tit, cmap=cmap, vmin=a, vmax=b, label=lab, basemap=basemap, basemap_source=basemap_source, path=path, dpi=dpi,
+                               meta=dict(indicatore=col, unita=""))
+    return static_risk_map(rg, col, title=title or tit, label=lab, basemap=basemap, basemap_source=basemap_source, path=path, dpi=dpi, meta=dict(indicatore=col, unita=""))
+
+
+def mappa_differenza(da, zones, nome, unita, path=None, basemap=True, basemap_source=DEFAULT_BASEMAP, dpi=150, pioggia=False, var=None, title=None):
+    """Mappa futuro - storico per cella: scala divergente simmetrica se i valori hanno segno misto, sequenziale sul minimo e massimo reali se di un solo segno."""
+    import edh_figure as F
+    cmap, a, b = F.scala_differenza(da.values, pioggia)
+    lab = f"Differenza futuro - storico: {nome}" + (f" ({unita})" if unita else " (adimensionale)")
+    return static_map(da, zones, title=title or f"{nome}: futuro - storico", cmap=cmap, vmin=a, vmax=b, basemap=basemap, path=path, dpi=dpi, label=lab,
+                      basemap_source=basemap_source, meta=dict(indicatore=var, unita=unita, grandezza="differenza"))
 
 
 def _try_html(build, path):
@@ -185,10 +267,8 @@ def export_images(out, outdir, indicators=None, fmt="png", dpi=200, basemap=True
                 continue
             p = outdir / f"delta_{v}.{fmt}"
             nome, un = LB.indicator_label(v), LB.unit_label(indicator_unit(v))
-            fig, _ = static_map(delta[v], zones, title=f"{nome}: futuro - storico", cmap="RdBu_r",
-                                vmin=-float(np.nanmax(np.abs(delta[v].values))) or None,
-                                vmax=float(np.nanmax(np.abs(delta[v].values))) or None,
-                                basemap=basemap, path=p, dpi=dpi, label=f"{nome} [{un}]" if un else nome, basemap_source=basemap_source)
+            fig, _ = mappa_differenza(delta[v], zones, nome, un, path=p, basemap=basemap, basemap_source=basemap_source, dpi=dpi, var=v,
+                                      pioggia=v in ("prcptot", "prcptot_etccdi", "rx1day", "rx5day", "wet_days", "heavy_rain_days", "R10mm", "SDII", "CWD", "R95pTOT", "R99pTOT"))
             _libera(fig); created.append(p)
             if html:
                 f = _try_html(lambda: E.make_map(delta[v], zones, title=nome, cmap="RdBu_r"), outdir / f"delta_{v}.html")
@@ -197,7 +277,7 @@ def export_images(out, outdir, indicators=None, fmt="png", dpi=200, basemap=True
         for v in names[:n_series]:
             if v in clim["ind_h"].data_vars and v in clim["ind_f"].data_vars:
                 ax = E.plot_annual(clim["ind_h"], clim["ind_f"], v, unit=LB.unit_label(indicator_unit(v)), mask=clim.get("mask"))
-                p = save_figure(ax, outdir / f"serie_{v}.{fmt}", dpi)
+                p = salva_grafico(ax, outdir / f"serie_{v}.{fmt}", dpi, dict(tipo="grafico", indicatore=v))
                 _libera(ax.figure); created.append(p)
     risk = out.get("risk")
     if risk is not None and risk.get("risk") is not None:
@@ -205,15 +285,10 @@ def export_images(out, outdir, indicators=None, fmt="png", dpi=200, basemap=True
         for col in ("R_storico", "R_futuro", "dR"):
             if col in rg.columns:
                 p = outdir / f"rischio_{col}.{fmt}"
-                lo = rg.copy()
-                if col == "dR":
-                    lo[col] = (lo[col] + 1) / 2
-                fig, _ = static_risk_map(lo, col, title=f"Rischio ({col}" + (": variazione futuro - storico)" if col == "dR" else ")"),
-                                         basemap=basemap, path=p, dpi=dpi, basemap_source=basemap_source,
-                                         scale_labels=(-1, 1) if col == "dR" else None)
+                fig, _ = mappa_rischio(rg, col, p, basemap=basemap, basemap_source=basemap_source, dpi=dpi)
                 _libera(fig); created.append(p)
         ax = E.plot_risk_ranking(rg, sens=sens)
-        p = save_figure(ax, outdir / f"classifica_rischio.{fmt}", dpi)
+        p = salva_grafico(ax, outdir / f"classifica_rischio.{fmt}", dpi, dict(tipo="grafico", indicatore="classifica_rischio"))
         _libera(ax.figure); created.append(p)
         if html:
             f = _try_html(lambda: E.make_risk_map(rg, column="R_futuro", title="Rischio futuro"), outdir / "rischio_futuro.html")

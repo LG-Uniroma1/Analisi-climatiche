@@ -277,39 +277,52 @@ def _gruppo_di(v):
 
 
 def _mappa_classi_png(path, d, zones, dpi=150, colori=None, basemap=True, basemap_source="Esri.WorldImagery"):
-    from matplotlib.figure import Figure
+    """Mappa a classi per cella, storico e futuro affiancati (stessa misura), impaginata per A4 da edh_figure: legenda a classi comune sotto le mappe con le SOLE
+    classi presenti in almeno un periodo (le stesse con area > 0 nella tabella delle frequenze), estensione = celle + zone con margine, attribuzione Esri nel piede.
+    I metadati del PNG elencano le classi presenti e quelle in legenda."""
     from matplotlib.colors import ListedColormap
-    from matplotlib.ticker import MaxNLocator
     from matplotlib.patches import Patch
-    fig = Figure(figsize=(9, 3.6), dpi=dpi)
+    import edh_figure as F
     cmap = ListedColormap(colori or COLORI_CLASSI["winkler_class"])
-    axs = fig.subplots(1, 2)
-    for ax, key, tit in ((axs[0], "mappa_h", "Storico"), (axs[1], "mappa_f", "Futuro")):
-        da = d[key].transpose("latitude", "longitude")
-        lat, lon = da["latitude"].values, da["longitude"].values
 
-        def bordi(x):
-            if len(x) > 1:
-                m = (x[1:] + x[:-1]) / 2
-                return np.concatenate([[x[0] - (m[0] - x[0])], m, [x[-1] + (x[-1] - m[-1])]])
-            return np.array([x[0] - 0.022, x[0] + 0.022])
-        bx, by = bordi(lon), bordi(lat)
-        ax.pcolormesh(bx, by, np.ma.masked_invalid(da.values), cmap=cmap, vmin=-0.5, vmax=4.5, alpha=0.7 if basemap else 1.0)
+    def bordi(x):
+        if len(x) > 1:
+            m = (x[1:] + x[:-1]) / 2
+            return np.concatenate([[x[0] - (m[0] - x[0])], m, [x[-1] + (x[-1] - m[-1])]])
+        return np.array([x[0] - 0.022, x[0] + 0.022])
+
+    mappe = [d[k].transpose("latitude", "longitude") for k in ("mappa_h", "mappa_f")]
+    bx, by = bordi(mappe[0]["longitude"].values), bordi(mappe[0]["latitude"].values)
+    zb = None
+    if zones is not None and len(zones):
+        try:
+            zb = zones.to_crs(4326).total_bounds
+        except Exception:
+            zb = None
+    est = F.estensione([min(bx[0], bx[-1]), min(by[0], by[-1]), max(bx[0], bx[-1]), max(by[0], by[-1])], zb)
+    presenti_k = sorted({int(x) for m in mappe for x in np.unique(m.values[np.isfinite(m.values)])})
+    per_pannello = [[d["nomi"][int(x)] for x in np.unique(m.values[np.isfinite(m.values)])] for m in mappe]
+    nomi = [d["nomi"][k] for k in presenti_k]
+    titolo_leg = "Regione Winkler (GDD aprile-ottobre, °C giorno)" if "Regione" in d["nomi"][0] else "Classe UNEP di aridità (P/ET0)"
+    L = F.Impaginazione(est, 2, 2, titolo=d.get("titolo"), titoli=["Storico", "Futuro"], legende=None, dpi=dpi,
+                        comune={"tipo": "voci", "nomi": nomi, "etichetta": titolo_leg})
+    ok = None
+    for ax, da in zip(L.assi, mappe):
+        ax.pcolormesh(bx, by, np.ma.masked_invalid(da.values), cmap=cmap, vmin=-0.5, vmax=4.5, alpha=0.7 if basemap else 1.0, edgecolors="black", linewidth=0.3, zorder=2)
         if zones is not None:
             try:
-                zones.to_crs(4326).boundary.plot(ax=ax, color="#1f4e9c", linewidth=0.8)
+                zones.to_crs(4326).boundary.plot(ax=ax, color="#1f4e9c", linewidth=0.9, zorder=3)
             except Exception:
                 pass
-        ax.set_xlim(bx[0], bx[-1]); ax.set_ylim(by[0], by[-1])
-        if basemap:
-            import edh_export as X
-            X.sfondo_con_nota(ax, 4326, basemap_source)
-            ax.set_xlim(bx[0], bx[-1]); ax.set_ylim(by[0], by[-1])
-        ax.set_title(tit, fontsize=10); ax.set_xlabel("longitudine"); ax.set_ylabel("latitudine"); ax.tick_params(labelsize=7); ax.xaxis.set_major_locator(MaxNLocator(3)); ax.yaxis.set_major_locator(MaxNLocator(4))
-    fig.legend(handles=[Patch(color=cmap(i), label=n.split(" (")[0]) for i, n in enumerate(d["nomi"])], loc="lower center", ncol=5, fontsize=7, frameon=False)
-    fig.subplots_adjust(bottom=0.3, wspace=0.3)
-    Path(path).parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(path, dpi=dpi)
+        F.limiti(ax, est)
+        r = F.sfondo(ax, est, basemap, basemap_source)
+        ok = r if ok is None else (ok and r)
+    F.voci(L.legenda_comune, [Patch(facecolor=cmap(k), edgecolor="black", linewidth=0.4, label=d["nomi"][k]) for k in presenti_k], titolo_leg)
+    L.chiudi(ok, basemap_source)
+    meta = dict(tipo="mappa_classi", indicatore=d["var"], titolo=d.get("titolo"), etichetta_legenda=titolo_leg, legenda="classi", pannelli=2,
+                classi_presenti=nomi, classi_legenda=nomi, classi_per_pannello=per_pannello, classi_tutte=list(d["nomi"]),
+                sfondo=basemap_source if basemap else None, sfondo_ok=ok)
+    F.salva(L.fig, path, dpi, meta)
     return Path(path)
 
 
@@ -431,10 +444,13 @@ def _scheda_doc(doc, c, state, numero):
                 t[col] = t[col].map(lambda x: _f(x, 0))
             R._table(doc, t, widths=[8, 3, 3], size=8)
     if c["map_png"] is not None:
-        doc.add_picture(str(c["map_png"]), width=Cm(11 if c["tipo"] != "classe" else 15)); doc.paragraphs[-1].alignment = WD_ALIGN_PARAGRAPH.CENTER
-        R._caption(doc, state, f"{c['label']}: " + ("classe per cella, storico e futuro" if c["tipo"] == "classe" else "mappa futuro - storico per cella") + f" ({c['map_src']}); contorni blu: zone.")
+        import edh_figure as F
+        F.inserisci(doc, c["map_png"])
+        R._caption(doc, state, f"{c['label']}: " + ("classe per cella, storico e futuro" if c["tipo"] == "classe" else "mappa futuro - storico per cella") + f" ({c['map_src']}); contorni blu: zone"
+                   + F.testo_valori(c["map_png"], "; ") + ".")
     if c["series_png"] is not None:
-        doc.add_picture(str(c["series_png"]), width=Cm(13)); doc.paragraphs[-1].alignment = WD_ALIGN_PARAGRAPH.CENTER
+        import edh_figure as F
+        F.inserisci(doc, c["series_png"])
         R._caption(doc, state, f"{c['label']}: andamento annuo ({c['series_src']}).")
 
 

@@ -1,10 +1,11 @@
-"""Test di edh_report.delta_map_png: la scala di colore e quella in alto a sinistra di edh_maplegend, non una barra a destra. Dati sintetici."""
+"""Test di edh_report.delta_map_png: scala di colore in una fascia sotto la mappa (edh_figure), non una barra a destra né un riquadro sui dati;
+scala sequenziale sui valori reali se le variazioni sono tutte positive. Dati sintetici."""
 import inspect
 import matplotlib
 matplotlib.use("Agg")
 import numpy as np
 import xarray as xr
-import edh_maplegend as ML
+import edh_figure as F
 import edh_report as R
 
 
@@ -18,13 +19,22 @@ def _clim(const=False):
     return {"ind_h": ds.sel(year=slice(2000, 2004)), "ind_f": ds.sel(year=slice(2030, 2034)), "windows": ((2000, 2004), (2030, 2034))}
 
 
-def test_scala_inset_chiamata_e_png_creato(tmp_path, monkeypatch):
-    calls = []
-    orig = ML.add_inset_colorbar
-    monkeypatch.setattr(ML, "add_inset_colorbar", lambda *a, **k: (calls.append((a, k)), orig(*a, **k))[1])
-    p = R.delta_map_png(_clim(), "tmean", tmp_path / "m.png")
+def test_scala_in_fascia_e_png_creato(tmp_path):
+    p = R.delta_map_png(_clim(), "tmean", tmp_path / "m.png", basemap=False, dpi=60)
     assert p.exists() and p.stat().st_size > 0
-    assert len(calls) == 1
+    m = F.leggi_meta(p)
+    assert m["tipo"] == "mappa_continua" and m["problemi_testo"] == 0
+    assert m["vmin"] <= m["dati_min"] <= m["dati_max"] <= m["vmax"]
+    assert m["dati_min"] > 0 and m["vmin"] >= 0          # variazioni tutte positive: niente scala simmetrica attorno a zero
+
+
+def test_maschera_applicata(tmp_path):
+    c = _clim()
+    mask = c["ind_h"]["tmean"].isel(year=0).drop_vars("year") * 0 + 1
+    mask[0, 0] = 0
+    c["mask"] = mask
+    m = F.leggi_meta(R.delta_map_png(c, "tmean", tmp_path / "m.png", basemap=False, dpi=60))
+    assert m["dati_n"] == 8
 
 
 def test_nessuna_barra_a_destra_nel_sorgente():

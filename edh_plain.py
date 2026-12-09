@@ -110,13 +110,28 @@ def plain(s, start=True):
 
     def sub_dyn(m):
         lab = _rules(_ORIG_IND(m.group(0)), False) if _ORIG_IND is not None else m.group(0)
-        return _cap(lab, m.string[:m.start()], start)
+        return m.group(0) if _gia_espanso(m, lab) else _cap(lab, m.string[:m.start()], start)
+
+    def sub_key(m):
+        lab = labels[m.group(0)]
+        return m.group(0) if _gia_espanso(m, lab) else _cap(lab, m.string[:m.start()], start)
 
     if EL is not None:
         out = _DYN.sub(sub_dyn, out)
         if rx is not None:
-            out = rx.sub(lambda m: _cap(labels[m.group(0)], m.string[:m.start()], start), out)
+            out = rx.sub(sub_key, out)
     return out
+
+
+def _gia_espanso(m, lab):
+    """True se la sigla trovata e gia dentro il proprio nome esteso (es. «... nei giorni piovosi (SDII)»): sostituirla di nuovo annidrebbe il
+    nome a ogni passaggio (plain non sarebbe idempotente e i testi delle figure crescerebbero a ogni salvataggio)."""
+    k = lab.find(m.group(0))
+    if k < 0:
+        return False
+    a = m.start() - k
+    pezzo = m.string[a:a + len(lab)].replace("\n", " ") if a >= 0 else ""      # anche se il nome e andato a capo nella figura
+    return bool(pezzo) and pezzo[1:] == lab[1:] and pezzo[:1].lower() == lab[:1].lower()
 
 
 def _note_residui(text):
@@ -135,7 +150,7 @@ def humanize_figure(fig):
     n = 0
     for t in fig.findobj(mtext.Text):
         s = t.get_text()
-        if s:
+        if s and not getattr(t, "_plain_skip", False):        # testi marcati (attribuzioni dei fornitori di mappe) restano come sono
             new = plain(s)
             if new != s:
                 t.set_text(new)

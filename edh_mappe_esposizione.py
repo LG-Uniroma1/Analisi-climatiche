@@ -461,82 +461,89 @@ def png_esposizione(strati, path, dpi=150, titolo="Esposizione e vulnerabilita",
             bb = [f.total_bounds]
     if not bb:
         raise ValueError("Nessuno strato da disegnare")
-    bb = np.array(bb)
-    w, s, e, n = float(bb[:, 0].min()), float(bb[:, 1].min()), float(bb[:, 2].max()), float(bb[:, 3].max())
-    mx, my = max((e - w) * 0.08, 1e-4), max((n - s) * 0.08, 1e-4)
-    fig = Figure(figsize=(15, 9.6), dpi=dpi)
-    FigureCanvasAgg(fig)
-    axs = fig.subplots(2, 3).ravel()
-    fig.suptitle(titolo, fontsize=13)
-    coslat = max(np.cos(np.radians((s + n) / 2)), 0.05)
+    import edh_figure as F
+    est = F.estensione(*bb, margine=0.08)
     alfa = 0.7 if basemap else 1.0
-
-    def base(ax, t):
-        ax.set_xlim(w - mx, e + mx); ax.set_ylim(s - my, n + my)
-        ax.set_aspect(1 / coslat)
-        ax.set_title(t, fontsize=10)
-        ax.tick_params(labelsize=7)
-        ax.set_xlabel("Longitudine (°)", fontsize=7); ax.set_ylabel("Latitudine (°)", fontsize=7)
-        if zone is not None and len(zone):
-            zone.boundary.plot(ax=ax, color="#0057b8", linewidth=1.4)
-        if basemap:
-            import edh_export as X
-            X.sfondo_con_nota(ax, 4326, basemap_source)
-            ax.set_aspect(1 / coslat)
-
-    def assente(ax, t):
-        base(ax, t)
-        ax.text(0.5, 0.5, "dato non disponibile", transform=ax.transAxes, ha="center", va="center", fontsize=10, color="#444444", bbox=dict(facecolor="white", alpha=0.8, edgecolor="none", pad=3), zorder=30)
-
     ist = strati.get("istat")
-    for ax, col, t, cmap in ((axs[0], "densita_ab_km2", "Densita di popolazione (ab/km2), sezioni ISTAT", "YlOrRd"), (axs[1], "anziani_pct", "Anziani 65+ (%), sezioni ISTAT", "PuRd")):
-        if ist is not None and len(ist) and pd.to_numeric(ist[col], errors="coerce").notna().any():
-            ist.plot(ax=ax, column=col, cmap=cmap, legend=True, alpha=alfa, linewidth=0.2, edgecolor="#777777", missing_kwds={"color": "#dddddd"}, legend_kwds={"shrink": 0.7})
-            base(ax, t)
-        else:
-            assente(ax, t)
     f = strati.get("funzioni")
-    ax = axs[2]
-    if f is not None and len(f):
-        base(ax, "Funzioni sensibili")
-        h = []
-        for cat, (nome, col) in CATEGORIE.items():
-            sub = f[f["categoria"] == cat]
-            if len(sub):
-                ax.scatter(sub.geometry.x, sub.geometry.y, s=26, c=col, edgecolors="#222222" if not basemap else "white", linewidths=0.5, zorder=3)
-            h.append(Line2D([0], [0], marker="o", linestyle="", markerfacecolor=col, markeredgecolor="#222222", label=f"{nome} ({len(sub)})"))
-        ax.legend(handles=h, fontsize=7, loc="upper right", framealpha=0.85)
-    else:
-        assente(ax, "Funzioni sensibili")
     stato_imp = (strati.get("impermeabilizzazione_stato") or {}).get("stato")
     t_imp = "Impermeabilizzazione (%), raster indicato" + (", non usato nei calcoli" if stato_imp == "proxy_con_raster_visualizzato" else "")
-    for ax, k, t in ((axs[3], "impermeabilizzazione", t_imp), (axs[4], "verde", "Copertura arborea (%)")):
+    t_suolo = ("Consumo di suolo 2024 (proxy dell'impermeabilizzazione)" if stato_imp in ("proxy", "proxy_con_raster_visualizzato", None)
+               else "Consumo di suolo 2024 (SNPA/ISPRA), non usato come impermeabilizzazione")
+    pannelli = []          # (titolo, tipo, dati)
+    for col, t, cmap, lab in (("densita_ab_km2", "Densita di popolazione, sezioni ISTAT", "YlOrRd", "Densita di popolazione (ab/km²)"),
+                              ("anziani_pct", "Anziani 65+, sezioni ISTAT", "PuRd", "Anziani 65+ (% dei residenti)")):
+        v = pd.to_numeric(ist[col], errors="coerce") if ist is not None and len(ist) and col in ist.columns else None
+        if v is not None and v.notna().any():
+            pannelli.append((t, "continua", dict(col=col, cmap=cmap, etichetta=lab, vmin=float(v.min()), vmax=float(v.max()), dati=v)))
+        else:
+            pannelli.append((t, None, dict(testo="dato non disponibile")))
+    if f is not None and len(f):
+        voci_f = [(nome, col, f[f["categoria"] == cat]) for cat, (nome, col) in CATEGORIE.items()]
+        pannelli.append(("Funzioni sensibili", "voci", dict(voci=voci_f, nomi=[f"{nome} ({len(sub)})" for nome, _, sub in voci_f])))
+    else:
+        pannelli.append(("Funzioni sensibili", None, dict(testo="dato non disponibile")))
+    for k, t, lab in (("impermeabilizzazione", t_imp, "Impermeabilizzazione del suolo (%)"), ("verde", "Copertura arborea (%)", "Copertura arborea (%)")):
         ov = strati.get(k)
         if ov is None:
-            assente(ax, t)
             if k == "impermeabilizzazione":
-                ax.set_title("Impermeabilizzazione (%): raster non indicato", fontsize=10)
-                ax.texts[-1].set_text("raster non indicato:\nle zone usano il consumo di suolo" if stato_imp in ("proxy", "proxy_con_raster_visualizzato") else "dato non disponibile")
-            continue
-        ww, ss, ee, nn = ov["bounds"]
-        im = ax.imshow(np.ma.masked_invalid(ov["valori"]), extent=(ww, ee, ss, nn), origin="upper", cmap=ov["cmap"], vmin=ov["vmin"], vmax=ov["vmax"], interpolation="nearest", aspect="auto", alpha=alfa)
-        fig.colorbar(im, ax=ax, shrink=0.7)
-        base(ax, t)
-    ax, ov = axs[5], strati.get("suolo")
-    t_suolo = "Consumo di suolo 2024 (proxy dell'impermeabilizzazione)" if stato_imp in ("proxy", "proxy_con_raster_visualizzato", None) else "Consumo di suolo 2024 (SNPA/ISPRA), non usato come impermeabilizzazione"
+                pannelli.append(("Impermeabilizzazione (%): raster non indicato", None, dict(
+                    testo="raster non indicato:\nle zone usano il consumo di suolo" if stato_imp in ("proxy", "proxy_con_raster_visualizzato") else "dato non disponibile")))
+            else:
+                pannelli.append((t, None, dict(testo="dato non disponibile")))
+        else:
+            pannelli.append((t, "continua", dict(raster=ov, cmap=ov["cmap"], etichetta=lab, vmin=float(ov["vmin"]), vmax=float(ov["vmax"]))))
+    ov = strati.get("suolo")
     if ov is None:
-        assente(ax, t_suolo)
+        pannelli.append((t_suolo, None, dict(testo="dato non disponibile")))
     else:
-        ww, ss, ee, nn = ov["bounds"]
-        ax.imshow(rgba(ov, 255), extent=(ww, ee, ss, nn), origin="upper", interpolation="nearest", aspect="auto", alpha=alfa)
-        base(ax, t_suolo)
-        ax.legend(handles=[Patch(color=c, label=nm) for nm, c in ov["classi"].values()], fontsize=7, loc="upper right", framealpha=0.85)
-    fig.text(0.5, 0.005, AVVERTENZA_ZERO + " Bordo blu: zone di analisi.", ha="center", fontsize=8, color="#444444")
-    fig.tight_layout(rect=(0, 0.02, 1, 0.96))
-    p = Path(path)
-    p.parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(p, dpi=dpi)
-    return p
+        pannelli.append((t_suolo, "voci", dict(raster_rgba=ov, nomi=[nm for nm, _ in ov["classi"].values()])))
+    legende = [({"tipo": tp, "etichetta": d.get("etichetta", ""), "nomi": d.get("nomi", ())} if tp else None) for _, tp, d in pannelli]
+    L = F.Impaginazione(est, 6, 2, titolo=titolo, titoli=[t for t, _, _ in pannelli], legende=legende, dpi=dpi,
+                        nota=AVVERTENZA_ZERO + " Bordo blu: zone di analisi.")
+    fig = L.fig
+    ok_tutti = None
+    meta_p = []
+    for ax, lax, (t, tp, d) in zip(L.assi, L.legende, pannelli):
+        if "col" in d:
+            ist.plot(ax=ax, column=d["col"], cmap=d["cmap"], vmin=d["vmin"], vmax=d["vmax"], legend=False, alpha=alfa, linewidth=0.2, edgecolor="#777777",
+                     missing_kwds={"color": "#dddddd"}, zorder=2)
+        elif "raster" in d:
+            r = d["raster"]
+            ww, ss, ee, nn = r["bounds"]
+            ax.imshow(np.ma.masked_invalid(r["valori"]), extent=(ww, ee, ss, nn), origin="upper", cmap=r["cmap"], vmin=r["vmin"], vmax=r["vmax"],
+                      interpolation="nearest", aspect="auto", alpha=alfa, zorder=2)
+        elif "raster_rgba" in d:
+            r = d["raster_rgba"]
+            ww, ss, ee, nn = r["bounds"]
+            ax.imshow(rgba(r, 255), extent=(ww, ee, ss, nn), origin="upper", interpolation="nearest", aspect="auto", alpha=alfa, zorder=2)
+        elif "voci" in d:
+            for nome, col, sub in d["voci"]:
+                if len(sub):
+                    ax.scatter(sub.geometry.x, sub.geometry.y, s=20, c=col, edgecolors="#222222" if not basemap else "white", linewidths=0.5, zorder=4)
+        if zone is not None and len(zone):
+            zone.boundary.plot(ax=ax, color="#0057b8", linewidth=1.2, zorder=3)
+        F.limiti(ax, est)
+        ok = F.sfondo(ax, est, basemap, basemap_source)
+        ok_tutti = ok if ok_tutti is None else (ok_tutti and ok)
+        if "testo" in d:
+            ax.text(0.5, 0.5, d["testo"], transform=ax.transAxes, ha="center", va="center", fontsize=F.FS["legenda"], color="#444444",
+                    bbox=dict(facecolor="white", alpha=0.8, edgecolor="none", pad=3), zorder=30)
+        if tp == "continua":
+            dati = d.get("dati")
+            F.barra(lax, d["cmap"], d["vmin"], d["vmax"], d["etichetta"], dati=(float(dati.min()), float(dati.max())) if dati is not None else None)
+            meta_p.append(dict(titolo=t, legenda="continua", etichetta_legenda=d["etichetta"], vmin=d["vmin"], vmax=d["vmax"]))
+        elif tp == "voci" and "voci" in d:
+            F.voci(lax, [Line2D([0], [0], marker="o", linestyle="", markerfacecolor=col, markeredgecolor="#222222", label=f"{nome} ({len(sub)})") for nome, col, sub in d["voci"]])
+            meta_p.append(dict(titolo=t, legenda="punti", voci=d["nomi"]))
+        elif tp == "voci":
+            F.voci(lax, [Patch(color=c, label=nm) for nm, c in d["raster_rgba"]["classi"].values()])
+            meta_p.append(dict(titolo=t, legenda="classi", classi_legenda=d["nomi"]))
+        else:
+            meta_p.append(dict(titolo=t, legenda=None))
+    L.chiudi(ok_tutti, basemap_source)
+    F.salva(fig, path, dpi, dict(tipo="mappa_pannelli", titolo=titolo, pannelli=6, dettaglio_pannelli=meta_p, sfondo=basemap_source if basemap else None, sfondo_ok=ok_tutti))
+    return Path(path)
 
 
 def salva_mappe(strati, outdir, nome="esposizione", dpi=150, screenshot=True, basemap=True, basemap_source="Esri.WorldImagery"):
@@ -609,7 +616,7 @@ def add_section(doc, state, number, zones, png_paths, strati=None, max_rows=20):
             R._table(doc, c.rename(columns={"N": "Punti"}), size=8)
     png = [Path(p) for p in (png_paths or []) if p is not None and Path(p).exists()]
     for p in png:
-        RL._picture(doc, p, 16)
+        RL._picture(doc, p)
         R._caption(doc, state, "Dati di esposizione e vulnerabilità: sezioni ISTAT, funzioni sensibili, impermeabilizzazione, copertura arborea e consumo di suolo (bordo blu: zone di analisi).")
     if not png:
         doc.add_paragraph("Mappe non incluse: nessun PNG di esposizione disponibile in questa elaborazione.")

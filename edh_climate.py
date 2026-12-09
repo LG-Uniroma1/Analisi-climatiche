@@ -529,8 +529,17 @@ def _site(x, site=None):
     return x
 
 
+def _grafico_a4(altezza_cm=None):
+    """Figura pyplot a piena larghezza utile A4 (16,6 cm) con layout vincolato (edh_figure)."""
+    import edh_figure as F
+    h = altezza_cm or F.ALTEZZA_GRAFICO_CM
+    return plt.subplots(figsize=(F.LARGHEZZA_UTILE_CM * F.CM, h * F.CM), layout="constrained")[1]
+
+
 def plot_annual(ind_h, ind_f, var, unit="", site=None, mask=None, ax=None):
-    ax = ax or plt.subplots(figsize=(8, 4))[1]
+    """Serie annuale d'area storico e futuro con tendenza lineare; figura A4 a piena larghezza, legenda sotto l'asse, corpi >= 8 pt."""
+    nuovo = ax is None
+    ax = ax or _grafico_a4()
     for ind, c, lab in [(ind_h, "tab:blue", "Storico"), (ind_f, "tab:red", "Futuro")]:
         s = _site(area_mean(ind[var], mask), site)
         ax.plot(s.year, s, color=c, marker=".", label=lab)
@@ -539,8 +548,13 @@ def plot_annual(ind_h, ind_f, var, unit="", site=None, mask=None, ax=None):
             ax.plot(s.year, np.polyval(k, s.year), color=c, ls="--", alpha=0.6)
     import edh_labels as _LB      # nome italiano al posto dell'identificativo tecnico (import locale: edh_labels importa edh_indici_nuovi)
     nome = _LB.indicator_label(var)
-    ax.set_ylabel(f"{nome} [{unit}]" if unit else nome); ax.set_xlabel("Anno"); ax.grid(alpha=0.3); ax.legend()
-    ax.set_title(f"{nome}: serie annuale e tendenza lineare")
+    ax.set_ylabel(f"{nome} ({unit})" if unit else nome); ax.set_xlabel("Anno"); ax.grid(alpha=0.3); ax.legend()
+    ax.set_title(f"{nome}: serie annuale e tendenza lineare (tratteggio)")
+    if nuovo:
+        import edh_figure as F
+        from matplotlib.ticker import MaxNLocator
+        ax.xaxis.set_major_locator(MaxNLocator(10, integer=True))
+        F.stile_grafico(ax, assi_numerici="y")
     return ax
 
 
@@ -777,7 +791,11 @@ def sensitivity(zones, risk_gdf, hazard="caldo", hazard_cfg=HAZARD_CFG, ev_cfg=E
 
 
 def plot_risk_ranking(risk_gdf, sens=None, ax=None):
-    ax = ax or plt.subplots(figsize=(8, 0.5 * len(risk_gdf) + 2))[1]
+    """Graduatoria del rischio per zona (barre storico e futuro); figura A4 a piena larghezza, altezza secondo il numero di zone, legenda sotto l'asse."""
+    nuovo = ax is None
+    if nuovo:
+        import edh_figure as F
+        ax = _grafico_a4(min(max(0.75 * len(risk_gdf) + 3.0, F.ALTEZZA_GRAFICO_CM), F.ALTEZZA_MAX_CM))
     d = risk_gdf.sort_values("R_futuro").reset_index(drop=True)
     y = np.arange(len(d))
     ax.barh(y - 0.2, d["R_storico"], height=0.4, color="tab:blue", label="Storico")
@@ -788,8 +806,16 @@ def plot_risk_ranking(risk_gdf, sens=None, ax=None):
                                                  (s["R_p95"].values - d["R_futuro"].values).clip(0)],
                     fmt="none", ecolor="k", capsize=3, lw=1)
     ax.set_yticks(y); ax.set_yticklabels(d["zone_id"]); ax.set_xlim(0, 1)
-    ax.set_xlabel("Indice di rischio [0-1]"); ax.legend(); ax.grid(alpha=0.3, axis="x")
+    ax.set_xlabel("Indice di rischio R (0-1, adimensionale)"); ax.legend(); ax.grid(alpha=0.3, axis="x")
     ax.set_title("Graduatoria di rischio" + (" (barre: 5-95 pct. sui pesi)" if sens is not None else ""))
+    if nuovo:
+        import edh_figure as F
+        ax.set_xlabel("Indice di rischio R (0-1, adimensionale)")
+        F.stile_grafico(ax, assi_numerici="x")
+        if len(d) > 40:
+            ax.tick_params(axis="y", labelsize=F.FS["tick"])
+            for i, t in enumerate(ax.get_yticklabels()):
+                t.set_visible(i % int(np.ceil(len(d) / 40)) == 0)
     return ax
 
 

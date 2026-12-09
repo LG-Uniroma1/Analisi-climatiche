@@ -25,12 +25,9 @@ def _nd(col):
 
 
 def mappa_png(zones, col, path, dpi=150, basemap=True, basemap_source="Esri.WorldImagery"):
-    """PNG di un indicatore per zona (poligoni colorati, scala in alto a sinistra) su sfondo satellitare Esri. Le anomalie usano una scala divergente simmetrica attorno a zero.
+    """PNG di un indicatore per zona (poligoni colorati, scala sotto la mappa: edh_export.static_risk_map impaginata A4) su sfondo satellitare Esri. Le anomalie usano una scala divergente simmetrica attorno a zero.
     Ritorna il percorso, o None se la colonna manca o non ha valori."""
-    from matplotlib.figure import Figure
-    from matplotlib.backends.backend_agg import FigureCanvasAgg
     import edh_export as X
-    import edh_maplegend as ML
     if col not in zones.columns:
         return None
     v = pd.to_numeric(zones[col], errors="coerce")
@@ -48,28 +45,9 @@ def mappa_png(zones, col, path, dpi=150, basemap=True, basemap_source="Esri.Worl
         hi = lo + 1e-9
     titolo = SN.ETICHETTE[col]
     unita = SN.UNITA.get(col, "")
-    fig = Figure(figsize=(7, 6), dpi=dpi)
-    FigureCanvasAgg(fig)
-    ax = fig.subplots()
-    g[g["_v"].notna()].plot(column="_v", ax=ax, cmap=CMAP[col], vmin=lo, vmax=hi, edgecolor="black", linewidth=0.8, alpha=0.75 if basemap else 1.0, legend=False)
-    nd = g[g["_v"].isna()]
-    if len(nd):
-        nd.boundary.plot(ax=ax, color="#888888", linewidth=0.8, linestyle="--")   # zone senza dato: solo il contorno (n.d., non zero)
-    for _, r in g.iterrows():
-        c = r.geometry.representative_point()
-        ax.annotate(str(r["zone_id"]) if "zone_id" in g.columns else "", (c.x, c.y), ha="center", fontsize=7, color="black",
-                    bbox=dict(facecolor="white", alpha=0.6, edgecolor="none", pad=0.8))
-    b = g.total_bounds
-    ax.set_xlim(b[0], b[2]); ax.set_ylim(b[1], b[3] + 0.34 * (b[3] - b[1]))   # fascia in alto per la legenda: non copre nessuna zona
-    ax.set_xlabel("Longitudine"); ax.set_ylabel("Latitudine"); ax.set_title(titolo, fontsize=10)
-    if basemap:
-        X.sfondo_con_nota(ax, 4326, basemap_source)
-    ax.set_aspect(1 / max(float(np.cos(np.deg2rad((b[1] + b[3]) / 2))), 0.05))
-    ML.add_inset_colorbar(ax, ML.scalar_mappable(CMAP[col], lo, hi), label=titolo + (f" [{unita}]" if unita else ""))
-    p = Path(path)
-    p.parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(p, dpi=dpi, bbox_inches="tight")
-    return p
+    fig, _ = X.static_risk_map(g, "_v", title=titolo, cmap=CMAP[col], vmin=lo, vmax=hi, label=titolo + (f" ({unita})" if unita else ""), basemap=basemap,
+                               basemap_source=basemap_source, path=path, dpi=dpi, meta=dict(indicatore=col, unita=unita))   # A4, scala sotto la mappa (edh_figure)
+    return Path(path)
 
 
 def tabella_indicatore(zones, col):
@@ -148,8 +126,9 @@ def add_section(doc, state, n, sentinel, zones, png_dir=None, basemap=True, base
                 pm = None
                 doc.add_paragraph(f"Mappa non prodotta ({type(ex).__name__}: {ex}).").runs[0].font.size = Pt(9)
             if pm is not None:
-                doc.add_picture(str(pm), width=Cm(13)); doc.paragraphs[-1].alignment = WD_ALIGN_PARAGRAPH.CENTER
-                R._caption(doc, state, f"{SN.ETICHETTE[col]} {DIDASCALIA}.")
+                import edh_figure as F
+                F.inserisci(doc, pm)
+                R._caption(doc, state, f"{SN.ETICHETTE[col]} {DIDASCALIA}" + F.testo_valori(pm) + ".")
     if disp:
         doc.add_heading(f"{n}.{k + 1} Valori per zona", 2)
         R._table(doc, tabella_zone(z, disp), size=7)

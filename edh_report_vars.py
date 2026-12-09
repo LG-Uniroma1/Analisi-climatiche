@@ -16,6 +16,7 @@ import edh_raw as RAW
 import edh_excel as X
 import edh_export as IX
 import edh_report as R
+import edh_figure as F
 from edh_indici_nuovi import DESCRIZIONI as _DESCR_NUOVI, NOMI_BREVI as _NOMI_NUOVI
 
 HOURLY = {"t2m_c": "Temperatura oraria", "rh": "Umidità relativa", "wind10": "Velocità del vento a 10 m", "pr_mm_h": "Precipitazione oraria"}
@@ -81,22 +82,50 @@ def _hourly(clim, v):
 
 
 def _make_map(c, path, zones, basemap, basemap_source, dpi):
+    """Mappa futuro - storico per cella (stessa mappa mascherata della riga «Differenza» della tabella tra le celle): edh_export.mappa_differenza."""
     dl = (c["d"]["f"]["map"] - c["d"]["h"]["map"]).rename(c["var"])
-    m = max(float(np.nanmax(np.abs(dl.values))), 1e-9)
-    fig, _ = IX.static_map(dl, zones, title=f"{c['label']}: futuro - storico", cmap="BrBG" if c["var"] in RAIN else "RdBu_r", vmin=-m, vmax=m,
-                           basemap=basemap, path=path, dpi=dpi, label=f"{c['label']} [{c['unit_d']}]", basemap_source=basemap_source)
+    fig, _ = IX.mappa_differenza(dl, zones, c["label"], c["unit_d"], path=path, basemap=basemap, basemap_source=basemap_source, dpi=dpi,
+                                 pioggia=c["var"] in RAIN, var=c["var"])
     plt.close(fig)
 
 
 def _make_month_plot(c, path, dpi):
-    fig, ax = plt.subplots(figsize=(8, 3.6))
+    """Ciclo mensile storico e futuro (media d'area e fascia min-max tra le celle): figura A4 a piena larghezza, legenda sotto l'asse."""
+    import edh_figure as F
+    fig, ax = F.figura_grafico(dpi=dpi)
     for k, col, nm in (("h", "tab:blue", "storico"), ("f", "tab:red", "futuro")):
         d = c["d"][k]
         ax.fill_between(d["x"], d["lo"], d["hi"], color=col, alpha=0.15, label=f"{nm}: min-max tra celle")
         ax.plot(d["x"], d["mean"], color=col, marker="o", ms=3, label=f"{nm}: media d'area")
     ax.set_xticks(range(1, 13)); ax.set_xticklabels(MESI); ax.set_xlabel("Mese (media del periodo)")
-    ax.set_ylabel(f"{c['label']} [{c['unit_d']}]"); ax.grid(alpha=0.3); ax.legend(fontsize=7, ncol=2)
-    IX.save_figure(fig, path, dpi); plt.close(fig)
+    ax.set_ylabel(f"{c['label']} ({c['unit_d']})" if c["unit_d"] else c["label"]); ax.grid(alpha=0.3); ax.legend()
+    ax.set_title(f"{c['label']}: ciclo mensile")
+    F.stile_grafico(ax, assi_numerici="y")
+    F.salva(fig, path, dpi, dict(tipo="grafico", indicatore=c["var"], titolo=f"{c['label']}: ciclo mensile", unita=c["unit_d"]))
+
+
+def _riusabile(p, valori, nome=None):
+    """Il PNG delta_<var>.png dell'elaborazione si riusa solo se mostra gli stessi valori della riga «Differenza» della tabella tra le celle
+    (stessa maschera e stessa scala ridisegnata): metadati edh_figure con lo stesso numero di celle e minimo, mediana, media e massimo uguali
+    (tolleranza 0,5% dell'intervallo min-max) e titolo che inizia con il nome dell'indicatore usato nella scheda."""
+    import edh_figure as F
+    if p is None:
+        return None
+    try:
+        m = F.leggi_meta(p)
+    except Exception:
+        m = None
+    if not m or valori is None or m.get("dati_min") is None:
+        return None
+    if nome and not str(m.get("titolo", "")).startswith(str(nome)):
+        return None                    # titolo della mappa diverso dal nome dell'indicatore nella scheda: si rigenera con lo stesso nome
+    r = valori[valori["Periodo"] == "Differenza"].iloc[0]
+    rif = [r["Min"], r["Mediana"], r["Media"], r["Max"]]
+    got = [m.get("dati_min"), m.get("dati_mediana"), m.get("dati_media"), m.get("dati_max")]
+    if "Celle" in r.index and m.get("dati_n") is not None and int(m["dati_n"]) != int(r["Celle"]):
+        return None                    # stessa scala ma celle diverse (per esempio PNG senza la maschera dell'area): si rigenera
+    tol = 0.005 * abs(float(r["Max"]) - float(r["Min"])) + 1e-9 * max(abs(float(r["Max"])), 1.0)
+    return p if all(g is not None and np.isfinite(a) and abs(float(g) - float(a)) <= tol for a, g in zip(rif, got)) else None
 
 
 def valori_celle(mh, mf):
@@ -137,7 +166,7 @@ def _card(clim, v, kind, zones, outdir, images_dir, reuse, basemap, basemap_sour
     out = Path(outdir) if outdir is not None else None
     if screens and v in screens and Path(screens[v]).exists():
         c["map_png"], c["map_src"] = Path(screens[v]), "screenshot GIS fornito"
-    elif reuse and kind == "annuale" and _existing(images_dir, f"delta_{v}.png"):
+    elif reuse and kind == "annuale" and _riusabile(_existing(images_dir, f"delta_{v}.png"), c["valori"], c["label"]):
         c["map_png"], c["map_src"] = _existing(images_dir, f"delta_{v}.png"), "riusata dall'elaborazione"
     elif out is not None and con_valori:
         out.mkdir(parents=True, exist_ok=True); c["map_png"], c["map_src"] = out / f"delta_{_slug(v)}.png", "generata"
@@ -148,7 +177,7 @@ def _card(clim, v, kind, zones, outdir, images_dir, reuse, basemap, basemap_sour
         out.mkdir(parents=True, exist_ok=True)
         if kind == "annuale":
             ax = E.plot_annual(clim["ind_h"], clim["ind_f"], v, unit=c["unit_d"], mask=clim.get("mask"))
-            c["series_png"] = IX.save_figure(ax, out / f"serie_{_slug(v)}.png", dpi); plt.close(ax.figure)
+            c["series_png"] = IX.salva_grafico(ax, out / f"serie_{_slug(v)}.png", dpi, dict(tipo="grafico", indicatore=v, unita=c["unit_d"])); plt.close(ax.figure)
         else:
             c["series_png"] = out / f"ciclo_mensile_{_slug(v)}.png"; _make_month_plot(c, c["series_png"], dpi)
         c["series_src"] = "generato"
@@ -188,8 +217,8 @@ def add_cards(doc, cards, state, number):
                 vt[col] = vt[col].map(lambda x: "-" if not np.isfinite(x) else R.fnum(x, 2))
             R._table(doc, vt, widths=[4, 1.8, 2.4, 2.4, 2.4, 2.4], size=8)
         if c["map_png"] is not None:
-            doc.add_picture(str(c["map_png"]), width=Cm(11)); doc.paragraphs[-1].alignment = WD_ALIGN_PARAGRAPH.CENTER
-            R._caption(doc, state, f"{c['label']}: mappa futuro - storico per cella ({c['map_src']}); contorni blu: zone.")
+            F.inserisci(doc, c["map_png"])
+            R._caption(doc, state, f"{c['label']}: mappa futuro - storico per cella ({c['map_src']}); contorni blu: zone" + F.testo_valori(c["map_png"], "; ") + ".")
         if c["series_png"] is not None:
-            doc.add_picture(str(c["series_png"]), width=Cm(13)); doc.paragraphs[-1].alignment = WD_ALIGN_PARAGRAPH.CENTER
+            F.inserisci(doc, c["series_png"])
             R._caption(doc, state, f"{c['label']}: " + ("andamento annuo" if c["kind"] == "annuale" else "ciclo mensile") + f" ({c['series_src']}).")
