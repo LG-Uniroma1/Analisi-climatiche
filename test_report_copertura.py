@@ -1,0 +1,253 @@
+"""Copertura del report: ogni indicatore ha una scheda con mappa su sfondo satellitare Esri e valori rappresentativi (min, mediana, media, max).
+
+Il test confronta l'elenco degli indicatori calcolati (clima base e orari, Eurostat/ETCCDI, indici aggiuntivi, classi UNEP e Winkler, sotto-indici e rischio,
+mobilita) con le schede del documento Word generato e FALLISCE se per un indicatore definito manca la mappa o la tabella dei valori. Dati sintetici.
+Lo sfondo non si scarica: edh_export._add_basemap e sostituita da un registratore che ricorda la sorgente richiesta (deve essere sempre Esri.WorldImagery).
+Provato solo con dati sintetici; con la rete le tessere Esri sono scaricate (cache in memoria per area), senza rete le mappe restano e riportano la nota.
+"""
+import inspect
+import warnings
+from pathlib import Path
+
+import geopandas as gpd
+import matplotlib
+import numpy as np
+import pytest
+from docx import Document
+from docx.oxml.ns import qn
+
+matplotlib.use("Agg")
+
+import edh_climate as E
+import edh_export as X
+import edh_indici_nuovi as IN
+import edh_labels as LB
+import edh_mappe_esposizione as ME
+import edh_mobilita as MOB
+import edh_pipeline as P
+import edh_report as R
+import edh_report_indici_nuovi as RN
+import edh_report_layout as RL
+import edh_report_sottoindici as RS
+import edh_report_vars as V
+from test_mobilita import nodo
+from test_report import _raw
+from test_rischio_sottoindici import sint_res, sint_zone
+
+ESRI = "Esri.WorldImagery"
+
+
+# ---------------------------------------------------------------- dati sintetici
+def _mobilita(zones):
+    c = zones.geometry.centroid
+    el = []
+    for i, (x, y) in enumerate(zip(c.x, c.y)):
+        el.append(nodo(100 + i, {"highway": "bus_stop"}, (x, y)))
+        if i % 2 == 0:
+            el.append(nodo(200 + i, {"amenity": "taxi"}, (x + 0.002, y)))
+        if i % 3 == 0:
+            el.append(nodo(300 + i, {"amenity": "charging_station", "capacity": "2"}, (x, y + 0.002)))
+    punti = MOB.parse_punti(el)
+    tab = MOB.indicatori_zone(zones, punti=punti)
+    return {"tab": tab, "strati": MOB.strati_mappa(punti), "meta": {"avvisi": [], "fonti": [MOB.FONTE_OSM]}, "punti": punti, "strade": None, "pun": None}
+
+
+@pytest.fixture(scope="module")
+def ctx(tmp_path_factory):
+    saved = matplotlib.rcParams.copy()
+    mp = pytest.MonkeyPatch()
+    chiamate = []
+
+    def _spia(ax, crs=4326, source=X.DEFAULT_BASEMAP):
+        chiamate.append(source)
+        return True
+    mp.setattr(X, "_add_basemap", _spia)
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            r, n = sint_res()
+            z = sint_zone()
+            rh, rf = _raw(2008, 2013, 0.0, 1), _raw(2030, 2035, 3.0, 2)
+            ih, if_ = E.compute_indicators(rh), E.compute_indicators(rf)
+            clim = {"raw_h": rh, "raw_f": rf, "ind_h": ih, "ind_f": if_, "delta": if_.mean("year") - ih.mean("year"), "mask": None, "windows": ((2008, 2013), (2030, 2035))}
+            res = IN.indici_nuovi_da_clim(clim, lancet_min_giorni=3)
+            multi = P.run_risk_multi(z, r, n, pesi_metodo="uguali", with_sensitivity=True, sens_n=20)
+            mob = _mobilita(z)
+            d = tmp_path_factory.mktemp("copertura")
+            out = {"zones": z, "climate": clim, "risk": multi}
+            png = d / "png"
+            p = RL.build_report(out, d / "report.docx", location="Test", basemap=True, basemap_source=ESRI, png_dir=png, png_dpi=50,
+                                indici_nuovi=res, mobilita=mob, sottoindici="auto")
+    finally:
+        mp.undo()
+        matplotlib.rcParams.update(saved)
+        import matplotlib.pyplot as plt
+        plt.close("all")
+    return dict(out=out, res=res, multi=multi, mob=mob, doc=Document(p), png=png, chiamate=chiamate, dir=d)
+
+
+# ---------------------------------------------------------------- lettura del documento
+def _sezioni(doc):
+    """[(titolo senza numero, livello, n. immagini, [intestazioni di tabella], testo)] in ordine di documento."""
+    out, cur = [], None
+    for el in doc.element.body.iterchildren():
+        if el.tag == qn("w:p"):
+            stile = el.find(qn("w:pPr") + "/" + qn("w:pStyle"))
+            sid = stile.get(qn("w:val")) if stile is not None else ""
+            testo = "".join(t.text or "" for t in el.iter(qn("w:t")))
+            if sid.startswith("Heading") and sid[7:].strip().isdigit():
+                tit = testo.split(" ", 1)[1] if testo.split(" ", 1)[0].replace(".", "").isdigit() and " " in testo else testo
+                cur = {"titolo": tit, "livello": int(sid[7:]), "img": 0, "tabelle": [], "testo": []}
+                out.append(cur)
+            elif cur is not None:
+                cur["img"] += len(list(el.iter(qn("a:blip"))))
+                cur["testo"].append(testo)
+        elif el.tag == qn("w:tbl") and cur is not None:
+            righe = el.findall(qn("w:tr"))
+            if righe:
+                cur["tabelle"].append([("".join(t.text or "" for t in c.iter(qn("w:t")))).strip() for c in righe[0].findall(qn("w:tc"))])
+    return out
+
+
+def _trova(sezioni, etichetta, livello=2):
+    c = [s for s in sezioni if s["livello"] >= livello and s["titolo"] == etichetta]
+    assert c, f"nessuna scheda con titolo «{etichetta}» nel report"
+    return c[0]
+
+
+def _valori_ok(s):
+    """Una tabella tra celle: Celle, Mediana, Media e (Min e Max oppure, per le percentuali su percentile, il 1° e 3° quartile)."""
+    for h in s["tabelle"]:
+        if "Celle" in h and "Mediana" in h and "Media" in h and ({"Min", "Max"} <= set(h) or {"1° quartile", "3° quartile"} <= set(h)):
+            return True
+    return False
+
+
+def _definito(clim, v):
+    (h0, h1), (f0, f1) = clim["windows"]
+    d = clim["ind_f"][v].sel(year=slice(f0, f1)).mean("year") - clim["ind_h"][v].sel(year=slice(h0, h1)).mean("year")
+    return bool(np.isfinite(d.values).any())
+
+
+# ---------------------------------------------------------------- elenchi attesi
+def _attesi(ctx):
+    clim, res = ctx["out"]["climate"], ctx["res"]
+    base = [v for v in clim["ind_h"].data_vars if "year" in clim["ind_h"][v].dims and "latitude" in clim["ind_h"][v].dims and v in clim["ind_f"].data_vars]
+    orari = list(V.HOURLY)
+    nuovi = [v for v in RN.ORDINE if v in res["ind_h"].data_vars and RN.TIPO.get(v) not in (None, "classe")]
+    classi = [v for v, ok in (("winkler_class", "GDD_winkler" in res["ind_h"].data_vars), ("aridity_class", {"cwb", "aridity_index"} & set(res["ind_h"].data_vars))) if ok]
+    return base, orari, nuovi, classi
+
+
+def test_l_elenco_atteso_non_e_vuoto(ctx):
+    base, orari, nuovi, classi = _attesi(ctx)
+    assert len(base) >= 20 and len(orari) == 4 and len(nuovi) >= 20 and classi == ["winkler_class", "aridity_class"]
+    assert {"HDD_eurostat", "CDD_eurostat", "prcptot_etccdi"} <= set(base) and {"TX90p", "EHF_max", "lancet_giorni"} <= set(nuovi)
+
+
+def test_ogni_indicatore_base_e_orario_ha_mappa_e_valori(ctx):
+    sez = _sezioni(ctx["doc"])
+    base, orari, nuovi, _ = _attesi(ctx)
+    mancanti = []
+    for v in [v for v in base if v not in nuovi] + orari:
+        s = _trova(sez, V.HOURLY.get(v) or R.label(v))
+        if v in base and not _definito(ctx["out"]["climate"], v):
+            assert any("non definito" in t for t in s["testo"]), v
+            continue
+        if s["img"] < 1:
+            mancanti.append(f"{v}: mappa")
+        if not _valori_ok(s):
+            mancanti.append(f"{v}: valori tra celle")
+    assert not mancanti, mancanti
+
+
+def test_ogni_indice_aggiuntivo_ha_mappa_e_valori(ctx):
+    sez = _sezioni(ctx["doc"])
+    _, _, nuovi, classi = _attesi(ctx)
+    mancanti = []
+    for v in nuovi:
+        s = _trova(sez, R.label(v))
+        if not _definito(RN.clim_nuovi(ctx["out"]["climate"], ctx["res"]), v):
+            assert any("non definito" in t for t in s["testo"]), v
+            continue
+        if s["img"] < 1:
+            mancanti.append(f"{v}: mappa")
+        if not _valori_ok(s):
+            mancanti.append(f"{v}: valori tra celle")
+    for v in classi:
+        s = _trova(sez, IN.NOMI_BREVI.get(v) or LB.indicator_label(v))
+        if s["img"] < 1:
+            mancanti.append(f"{v}: mappa")
+        if not _valori_ok(s):
+            mancanti.append(f"{v}: valori tra celle")
+    assert not mancanti, mancanti
+
+
+def test_rischio_e_sottoindici_con_mappe_e_valori_d_area(ctx):
+    sez, doc = _sezioni(ctx["doc"]), ctx["doc"]
+    ris = _trova(sez, "Rischio per zona: analisi finale", 1)
+    assert ris["img"] >= 3 and any("Mediana" in h and "Media" in h and "Min" in h and "Max" in h for h in ris["tabelle"])      # R storico, futuro e variazione
+    si = next(s for s in sez if s["livello"] == 1 and s["titolo"].startswith("Rischio per sotto-indice"))
+    attese = RS.colonne_mappa(ctx["multi"]["risk"])
+    assert len(attese) >= 10
+    testo = "\n".join(p.text for p in doc.paragraphs)
+    for col, titolo, nome in attese:
+        assert (ctx["png"] / "sottoindici" / nome).exists() and (ctx["png"] / "sottoindici" / nome).stat().st_size > 1000, nome
+        assert f"{titolo}." in testo, titolo
+    # valori d'area (min, mediana, media, max tra le zone) per ogni periodo
+    cont = [s for s in sez if s["livello"] == 2 and "Tabella per zona" in s["titolo"]]
+    assert len(cont) == 2 and si["img"] == 0
+    sintesi = [h for s in sez for h in s["tabelle"] if h[:2] == ["Voce", "Zone"] and "Mediana" in h and "Min" in h and "Max" in h]
+    assert len(sintesi) >= 3          # sotto-indici: storico e futuro; rischio
+
+
+def test_mobilita_mappa_poi_e_valori_di_sintesi(ctx):
+    sez = _sezioni(ctx["doc"])
+    m = next(s for s in sez if s["livello"] == 1 and "Accessibilita e mobilita" in s["titolo"])
+    assert m["img"] == 1
+    assert any(h[:2] == ["Indicatore", "Zone con dato"] and "Mediana" in h and "Max" in h for h in m["tabelle"])       # conteggi, distanze, coperture
+    assert any(h[:2] == ["Categoria", "Punti"] for h in m["tabelle"])                                                       # conteggi per categoria
+    celle = " ".join(c.text for t in ctx["doc"].tables for row in t.rows for c in row.cells)
+    assert "Distanza del centro della zona" in celle and "Fermate" in celle                                                # distanze e conteggi
+    assert (ctx["png"] / "mobilita_poi.png").stat().st_size > 1000
+    testo = "\n".join(p.text for p in ctx["doc"].paragraphs)
+    assert "Punti di mobilita per categoria su sfondo satellitare Esri World Imagery" in testo
+
+
+def test_ogni_mappa_del_report_chiede_lo_sfondo_esri(ctx):
+    # tutte le richieste di sfondo fatte durante la generazione del report sono Esri World Imagery; le mappe sono tante (base, indici, classi, rischio, sotto-indici, mobilita)
+    assert set(ctx["chiamate"]) == {ESRI}
+    base, orari, nuovi, classi = _attesi(ctx)
+    n_attese = len([v for v in base if _definito(ctx["out"]["climate"], v)]) + len(classi) * 2 + len(RS.colonne_mappa(ctx["multi"]["risk"])) + 1 + 3
+    assert len(ctx["chiamate"]) >= n_attese
+
+
+# ---------------------------------------------------------------- esposizione, predefiniti e fallback senza rete
+def test_esposizione_png_con_sfondo_esri(tmp_path, monkeypatch):
+    chiamate = []
+    monkeypatch.setattr(X, "_add_basemap", lambda ax, crs=4326, source="": chiamate.append(source) or True)
+    z = sint_zone()
+    ist = gpd.GeoDataFrame({"densita_ab_km2": [1.0, 2.0], "anziani_pct": [10.0, 20.0], "pop_tot": [5, 6]}, geometry=list(z.geometry[:2]), crs=4326)
+    p = ME.png_esposizione({"zone": z, "istat": ist}, tmp_path / "e.png", dpi=50)
+    assert p.exists() and chiamate == [ESRI] * 6                           # un pannello per strato, tutti con lo sfondo
+    chiamate.clear()
+    ME.png_esposizione({"zone": z, "istat": ist}, tmp_path / "n.png", dpi=50, basemap=False)
+    assert chiamate == []
+
+
+def test_senza_rete_le_mappe_restano_con_la_nota(tmp_path, ctx):
+    # conftest: contextily.bounds2img fallisce subito come senza rete; nessuna mappa si perde e l'avviso e visibile
+    z = sint_zone()
+    ist = gpd.GeoDataFrame({"densita_ab_km2": [1.0, 2.0], "anziani_pct": [10.0, 20.0], "pop_tot": [5, 6]}, geometry=list(z.geometry[:2]), crs=4326)
+    with pytest.warns(UserWarning, match="Sfondo cartografico non disponibile"):
+        pe = ME.png_esposizione({"zone": z, "istat": ist}, tmp_path / "e.png", dpi=50)
+        pm = MOB.mappa_png(ctx["mob"], z, tmp_path / "m.png", dpi=50)
+    assert pe.stat().st_size > 1000 and pm.stat().st_size > 1000
+    assert "non disponibile" in X.NOTA_SENZA_SFONDO
+
+
+def test_predefinito_sfondo_attivo_in_tutte_le_funzioni_di_mappa():
+    for f in (X.static_map, X.static_risk_map, X.export_images, RS.mappe, RN.schede, V.variable_cards, R.delta_map_png, ME.png_esposizione, MOB.mappa_png, RN._mappa_classi_png):
+        assert inspect.signature(f).parameters["basemap"].default is True, f.__name__
+    for f in (X.static_map, X.static_risk_map, X.export_images, RS.mappe, RN.schede, V.variable_cards, R.delta_map_png, ME.png_esposizione, MOB.mappa_png):
+        assert inspect.signature(f).parameters["basemap_source"].default == ESRI, f.__name__
