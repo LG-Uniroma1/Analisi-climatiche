@@ -19,12 +19,35 @@ SOGLIA_VERDE, SOGLIA_GIALLO = 0.4, 0.6          # fino a 0,4 verde (molto basso,
 LIVELLI = ("verde", "giallo", "rosso", "alto oltre il range", "severo", "estremo", "critico")
 LIVELLI_BREVI = {"verde": "verde", "giallo": "giallo", "rosso": "rosso", "alto oltre il range": "alto oltre", "severo": "severo", "estremo": "estremo", "critico": "critico", "n.d.": "n.d."}
 COLORI = {"verde": "C6E5C0", "giallo": "FFF2A8", "rosso": "F4A6A0", "alto oltre il range": "E06666", "severo": "C0392B", "estremo": "8E1B1B", "critico": "3B0A0A", "n.d.": "E7E6E6"}
-TESTO_BIANCO = ("estremo", "critico", "severo")
+TESTO_BIANCO = ("estremo", "critico", "severo")      # solo sfondi scuri; il colore del testo e comunque scelto per contrasto WCAG (colore_testo)
+COLORE_INTESTAZIONE = "DDE6F0"
+CONTRASTO_MINIMO = 4.5                            # WCAG AA per testo normale
+NOMI_BREVI = {"caldo_diurno": "Caldo diurno", "caldo_notturno": "Caldo notturno", "precipitazioni": "Precipitazioni", "siccita": "Siccità", "vento": "Vento",
+              "E": "Esposizione", "V": "Vulnerabilità", "H": "Pericolo"}
 MAX_RIGHE_TABELLA = 40
-MAX_ZONE_RADAR = 9                                # zone per figura radar (3 x 3)
+MAX_ZONE_RADAR = 6                                # zone per figura radar (2 colonne x 3 righe)
+COLONNE_RADAR = 2
 MAX_FIGURE_RADAR = 2
 NOMI_EV = {"densita_ab_km2": "Densità di popolazione", "funzioni_sensibili": "Funzioni sensibili", "anziani_pct": "Popolazione anziana",
            "impermeabilizzazione_pct": "Impermeabilizzazione", "verde_pct": "Scarsità di verde"}
+
+
+def _luminanza(esa):
+    c = [int(esa[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+    c = [x / 12.92 if x <= 0.03928 else ((x + 0.055) / 1.055) ** 2.4 for x in c]
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+
+
+def contrasto(esa1, esa2):
+    """Rapporto di contrasto WCAG tra due colori esadecimali (da 1 a 21)."""
+    a, b = sorted((_luminanza(esa1), _luminanza(esa2)), reverse=True)
+    return (a + 0.05) / (b + 0.05)
+
+
+def colore_testo(sfondo):
+    """Colore del testo (esadecimale) con il contrasto maggiore sullo sfondo: nero o bianco; sempre esplicito (il colore automatico del programma di
+    videoscrittura puo diventare bianco su sfondi medi e lasciare testo poco leggibile)."""
+    return "FFFFFF" if contrasto("FFFFFF", sfondo) > contrasto("000000", sfondo) else "000000"
 
 
 def n2(x, nd=2):
@@ -257,6 +280,8 @@ def legenda_soglie(tagli=None, colonne=None):
     """Frasi che dichiarano le soglie del semaforo (assolute e relative)."""
     s = [f"Soglie assolute sui punteggi (scala 0-1 dei range del modello): verde fino a {n2(SOGLIA_VERDE, 1)}, giallo fino a {n2(SOGLIA_GIALLO, 1)}, rosso fino a 1; oltre 1 (pericolo oltre il range): "
          "alto oltre il range fino a 1,25, severo fino a 1,5, estremo fino a 2, critico oltre 2. Soglie e colori sono scelte di progetto, non soglie di legge."]
+    s.append(f"Corrispondenza con le classi del modello usate nel testo sopra (stessi limiti di R e dei sotto-indici): verde = molto basso e basso (fino a {n2(SOGLIA_VERDE, 1)}), \
+giallo = medio (fino a {n2(SOGLIA_GIALLO, 1)}), rosso = alto e molto alto (fino a 1).")
     rel = [c for c in (colonne or []) if c["modo"] == "relativa"]
     if rel:
         txt = []
@@ -279,7 +304,7 @@ def dati_radar(risk):
 
 
 def figure_radar(risk, path=None, dpi=150, ordine=None):
-    """Radar per zona (storico contro futuro) in pagine da MAX_ZONE_RADAR zone (3 colonne), stile edh_figure, larghezza utile 16,6 cm. Ritorna la lista di (fig, [zone_id])
+    """Radar per zona (storico contro futuro) in pagine da MAX_ZONE_RADAR zone (2 colonne), stile edh_figure, larghezza utile 16,6 cm. Ritorna la lista di (fig, [zone_id])
     e, se path e indicato (stringa con {i} oppure Path), salva i PNG e ritorna la lista dei percorsi. Zone ordinate per R futuro decrescente (le prime MAX_FIGURE_RADAR x MAX_ZONE_RADAR)."""
     from matplotlib.figure import Figure
     from matplotlib.backends.backend_agg import FigureCanvasAgg
@@ -290,20 +315,21 @@ def figure_radar(risk, path=None, dpi=150, ordine=None):
         return []
     zone = list(ordine) if ordine is not None else list(fut.index)
     zone = [z for z in zone if z in fut.index][:MAX_ZONE_RADAR * MAX_FIGURE_RADAR]
-    vmax = max(1.0, float(np.nanmax(np.r_[sto.loc[zone].values.ravel(), fut.loc[zone].values.ravel()]))) if zone else 1.0
+    vmax = max(1.25, float(np.nanmax(np.r_[sto.loc[zone].values.ravel(), fut.loc[zone].values.ravel()]))) if zone else 1.0
     vmax = float(np.ceil(vmax * 4 - 1e-9) / 4)
     ang = np.linspace(0, 2 * np.pi, len(assi), endpoint=False)
     ang_c = np.r_[ang, ang[:1]]
     pagine = [zone[i:i + MAX_ZONE_RADAR] for i in range(0, len(zone), MAX_ZONE_RADAR)]
     risultati = []
-    leg_assi = "Assi: " + "; ".join(f"{i + 1} {nomi[k]}" for i, k in enumerate(assi)) + "."
+    brevi = [F.a_capo(NOMI_BREVI.get(k, nomi[k]), 2.0, F.FS["tick"], chiaro=False) for k in assi]
+    leg_assi = "Il cerchio tratteggiato indica il limite alto del range (punteggio 1): oltre il cerchio il pericolo è oltre il range."
     for ip, pz in enumerate(pagine):
-        ncol = 3 if len(pz) > 2 else len(pz)
+        ncol = min(COLONNE_RADAR, len(pz))
         nrig = int(np.ceil(len(pz) / ncol))
         testo = F.a_capo(leg_assi, F.LARGHEZZA_UTILE_CM - 0.4, F.FS["nota"])
         n_righe_nota = testo.count("\n") + 1
         h_nota = 0.45 * n_righe_nota + 0.9
-        alt = nrig * (F.LARGHEZZA_UTILE_CM / 3 + 0.2) + h_nota + 0.6
+        alt = nrig * 7.0 + h_nota + 0.6
         alt = min(alt, F.ALTEZZA_MAX_CM)
         fig = Figure(figsize=(F.LARGHEZZA_UTILE_CM * F.CM, alt * F.CM), dpi=dpi)
         FigureCanvasAgg(fig)
@@ -312,24 +338,31 @@ def figure_radar(risk, path=None, dpi=150, ordine=None):
             r_, c_ = divmod(i, ncol)
             w = 1 / ncol
             h = corpo / nrig
-            ax = fig.add_axes([c_ * w + 0.12 * w, (h_nota / alt) + (nrig - r_ - 1) * h + 0.05 * h, 0.76 * w, 0.68 * h], projection="polar")
+            lato = min(w * F.LARGHEZZA_UTILE_CM - 4.2, 4.4, h * alt - 2.3)             # asse quadrato (cm): spazio ai lati per i nomi degli assi e sopra per il titolo
+            x0 = c_ * w + (w - lato / F.LARGHEZZA_UTILE_CM) / 2
+            y0 = (h_nota / alt) + (nrig - r_ - 1) * h + 0.65 / alt
+            ax = fig.add_axes([x0, y0, lato / F.LARGHEZZA_UTILE_CM, lato / alt], projection="polar")
             ax.set_theta_offset(np.pi / 2)
             ax.set_theta_direction(-1)
             ax.set_ylim(0, vmax)
             ax.set_xticks(ang)
-            ax.set_xticklabels([str(i + 1) for i in range(len(assi))], fontsize=F.FS["tick"])
+            ax.set_xticklabels([])
+            for a_, nome_ in zip(ang, brevi):             # nomi degli assi fuori dal cerchio, allineati dal lato dell'asse (mai sopra il cerchio)
+                sx, cy = np.sin(a_), np.cos(a_)
+                ax.text(a_, vmax * 1.13, nome_, fontsize=F.FS["tick"], ha="left" if sx > 0.3 else ("right" if sx < -0.3 else "center"),
+                        va="bottom" if cy > 0.3 else ("top" if cy < -0.3 else "center"), clip_on=False, linespacing=1.0)
             ax.set_yticks([0.5, 1.0] + ([vmax] if vmax > 1.0 else []))
             ax.set_yticklabels([])
-            ax.tick_params(pad=1)
+            ax.tick_params(pad=7)
             ax.grid(True, linewidth=0.4, color="#999999")
-            ax.plot(np.linspace(0, 2 * np.pi, 120), np.ones(120), linestyle="--", linewidth=0.9, color="#B03030")
+            ax.plot(np.linspace(0, 2 * np.pi, 121), np.ones(121), linestyle="--", linewidth=1.3, color="#B03030", zorder=5)
             for dfx, col, lab in ((sto, "#5B7DB1", "Storico"), (fut, "#D9822B", "Futuro")):
                 v = dfx.loc[z, assi].astype(float).values
                 v = np.where(np.isfinite(v), v, 0.0)
                 vv = np.r_[v, v[:1]]
                 ax.plot(ang_c, vv, color=col, linewidth=1.4, label=lab)
                 ax.fill(ang_c, vv, color=col, alpha=0.18)
-            ax.set_title(F.a_capo(str(z), 5.0, F.FS["pannello"], max_righe=1), fontsize=F.FS["pannello"], pad=8)
+            ax.set_title(F.a_capo(str(z), 5.0, F.FS["pannello"], max_righe=1), fontsize=F.FS["pannello"], pad=30)
         handles = [Line2D([0], [0], color="#5B7DB1", linewidth=1.6), Line2D([0], [0], color="#D9822B", linewidth=1.6), Line2D([0], [0], color="#B03030", linestyle="--", linewidth=1.0)]
         fig.legend(handles, ["Storico", "Futuro", "Limite alto del range (1)"], loc="lower center", bbox_to_anchor=(0.5, (h_nota - 0.75) / alt), ncol=3, fontsize=F.FS["legenda"], frameon=False)
         fig.text(0.5, 0.2 / alt, testo, ha="center", va="bottom", fontsize=F.FS["nota"])
@@ -346,19 +379,72 @@ def figure_radar(risk, path=None, dpi=150, ordine=None):
 
 
 # ---------------------------------------------------------------------------------------------------- documento
-def _cella(cell, testo, livello=None, size=7, bold=False):
+def _cella(cell, testo, livello=None, size=7, bold=False, intestazione=False):
+    """Cella centrata; con livello sfondo del semaforo e testo nero o bianco a contrasto WCAG >= 4,5; intestazione: sfondo azzurro chiaro e testo nero."""
     from docx.shared import Pt, RGBColor
     from docx.enum.text import WD_ALIGN_PARAGRAPH
+    import edh_report as R
     cell.text = ""
     r = cell.paragraphs[0].add_run(testo)
     r.font.size = Pt(size)
     r.bold = bold
     cell.paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.CENTER
-    if livello:
-        import edh_report as R
-        R._shade(cell, COLORI[livello])
-        if livello in TESTO_BIANCO:
-            r.font.color.rgb = RGBColor(255, 255, 255)
+    sfondo = COLORI[livello] if livello else (COLORE_INTESTAZIONE if intestazione else None)
+    if sfondo:
+        R._shade(cell, sfondo)
+    r.font.color.rgb = RGBColor.from_string(colore_testo(sfondo) if sfondo else "000000")
+
+
+def _imbottitura(tabella, alto_basso=50, lati=70):
+    """Margini interni delle celle (in ventesimi di punto: 50 = 2,5 pt sopra e sotto) perche il testo non tocchi i bordi."""
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+    pr = tabella._tbl.tblPr
+    for vecchio in pr.findall(qn("w:tblCellMar")):
+        pr.remove(vecchio)
+    mar = OxmlElement("w:tblCellMar")
+    for lato, v in (("top", alto_basso), ("left", lati), ("bottom", alto_basso), ("right", lati)):
+        e = OxmlElement(f"w:{lato}")
+        e.set(qn("w:w"), str(v))
+        e.set(qn("w:type"), "dxa")
+        mar.append(e)
+    pr.append(mar)
+
+
+def _compatta(tabella, max_righe_unite=14):
+    """Righe che non si spezzano tra due pagine; tabelle fino a max_righe_unite righe tenute insieme sulla stessa pagina (keep with next su ogni riga tranne l'ultima)."""
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+    righe = tabella.rows
+    for i, row in enumerate(righe):
+        trpr = row._tr.get_or_add_trPr()
+        if trpr.find(qn("w:cantSplit")) is None:
+            trpr.append(OxmlElement("w:cantSplit"))
+        if len(righe) <= max_righe_unite and i < len(righe) - 1:
+            for c in row.cells:
+                for p in c.paragraphs:
+                    p.paragraph_format.keep_with_next = True
+
+
+def _titoletto(doc, testo):
+    """Titoletto in grassetto: spazio sopra, unito alla tabella o figura che segue."""
+    from docx.shared import Pt
+    p = doc.add_paragraph(testo)
+    p.runs[0].bold = True
+    p.paragraph_format.space_before = Pt(10)
+    p.paragraph_format.space_after = Pt(4)
+    p.paragraph_format.keep_with_next = True
+    return p
+
+
+def _nota(doc, testo, pt=8):
+    """Nota sotto una tabella: spazio sopra per staccarla dall'ultima riga."""
+    from docx.shared import Pt
+    p = doc.add_paragraph(testo)
+    p.runs[0].font.size = Pt(pt)
+    p.paragraph_format.space_before = Pt(4)
+    p.paragraph_format.space_after = Pt(3)
+    return p
 
 
 def add_section(doc, risk, zones=None, png_dir=None, dpi=150, state=None):
@@ -373,13 +459,14 @@ def add_section(doc, risk, zones=None, png_dir=None, dpi=150, state=None):
     p.runs[0].font.size = Pt(9)
     for s in d["testo"]:
         doc.add_paragraph(s, style="List Bullet")
-    doc.add_paragraph("Semaforo per zona e sotto-indice (periodo futuro)").runs[0].bold = True
+    _titoletto(doc, "Semaforo per zona e sotto-indice (periodo futuro)")
     ordine = d["ordine"][:MAX_RIGHE_TABELLA]
     t = doc.add_table(rows=1, cols=1 + len(cols))
     t.style = "Table Grid"
-    _cella(t.rows[0].cells[0], "Zona", size=7, bold=True)
+    _imbottitura(t)
+    _cella(t.rows[0].cells[0], "Zona", size=7, bold=True, intestazione=True)
     for j, c in enumerate(cols):
-        _cella(t.rows[0].cells[j + 1], c["nome"] + (" (rel.)" if c["modo"] == "relativa" else ""), size=7, bold=True)
+        _cella(t.rows[0].cells[j + 1], c["nome"] + (" (rel.)" if c["modo"] == "relativa" else ""), size=7, bold=True, intestazione=True)
     for z in ordine:
         cells = t.add_row().cells
         _cella(cells[0], str(z), size=7)
@@ -391,16 +478,18 @@ def add_section(doc, risk, zones=None, png_dir=None, dpi=150, state=None):
         row.cells[0].width = Cm(1.6)
         for j in range(len(cols)):
             row.cells[j + 1].width = Cm(larg)
+    _compatta(t)
     if len(d["ordine"]) > len(ordine):
-        doc.add_paragraph(f"Mostrate {len(ordine)} zone su {len(d['ordine'])}, ordinate per R futuro decrescente.").runs[0].font.size = Pt(9)
+        _nota(doc, f"Mostrate {len(ordine)} zone su {len(d['ordine'])}, ordinate per R futuro decrescente.", 9)
     for s in legenda_soglie(d["tagli"], cols):
-        doc.add_paragraph(s).runs[0].font.size = Pt(8)
+        _nota(doc, s)
     cr = d["critici"].reindex(ordine)
-    doc.add_paragraph("Tre parametri più critici per zona (punteggio più alto, periodo futuro)").runs[0].bold = True
+    _titoletto(doc, "Tre parametri più critici per zona (punteggio più alto, periodo futuro)")
     t2 = doc.add_table(rows=1, cols=4)
     t2.style = "Table Grid"
+    _imbottitura(t2)
     for j, h in enumerate(("Zona", "1° parametro", "2° parametro", "3° parametro")):
-        _cella(t2.rows[0].cells[j], h, size=7, bold=True)
+        _cella(t2.rows[0].cells[j], h, size=7, bold=True, intestazione=True)
     for z in ordine:
         cells = t2.add_row().cells
         _cella(cells[0], str(z), size=7)
@@ -414,9 +503,10 @@ def add_section(doc, risk, zones=None, png_dir=None, dpi=150, state=None):
         row.cells[0].width = Cm(1.6)
         for j in (1, 2, 3):
             row.cells[j].width = Cm(5.0)
+    _compatta(t2)
     figs = figure_radar(risk, ordine=d["ordine"], dpi=dpi)
     if figs:
-        doc.add_paragraph("Sotto-indici per zona: storico e futuro").runs[0].bold = True
+        _titoletto(doc, "Sotto-indici per zona: storico e futuro")
         for i, (fig, pz) in enumerate(figs):
             nome = f"radar_sotto_indici_{i + 1}.png"
             base = Path(png_dir) if png_dir else Path(doc_tmp())
@@ -425,7 +515,7 @@ def add_section(doc, risk, zones=None, png_dir=None, dpi=150, state=None):
             F.inserisci(doc, p_)
             if state is not None:
                 import edh_report as R
-                R._caption(doc, state, f"Radar dei sotto-indici (storico e futuro) per le zone {', '.join(pz)}; asse 1 = limite alto del range al valore 1.")
+                R._caption(doc, state, f"Radar dei sotto-indici (storico e futuro) per le zone {', '.join(pz)}; il cerchio tratteggiato è il limite alto del range (punteggio 1).")
     return d
 
 

@@ -207,3 +207,8 @@ def test_il_report_integra_avvisi_e_limiti_senza_toccare_il_resto(tmp_path, rapp
     LIM.add_limiti_approccio(doc2, None, v)
     t2 = "\n".join(p.text for p in doc2.paragraphs)
     assert "Roma (prova)" in t2 and "2005-2014 (10 anni)" in t2 and "+0,80 °C" in t2 and "Correlazione della stagionalità" in t2
+
+
+def test_unita_ehf_con_apice_nel_report():
+    import edh_report as R
+    assert R.ud("degC2") == "°C²"

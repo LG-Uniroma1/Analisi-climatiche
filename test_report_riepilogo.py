@@ -190,3 +190,49 @@ def test_meno_di_tre_assi_nessun_radar(ctx):
     risk = ctx["legacy"]["risk"]
     assi = RR.dati_radar(risk)[0]
     assert len(assi) >= 3 or RR.figure_radar(risk, dpi=60) == []
+
+
+def test_semaforo_e_classi_del_testo_usano_le_stesse_soglie():
+    """Il semaforo (verde/giallo/rosso e oltre 1) e le classi del testo (molto basso ... critico) hanno gli stessi limiti, dichiarati nella legenda."""
+    import edh_scala_pericolo as SP
+    corr = {"molto basso": "verde", "basso": "verde", "medio": "giallo", "alto": "rosso", "molto alto": "rosso",
+            "alto (oltre il range)": "alto oltre il range", "severo": "severo", "estremo": "estremo", "critico": "critico"}
+    for v in np.r_[np.linspace(0, 2.6, 261), [0.4, 0.6, 1.0, 1.25, 1.5, 2.0]]:
+        assert RR.livello_assoluto(float(v)) == corr[str(SP.classifica([float(v)]).iloc[0])], v
+    t = " ".join(RR.legenda_soglie())
+    assert "verde fino a 0,4" in t and "giallo fino a 0,6" in t and "verde = molto basso e basso (fino a 0,4)" in t and "rosso = alto e molto alto (fino a 1)" in t
+
+
+def test_contrasto_testo_celle_wcag():
+    for k, c in RR.COLORI.items():
+        assert RR.contrasto(RR.colore_testo(c), c) >= RR.CONTRASTO_MINIMO, k
+    assert RR.contrasto(RR.COLORE_INTESTAZIONE, "000000") >= RR.CONTRASTO_MINIMO
+
+
+def test_celle_con_colore_testo_esplicito_e_titoli_uniti_alla_tabella(ctx):
+    from docx import Document as D
+    doc = D()
+    RR.add_section(doc, ctx["multi"]["risk"], None)
+    for t in doc.tables[:2]:
+        for row in t.rows[1:]:
+            for c in row.cells[1:]:
+                for r in [x for x in c.paragraphs[0].runs if x.text]:
+                    assert r.font.color is not None and r.font.color.rgb is not None
+        assert t._tbl.tblPr.find("{http://schemas.openxmlformats.org/wordprocessingml/2006/main}tblCellMar") is not None
+    tit = [p for p in doc.paragraphs if p.text.startswith(("Semaforo per zona", "Tre parametri", "Sotto-indici per zona"))]
+    assert len(tit) == 3 and all(p.paragraph_format.keep_with_next and p.paragraph_format.space_before for p in tit)
+
+
+def test_radar_nomi_brevi_e_limite_visibile(ctx):
+    saved = matplotlib.rcParams.copy()
+    try:
+        fig, _ = RR.figure_radar(ctx["multi"]["risk"], dpi=60)[0]
+        ax = fig.axes[0]
+        etichette = [t.get_text().replace("\n", " ") for t in ax.texts]
+        assert etichette and not any(e.isdigit() for e in etichette) and "Caldo diurno" in etichette
+        assert ax.get_ylim()[1] > 1.0                      # il cerchio al valore 1 sta dentro l'asse: la linea tratteggiata si vede
+        assert any(l.get_linestyle() == "--" for l in ax.lines)
+        assert F.controlla_testi(fig) == []
+    finally:
+        matplotlib.rcParams.update(saved)
+        plt.close("all")
