@@ -350,12 +350,13 @@ def section_cards(doc, state, cards, number, section, placement, windows, V):
 def build_report(out, path, location="Area di studio", figures=None, title="Analisi climatica e rischio da caldo", template=None,
                  map_vars=("tmean", "tropical_nights"), key_indicators=None, author=None, images_dir=None, reuse=True,
                  per_variable=True, variables=None, screens=None, basemap=True, basemap_source="Esri.WorldImagery", png_dir=None, png_dpi=170, frame_png=None, esposizione_png=None, esposizione_strati=None,
-                 indici_nuovi=None, indici_nuovi_kw=None, sottoindici="auto", mobilita=None):
+                 indici_nuovi=None, indici_nuovi_kw=None, sottoindici="auto", mobilita=None, sentinel=None):
     """Come edh_report.build_report, con inquadramento iniziale e grafici CMCC sotto le variabili inerenti. frame_png: schermata GIS dell'area (facoltativa).
     esposizione_png: PNG (o elenco di PNG) di edh_mappe_esposizione; se indicato aggiunge la sezione «Dati di esposizione e vulnerabilità» prima del rischio (default None: report invariato).
     esposizione_strati: dict di edh_mappe_esposizione.prepara_strati per la tabella dei conteggi (facoltativo).
     sottoindici: "auto" (default: aggiunge la sezione «Rischio per sotto-indice» solo se il rischio e del modello multi, risk.attrs['modello']=='multi'; con il modello legacy il report resta invariato), True o False.
     mobilita: None (default: report invariato) o il risultato di edh_mobilita.esegui: aggiunge la sezione «Accessibilita e mobilita» (descrittiva, offerta e non domanda) prima del rischio.
+    sentinel: None (default: report invariato) o il risultato di edh_sentinel.esegui: aggiunge la sezione «Osservazioni satellitari» (NDVI, LST, anomalie per zona, mappe su Esri e valori d'area) prima del rischio; le colonne sat_* delle zone hanno la precedenza.
     indici_nuovi: None (default: report invariato), dict di edh_indici_nuovi.indici_nuovi_da_clim oppure True/'auto' (calcolato qui con indici_nuovi_kw); aggiunge la sezione
     «Indici climatici aggiuntivi» dopo gli indici composti, con schede, statistiche tra celle e metodo in appendice. out['climate'] e gli indicatori esistenti non cambiano."""
     import edh_report as R
@@ -477,6 +478,11 @@ def build_report(out, path, location="Area di studio", figures=None, title="Anal
         import edh_mobilita as MOB
         n += 1
         MOB.add_section(doc, state, n, mobilita, zones=zones, png_dir=png_dir, basemap=basemap, basemap_source=basemap_source, dpi=min(int(png_dpi), 150))
+
+    if sentinel is not None and sentinel is not False:
+        import edh_report_sentinel as RSE
+        n += 1
+        RSE.add_section(doc, state, n, sentinel, zones, png_dir=png_dir, basemap=basemap, basemap_source=basemap_source, dpi=min(int(png_dpi), 150), risk=risk if has_risk else None)
 
     n += 1
     doc.add_heading(f"{n}. Rischio per zona: analisi finale", 1); S.add_assumptions(doc, "rischio", ctx)

@@ -293,3 +293,50 @@ def test_browser_classi_legenda_a_classi_colori_e_differenza(tmp_path):
             assert "Regione V" in fr.locator(".legend").inner_text() and errori == []
         finally:
             b.close()
+
+
+@saltare
+def test_browser_strati_per_zona_attivabili_con_legenda(tmp_path):
+    import html as _h
+    import edh_sentinel_analisi as SN
+    from playwright.sync_api import sync_playwright
+    from shapely.geometry import box
+    import geopandas as gpd
+    import pandas as pd
+    import numpy as np
+    cs = G.cell_stats(_res_manuale(), include_hourly=False, indici_nuovi=_nuovi_manuale())
+    lat0, lon0 = float(np.min(cs["lat"])), float(np.min(cs["lon"]))
+    z = gpd.GeoDataFrame({"zone_id": ["A", "B"]}, geometry=[box(lon0, lat0, lon0 + 0.02, lat0 + 0.02), box(lon0 + 0.02, lat0, lon0 + 0.04, lat0 + 0.02)], crs=4326)
+    z = SN.aggiungi_a_zone(z, pd.DataFrame({"ndvi_estivo": [0.3, np.nan], "lst_giorno_c": [38.0, 42.0]}, index=pd.Index(["A", "B"], name="zone_id")))
+    page = G.save_stat_map(cs, tmp_path / "m.html", gdf_user=z, title="Prova strati", zone_layers=SN.strati_zone(z)).read_text(encoding="utf-8")
+    with sync_playwright() as pw:
+        b = pw.chromium.launch()
+        try:
+            pg = b.new_context(viewport={"width": 1300, "height": 800}).new_page()
+            errori = []
+            pg.on("pageerror", lambda e: errori.append(str(e)))
+            import test_mappa_web as TW
+            pg.route(re.compile(r".*(arcgisonline|tile\.openstreetmap)\..*"), lambda r: r.fulfill(status=200, body=TW._TILE, headers={"content-type": "image/png", "access-control-allow-origin": "*"}))
+            pg.set_content('<body style="margin:0"><iframe id="f" sandbox="allow-scripts allow-same-origin allow-downloads" srcdoc="' + _h.escape(page, quote=True) + '" width="100%" height="760" style="border:0"></iframe></body>')
+            pg.wait_for_selector("#f")
+            fr = None
+            for _ in range(50):
+                fs = [f for f in pg.frames if f != pg.main_frame]
+                if fs:
+                    fr = fs[0]
+                    break
+                pg.wait_for_timeout(100)
+            fr.wait_for_selector("#selv", timeout=30000)
+            etich = "Zone: " + SN.ETICHETTE["sat_lst_giorno_c"]
+            lab = fr.locator(".leaflet-control-layers-overlays label", has_text=etich)
+            assert lab.count() == 1
+            assert fr.locator(".legend:visible", has_text="Osservazione satellitare").count() == 0       # spento di default
+            lab.locator("input").check()
+            fr.wait_for_selector(".legend:visible", timeout=10000)
+            assert "valore per zona" in fr.locator(".legend:visible").last.inner_text() and SN.ETICHETTE["sat_lst_giorno_c"] in fr.locator(".legend:visible").last.inner_text()
+            lab.locator("input").uncheck()
+            assert fr.locator(".legend:visible", has_text="valore per zona").count() == 0
+            assert fr.evaluate("document.getElementById('edh-err').style.display") in ("", "none")
+            assert not errori
+        finally:
+            b.close()

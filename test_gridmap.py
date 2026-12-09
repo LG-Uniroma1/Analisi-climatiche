@@ -73,9 +73,9 @@ def test_solo_area_non_punti(res):
 # ---- legenda in alto a sinistra, tile senza OSM predefinito, mappa che non resta vuota ----
 HARNESS = r"""
 var window = {addEventListener: function () {}}; var document = {getElementById: function () { return null; }};
-function Layer() { var s = this; this.addTo = function () { if (s.onAdd) s.onAdd(); return s; }; this.setStyle = function () {}; this.bindTooltip = function () {}; }
+function Layer() { var s = this; this.addTo = function () { if (s.onAdd) s.onAdd(); return s; }; this.setStyle = function () {}; this.bindTooltip = function (t) { if (typeof t === 'function') t(); }; this.on = function (e, fn) { s.h = s.h || {}; s.h[e] = fn; return s; }; L._all.push(this); }
 var L = {
-  _fit: null, _divs: [],
+  _fit: null, _divs: [], _all: [],
   map: function () { return {fitBounds: function (b) { L._fit = b; }}; },
   tileLayer: function () { return new Layer(); },
   geoJSON: function (data, opts) {
@@ -90,6 +90,7 @@ var L = {
   DomEvent: {disableClickPropagation: function () {}}
 };
 try { eval(require('fs').readFileSync(process.argv[2], 'utf8'));
+  L._all.forEach(function (l) { if (l.h && l.h.add) l.h.add(); if (l.h && l.h.remove) l.h.remove(); });
   console.log(JSON.stringify({ok: true, fit: L._fit !== null, legend: L._divs.map(function (d) { return d.innerHTML.length; })})); }
 catch (e) { console.log(JSON.stringify({ok: false, error: String(e), fit: L._fit !== null})); }
 """
@@ -133,3 +134,36 @@ def test_javascript_si_inizializza_senza_errori(tmp_path, con_nan):
     out = json.loads(r.stdout.strip().splitlines()[-1])
     assert out["ok"], out.get("error")
     assert out["fit"] and max(out["legend"]) > 50, "la legenda deve contenere gradiente e valori"
+
+
+# ---------------------------------------------------------------- strati per zona (osservazioni satellitari, sezione 5e)
+def _zone_sat():
+    import edh_sentinel_analisi as SN
+    z = gpd.GeoDataFrame({"zone_id": ["A", "B"]}, geometry=[box(12.4, 41.8, 12.45, 41.85), box(12.45, 41.8, 12.5, 41.85)], crs=4326)
+    t = pd.DataFrame({"ndvi_estivo": [0.3, np.nan], "lst_giorno_c": [38.0, 42.0], "lst_notte_c": [20.0, 22.0]}, index=pd.Index(["A", "B"], name="zone_id"))
+    return SN.aggiungi_a_zone(z, t)
+
+
+def test_zone_layers_predefinito_html_invariato_e_con_strati():
+    z = _zone_sat()
+    h0 = G.make_stat_map_html(_cs_manuale(), gdf_user=z)
+    assert "ZL = null" in h0
+    import edh_sentinel_analisi as SN
+    h1 = G.make_stat_map_html(_cs_manuale(), gdf_user=z, zone_layers=SN.strati_zone(z))
+    assert "Osservazione satellitare" in h1 and SN.ETICHETTE["sat_lst_giorno_c"] in h1 and "World_Imagery" in h1     # sfondo satellitare Esri tra i livelli di base
+    # il valore mancante e null (n.d.), non zero
+    dati = json.loads(re.search(r"ZL = (\{.*?\});\n", h1, re.S).group(1)) if re.search(r"ZL = (\{.*?\});\n", h1, re.S) else None
+    if dati:
+        nd = next(l for l in dati["layers"] if l["key"] == "sat_ndvi_estivo")
+        assert nd["values"][1] is None and nd["values"][0] == pytest.approx(0.3)
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node non disponibile")
+def test_javascript_con_strati_per_zona_senza_errori(tmp_path):
+    import edh_sentinel_analisi as SN
+    z = _zone_sat()
+    s = _script(G.make_stat_map_html(_cs_manuale(), gdf_user=z, zone_layers=SN.strati_zone(z)))
+    (tmp_path / "s.js").write_text(s, encoding="utf-8"); (tmp_path / "h.js").write_text(HARNESS, encoding="utf-8")
+    r = subprocess.run(["node", str(tmp_path / "h.js"), str(tmp_path / "s.js")], capture_output=True, text=True)
+    out = json.loads(r.stdout.strip().splitlines()[-1])
+    assert out["ok"], out.get("error")

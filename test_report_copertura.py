@@ -12,6 +12,7 @@ from pathlib import Path
 import geopandas as gpd
 import matplotlib
 import numpy as np
+import pandas as pd
 import pytest
 from docx import Document
 from docx.oxml.ns import qn
@@ -30,6 +31,7 @@ import edh_report_indici_nuovi as RN
 import edh_report_layout as RL
 import edh_report_sottoindici as RS
 import edh_report_vars as V
+import edh_sentinel_analisi as SN
 from test_mobilita import nodo
 from test_report import _raw
 from test_rischio_sottoindici import sint_res, sint_zone
@@ -50,6 +52,16 @@ def _mobilita(zones):
     punti = MOB.parse_punti(el)
     tab = MOB.indicatori_zone(zones, punti=punti)
     return {"tab": tab, "strati": MOB.strati_mappa(punti), "meta": {"avvisi": [], "fonti": [MOB.FONTE_OSM]}, "punti": punti, "strade": None, "pun": None}
+
+
+def _sentinel(zones):
+    """Osservazioni satellitari sintetiche: NDVI e LST diurna disponibili, LST notturna assente (indicatore n.d. nel report)."""
+    n = len(zones)
+    t = pd.DataFrame({"ndvi_estivo": np.linspace(0.6, 0.25, n), "lst_giorno_c": np.linspace(34, 45, n), "lst_notte_c": np.nan}, index=pd.Index(zones["zone_id"].astype(str), name="zone_id"))
+    for c in ("ndvi_giorni", "ndvi_anni", "lst_giorno_giorni", "lst_giorno_anni", "lst_notte_giorni", "lst_notte_anni"):
+        t[c] = 4.0
+    return {"tab": t, "serie": {}, "meta": {"stato": "ok", "avvisi": [], "fonti": ["Copernicus Sentinel-2 L2A"], "anni": [2024, 2025],
+                                            "quota": {"richieste_esecuzione": 9, "pu_stimate_esecuzione": 12.5, "limiti": {"pu_mese": 10000, "richieste_mese": 10000}}}}
 
 
 @pytest.fixture(scope="module")
@@ -73,17 +85,18 @@ def ctx(tmp_path_factory):
             res = IN.indici_nuovi_da_clim(clim, lancet_min_giorni=3)
             multi = P.run_risk_multi(z, r, n, pesi_metodo="uguali", with_sensitivity=True, sens_n=20)
             mob = _mobilita(z)
+            sat = _sentinel(z)
             d = tmp_path_factory.mktemp("copertura")
-            out = {"zones": z, "climate": clim, "risk": multi}
+            out = {"zones": SN.aggiungi_a_zone(z, sat["tab"]), "climate": clim, "risk": multi}
             png = d / "png"
             p = RL.build_report(out, d / "report.docx", location="Test", basemap=True, basemap_source=ESRI, png_dir=png, png_dpi=50,
-                                indici_nuovi=res, mobilita=mob, sottoindici="auto")
+                                indici_nuovi=res, mobilita=mob, sentinel=sat, sottoindici="auto")
     finally:
         mp.undo()
         matplotlib.rcParams.update(saved)
         import matplotlib.pyplot as plt
         plt.close("all")
-    return dict(out=out, res=res, multi=multi, mob=mob, doc=Document(p), png=png, chiamate=chiamate, dir=d)
+    return dict(out=out, res=res, multi=multi, mob=mob, sat=sat, doc=Document(p), png=png, chiamate=chiamate, dir=d)
 
 
 # ---------------------------------------------------------------- lettura del documento
@@ -214,11 +227,38 @@ def test_mobilita_mappa_poi_e_valori_di_sintesi(ctx):
     assert "Punti di mobilita per categoria su sfondo satellitare Esri World Imagery" in testo
 
 
+def test_osservazioni_satellitari_con_mappa_esri_e_valori_d_area(ctx):
+    """Ogni indicatore satellitare disponibile ha mappa (PNG nella sezione) e tabella Voce/Zone/Min/Mediana/Media/Max; quello senza dati e dichiarato n.d.
+    Per indicatori a livello di zona la colonna del conteggio si chiama «Zone» invece di «Celle»."""
+    sez = _sezioni(ctx["doc"])
+    zz = ctx["out"]["zones"]
+    disp = SN.disponibili(zz)
+    assert {"sat_ndvi_estivo", "sat_verde_ndvi_pct", "sat_lst_giorno_c", "sat_suhi_giorno_k"} <= set(disp) and not {"sat_lst_notte_c", "sat_suhi_notte_k"} & set(disp)
+    assert any(s["livello"] == 1 and "Osservazioni satellitari" in s["titolo"] for s in sez)
+    mancanti = []
+    for col in SN.COLONNE:
+        s = _trova(sez, SN.ETICHETTE[col])
+        if col in disp:
+            if s["img"] < 1:
+                mancanti.append(f"{col}: mappa")
+            if not any(h[:2] == ["Voce", "Zone"] and {"Min", "Mediana", "Media", "Max"} <= set(h) for h in s["tabelle"]):
+                mancanti.append(f"{col}: valori d'area")
+            assert (ctx["png"] / f"sentinel_{col[4:]}.png").stat().st_size > 1000, col
+        else:
+            assert s["img"] == 0 and any("n.d." in t for t in s["testo"]), col
+            assert not (ctx["png"] / f"sentinel_{col[4:]}.png").exists()
+    assert not mancanti, mancanti
+    testo = "\n".join(p.text for p in ctx["doc"].paragraphs)
+    assert "Esri World Imagery" in testo and "9" in testo and "Processing Unit stimate" in testo
+    for tok in ("TOKEN", "secret", "CLIENT_SECRET"):
+        assert tok not in testo
+
+
 def test_ogni_mappa_del_report_chiede_lo_sfondo_esri(ctx):
     # tutte le richieste di sfondo fatte durante la generazione del report sono Esri World Imagery; le mappe sono tante (base, indici, classi, rischio, sotto-indici, mobilita)
     assert set(ctx["chiamate"]) == {ESRI}
     base, orari, nuovi, classi = _attesi(ctx)
-    n_attese = len([v for v in base if _definito(ctx["out"]["climate"], v)]) + len(classi) * 2 + len(RS.colonne_mappa(ctx["multi"]["risk"])) + 1 + 3
+    n_attese = len([v for v in base if _definito(ctx["out"]["climate"], v)]) + len(classi) * 2 + len(RS.colonne_mappa(ctx["multi"]["risk"])) + 1 + 3 + len(SN.disponibili(ctx["out"]["zones"]))
     assert len(ctx["chiamate"]) >= n_attese
 
 

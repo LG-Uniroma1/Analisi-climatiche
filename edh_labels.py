@@ -57,6 +57,13 @@ def indicator_label(key):
                 return f"Ore con {INDEX[idx]}{(' ' + cond) if cond else ''} ≥ {thr.replace('.', ',')} °C"
     if key.startswith("utci_h_"):
         return "Ore in classe UTCI: " + key[len("utci_h_"):].replace("_", " ")
+    if key.startswith("sat_"):   # osservazioni satellitari per zona (edh_sentinel_analisi.ETICHETTE)
+        try:
+            import edh_sentinel_analisi as _SN
+            if _SN.nome_colonna(key):
+                return _SN.nome_colonna(key)
+        except ImportError:
+            pass
     if key.startswith("mob_") or key in _ZONA:   # colonne delle zone: mobilita (edh_mobilita.ETICHETTE) e altre colonne note
         try:
             import edh_mobilita as _MB
@@ -83,6 +90,12 @@ def indicator_tech(key):
 
 def indicator_label_unit(key, unit=""):
     """Nome italiano con l'unita tra parentesi quadre: 'Giorni caldi (Tmax > 30 °C) [giorni/anno]'."""
+    if not unit and str(key).startswith("sat_"):
+        try:
+            import edh_sentinel_analisi as _SN
+            unit = _SN.unita_colonna(str(key))
+        except ImportError:
+            pass
     if not unit and str(key).startswith("mob_"):
         try:
             import edh_mobilita as _MB

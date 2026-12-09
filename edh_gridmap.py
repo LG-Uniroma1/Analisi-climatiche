@@ -253,7 +253,7 @@ def _num(a):
 _JS = r"""
 (function () {
   var DATA = __DATA__, CELLS = __CELLS__, USER = __USER__, DEF = __DEF__;
-  var SEQ = __SEQ__, DIV = __DIV__, SHOT = __SHOT__;
+  var SEQ = __SEQ__, DIV = __DIV__, SHOT = __SHOT__, ZL = __ZL__;
   var map = L.map('map', {zoomControl: true});
   map.fitBounds(DATA.bounds);
   var street = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {attribution: 'Tiles &copy; Esri &mdash; Esri, HERE, Garmin, USGS, &copy; OpenStreetMap contributors', maxZoom: 19, crossOrigin: true}).addTo(map);
@@ -296,6 +296,30 @@ _JS = r"""
   var overlays = {'Valori per cella': cells, 'Griglia del modello': grid};
   if (USER) { overlays['Area/punti utente'] = L.geoJSON(USER, {style: {fill: false, color: 'blue', weight: 3},
       pointToLayer: function (f, ll) { return L.circleMarker(ll, {radius: 6, color: 'blue', fill: true}); }}).addTo(map); }
+  if (ZL && ZL.layers.length) {
+    var zoneLegend = L.control({position: 'bottomleft'});
+    zoneLegend.onAdd = function () { this._div = L.DomUtil.create('div', 'legend'); this._div.style.display = 'none'; return this._div; };
+    zoneLegend.addTo(map);
+    ZL.layers.forEach(function (zl) {
+      var lo = zl.lo, hi = zl.hi;
+      var gl = L.geoJSON(ZL.geojson, {style: function (f) {
+        var x = zl.values[f.properties.k];
+        if (x === null || x === undefined || !isFinite(x)) { return {fillOpacity: 0, color: '#888', weight: 1, dashArray: '4'}; }
+        return {fillColor: color(zl.pal, (x - lo) / ((hi - lo) || 1e-9)), fillOpacity: 0.75, color: 'black', weight: 1.2};
+      }, onEachFeature: function (f, l) {
+        l.bindTooltip(function () { var x = zl.values[f.properties.k]; return '<b>' + zl.label + '</b><br>' + f.properties.zona + ': ' + ((x === null || x === undefined || !isFinite(x)) ? 'n.d.' : x.toFixed(zl.nd) + (zl.unit ? ' ' + zl.unit : '')); }, {sticky: true});
+      }});
+      overlays['Zone: ' + zl.label] = gl;
+      gl.on('add', function () {
+        var stops = [0, 0.25, 0.5, 0.75, 1].map(function (t) { return color(zl.pal, t); }).join(',');
+        zoneLegend._div.innerHTML = '<div><b>' + zl.label + '</b></div><div style="font-size:11px;color:#555">Osservazione satellitare, valore per zona (non per cella)</div>' +
+          "<div style='height:12px;background:linear-gradient(to right," + stops + ");margin:4px 0;border:1px solid #888'></div>" +
+          "<div style='display:flex;justify-content:space-between'><span>" + lo.toFixed(zl.nd) + "</span><span>" + hi.toFixed(zl.nd) + (zl.unit ? ' ' + zl.unit : '') + "</span></div>";
+        zoneLegend._div.style.display = 'block';
+      });
+      gl.on('remove', function () { zoneLegend._div.style.display = 'none'; });
+    });
+  }
   L.control.layers({'Stradale (Esri World Street Map)': street, 'Satellite (Esri)': esri, 'Chiaro (Esri Light Gray)': gray, 'OpenStreetMap (puo risultare bloccato)': osm}, overlays, {collapsed: false, position: 'topright'}).addTo(map);
 
   var legend = L.control({position: 'topleft'});
@@ -403,7 +427,7 @@ if (typeof L === 'undefined') { var d0 = document.getElementById('edh-err'); d0.
 <script>__JS__</script></body></html>"""
 
 
-def make_stat_map_html(cs, gdf_user=None, title="Statistiche per cella", max_cells=3000, default_var=None):
+def make_stat_map_html(cs, gdf_user=None, title="Statistiche per cella", max_cells=3000, default_var=None, zone_layers=None):
     """HTML autonomo con selettore variabile/periodo/statistica (nomi completi) e download di PNG, GeoJSON e CSV. Il file cresce con celle x variabili x 12 combinazioni."""
     ncell = len(cs["lat"]) * len(cs["lon"])
     if ncell > max_cells:
@@ -418,9 +442,14 @@ def make_stat_map_html(cs, gdf_user=None, title="Statistiche per cella", max_cel
             "v": {k: {p: {s: _num(cs["data"][k][p][s]) for s in STATS} for p in PERIODS} for k in keys},
             "bounds": [[float(cs["lat"].min()) - 0.02, float(cs["lon"].min()) - 0.02], [float(cs["lat"].max()) + 0.02, float(cs["lon"].max()) + 0.02]]}
     user = json.loads(gdf_user[["geometry"]].to_crs(4326).to_json()) if gdf_user is not None else None
+    zl = None
+    if zone_layers and gdf_user is not None:   # indicatori per zona (osservazioni satellitari): strati a poligoni attivabili sopra lo sfondo Esri, valori per zona e non per cella
+        g4 = gdf_user.to_crs(4326).reset_index(drop=True)
+        gj = json.loads(g4[["geometry"]].assign(k=np.arange(len(g4)), zona=(g4["zone_id"].astype(str) if "zone_id" in g4.columns else g4.index.astype(str))).to_json())
+        zl = {"geojson": gj, "layers": [dict(l, values=[None if (x is None or not np.isfinite(x)) else float(x) for x in l["values"]]) for l in zone_layers]}
     pal = lambda name: [matplotlib.colors.to_hex(plt.get_cmap(name)(x)) for x in np.linspace(0, 1, 9)]
     shot = re.sub(r"[^A-Za-z0-9_-]+", "_", title).strip("_") or "mappa"
-    js = (_JS.replace("__DATA__", json.dumps(data, allow_nan=False)).replace("__CELLS__", json.dumps(cells)).replace("__USER__", json.dumps(user))
+    js = (_JS.replace("__DATA__", json.dumps(data, allow_nan=False)).replace("__CELLS__", json.dumps(cells)).replace("__USER__", json.dumps(user)).replace("__ZL__", json.dumps(zl, allow_nan=False))
           .replace("__DEF__", json.dumps({"v": v0, "p": "differenza", "s": "media"})).replace("__SEQ__", json.dumps(pal("YlOrRd")))
           .replace("__DIV__", json.dumps(pal("RdBu_r"))).replace("__SHOT__", json.dumps(shot)))
     return _HTML.replace("__TITLE__", title).replace("__JS__", js)
