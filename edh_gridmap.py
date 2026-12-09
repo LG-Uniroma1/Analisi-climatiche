@@ -262,6 +262,7 @@ _JS = r"""
   var SEQ = __SEQ__, DIV = __DIV__, SHOT = __SHOT__, ZL = __ZL__;
   var map = L.map('map', {zoomControl: true});
   map.fitBounds(DATA.bounds);
+  __SCALA__.addTo(map);
   var street = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {attribution: 'Tiles &copy; Esri &mdash; Esri, HERE, Garmin, USGS, &copy; OpenStreetMap contributors', maxZoom: 19, crossOrigin: true}).addTo(map);
   var esri = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {attribution: 'Esri World Imagery', maxZoom: 19, crossOrigin: true});
   var gray = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}', {attribution: 'Tiles &copy; Esri', maxNativeZoom: 16, maxZoom: 19, crossOrigin: true});
@@ -455,9 +456,10 @@ def make_stat_map_html(cs, gdf_user=None, title="Statistiche per cella", max_cel
         zl = {"geojson": gj, "layers": [dict(l, values=[None if (x is None or not np.isfinite(x)) else float(x) for x in l["values"]]) for l in zone_layers]}
     pal = lambda name: [matplotlib.colors.to_hex(plt.get_cmap(name)(x)) for x in np.linspace(0, 1, 9)]
     shot = re.sub(r"[^A-Za-z0-9_-]+", "_", title).strip("_") or "mappa"
+    import edh_scala_grafica as SG
     js = (_JS.replace("__DATA__", json.dumps(data, allow_nan=False)).replace("__CELLS__", json.dumps(cells)).replace("__USER__", json.dumps(user)).replace("__ZL__", json.dumps(zl, allow_nan=False))
           .replace("__DEF__", json.dumps({"v": v0, "p": "differenza", "s": "media"})).replace("__SEQ__", json.dumps(pal("YlOrRd")))
-          .replace("__DIV__", json.dumps(pal("RdBu_r"))).replace("__SHOT__", json.dumps(shot)))
+          .replace("__DIV__", json.dumps(pal("RdBu_r"))).replace("__SHOT__", json.dumps(shot)).replace("__SCALA__", SG.JS_SCALA))
     return _HTML.replace("__TITLE__", title).replace("__JS__", js)
 
 

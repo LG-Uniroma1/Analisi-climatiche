@@ -6,7 +6,8 @@ Per ogni immagine del docx: metadati edh_figure presenti, pagina A4, larghezza e
 mantenute, corpo minimo stampato >= 8 pt. Per le mappe numeriche: la scala dei colori contiene i valori mostrati, la didascalia riporta gli stessi
 min/mediana/media/max e, se la scheda ha una tabella di valori d'area, una riga della tabella coincide (stesso numero di celle o zone); titolo e
 unita della legenda corrispondono all'indicatore. Per le mappe a classi (UNEP, Winkler): legenda con le sole classi presenti, uguali a quelle con
-area > 0 nella tabella. Lo sfondo non si scarica (immagine uniforme al posto delle tessere Esri): si verifica la sorgente Esri e l'attribuzione.
+area > 0 nella tabella. Ogni mappa ha in ogni pannello la barra di scala grafica (edh_scala_grafica): lunghezza tonda 1-2-5 x 10^n vicina a 1/5 della
+larghezza, uguale entro il 2 % alla distanza geodetica (pyproj.Geod) tra i suoi estremi, riquadro dentro la mappa che non copre testi ne legende. Lo sfondo non si scarica (immagine uniforme al posto delle tessere Esri): si verifica la sorgente Esri e l'attribuzione.
 Provato solo in sandbox con dati sintetici; con dati EDH reali e in Colab non provato.
 """
 import re
@@ -17,6 +18,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.figure as mfig
 import matplotlib.pyplot as plt
+import numpy as np
 import pytest
 from docx import Document
 from docx.oxml.ns import qn
@@ -24,6 +26,7 @@ from docx.table import Table
 from docx.text.paragraph import Paragraph
 
 import edh_figure as F
+import edh_scala_grafica as SG
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "tools"))
 import report_sintetico as RS  # noqa: E402
@@ -46,9 +49,11 @@ def rep(tmp_path_factory):
                 PL.humanize_figure(self)       # i testi come risultano nel PNG
             prob = F.controlla_testi(self)
             tt = [t.get_text() for t, _ in F.testi(self)[0]]
+            mappe = sum(bool(getattr(a, "_edh_mappa", False)) for a in self.axes)
+            scala = SG.controlla(self) if mappe else None
         except Exception as ex:                # noqa: BLE001 - il problema di misura e esso stesso un errore da segnalare
-            prob, tt = [f"misura non riuscita: {ex}"], []
-        salvate.append(dict(path=str(fname), problemi=prob, testi=tt))
+            prob, tt, mappe, scala = [f"misura non riuscita: {ex}"], [], 0, None
+        salvate.append(dict(path=str(fname), problemi=prob, testi=tt, mappe=mappe, scala=scala))
         return orig_savefig(self, fname, *a, **k)
 
     ripristina_sfondo = RS.sfondo_simulato()
@@ -290,3 +295,43 @@ def test_etichette_italiane(rep):
     for s in rep["salvate"]:
         for t in s["testi"]:
             assert not any(v in t for v in vietate), (s["path"], t)
+
+
+# ---------------------------------------------------------------------------------------------------------------- barra di scala grafica
+def _metri(et):
+    v, u = et.split(" ")
+    return float(v.replace(",", ".")) * (1000.0 if u == "km" else 1.0)
+
+
+def test_ogni_mappa_ha_la_barra_di_scala_in_ogni_pannello(rep):
+    mappe = [f for f in rep["figure"] if f["meta"]["tipo"].startswith("mappa")]
+    assert len(mappe) >= 100
+    tipi = {f["meta"]["tipo"] for f in mappe}
+    assert {"mappa_continua", "mappa_classi", "mappa_inquadramento"} <= tipi, tipi
+    for f in mappe:
+        m = f["meta"]
+        assert m.get("pannelli_mappa", 0) >= 1 and len(m.get("scala_grafica") or []) == m["pannelli_mappa"], (f["sezione"], m.get("titolo"))
+        assert m["problemi_scala"] == 0, (f["sezione"], m.get("titolo"))
+    salvate = [s for s in rep["salvate"] if s["mappe"]]
+    assert len(salvate) >= len(mappe)                                     # anche i PNG di export_images (immagini/) e quelli non inseriti
+    errati = [(s["path"], s["scala"][:3]) for s in salvate if s["scala"]]
+    assert not errati, errati
+
+
+def test_lunghezza_della_barra_uguale_alla_distanza_geodetica(rep):
+    from pyproj import Geod
+    g = Geod(ellps="WGS84")
+    n = 0
+    for f in rep["figure"]:
+        for s in f["meta"].get("scala_grafica") or []:
+            L = s["lunghezza_m"]
+            d = g.inv(s["lon0"], s["lat"], s["lon1"], s["lat"])[2]
+            assert abs(d - L) <= 0.02 * L, (f["sezione"], s)
+            assert _metri(s["etichetta"]) == L and s["etichetta"].endswith((" m", " km"))
+            e = 10 ** np.floor(np.log10(L) + 1e-9)
+            assert any(abs(L - p * e) < 1e-6 * L for p in (1, 2, 5)), L
+            assert 0.12 <= L / s["larghezza_mappa_m"] <= 0.32, (f["sezione"], L, s["larghezza_mappa_m"])
+            r, a = s["riquadro_px"], s["mappa_px"]
+            assert a[0] - 0.5 <= r[0] < r[2] <= a[2] + 0.5 and a[1] - 0.5 <= r[1] < r[3] <= a[3] + 0.5, (f["sezione"], r, a)
+            n += 1
+    assert n >= 100

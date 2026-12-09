@@ -68,7 +68,7 @@ var L = {
     return l;
   },
   circleMarker: function () { return new Layer(); },
-  control: Object.assign(function () { return new Layer(); }, {layers: function () { return new Layer(); }}),
+  control: Object.assign(function () { return new Layer(); }, {layers: function () { return new Layer(); }, scale: function () { return new Layer(); }}),
   simpleMapScreenshoter: function (o) { shotOptions = o; return new Layer(); },
   DomUtil: {create: function () { var d = {innerHTML: '', style: {}, els: {}, querySelector: function (s) { d.els[s] = d.els[s] || {}; return d.els[s]; }}; L._divs.push(d); return d; }},
   DomEvent: {disableClickPropagation: function () {}}

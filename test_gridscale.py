@@ -94,7 +94,7 @@ var L = {
     return l;
   },
   circleMarker: function () { return new Layer(); },
-  control: Object.assign(function () { return new Layer(); }, {layers: function () { return new Layer(); }}),
+  control: Object.assign(function () { return new Layer(); }, {layers: function () { return new Layer(); }, scale: function () { return new Layer(); }}),
   DomUtil: {create: function () { var d = {innerHTML: '', style: {}, querySelector: function (q) { store[q] = store[q] || {}; return store[q]; }}; L._divs.push(d); return d; }},
   DomEvent: {disableClickPropagation: function () {}}
 };

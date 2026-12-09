@@ -41,6 +41,7 @@ Revisione del 09/12/2026 (ramo `sviluppo_notebook`). Il notebook si apre in Cola
 - Mappe di esposizione e vulnerabilita (7c): una mappa per tema a larghezza utile di pagina (`esposizione_<tema>.png`, sfondo Esri, legenda sotto, attribuzione, valori d'area in didascalia), nel report e come PNG separati; la panoramica a 6 pannelli solo con `ESPOSIZIONE_PANORAMICA = True`. Senza raster HRL l'impermeabilizzazione usa il consumo di suolo ISPRA 2024 come proxy, con titolo «Impermeabilizzazione: consumo di suolo ISPRA 2024 (proxy)» e nota sulla fonte; con `IMPERVIOUS_TIF_PATH` si usa il raster HRL Imperviousness indicato.
 - Ordine delle ultime sezioni: 10 (grafici CMCC), **13a e 13 (diagnostica e validazione ERA5)**, 11 (report Word), 12 (ZIP), 14 (test). La validazione sta prima del report perche il report integra `validazione_era5/validazione.json` (o il rapporto indicato con `VALIDAZIONE_PERCORSO`, «Avanzate – sezione 11»); con `ERA5_COMPLETA = True` la 13 imposta `out["qdm"]` (`edh_pipeline.stato_qdm`), letto dal report nei «Limiti dell'approccio».
 - Report Word (11), Excel (8), PNG (9), grafici CMCC (10), ZIP (12).
+- Scala grafica: ogni mappa statica (PNG e report) ha in un angolo libero la barra di scala in m o km (circa 1/5 della larghezza, numero tondo 1-2-5) e il nord, su un riquadro chiaro; le mappe interattive (7b, 7c, mobilita, rischio, AoiPicker) hanno la scala metrica di Leaflet in basso a sinistra (`edh_scala_grafica`).
 
 ## EPW
 

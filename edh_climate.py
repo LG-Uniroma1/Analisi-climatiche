@@ -588,7 +588,9 @@ def make_map(da, gdf_user=None, title="", cmap="YlOrRd", vmin=None, vmax=None, s
     cols = [matplotlib.colors.to_hex(plt.get_cmap(cmap)(x)) for x in np.linspace(0, 1, 9)]
     cm = LinearColormap(cols, vmin=vmin, vmax=vmax, caption=title)
     b = g.total_bounds
-    m = folium.Map(location=[(b[1] + b[3]) / 2, (b[0] + b[2]) / 2], zoom_start=9, tiles=None, control_scale=True)
+    m = folium.Map(location=[(b[1] + b[3]) / 2, (b[0] + b[2]) / 2], zoom_start=9, tiles=None)
+    import edh_scala_grafica as SG
+    SG.scala_folium(m)                     # scala metrica in basso a sinistra, senza miglia
     folium.TileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
                      attr="Tiles &copy; Esri &mdash; Esri, HERE, Garmin, USGS, &copy; OpenStreetMap contributors, and the GIS User Community", name="Stradale (Esri World Street Map)").add_to(m)
     folium.TileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
@@ -835,7 +837,9 @@ def make_risk_map(risk_gdf, column="R_futuro", title="Rischio", cmap="YlOrRd", s
     vmax = SP.vmax_scala(pd.to_numeric(g[column], errors="coerce")) if column in g.columns and column.startswith(("R_", "H_")) else 1.0   # oltre 1 con la scala del pericolo oltre la saturazione
     cm = LinearColormap(cols, vmin=0, vmax=vmax, caption=title + ("" if vmax <= 1.0 else " (oltre 1 = oltre il range)"))
     b = g.total_bounds
-    m = folium.Map(location=[(b[1] + b[3]) / 2, (b[0] + b[2]) / 2], zoom_start=12, tiles=None, control_scale=True)
+    m = folium.Map(location=[(b[1] + b[3]) / 2, (b[0] + b[2]) / 2], zoom_start=12, tiles=None)
+    import edh_scala_grafica as SG
+    SG.scala_folium(m)                     # scala metrica in basso a sinistra, senza miglia
     folium.TileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
                      attr="Tiles &copy; Esri &mdash; Esri, HERE, Garmin, USGS, &copy; OpenStreetMap contributors, and the GIS User Community", name="Stradale (Esri World Street Map)").add_to(m)
     folium.TileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",

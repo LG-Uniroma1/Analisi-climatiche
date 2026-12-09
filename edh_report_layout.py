@@ -147,14 +147,8 @@ def zone_table(zones):
 
 
 # ---------------------------------------------------------------- mappa di inquadramento
-def _nice_length(width_m):
-    cands = [50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000, 100000]
-    ok = [c for c in cands if c <= width_m / 4.0]
-    return ok[-1] if ok else cands[0]
-
-
 def frame_map(zones, clim, path, wide=False, basemap=True, basemap_source="Esri.WorldImagery", dpi=170, title=""):
-    """Mappa PNG di inquadramento: sfondo satellitare, zone (contorno giallo, punti a stella), celle del modello (riquadri bianchi), scala e nord.
+    """Mappa PNG di inquadramento: sfondo satellitare, zone (contorno giallo, punti a stella), celle del modello (riquadri bianchi), barra di scala e nord (edh_scala_grafica, da Impaginazione.chiudi).
     wide=True: contesto piu ampio con il riquadro dell'inquadramento in rosso. Impaginata per A4 da edh_figure: larghezza utile, estensione = zone con margine
     (nessuno stiramento), legenda dei simboli sotto la mappa, attribuzione Esri nel piede. Ritorna (percorso, sfondo_ok)."""
     import geopandas as gpd
@@ -175,8 +169,6 @@ def frame_map(zones, clim, path, wide=False, basemap=True, basemap_source="Esri.
 
     bd = bounds(half_d)
     est = F.estensione(bounds(half) if wide else z.total_bounds, margine=0.0 if wide else 0.10, lato_min_gradi=0.02)
-    bx = [est["x0"], est["y0"], est["x1"], est["y1"]]
-    lat0 = (bx[1] + bx[3]) / 2
     handles = []
     polys, pts = z[~z.geom_type.isin(["Point", "MultiPoint"])], z[z.geom_type.isin(["Point", "MultiPoint"])]
     if len(polys):
@@ -219,16 +211,6 @@ def frame_map(zones, clim, path, wide=False, basemap=True, basemap_source="Esri.
         zz = z.assign(_et=z[col].astype(str) if col else [str(i + 1) for i in range(len(z))])
         F.etichette_zone(ax, zz, "_et", color="white", fontweight="bold", fontsize=9, bbox=None, va="bottom" if len(pts) else "center",
                          path_effects=[pe.withStroke(linewidth=2.5, foreground="black")])
-    w_m = 2 * half if wide else (est["x1"] - est["x0"]) * 111320.0 * est["coslat"]
-    length = _nice_length(w_m)
-    x0, y0 = bx[0] + 0.05 * (bx[2] - bx[0]), bx[1] + 0.05 * (bx[3] - bx[1])
-    dlon = length / (111320.0 * np.cos(np.deg2rad(lat0)))
-    stroke = [pe.withStroke(linewidth=3.5, foreground="black")]
-    ax.plot([x0, x0 + dlon], [y0, y0], color="white", linewidth=3, path_effects=stroke, zorder=7)
-    ax.text(x0 + dlon / 2, y0 + 0.015 * (bx[3] - bx[1]), f"{length / 1000:g} km".replace(".", ",") if length >= 1000 else f"{length} m", color="white", ha="center", va="bottom",
-            fontsize=9, fontweight="bold", path_effects=[pe.withStroke(linewidth=2.5, foreground="black")], zorder=7)
-    ax.annotate("N", xy=(0.95, 0.95), xytext=(0.95, 0.85), xycoords="axes fraction", textcoords="axes fraction", ha="center", va="top", color="white", fontsize=11, fontweight="bold",
-                arrowprops=dict(arrowstyle="-|>", color="white", lw=2), path_effects=[pe.withStroke(linewidth=2.5, foreground="black")], zorder=7)
     if handles:
         F.voci(L.legende[0], handles)
     L.chiudi(ok if basemap else None, basemap_source)

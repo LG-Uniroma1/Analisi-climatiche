@@ -282,7 +282,9 @@ def mappa_interattiva(strati, titolo="Esposizione e vulnerabilita", opacita=0.65
         raise ValueError("Nessuno strato da mostrare")
     bb = np.array(bb)
     w, s, e, n = float(bb[:, 0].min()), float(bb[:, 1].min()), float(bb[:, 2].max()), float(bb[:, 3].max())
-    m = folium.Map(location=[(s + n) / 2, (w + e) / 2], zoom_start=13, tiles=None, control_scale=True)
+    m = folium.Map(location=[(s + n) / 2, (w + e) / 2], zoom_start=13, tiles=None)
+    import edh_scala_grafica as SG
+    SG.scala_folium(m)                     # scala metrica in basso a sinistra, senza miglia
     folium.TileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
                      attr="Esri World Street Map", name="Stradale (Esri World Street Map)").add_to(m)
     folium.TileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",

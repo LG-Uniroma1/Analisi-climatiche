@@ -121,7 +121,8 @@ def pagina(spec, titolo="Mappa", nome_png="mappa", avvertenza="", png=True):
     spec["nome_png"] = re.sub(r"[^A-Za-z0-9_-]+", "_", nome_png).strip("_") or "mappa"
     spec["avvertenza"] = avvertenza
     spec["png"] = bool(png)
-    html = _HTML.replace("__JS__", _JS)
+    import edh_scala_grafica as SG
+    html = _HTML.replace("__JS__", _JS.replace("__SCALA__", SG.JS_SCALA))
     for a, b in (("__TITLE__", _esc(titolo)), ("__LCSS__", LEAFLET_CSS), ("__LJS__", LEAFLET_JS), ("__SJS__", SCREENSHOTER_JS),
                  ("__LCSS2__", LEAFLET_CSS_ALT), ("__LJS2__", LEAFLET_JS_ALT), ("__SJS2__", SCREENSHOTER_JS_ALT)):
         html = html.replace(a, b)
@@ -300,7 +301,7 @@ function edhMappa(){
   // titolo e avvertenza dentro la mappa (compaiono nel PNG)
   var tt=L.DomUtil.create('div','edh-title',map.getContainer());tt.textContent=D.titolo;
   if(D.avvertenza){var aw=L.control({position:'bottomright'});aw.onAdd=function(){var d=L.DomUtil.create('div','edh-box edh-warn');d.textContent=D.avvertenza;return d;};aw.addTo(map);}
-  L.control.scale({imperial:false}).addTo(map);
+  __SCALA__.addTo(map);
   map.fitBounds(D.bounds);
   // pulsante PNG
   function shot(){

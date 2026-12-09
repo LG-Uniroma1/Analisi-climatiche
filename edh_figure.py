@@ -11,6 +11,7 @@ Regole (richiesta del 09/12/2026):
 - numeri con la virgola decimale (etichette italiane), assi in gradi con N/E;
 - ogni PNG porta nei metadati (chiave «edh_figura», JSON) tipo, indicatore, titolo, unita, scala (vmin, vmax), statistiche dei valori disegnati
   (minimo, mediana, media, massimo: le stesse delle tabelle del report), classi presenti e in legenda, misura in cm e corpo minimo dei testi (leggi_meta);
+- barra di scala grafica (km/m) e nord in un angolo libero di ogni pannello di mappa (edh_scala_grafica, aggiunti da Impaginazione.chiudi; metadati «scala_grafica»);
 - controlla_testi(fig) restituisce le sovrapposizioni tra testi distinti (e tra testi e legende) e i testi fuori dalla figura, misurati con il renderer.
 Non provato con dati EDH reali ne in Word (solo LibreOffice): le misure sono quelle di python-docx e matplotlib.
 """
@@ -218,10 +219,11 @@ class Impaginazione:
     in fondo una fascia di piede per l'attribuzione dello sfondo e le note. Attributi: fig, assi, legende (assi delle fasce), piede (y in cm), larghezza_cm, altezza_cm."""
 
     def __init__(self, est, n=1, n_col=1, titolo=None, titoli=None, legende=None, nota=None, larghezza_cm=LARGHEZZA_UTILE_CM,
-                 max_altezza_cm=ALTEZZA_MAX_CM, dpi=150, righe_piede=None, comune=None, sorgente=ESRI):
+                 max_altezza_cm=ALTEZZA_MAX_CM, dpi=150, righe_piede=None, comune=None, sorgente=ESRI, scala=True, crs=4326):
         from matplotlib.figure import Figure
         from matplotlib.backends.backend_agg import FigureCanvasAgg
         self.est, self.n, self.n_col = est, int(n), int(n_col)
+        self.scala, self.crs = bool(scala), crs
         self.n_righe = int(np.ceil(self.n / self.n_col))
         self.titolo, self.titoli = titolo, list(titoli or [])
         leg = list(legende) if isinstance(legende, (list, tuple)) else [legende] * self.n
@@ -269,6 +271,7 @@ class Impaginazione:
                     break
                 x0 = c * cella + _SX + (cella - _SX - _DX - mw) / 2
                 ax = self.fig.add_axes([fx(x0), fy(y + mh), mw / W, mh / H])
+                ax._edh_mappa = True
                 if self.titoli and k < len(self.titoli) and self.titoli[k]:
                     self.fig.text(fx(c * cella + cella / 2), fy(yt), a_capo(self.titoli[k], cella - 0.2, FS["pannello"]), ha="center", va="top", fontsize=FS["pannello"])
                 spec = self.legende_spec[k]
@@ -302,7 +305,8 @@ class Impaginazione:
         return f"Sfondo: {NOMI_SFONDO.get(sorgente, sorgente)}. " + attribuzione(sorgente) if sfondo_ok else NOTA_SENZA_SFONDO + "."
 
     def chiudi(self, sfondo_ok=None, sorgente=ESRI):
-        """Scrive il piede: attribuzione dello sfondo (o la nota senza sfondo) e la nota facoltativa, a capo nella larghezza della figura."""
+        """Scrive il piede: attribuzione dello sfondo (o la nota senza sfondo) e la nota facoltativa, a capo nella larghezza della figura;
+        poi la barra di scala grafica e il nord in ogni pannello di mappa (edh_scala_grafica, nell'angolo libero: dopo etichette e piede)."""
         righe = [self._testo_sfondo(sfondo_ok, sorgente)] if sfondo_ok in (True, False) else []
         if self.nota:
             righe.append(self.nota)
@@ -311,6 +315,10 @@ class Impaginazione:
             testo = "\n".join(a_capo(t, self.larghezza_cm - 0.6, FS["nota"], chiaro=(i > 0 or sfondo_ok not in (True, False))) for i, t in enumerate(righe))
             tx = self.fig.text(0.5 / self.larghezza_cm, self.cm_y(self.piede + 0.05), testo, ha="left", va="top", fontsize=FS["nota"], color="#333333", linespacing=1.15)
             tx._plain_skip = True
+        if self.scala:
+            import edh_scala_grafica as SG
+            for ax in self.assi:
+                SG.aggiungi(ax, self.crs)
         return self.fig
 
 
@@ -603,6 +611,13 @@ def salva(fig, path, dpi=150, meta=None):
     m = dict(meta or {})
     m.update(larghezza_cm=round(fig.get_figwidth() / CM, 3), altezza_cm=round(fig.get_figheight() / CM, 3), font_min_pt=font_min(fig),
              problemi_testo=len(controlla_testi(fig)))
+    n_mappe = sum(bool(getattr(ax, "_edh_mappa", False)) for ax in fig.axes)
+    if n_mappe:
+        m["pannelli_mappa"] = n_mappe
+    if any(getattr(ax, "_edh_scala_grafica", None) for ax in fig.axes):
+        import edh_scala_grafica as SG
+        m["scala_grafica"] = SG.informazioni(fig)
+        m["problemi_scala"] = len(SG.controlla(fig))
     kw = {"metadata": {CHIAVE_META: json.dumps(_pulito(m), ensure_ascii=False)}} if p.suffix.lower() == ".png" else {}
     fig.savefig(p, dpi=dpi, **kw)
     return p

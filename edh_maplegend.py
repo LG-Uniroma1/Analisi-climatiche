@@ -137,6 +137,8 @@ def style_map(m, caption=None):
             del m._children[k]
             colors = [cm.rgb_hex_str(v) for v in np.linspace(cm.vmin, cm.vmax, 9)]
             add_folium_legend(m, colors, cm.vmin, cm.vmax, caption or getattr(cm, "caption", ""))
+        import edh_scala_grafica as SG
+        SG.scala_folium(m)                     # scala metrica (imperial false) in basso a sinistra, come le altre pagine Leaflet
         for k, c in [(k, c) for k, c in m._children.items() if isinstance(c, folium.LayerControl)]:
             del m._children[k]
             m._children[k] = c

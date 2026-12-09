@@ -188,6 +188,11 @@ class AoiPicker:
                          polygon={"shapeOptions": {"color": "#d9480f"}}, polyline={}, circle={}, circlemarker={})
         dc.on_draw(self._on_draw)
         m.add(dc)
+        try:
+            import edh_scala_grafica as SG
+            SG.scala_ipyleaflet(m)               # scala metrica in basso a sinistra (come le mappe folium e le pagine HTML)
+        except Exception:
+            pass
         self._control, self._map, self._layers, self._active = dc, m, layers, self.basemap
         scelta = W.ToggleButtons(options=[(nome, k) for k, (nome, _) in BASEMAPS.items()], value=self.basemap, description="Sfondo:")
 
