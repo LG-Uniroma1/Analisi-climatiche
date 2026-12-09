@@ -40,7 +40,8 @@ def test_testo_con_rapporto_ha_numeri_coerenti(rapporto):
     t = LIM.testo_bias(n)
     assert "+0,80 °C sulla temperatura media" in t and "Roma (prova)" in t and "sovrastimati" in t
     k = max(n["soglie_fisse"], key=lambda i: abs(n["soglie_fisse"][i]["differenza"]))
-    assert f"{n['soglie_fisse'][k]['modello']:.1f} giorni/anno contro {n['soglie_fisse'][k]['riferimento']:.1f}" in t
+    assert f"{n['soglie_fisse'][k]['modello']:.1f} giorni/anno contro {n['soglie_fisse'][k]['riferimento']:.1f}".replace(".", ",") in t
+    assert "≥" in t and "degC" not in t
 
 
 def test_senza_rapporto_dichiara_il_riferimento_non_rilevato():

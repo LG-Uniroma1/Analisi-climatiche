@@ -115,7 +115,7 @@ def testo_bias(num=None):
             k = max(sf, key=lambda i: abs(sf[i]["differenza"]))
             v = sf[k]
             segno = "sovrastimati" if v["differenza"] > 0 else "sottostimati"
-            t += f" I conteggi sopra soglia fissa risultano {segno} rispetto al riferimento: per «{k}» {v['modello']:.1f} giorni/anno contro {v['riferimento']:.1f} ({_f(v['differenza'], 1)} giorni/anno)."
+            t += f" I conteggi sopra soglia fissa risultano {segno} rispetto al riferimento: per «{str(k).replace('>=', '≥').replace('degC', '°C')}» {_f(v['modello'], 1).lstrip('+')} giorni/anno contro {_f(v['riferimento'], 1).lstrip('+')} ({_f(v['differenza'], 1)} giorni/anno)."
         else:
             t += " Nessuna differenza sui conteggi sopra soglia fissa nel rapporto."
         return t
