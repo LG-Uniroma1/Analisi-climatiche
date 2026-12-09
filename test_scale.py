@@ -1,7 +1,6 @@
 """edh_scale: scala dei colori sempre visibile nelle mappe statiche. Sfondo satellitare simulato con un'immagine scura: nessuna rete."""
 import io
 
-import geopandas as gpd
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt

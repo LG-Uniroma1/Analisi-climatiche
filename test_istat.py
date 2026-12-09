@@ -1,5 +1,5 @@
-import io, json, zipfile
-import numpy as np, pandas as pd, geopandas as gpd, pytest
+import zipfile
+import numpy as np, geopandas as gpd, pytest
 from shapely.geometry import box
 import edh_istat as I
 

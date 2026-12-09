@@ -8,7 +8,6 @@ from pathlib import Path
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.font_manager as fm
-import pytest
 
 import edh_fonts as F
 

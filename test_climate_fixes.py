@@ -1,6 +1,5 @@
 import tempfile
 from pathlib import Path
-from types import SimpleNamespace as NS
 import numpy as np, pandas as pd, xarray as xr, geopandas as gpd
 from shapely.geometry import box
 import edh_climate as E

@@ -1,6 +1,5 @@
 import re
 import warnings
-import numpy as np
 from docx import Document
 import edh_export as IX
 import edh_report as R

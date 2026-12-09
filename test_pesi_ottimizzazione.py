@@ -3,7 +3,6 @@ Monte Carlo riproducibile e limitato, pesi mai cambiati in silenzio (preimpostat
 import copy
 import warnings
 
-import numpy as np
 import pandas as pd
 import pytest
 
