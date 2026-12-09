@@ -61,12 +61,17 @@ def _open_edh(experiment="SSP3-7.0", mode="timeseries", token=None):
     return E.standardize(xr.open_dataset(url, chunks={}, engine="zarr", zarr_format=3))
 
 
-def _open_era5(token=None):
+def _open_era5(token=None, gdf=None, margine_celle=2):
+    """Apre ERA5 (zarr_format=3). Stessa firma di era5_compare.open_era5: con gdf ritaglia all'area (piu margine_celle) prima di standardize."""
     import era5_compare as C
     token = token or os.environ.get("EDH_TOKEN")
     if not token:
         raise ValueError("Token EDH mancante (EDH_TOKEN).")
-    return E.standardize(xr.open_dataset(C.ERA5_URL.format(token=token), chunks={}, engine="zarr", zarr_format=3))
+    ds = xr.open_dataset(C.ERA5_URL.format(token=token), chunks={}, engine="zarr", zarr_format=3)
+    if gdf is not None:
+        import edh_era5_memoria as EM
+        ds = EM.sottoseleziona(ds, gdf, margine_celle)
+    return E.standardize(ds)
 
 
 def apply_fixes():
