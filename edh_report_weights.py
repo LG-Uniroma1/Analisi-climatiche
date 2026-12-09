@@ -9,14 +9,13 @@ quei testi possono non corrispondere piu a quanto calcolato. apply(out, sens_n, 
 I pesi si leggono da risk.attrs (hazard_cfg, hazard_used, hazard_missing, ev_spec, method), quindi sono quelli realmente usati dal calcolo. add_to_manifest scrive gli stessi dati in pipeline_manifest.json.
 Provato con documenti Word veri ma con le appendici del report simulate, non con il report completo ne con dati EDH reali. apply() va chiamata prima di costruire il report; edh_plain lavora sul file finito, quindi l'ordine rispetto a edh_plain.apply() non conta.
 """
-import copy
 import inspect
 import json
 from pathlib import Path
 
 import edh_metadata as MD
 import edh_report_sections as S
-from edh_metadata import NOTE, weights_dict, _norm_text   # la serializzazione dei pesi vive in edh_metadata (nessuna dipendenza dal report)
+from edh_metadata import NOTE, weights_dict   # la serializzazione dei pesi vive in edh_metadata (nessuna dipendenza dal report)
 
 TITLE = "Pesi e intervalli del rischio"
 METHOD_TEXT = {"geometric": "media geometrica con esponenti uguali (1/3), ciascun fattore con minimo 0,02",

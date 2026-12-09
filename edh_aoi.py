@@ -18,7 +18,6 @@ import warnings
 from pathlib import Path
 
 import geopandas as gpd
-import shapely
 from shapely.geometry import shape
 from shapely.validation import make_valid
 

@@ -15,7 +15,6 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-import matplotlib
 import matplotlib.pyplot as plt
 from docx import Document
 from docx.enum.text import WD_ALIGN_PARAGRAPH
@@ -278,7 +277,7 @@ def add_framing(doc, state, number, zones, clim, tmp, location, screens=None, fr
                    + ("" if ok_d else "; sfondo cartografico non disponibile") + ".")
     p, ok_w = frame_map(zones, clim, tmp / "inquadramento_contesto.png", True, basemap, basemap_source, dpi, f"{location}: contesto territoriale")
     _picture(doc, p, 15)
-    R._caption(doc, state, f"Contesto territoriale dell'area di studio: il riquadro rosso indica l'inquadramento di dettaglio" + ("" if ok_w else "; sfondo cartografico non disponibile") + ".")
+    R._caption(doc, state, "Contesto territoriale dell'area di studio: il riquadro rosso indica l'inquadramento di dettaglio" + ("" if ok_w else "; sfondo cartografico non disponibile") + ".")
     t = zt.head(15)
     tab = pd.DataFrame({"Zona": t["Zona"], "Superficie (km²)": t["area"].map(lambda x: "-" if not np.isfinite(x) else R.fnum(x, 3)),
                         "Latitudine del centro": t["lat"].map(lambda x: R.fnum(x, 4)), "Longitudine del centro": t["lon"].map(lambda x: R.fnum(x, 4))})

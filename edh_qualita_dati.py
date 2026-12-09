@@ -192,7 +192,7 @@ def estremo_giorno_completo(x, modo="max"):
 def qualita_indicatori(ind, raw):
     """Dataset di quality flag con le stesse variabili e dimensioni di `ind` (output di compute_indicators) per gli indicatori classificati.
     Usa la copertura oraria delle variabili sorgente (minimo tra queste) del Dataset orario `raw`. Gli indicatori non classificati sono omessi."""
-    cov, giorni = {}, {}
+    cov = {}
     out = {}
     for nome in ind.data_vars:
         tipo = tipo_indicatore(nome)

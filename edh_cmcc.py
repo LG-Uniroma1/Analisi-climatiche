@@ -3,7 +3,6 @@ legende, PNG 300 dpi + SVG con testo modificabile, CSV italiano. Le serie annual
 le serie sono per SCENARIO (qui SSP3-7.0, aggiungibili altri). Differenze note: scenario SSP invece di RCP; periodi dalle finestre della pipeline;
 temperatura apparente = Steadman/BoM (l'originale usa un proxy UTCI semplificato con umidita specifica e pressione). Non validato su dati EDH reali."""
 import calendar
-import re
 from pathlib import Path
 import numpy as np
 import pandas as pd
@@ -409,7 +408,7 @@ def plot_apparent(series_by_scen, location, outdir, size=FONT_SIZE, pos=LEGEND_P
 # ---------- orchestrazione ----------
 def run_cmcc(series_by_scen, p1, p2, outdir, location="area", scheme_t="blues", scheme_w="rcp85", size=FONT_SIZE):
     """series_by_scen: {nome_scenario: dict di serie orarie da build_series}. p1, p2: (anno_inizio, anno_fine) storico e futuro."""
-    outdir = Path(outdir) / "cmcc"; files, rows, diff = [], [], []
+    outdir = Path(outdir) / "cmcc"; files, diff = [], []
     for name, S in series_by_scen.items():
         lab1, lab2 = f"{p1[0]}-{p1[1]}", f"{p2[0]}-{p2[1]}"
         files += plot_radar(clim_daily(S["t2m_c"], *p1), clim_daily(S["t2m_c"], *p2), f"{location}: temperature dell'aria — {name}\nStorico {lab1} · Scenario {lab2}", f"Storico {lab1}", f"{name} {lab2}", outdir / "Grafici" / f"radar_T_{name}_{lab1}_vs_{lab2}")

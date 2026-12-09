@@ -11,7 +11,6 @@ Provato solo con dati sintetici; non in Colab.
 """
 from pathlib import Path
 
-import numpy as np
 import xarray as xr
 
 

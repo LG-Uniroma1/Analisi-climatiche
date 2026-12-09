@@ -9,7 +9,6 @@ import gc
 import warnings
 from pathlib import Path
 import numpy as np
-import matplotlib
 import matplotlib.pyplot as plt
 import edh_climate as E
 import edh_maplegend as ML

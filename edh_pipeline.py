@@ -7,7 +7,6 @@ import inspect
 import warnings
 from pathlib import Path
 import numpy as np
-import xarray as xr
 import geopandas as gpd
 from shapely.geometry import Point
 

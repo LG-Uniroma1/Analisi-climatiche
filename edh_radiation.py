@@ -346,7 +346,6 @@ def validate_tmr_decomposition(era5_rad_raw, t_c, wind10=None, offset_min=-30):
 def correct_radiation(f_era5_hist, f_model_hist, f_model_fut, hour_blocks=6):
     """QDM (via era5_compare.qdm): ghi moltiplicativa (lo zero notturno resta zero), ld additiva. Serie ridotte (punto o media d'area)."""
     import era5_compare as C
-    out = f_model_fut.copy()
     sites = f_model_fut.site.values if "site" in f_model_fut.dims else [None]
     parts = []
     for s in sites:

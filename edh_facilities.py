@@ -12,7 +12,6 @@ non completa le fonti: gli elenchi ufficiali possono coprire solo una parte dell
 Non provato con file ufficiali reali.
 """
 import datetime as dt
-import re
 import warnings
 from pathlib import Path
 

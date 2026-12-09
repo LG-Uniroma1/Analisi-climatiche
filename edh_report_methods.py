@@ -6,7 +6,6 @@ compaiono solo i gruppi relativi agli indicatori presenti nel report. I riferime
 from pathlib import Path
 import numpy as np
 import pandas as pd
-from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.shared import Cm, Pt
 import edh_labels as LB
 

@@ -23,7 +23,6 @@ Regole (criteri guida del proprietario, verificati e in parte corretti):
 Strumento di supporto, non una soglia validata: i range dipendono dal campione (raggio, anni, scenario, modello). Provato solo con dati sintetici.
 """
 import copy
-import warnings
 
 import numpy as np
 import pandas as pd

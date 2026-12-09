@@ -1,5 +1,5 @@
 """Confronto modello (IFS-NEMO Historical) vs ERA5 e correzione del bias (QDM) - richiede edh_climate.py"""
-import os, warnings
+import os
 import numpy as np
 import pandas as pd
 import xarray as xr

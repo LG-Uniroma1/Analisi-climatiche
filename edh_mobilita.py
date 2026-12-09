@@ -184,7 +184,6 @@ def scarica_osm(zones, margine_m=600.0, cache_dir=None, riscarica=None, session=
 
     def una(tipo, ij, quer):
         b = bbox_tessera(ij)
-        chiave = CS.chiave("mobilita", VERSIONE_QUERY, tipo, ij, TESSERA_GRADI)
         stato = {"scaricata": False}
 
         def scarica():
@@ -535,7 +534,6 @@ def indicatori_zone(zones, punti=None, strade=None, pun=None, gtfs=None, buffer_
             F = fermate_uniche(P)
         else:
             F = P
-        z0 = lambda: 0.0
         for m in MODI:
             T[f"tpl_{m}_n"] = 0.0
         T["tpl_fermate_n"] = 0.0

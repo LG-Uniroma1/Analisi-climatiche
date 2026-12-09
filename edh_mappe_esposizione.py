@@ -441,7 +441,6 @@ def mappa_html(strati, path, titolo="Esposizione e vulnerabilita", nome_png="esp
 def png_esposizione(strati, path, dpi=150, titolo="Esposizione e vulnerabilita"):
     """PNG con sei pannelli: densita ISTAT, anziani ISTAT, funzioni sensibili, impermeabilizzazione, verde, consumo di suolo. Gli strati assenti mostrano 'dato non disponibile'.
     Ritorna il percorso. Usa Figure (nessun pyplot): non altera rcParams ne figure aperte."""
-    import matplotlib
     from matplotlib.figure import Figure
     from matplotlib.backends.backend_agg import FigureCanvasAgg
     from matplotlib.patches import Patch

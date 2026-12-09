@@ -19,7 +19,6 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 import numpy as np
-import pandas as pd
 import xarray as xr
 
 import edh_cache_servizi as CS

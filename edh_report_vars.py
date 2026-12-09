@@ -8,7 +8,6 @@ import re
 from pathlib import Path
 import numpy as np
 import pandas as pd
-import xarray as xr
 import matplotlib.pyplot as plt
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.shared import Cm

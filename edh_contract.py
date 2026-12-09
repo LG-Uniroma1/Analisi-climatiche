@@ -5,10 +5,8 @@ edh_weather_years. Non importa i moduli del progetto (solo numpy, pandas, xarray
 moduli e vengono confrontati con verify_against_modules(). Unita e semantica temporale dei dati EDH sono ATTESE, non verificate.
 """
 import re
-import warnings
 import numpy as np
 import pandas as pd
-import xarray as xr
 import geopandas as gpd
 from shapely.geometry import box
 

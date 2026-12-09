@@ -11,7 +11,6 @@ I giorni di contesto servono solo al calcolo: i risultati degli anni di contesto
 i primi giorni (Rx5day, EHF) e le sequenze troncate dalla serie vanno letti con cautela (NaN o troncamento dichiarato).
 """
 import numpy as np
-import pandas as pd
 import xarray as xr
 
 import edh_indici_nuovi as N

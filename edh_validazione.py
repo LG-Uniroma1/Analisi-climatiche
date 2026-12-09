@@ -404,7 +404,7 @@ def rapporto_markdown(rep):
     L = ["# Rapporto di validazione modello contro riferimento", ""]
     et = rep.get("etichette", {})
     L += [f"- Modello: {et.get('modello', '-')}", f"- Riferimento: {et.get('riferimento', '-')}", f"- Area: {et.get('area', '-')}", f"- Note: {et.get('note', '-')}",
-          f"- Impronta del contenuto (SHA-256): `{rep['contenuto_sha256']}`", f"- Versioni: " + ", ".join(f"{k} {v}" for k, v in rep["software"].items()),
+          f"- Impronta del contenuto (SHA-256): `{rep['contenuto_sha256']}`", "- Versioni: " + ", ".join(f"{k} {v}" for k, v in rep["software"].items()),
           f"- Giudizio: {rep['giudizio']}", "", "## Avvertenze", ""] + [f"- {a}" for a in rep["avvertenze"]]
     L += ["", "Metriche volutamente non usate: " + "; ".join(rep["metriche_non_usate"]) + ".", "", "## Ingressi", "", "| ruolo | sito | inizio | fine | giorni | calendario | SHA-256 |", "|---|---|---|---|---|---|---|"]
     for ruolo in ("modello", "riferimento"):

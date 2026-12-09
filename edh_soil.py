@@ -16,7 +16,6 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-import geopandas as gpd
 import shapely
 
 SERVICE = "https://webgis.arpa.piemonte.it/server/rest/services/suolo/Consumo_Suolo_Italia_2024/MapServer"

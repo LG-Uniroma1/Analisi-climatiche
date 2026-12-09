@@ -3,7 +3,6 @@ Uso:  python3 tools/bench_zarr.py crea ANNI CARTELLA   |   python3 tools/bench_z
 Il layout reale del dataset EDH non e noto: serve confermarlo in Colab con la cella diagnostica (edh_memoria.diagnostica_dataset)."""
 import json
 import sys
-import time
 import warnings
 
 import numpy as np
