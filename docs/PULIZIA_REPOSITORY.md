@@ -53,6 +53,10 @@ Restano per scelta: `geom_from_point/points/bbox/file/upload` (usate da `era5_co
 
 I tre `test_results_*.csv` citati dalle LEGGIMI come evidenza sono stati tenuti: il testo dell'incarico chiedeva di togliere quelli "senza citazioni".
 
+## Mappe e report (09/12/2026)
+
+Il punto B e C dell'incarico non rimuove file: vedere `docs/SAL_2026-12-09_mappe_esri_report.md` (elenco delle mappe corrette e test `test_report_copertura.py`). Per tornare al comportamento precedente: `git show 28e019d:<modulo>` (i default `basemap=False` erano in `edh_export.py`).
+
 ## Esito
 
 Da `800fb00`: 63 file toccati, 292 righe tolte e 42 aggiunte (netto 250 righe in meno), circa 12 KB in meno nei file tracciati. Vulture a confidenza 60: da 184 a 168 segnalazioni, tutte classificate sopra. Suite completa e controlli notebook: vedere il rapporto del commit finale.
