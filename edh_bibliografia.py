@@ -1,0 +1,221 @@
+"""Registro unico dei riferimenti del report: letteratura e documenti tecnici ([n]), «Normativa europea e nazionale» ([N1...]), fonti dati e licenze ([D1...]).
+
+Ogni voce ha: tipo, autori (o ente/atto), anno, titolo, fonte (rivista/ente/gazzetta con volume, numero, pagine), doi o url, metodo di verifica e data.
+Il formato di stampa e uniforme: «Autori (anno), Titolo, Fonte. Link» (formatta). L'elenco della sezione Riferimenti del report e i riferimenti delle formule derivano da qui
+(edh_report_methods.REFS), cosi una citazione nel testo senza voce in bibliografia, o viceversa, e un errore intercettato da test_bibliografia.py.
+
+Verifica delle voci: DOI risolti con l'API Crossref (autori, anno, titolo, rivista e pagine confrontati) e pagine ufficiali raggiunte (stato HTTP 200 o, per EUR-Lex, lettura del documento);
+metodo e data per voce nel campo `metodo`; ripetibile con tools/verifica_riferimenti.py (richiede rete). Data della verifica: VERIFICATO.
+Dove una formula e una scelta del progetto o una definizione elementare, nel report compare «scelta di progetto» o «definizione elementare» invece di una citazione (vedi edh_report_methods.etichetta_formula).
+"""
+import re
+from urllib.parse import quote
+
+VERIFICATO = "09/12/2026"
+SEZIONI = {"L": "Letteratura e documenti tecnici", "N": "Normativa europea e nazionale", "D": "Fonti dei dati e licenze"}
+
+# tipo: articolo | libro | rapporto | standard | web | norma | dato
+_C = "Crossref (autori, anno, titolo, rivista, pagine)"
+_P = "pagina ufficiale raggiunta (HTTP 200)"
+_E = "EUR-Lex (estremi e titolo letti sul documento ufficiale)"
+
+REG = {
+    # ------------------------------------------------------------------ letteratura e documenti tecnici
+    "etccdi": dict(sez="L", tipo="articolo", autori="Zhang X. et al.", anno="2011", titolo="Indices for monitoring changes in extremes based on daily temperature and precipitation data",
+                   fonte="WIREs Climate Change 2(6), 851-870", doi="10.1002/wcc.147", metodo=_C),
+    "etccdi27": dict(sez="L", tipo="web", autori="ETCCDI (Expert Team on Climate Change Detection and Indices)", anno="s.d.", titolo="Climate Change Indices: definitions of the 27 core indices",
+                     fonte="Pacific Climate Impacts Consortium", url="https://etccdi.pacificclimate.org/list_27_indices.shtml", metodo=_P + ", testo letto"),
+    "climdex": dict(sez="L", tipo="web", autori="Pacific Climate Impacts Consortium (PCIC)", anno="s.d.", titolo="climdex.pcic: PCIC implementation of Climdex routines (pacchetto R)",
+                    fonte="CRAN", url="https://cran.r-project.org/package=climdex.pcic", metodo=_P),
+    "rothfusz": dict(sez="L", tipo="rapporto", autori="Rothfusz L.P.", anno="1990", titolo="The Heat Index «Equation» (or, More Than You Ever Wanted to Know About Heat Index)",
+                     fonte="NWS Southern Region, Technical Attachment SR 90-23, Fort Worth (TX)", url="https://www.weather.gov/media/ffc/ta_htindx.PDF", metodo="PDF ufficiale NWS scaricato e titolo/autore letti"),
+    "steadman79": dict(sez="L", tipo="articolo", autori="Steadman R.G.", anno="1979", titolo="The assessment of sultriness. Part I: a temperature-humidity index based on human physiology and clothing science",
+                       fonte="Journal of Applied Meteorology 18(7), 861-873", doi="10.1175/1520-0450(1979)018<0861:TAOSPI>2.0.CO;2", metodo=_C),
+    "steadman84": dict(sez="L", tipo="articolo", autori="Steadman R.G.", anno="1984", titolo="A universal scale of apparent temperature",
+                       fonte="Journal of Climate and Applied Meteorology 23(12), 1674-1687", doi="10.1175/1520-0450(1984)023<1674:AUSOAT>2.0.CO;2", metodo=_C),
+    "bom_at": dict(sez="L", tipo="web", autori="Australian Bureau of Meteorology", anno="s.d.", titolo="The Thermal Comfort observations: Apparent Temperature (AT) e formula AT = Ta + 0,33 e - 0,70 ws - 4,00 (versione senza radiazione)",
+                   fonte="Bureau of Meteorology, Commonwealth of Australia", url="http://www.bom.gov.au/info/thermal_stress/", metodo=_P + ", formula letta sulla pagina (versione in ombra, Steadman)"),
+    "humidex": dict(sez="L", tipo="rapporto", autori="Masterton J.M., Richardson F.A.", anno="1979", titolo="Humidex: a method of quantifying human discomfort due to excessive heat and humidity",
+                    fonte="Environment Canada, Atmospheric Environment Service, CLI 1-79, Downsview (Ontario)", url="https://publications.gc.ca/site/eng/9.865813/publication.html", metodo="scheda del catalogo del governo canadese (autori, titolo, serie, anno)"),
+    "stull": dict(sez="L", tipo="articolo", autori="Stull R.", anno="2011", titolo="Wet-bulb temperature from relative humidity and air temperature",
+                  fonte="Journal of Applied Meteorology and Climatology 50(11), 2267-2269", doi="10.1175/JAMC-D-11-0143.1", metodo=_C),
+    "thorsson": dict(sez="L", tipo="articolo", autori="Thorsson S., Lindberg F., Eliasson I., Holmer B.", anno="2007", titolo="Different methods for estimating the mean radiant temperature in an outdoor urban setting",
+                     fonte="International Journal of Climatology 27(14), 1983-1993", doi="10.1002/joc.1537", metodo=_C),
+    "lindberg": dict(sez="L", tipo="articolo", autori="Lindberg F., Holmer B., Thorsson S.", anno="2008", titolo="SOLWEIG 1.0 - Modelling spatial variations of 3D radiant fluxes and mean radiant temperature in complex urban settings",
+                     fonte="International Journal of Biometeorology 52(7), 697-713", doi="10.1007/s00484-008-0162-7", metodo=_C),
+    "utci": dict(sez="L", tipo="articolo", autori="Bröde P. et al.", anno="2012", titolo="Deriving the operational procedure for the Universal Thermal Climate Index (UTCI)",
+                 fonte="International Journal of Biometeorology 56(3), 481-494", doi="10.1007/s00484-011-0454-1", metodo=_C),
+    "pytc": dict(sez="L", tipo="articolo", autori="Tartarini F., Schiavon S.", anno="2020", titolo="pythermalcomfort: a Python package for thermal comfort research",
+                 fonte="SoftwareX 12, 100578", doi="10.1016/j.softx.2020.100578", metodo=_C),
+    "iso7243": dict(sez="L", tipo="standard", autori="ISO", anno="2017", titolo="ISO 7243:2017 Ergonomics of the thermal environment - Assessment of heat stress using the WBGT (wet bulb globe temperature) index",
+                    fonte="International Organization for Standardization, Ginevra (3a edizione)", url="https://www.iso.org/standard/67188.html", metodo="pagina ISO letta (titolo, edizione, stato «Published»); testo della norma non consultato (a pagamento)"),
+    "iso7726": dict(sez="L", tipo="standard", autori="ISO", anno="1998", titolo="ISO 7726:1998 Ergonomics of the thermal environment - Instruments for measuring physical quantities",
+                    fonte="International Organization for Standardization, Ginevra (2a edizione; ritirata e sostituita da ISO 7726:2025)", url="https://www.iso.org/standard/14562.html",
+                    metodo="pagina ISO letta (titolo, edizione, stato «Withdrawn», sostituita da ISO 7726:2025); testo non consultato; la formula del globo e quella della edizione 1998, non riverificata sulla 2025"),
+    "liljegren": dict(sez="L", tipo="articolo", autori="Liljegren J.C., Carhart R.A., Lawday P., Tschopp S., Sharp R.", anno="2008", titolo="Modeling the wet bulb globe temperature using standard meteorological measurements",
+                      fonte="Journal of Occupational and Environmental Hygiene 5(10), 645-655", doi="10.1080/15459620802310770", metodo=_C),
+    "noaa_solar": dict(sez="L", tipo="web", autori="NOAA Global Monitoring Laboratory", anno="s.d.", titolo="General Solar Position Calculations (equazione del tempo e declinazione da serie di Fourier)",
+                       fonte="NOAA GML, Solar Calculator", url="https://gml.noaa.gov/grad/solcalc/calcdetails.html", metodo=_P + ", pagina letta"),
+    "spencer": dict(sez="L", tipo="articolo", autori="Spencer J.W.", anno="1971", titolo="Fourier series representation of the position of the sun",
+                    fonte="Search 2(5), 172", metodo="citazione bibliografica; il testo originale non e disponibile online: le stesse espressioni (coefficienti) sono riportate dalla pagina NOAA GML [noaa_solar]"),
+    "erbs": dict(sez="L", tipo="articolo", autori="Erbs D.G., Klein S.A., Duffie J.A.", anno="1982", titolo="Estimation of the diffuse radiation fraction for hourly, daily and monthly-average global radiation",
+                 fonte="Solar Energy 28(4), 293-302", doi="10.1016/0038-092X(82)90302-4", metodo=_C),
+    "duffie": dict(sez="L", tipo="libro", autori="Duffie J.A., Beckman W.A.", anno="2013", titolo="Solar Engineering of Thermal Processes (4a ed.)",
+                   fonte="Wiley, Hoboken (NJ)", doi="10.1002/9781118671603", metodo=_C),
+    "kopp": dict(sez="L", tipo="articolo", autori="Kopp G., Lean J.L.", anno="2011", titolo="A new, lower value of total solar irradiance: evidence and climate significance",
+                 fonte="Geophysical Research Letters 38, L01706", doi="10.1029/2010GL045777", metodo=_C),
+    "wmo8": dict(sez="L", tipo="rapporto", autori="WMO (Organizzazione meteorologica mondiale)", anno="2025", titolo="Guide to Instruments and Methods of Observation (WMO-No. 8), Volume I - Measurement of Meteorological Variables, cap. 4 (umidita)",
+                 fonte="WMO, Ginevra", url="https://library.wmo.int/records/item/41650-guide-to-instruments-and-methods-of-observation",
+                 metodo="pagina della biblioteca WMO letta (edizione 2025 del volume I); la formula 6,112 exp[17,62 t/(243,12 + t)] (allegato 4.B delle edizioni 2018 e 2023) e riportata da fonti secondarie, non riverificata sul volume 2025"),
+    "sonntag": dict(sez="L", tipo="articolo", autori="Sonntag D.", anno="1990", titolo="Important new values of the physical constants of 1986, vapour pressure formulations based on the ITS-90, and psychrometer formulae",
+                    fonte="Zeitschrift fur Meteorologie 40(5), 340-344", metodo="citazione bibliografica (volume e pagine concordi in piu fonti); il testo originale non e disponibile online"),
+    "eurostat_dd": dict(sez="L", tipo="web", autori="Eurostat", anno="s.d.", titolo="Cooling and heating degree days by country - annual data (nrg_chdd_a), metadati di riferimento (ESMS)",
+                        fonte="Commissione europea, Eurostat", url="https://ec.europa.eu/eurostat/cache/metadata/en/nrg_chdd_esms.htm", metodo=_P + ", metadati letti"),
+    "nairn": dict(sez="L", tipo="articolo", autori="Nairn J., Fawcett R.", anno="2015", titolo="The excess heat factor: a metric for heatwave intensity and its use in classifying heatwave severity",
+                  fonte="International Journal of Environmental Research and Public Health 12(1), 227-253", doi="10.3390/ijerph120100227", metodo=_C),
+    "lancet": dict(sez="L", tipo="web", autori="Lancet Countdown", anno="s.d.", titolo="Indicatore 1.1.1 - Heatwave exposure (data explorer e definizione)",
+                   fonte="The Lancet Countdown on health and climate change", url="https://data.lancetcountdown.org/data-explorer/1.1.1-heatwave-exposure", metodo=_P + ", definizione letta"),
+    "fao56": dict(sez="L", tipo="rapporto", autori="Allen R.G., Pereira L.S., Raes D., Smith M.", anno="1998", titolo="Crop evapotranspiration - Guidelines for computing crop water requirements",
+                  fonte="FAO Irrigation and Drainage Paper 56, FAO, Roma (cap. 3)", url="https://www.fao.org/4/x0490e/x0490e07.htm", metodo=_P + ", equazioni di Ra lette"),
+    "hargreaves": dict(sez="L", tipo="articolo", autori="Hargreaves G.H., Samani Z.A.", anno="1985", titolo="Reference crop evapotranspiration from temperature",
+                       fonte="Applied Engineering in Agriculture 1(2), 96-99", doi="10.13031/2013.26773", metodo=_C),
+    "unccd": dict(sez="L", tipo="rapporto", autori="UNCCD", anno="2024", titolo="The Global Threat of Drying Lands: regional and global aridity trends and future projections",
+                  fonte="United Nations Convention to Combat Desertification, Bonn", url="https://www.unccd.int/sites/default/files/2024-12/aridity_report.pdf", metodo="PDF ufficiale scaricato, titolo letto; classi UNEP dell'indice di aridita riportate nel documento"),
+    "oiv": dict(sez="L", tipo="rapporto", autori="OIV (Organizzazione internazionale della vigna e del vino)", anno="2012", titolo="Resolution OIV-VITI 423-2012 REV1: OIV guidelines for vitiviniculture zoning (indici di Huglin e di Winkler)",
+                fonte="OIV, Parigi", url="https://www.oiv.int/public/medias/400/viti-2012-1-en.pdf", metodo="PDF ufficiale scaricato; la risoluzione cita gli indici di Winkler e Huglin tra i gradi-giorno"),
+    "huglin": dict(sez="L", tipo="articolo", autori="Huglin P.", anno="1978", titolo="Nouveau mode d'evaluation des possibilites heliothermiques d'un milieu viticole",
+                   fonte="Comptes Rendus de l'Academie d'Agriculture de France 64, 1117-1126", metodo="citazione bibliografica; il testo originale non e disponibile online; i coefficienti k per latitudine sono quelli dello standard OIV [oiv]"),
+    "winkler": dict(sez="L", tipo="libro", autori="Amerine M.A., Winkler A.J.", anno="1944", titolo="Composition and quality of musts and wines of California grapes",
+                    fonte="Hilgardia 15(6), 493-675", doi="10.3733/hilg.v15n06p493", metodo=_C),
+    "nmsu": dict(sez="L", tipo="rapporto", autori="New Mexico State University, Cooperative Extension Service", anno="s.d.", titolo="Guida H-338: growing degree days e regioni climatiche (Winkler 1974)",
+                 fonte="NMSU College of ACES", url="https://pubs.nmsu.edu/_h/H338/", metodo=_P + ", tabella delle regioni in gradi-giorno letta"),
+    "xclim": dict(sez="L", tipo="articolo", autori="Bourgault P. et al.", anno="2023", titolo="xclim: xarray-based climate data analytics",
+                  fonte="Journal of Open Source Software 8(85), 5415", doi="10.21105/joss.05415", metodo=_C),
+    "critic": dict(sez="L", tipo="articolo", autori="Diakoulaki D., Mavrotas G., Papayannakis L.", anno="1995", titolo="Determining objective weights in multiple criteria problems: the CRITIC method",
+                   fonte="Computers & Operations Research 22(7), 763-770", doi="10.1016/0305-0548(94)00059-H", metodo=_C),
+    "shannon": dict(sez="L", tipo="articolo", autori="Shannon C.E.", anno="1948", titolo="A mathematical theory of communication",
+                    fonte="Bell System Technical Journal 27(3), 379-423", doi="10.1002/j.1538-7305.1948.tb01338.x", metodo=_C),
+    "hwang": dict(sez="L", tipo="libro", autori="Hwang C.L., Yoon K.", anno="1981", titolo="Multiple Attribute Decision Making: Methods and Applications",
+                  fonte="Springer, Berlino (Lecture Notes in Economics and Mathematical Systems 186)", doi="10.1007/978-3-642-48318-9", metodo=_C),
+    "ipcc": dict(sez="L", tipo="libro", autori="IPCC", anno="2014", titolo="Climate Change 2014: Impacts, Adaptation, and Vulnerability. Part A: Global and Sectoral Aspects (contributo del GdL II al quinto rapporto di valutazione)",
+                 fonte="Cambridge University Press", doi="10.1017/CBO9781107415379", metodo=_C),
+    "oecd_jrc": dict(sez="L", tipo="libro", autori="OECD, Commissione europea - JRC", anno="2008", titolo="Handbook on Constructing Composite Indicators: Methodology and User Guide",
+                     fonte="OECD Publishing, Parigi", doi="10.1787/9789264043466-en", metodo=_C),
+    "cannon": dict(sez="L", tipo="articolo", autori="Cannon A.J., Sobie S.R., Murdock T.Q.", anno="2015", titolo="Bias correction of GCM precipitation by quantile mapping: how well do methods preserve changes in quantiles and extremes?",
+                   fonte="Journal of Climate 28(17), 6938-6959", doi="10.1175/JCLI-D-14-00754.1", metodo=_C),
+    "hyndman": dict(sez="L", tipo="articolo", autori="Hyndman R.J., Fan Y.", anno="1996", titolo="Sample quantiles in statistical packages",
+                    fonte="The American Statistician 50(4), 361-365", doi="10.1080/00031305.1996.10473566", metodo=_C),
+    "spearman": dict(sez="L", tipo="articolo", autori="Spearman C.", anno="1904", titolo="The proof and measurement of association between two things",
+                     fonte="The American Journal of Psychology 15(1), 72-101", doi="10.2307/1412159", metodo=_C),
+    "hersbach": dict(sez="L", tipo="articolo", autori="Hersbach H. et al.", anno="2020", titolo="The ERA5 global reanalysis",
+                     fonte="Quarterly Journal of the Royal Meteorological Society 146(730), 1999-2049", doi="10.1002/qj.3803", metodo=_C),
+    "rouse": dict(sez="L", tipo="rapporto", autori="Rouse J.W., Haas R.H., Schell J.A., Deering D.W.", anno="1974", titolo="Monitoring vegetation systems in the Great Plains with ERTS",
+                  fonte="Third ERTS-1 Symposium, NASA SP-351, vol. 1, 309-317", url="https://ntrs.nasa.gov/citations/19740022614", metodo="scheda NASA NTRS letta (titolo, autori, anno)"),
+    "carlson": dict(sez="L", tipo="articolo", autori="Carlson T.N., Ripley D.A.", anno="1997", titolo="On the relation between NDVI, fractional vegetation cover, and leaf area index",
+                    fonte="Remote Sensing of Environment 62(3), 241-252", doi="10.1016/S0034-4257(97)00104-1", metodo=_C),
+    "sobrino2000": dict(sez="L", tipo="articolo", autori="Sobrino J.A., Raissouni N.", anno="2000", titolo="Toward remote sensing methods for land cover dynamic monitoring: application to Morocco",
+                        fonte="International Journal of Remote Sensing 21(2), 353-366", doi="10.1080/014311600210876", metodo=_C),
+    "artis": dict(sez="L", tipo="articolo", autori="Artis D.A., Carnahan W.H.", anno="1982", titolo="Survey of emissivity variability in thermography of urban areas",
+                  fonte="Remote Sensing of Environment 12(4), 313-329", doi="10.1016/0034-4257(82)90043-8", metodo=_C),
+    "avdan": dict(sez="L", tipo="articolo", autori="Avdan U., Jovanovska G.", anno="2016", titolo="Algorithm for automated mapping of land surface temperature using Landsat 8 satellite data",
+                  fonte="Journal of Sensors 2016, 1480307", doi="10.1155/2016/1480307", metodo=_C),
+    "mcfeeters": dict(sez="L", tipo="articolo", autori="McFeeters S.K.", anno="1996", titolo="The use of the Normalized Difference Water Index (NDWI) in the delineation of open water features",
+                      fonte="International Journal of Remote Sensing 17(7), 1425-1432", doi="10.1080/01431169608948714", metodo=_C),
+    "peng": dict(sez="L", tipo="articolo", autori="Peng S. et al.", anno="2012", titolo="Surface urban heat island across 419 global big cities",
+                 fonte="Environmental Science & Technology 46(2), 696-703", doi="10.1021/es2030438", metodo=_C),
+    "cdse_lst": dict(sez="L", tipo="web", autori="Copernicus Data Space Ecosystem", anno="s.d.", titolo="Custom script «Land surface temperature mapping» per Landsat 8-9 (Sentinel Hub custom scripts repository)",
+                     fonte="Sentinel Hub / CDSE", url="https://custom-scripts.sentinel-hub.com/custom-scripts/landsat-8/land_surface_temperature_mapping/", metodo=_P + ", script letto"),
+    "cdse_doc": dict(sez="L", tipo="web", autori="Copernicus Data Space Ecosystem", anno="s.d.", titolo="Documentazione dell'API Sentinel Hub: Sentinel-2 L2A, Landsat 8-9 e Sentinel-3 SLSTR L2",
+                     fonte="CDSE Documentation", url="https://documentation.dataspace.copernicus.eu/APIs/SentinelHub/Data/S3SLSTRL2.html", metodo=_P),
+    "osm_wiki": dict(sez="L", tipo="web", autori="OpenStreetMap contributors", anno="s.d.", titolo="OpenStreetMap Wiki: chiavi e tag usati (highway, amenity=taxi, amenity=charging_station, parking)",
+                     fonte="OpenStreetMap Wiki", url="https://wiki.openstreetmap.org/wiki/Key:highway", metodo=_P + " (pagine Key:highway, Tag:amenity=taxi, Tag:amenity=charging_station, Key:parking)"),
+    # ------------------------------------------------------------------ normativa europea e nazionale
+    "n_clima": dict(sez="N", tipo="norma", autori="Parlamento europeo e Consiglio", anno="2021", titolo="Regolamento (UE) 2021/1119 del 30 giugno 2021 che istituisce il quadro per il conseguimento della neutralita climatica («Normativa europea sul clima»), art. 5 (adattamento ai cambiamenti climatici)",
+                    fonte="GU L 243 del 9.7.2021, pp. 1-17", url="https://eur-lex.europa.eu/eli/reg/2021/1119/oj", metodo=_E),
+    "n_adatt": dict(sez="N", tipo="norma", autori="Commissione europea", anno="2021", titolo="COM(2021) 82 final del 24.2.2021: Plasmare un'Europa resiliente ai cambiamenti climatici - la nuova strategia dell'UE di adattamento ai cambiamenti climatici",
+                    fonte="Comunicazione al Parlamento europeo, al Consiglio, al Comitato economico e sociale e al Comitato delle regioni", url="https://eur-lex.europa.eu/legal-content/IT/TXT/?uri=CELEX:52021DC0082", metodo=_E),
+    "n_tass": dict(sez="N", tipo="norma", autori="Parlamento europeo e Consiglio", anno="2020", titolo="Regolamento (UE) 2020/852 del 18 giugno 2020 relativo all'istituzione di un quadro che favorisce gli investimenti sostenibili (Tassonomia), art. 17 (principio di non arrecare un danno significativo, DNSH)",
+                   fonte="GU L 198 del 22.6.2020, pp. 13-43", url="https://eur-lex.europa.eu/eli/reg/2020/852/oj", metodo=_E),
+    "n_tass_del": dict(sez="N", tipo="norma", autori="Commissione europea", anno="2021", titolo="Regolamento delegato (UE) 2021/2139 del 4 giugno 2021 (criteri di vaglio tecnico per mitigazione e adattamento ai cambiamenti climatici), allegato II, appendice A: criteri DNSH generici per l'adattamento (valutazione del rischio climatico e della vulnerabilita)",
+                       fonte="GU L 442 del 9.12.2021, pp. 1-349", url="https://eur-lex.europa.eu/eli/reg_del/2021/2139/oj", metodo=_E + "; appendice A letta nella versione consolidata"),
+    "n_dnsh": dict(sez="N", tipo="norma", autori="Ministero dell'economia e delle finanze, Ragioneria generale dello Stato", anno="2024", titolo="Circolare del 14 maggio 2024, n. 22: aggiornamento della Guida operativa per il rispetto del principio di non arrecare danno significativo all'ambiente (DNSH)",
+                   fonte="MEF-RGS (aggiorna le circolari n. 32 del 30.12.2021 e n. 33 del 13.10.2022; riferita al PNRR)", url="https://www.rgs.mef.gov.it/VERSIONE-I/circolari/2024/circolare_n_22_2024/", metodo="pagina RGS letta (titolo, data e numero)"),
+    "n_epbd": dict(sez="N", tipo="norma", autori="Parlamento europeo e Consiglio", anno="2024", titolo="Direttiva (UE) 2024/1275 del 24 aprile 2024 sulla prestazione energetica nell'edilizia (rifusione)",
+                   fonte="GU L, 2024/1275, 8.5.2024", url="https://eur-lex.europa.eu/eli/dir/2024/1275/oj", metodo=_E),
+    "n_psi": dict(sez="N", tipo="norma", autori="Parlamento europeo e Consiglio", anno="2019", titolo="Direttiva (UE) 2019/1024 del 20 giugno 2019 relativa all'apertura dei dati e al riutilizzo dell'informazione del settore pubblico (rifusione)",
+                  fonte="GU L 172 del 26.6.2019, pp. 56-83", url="https://eur-lex.europa.eu/eli/dir/2019/1024/oj", metodo=_E),
+    "n_dlgs200": dict(sez="N", tipo="norma", autori="Repubblica italiana", anno="2021", titolo="Decreto legislativo 8 novembre 2021, n. 200: attuazione della direttiva (UE) 2019/1024 relativa all'apertura dei dati e al riutilizzo dell'informazione del settore pubblico",
+                      fonte="GU Serie Generale n. 285 del 30-11-2021, S.O. n. 42", url="https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:decreto.legislativo:2021-11-08;200", metodo="Normattiva raggiunta (HTTP 200); estremi da Normattiva/GU"),
+    "n_spazio": dict(sez="N", tipo="norma", autori="Parlamento europeo e Consiglio", anno="2021", titolo="Regolamento (UE) 2021/696 del 28 aprile 2021 che istituisce il programma spaziale dell'Unione e l'Agenzia dell'Unione europea per il programma spaziale, art. 53 (politica dei dati Copernicus)",
+                     fonte="GU L 170 del 12.5.2021, pp. 69-148", url="https://eur-lex.europa.eu/eli/reg/2021/696/oj", metodo=_E),
+    "n_gmes": dict(sez="N", tipo="norma", autori="Commissione europea", anno="2013", titolo="Commission Delegated Regulation (EU) No 1159/2013 of 12 July 2013 supplementing Regulation (EU) No 911/2010 on the European Earth monitoring programme (GMES) by establishing registration and licensing conditions for GMES users and defining criteria for restricting access to GMES dedicated data and GMES service information (titolo ufficiale in inglese)",
+                   fonte="GU L 309 del 19.11.2013, p. 1", url="https://eur-lex.europa.eu/eli/reg_del/2013/1159/oj", metodo=_E),
+    "n_pnacc": dict(sez="N", tipo="norma", autori="Ministero dell'ambiente e della sicurezza energetica", anno="2023", titolo="Decreto n. 434 del 21 dicembre 2023: approvazione del Piano nazionale di adattamento ai cambiamenti climatici (PNACC)",
+                    fonte="GU Serie Generale n. 42 del 20-02-2024 (in attuazione della Strategia nazionale di adattamento, SNAC, 2015)", url="https://climadat.isprambiente.it/pnacc/", metodo="pagina ISPRA/MASE del PNACC raggiunta (HTTP 200); estremi del decreto e della GU da pagina MASE"),
+    "n_salute": dict(sez="N", tipo="norma", autori="Ministero della Salute", anno="2026", titolo="Linee di indirizzo per la prevenzione: ondate di calore e inquinamento atmosferico (aggiornamento luglio 2026), nell'ambito del Piano nazionale per la prevenzione degli effetti del caldo sulla salute",
+                     fonte="Ministero della Salute, Roma (aggiornano le linee del 2019)", url="https://www.salute.gov.it/new/it/pubblicazione/linee-di-indirizzo-su-ondate-di-calore-e-inquinamento-atmosferico-0/", metodo="pagina del Ministero raggiunta (HTTP 200) e letta"),
+    "n_censimento": dict(sez="N", tipo="norma", autori="Repubblica italiana", anno="2017", titolo="Legge 27 dicembre 2017, n. 205, art. 1, commi 227-237 (indizione del Censimento permanente della popolazione e delle abitazioni)",
+                         fonte="GU Serie Generale n. 302 del 29-12-2017, S.O. n. 62", url="https://www.istat.it/statistiche-per-temi/censimenti/popolazione-e-abitazioni/normativa-e-privacy/", metodo="pagina ISTAT «Normativa e privacy» letta; Normattiva raggiunta (HTTP 200)"),
+    # ------------------------------------------------------------------ fonti dei dati e licenze
+    "d_osm": dict(sez="D", tipo="dato", autori="OpenStreetMap contributors", anno="s.d.", titolo="Dati OpenStreetMap, licenza Open Database License (ODbL) 1.0: attribuzione «© OpenStreetMap contributors»",
+                  fonte="OpenStreetMap Foundation", url="https://www.openstreetmap.org/copyright", metodo=_P),
+    "d_odbl": dict(sez="D", tipo="dato", autori="Open Data Commons", anno="s.d.", titolo="Open Database License (ODbL) v1.0, testo della licenza",
+                   fonte="Open Data Commons", url="https://opendatacommons.org/licenses/odbl/1-0/", metodo=_P),
+    "d_istat": dict(sez="D", tipo="dato", autori="ISTAT", anno="s.d.", titolo="Note legali: dati e prodotti ISTAT diffusi con licenza Creative Commons Attribuzione 4.0 (CC BY 4.0)",
+                    fonte="Istituto nazionale di statistica", url="https://www.istat.it/note-legali/", metodo=_P),
+    "d_ccby": dict(sez="D", tipo="dato", autori="Creative Commons", anno="s.d.", titolo="Attribuzione 4.0 Internazionale (CC BY 4.0), testo della licenza",
+                   fonte="Creative Commons", url="https://creativecommons.org/licenses/by/4.0/deed.it", metodo=_P),
+    "d_copernicus": dict(sez="D", tipo="dato", autori="Commissione europea, ESA", anno="s.d.", titolo="Legal notice on the use of Copernicus Sentinel data and service information (attribuzione «Contains modified Copernicus Sentinel data [anno]»)",
+                         fonte="Copernicus Sentinel Data", url="https://sentinels.copernicus.eu/documents/247904/690755/Sentinel_Data_Legal_Notice", metodo=_P),
+    "d_cdse": dict(sez="D", tipo="dato", autori="Copernicus Data Space Ecosystem", anno="s.d.", titolo="Terms and conditions (accesso ai dati e ai servizi, quote)",
+                   fonte="CDSE", url="https://dataspace.copernicus.eu/terms-and-conditions", metodo=_P),
+    "d_landsat": dict(sez="D", tipo="dato", autori="USGS", anno="s.d.", titolo="Landsat data access (dati Landsat USGS/NASA, accesso libero)",
+                      fonte="U.S. Geological Survey", url="https://www.usgs.gov/landsat-missions/landsat-data-access", metodo=_P),
+    "d_esri": dict(sez="D", tipo="dato", autori="Esri", anno="s.d.", titolo="Master agreement: condizioni d'uso dei servizi cartografici (sfondi World Imagery nelle mappe)",
+                   fonte="Esri", url="https://www.esri.com/en-us/legal/terms/full-master-agreement", metodo=_P),
+    "d_pun": dict(sez="D", tipo="dato", autori="Piattaforma Unica Nazionale (PUN)", anno="s.d.", titolo="Punti di ricarica per veicoli elettrici (dati aperti della piattaforma)",
+                  fonte="PUN - Piattaforma Unica Nazionale", url="https://www.piattaformaunicanazionale.it", metodo=_P + "; licenza dei dati non riletta: verificare prima del riuso"),
+}
+
+PAT_DOI = re.compile(r"^10\.\d{4,9}/\S+$")
+
+
+def link(k):
+    """Link del riferimento: DOI (https://doi.org/..., con < > codificati) oppure URL ufficiale; stringa vuota se assente."""
+    v = REG[k]
+    if v.get("doi"):
+        return "https://doi.org/" + quote(v["doi"], safe="/():;.-_")
+    return v.get("url", "")
+
+
+def formatta(k):
+    """Formato uniforme: «Autori (anno), Titolo, Fonte. Link»."""
+    v = REG[k]
+    s = f"{v['autori']} ({v['anno']}), {v['titolo']}, {v['fonte']}."
+    lk = link(k)
+    return s + (f" {lk}" if lk else " [senza link: citazione bibliografica non disponibile online]")
+
+
+def chiavi(sez):
+    return [k for k, v in REG.items() if v["sez"] == sez]
+
+
+def etichette(usate):
+    """Numerazione nell'ordine d'uso: dict chiave -> etichetta («1», «N1», «D1»). Una chiave non registrata solleva KeyError."""
+    out, c = {}, {"L": 0, "N": 0, "D": 0}
+    for k in usate:
+        if k in out:
+            continue
+        s = REG[k]["sez"]
+        c[s] += 1
+        out[k] = str(c[s]) if s == "L" else f"{s}{c[s]}"
+    return out
+
+
+def numerazione(order_L):
+    """Etichette di tutte le voci: letteratura nell'ordine di citazione (order_L), poi tutta la normativa [N1...] e tutte le fonti dati [D1...] nell'ordine del registro."""
+    return etichette(list(order_L) + chiavi("N") + chiavi("D"))
+
+
+def etichetta_testo(lab):
+    return f"[{lab}]"
