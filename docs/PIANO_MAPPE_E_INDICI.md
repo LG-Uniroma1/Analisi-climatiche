@@ -127,3 +127,9 @@ Implementato in `f6760e1` (conteggi per categoria e deduplicazione unica), `6883
 - `docs/climindex.py` non e stato copiato: differisce per l'Heat Index sotto 80 °F e ha un QDM semplificato.
 - Costo di `indici_nuovi_da_clim` e delle schede sul report su aree grandi non misurato (6 anni di dati sintetici su 6 celle: circa 4 s per gli indici e alcune decine di secondi per le 27 schede).
 - Questo piano e su `sviluppo`; l'allineamento di `main` richiede una pull request decisa dal proprietario.
+
+## Aggiornamento del 09/12/2026 (decisioni del proprietario)
+
+- Classi UNEP di aridità per cella nel report (scheda propria con mappa e frequenze), nella 7b (classe sulla media di cella, legenda a classi) e nelle schede, come la regione Winkler (`450e615`).
+- Nomi italiani con unità e soglia in tutte le figure e tabelle, identificativi tecnici solo come nota secondaria (`9303ba1`, `docs/ETICHETTE_INDICATORI.md`).
+- `RUN_INDICI_NUOVI` e `RUN_MAPPE_DATI` True di default, costo misurato in `docs/MEMORIA.md` (`b786a42`).
