@@ -199,7 +199,7 @@ _RISCHIO = {
     "SI_suolo_verde": ("Sotto-indice descrittivo di suolo e verde: impermeabilizzazione, verde e ombra della zona", "senza unità", "Valori più alti = più superfici impermeabili e meno verde e ombra.",
                        "Il suolo impermeabile accumula calore e il verde lo riduce con ombra ed evaporazione."),
     "SI_mobilita": ("Sotto-indice diagnostico di accessibilità e mobilità: offerta di strade, sosta, trasporto pubblico e ricarica elettrica nella zona", "0-1", "Valori più alti = più esposizione o meno capacità di muoversi.",
-                    "È diagnostico (di default non entra in E e V): serve a leggere quanto la zona dipende dall'auto e quanto raggiunge i servizi."),
+                    "Nel notebook (predefinito) il gruppo esposizione entra in E e quello di capacità in V con peso 0,10 ciascuno, solo nel modello multi; serve anche a leggere quanto la zona dipende dall'auto e quanto raggiunge i servizi."),
     "Z_densita_ab_km2": ("Punteggio normalizzato della densità di popolazione, componente di esposizione E", "0-1", "Valori più alti = più abitanti per km².", "Più abitanti nella stessa area significano più persone esposte al caldo."),
     "Z_funzioni_sensibili": ("Punteggio normalizzato delle funzioni sensibili (ospedali e strutture per anziani 1,5 per punto, scuole 1,0), componente di esposizione E", "0-1", "Valori più alti = più servizi sensibili.",
                              "Dove sono presenti persone fragili o servizi essenziali un'emergenza da caldo ha più effetti."),
