@@ -25,6 +25,9 @@ BASE = {
     "cdd_dry": "Periodo secco massimo (giorni consecutivi con meno di 1 mm)", "heat_index_max": "Heat Index massimo", "wbgt_shade_max": "WBGT massimo all'ombra",
 }
 BASE.update(_ETICHETTE_NUOVI)   # nuovi indici giornalieri (edh_indici_nuovi, Fase C)
+# variabili derivate per le mappe e il report (non sono colonne dei dataset annuali): classi calcolate sulla media di finestra, mai media di classi
+CLASSI_DERIVATE = {"aridity_class": "Classe UNEP di aridità (sul rapporto P/ET0 delle medie di finestra)"}
+BASE.update(CLASSI_DERIVATE)
 HOURLY = {"t2m_c": "Temperatura dell'aria a 2 m (valori orari)", "rh": "Umidità relativa (valori orari)", "wind10": "Velocità del vento a 10 m (valori orari)",
           "pr_mm_h": "Precipitazione oraria"}
 INDEX = {"t2m_c": "temperatura dell'aria", "heat_index": "Heat Index", "humidex": "Humidex", "wbgt": "WBGT", "utci": "UTCI", "tmr": "temperatura media radiante (Tmr)",
@@ -32,6 +35,10 @@ INDEX = {"t2m_c": "temperatura dell'aria", "heat_index": "Heat Index", "humidex"
 COND = {"shade": "all'ombra", "sun": "al sole", "shade_tmr": "all'ombra (Tmr da radiazione)", "sun_tmr": "al sole (Tmr da radiazione)"}
 UNITS = {"degC": "°C", "degC giorno": "°C giorno", "m s-1": "m/s", "mm h-1": "mm/h", "mm": "mm", "%": "%", "giorni/anno": "giorni/anno", "ore/anno": "ore/anno", "deg": "°",
          "degC2": "°C²", "mm/giorno": "mm/giorno", "eventi/anno": "eventi/anno"}
+_ZONA = {"zone_id": "Zona", "popolazione": "Popolazione", "densita_ab_km2": "Densità di popolazione", "anziani_pct": "Popolazione anziana",
+         "funzioni_sensibili": "Funzioni sensibili", "ombra_pct": "Spazio aperto in ombra", "verde_pct": "Copertura arborea", "impermeabilizzazione_pct": "Impermeabilizzazione",
+         "R_storico": "Rischio, periodo storico", "R_futuro": "Rischio, periodo futuro", "dR": "Variazione del rischio (futuro − storico)",
+         "classe_storico": "Classe di rischio, periodo storico", "classe_futuro": "Classe di rischio, periodo futuro"}
 _HOURS = re.compile(r"h_(.+)_ge([0-9]+(?:[.][0-9]+)?)")
 
 
@@ -47,9 +54,19 @@ def indicator_label(key):
             if body == idx or body.startswith(idx + "_"):
                 rest = body[len(idx) + 1:]
                 cond = COND.get(rest, rest.replace("_", " ")) if rest else ""
-                return f"Ore con {INDEX[idx]}{(' ' + cond) if cond else ''} da {thr} °C in su"
+                return f"Ore con {INDEX[idx]}{(' ' + cond) if cond else ''} ≥ {thr.replace('.', ',')} °C"
     if key.startswith("utci_h_"):
         return "Ore in classe UTCI: " + key[len("utci_h_"):].replace("_", " ")
+    if key.startswith("mob_") or key in _ZONA:   # colonne delle zone: mobilita (edh_mobilita.ETICHETTE) e altre colonne note
+        try:
+            import edh_mobilita as _MB
+            nome = _MB.nome_colonna(key)
+            if nome:
+                return nome
+        except ImportError:
+            pass
+        if key in _ZONA:
+            return _ZONA[key]
     try:     # nuovi indici giornalieri (ETCCDI, EHF, Lancet, aridita, vite): nome breve italiano da edh_indici_nuovi
         import edh_indici_nuovi as _IN
         if key in _IN.NOMI_BREVI:
@@ -57,6 +74,23 @@ def indicator_label(key):
     except ImportError:
         pass
     return key
+
+
+def indicator_tech(key):
+    """Identificativo tecnico (p.es. 'h_utci_shade_ge32') da usare SOLO come nota secondaria nelle schede di metodo e nel foglio dei codici."""
+    return str(key)
+
+
+def indicator_label_unit(key, unit=""):
+    """Nome italiano con l'unita tra parentesi quadre: 'Giorni caldi (Tmax > 30 °C) [giorni/anno]'."""
+    if not unit and str(key).startswith("mob_"):
+        try:
+            import edh_mobilita as _MB
+            unit = _MB.unita_colonna(str(key))
+        except ImportError:
+            pass
+    u = unit_label(unit) if unit else ""
+    return indicator_label(key) + (f" [{u}]" if u else "")
 
 
 def var_label(key):

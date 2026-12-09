@@ -8,6 +8,7 @@ import numpy as np
 import pandas as pd
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.shared import Cm, Pt
+import edh_labels as LB
 
 REFS = {
     "etccdi": "Zhang X. et al. (2011), Indices for monitoring changes in extremes based on daily temperature and precipitation data, WIREs Climate Change 2(6), 851-870; definizioni ETCCDI (etccdi.pacificclimate.org).",
@@ -57,19 +58,19 @@ GROUPS = [
        ["etccdi"], ["TXx, TNx e TNn sono definiti su base mensile da ETCCDI: qui sono annuali."], daily=True),
     _g("Conteggi di giorni e notti con soglia", ("summer_days", "hot_days", "very_hot_days", "tropical_nights", "frost_days"), (),
        ["summer_days = #{d : Tmax,d > 25 °C};  hot_days = #{Tmax,d > 30 °C};  very_hot_days = #{Tmax,d > 35 °C}", "tropical_nights = #{d : Tmin,d > 20 °C};  frost_days = #{d : Tmin,d < 0 °C}"],
-       ["etccdi"], ["hot_days e very_hot_days (30 e 35 °C) sono soglie di convenzione, non indici ETCCDI.", "Le soglie fisse non tengono conto dell'adattamento locale."], daily=True),
+       ["etccdi"], ["I giorni caldi e molto caldi (30 e 35 °C) sono soglie di convenzione, non indici ETCCDI.", "Le soglie fisse non tengono conto dell'adattamento locale."], daily=True),
     _g("Gradi-giorno", ("HDD", "CDD", "HDD_eurostat", "CDD_eurostat"), (),
        ["Tmean,d = (1/24) Σ_h T2m(h)", "Progetto: HDD = Σ_d max(0, 18 °C − Tmean,d);  CDD = Σ_d max(0, Tmean,d − 24 °C)  (tutti i giorni)",
         "Eurostat: HDD_eurostat = Σ_d (18 °C − Tmean,d) sui giorni con Tmean,d ≤ 15 °C;  CDD_eurostat = Σ_d (Tmean,d − 21 °C) sui giorni con Tmean,d ≥ 24 °C  (0 negli altri giorni)"],
        ["eurostat_dd"], ["Basi di 18 e 24 °C di HDD e CDD scelte dal progetto, non coincidenti con le norme nazionali né con Eurostat.",
-        "HDD_eurostat e CDD_eurostat hanno un salto alla soglia: un giorno a 15 °C vale 3, uno a 15,1 °C vale 0 (idem a 24 °C per CDD_eurostat).",
-        "Eurostat non specifica come si calcola la temperatura media giornaliera: qui è la media di 24 valori orari del giorno UTC.", "CDD indica i gradi-giorno di raffrescamento; la sequenza massima di giorni asciutti ETCCDI è cdd_dry.", "Tmean,d è la media di 24 valori orari, non (Tmax+Tmin)/2."], daily=True),
+        "HDD e CDD di Eurostat hanno un salto alla soglia: un giorno a 15 °C vale 3, uno a 15,1 °C vale 0 (idem a 24 °C per il CDD di Eurostat).",
+        "Eurostat non specifica come si calcola la temperatura media giornaliera: qui è la media di 24 valori orari del giorno UTC.", "CDD indica i gradi-giorno di raffrescamento; la sequenza massima di giorni asciutti ETCCDI è il periodo secco massimo.", "Tmean,d è la media di 24 valori orari, non (Tmax+Tmin)/2."], daily=True),
     _g("Ondate di calore", (), ("heatwave_",),
        ["Ondata = sequenza di almeno 3 giorni consecutivi con Tmax,d > 35 °C", "heatwave_events = numero di sequenze;  heatwave_days = giorni appartenenti a sequenze;  heatwave_maxlen = lunghezza massima di una sequenza"],
-       ["etccdi"], ["Soglia assoluta del progetto: non coincide con la definizione ETCCDI WSDI (almeno 6 giorni consecutivi sopra il 90° percentile), né con quelle del Lancet Countdown o dell'Excess Heat Factor (EHF), né è un indicatore di impatto sulla salute.", "Le sequenze non attraversano il 31 dicembre; heatwave_maxlen include anche sequenze più corte di 3 giorni."], daily=True),
+       ["etccdi"], ["Soglia assoluta del progetto: non coincide con la definizione ETCCDI WSDI (almeno 6 giorni consecutivi sopra il 90° percentile), né con quelle del Lancet Countdown o dell'Excess Heat Factor (EHF), né è un indicatore di impatto sulla salute.", "Le sequenze non attraversano il 31 dicembre; la durata massima delle ondate include anche sequenze più corte di 3 giorni."], daily=True),
     _g("Precipitazione", ("prcptot", "prcptot_etccdi", "rx1day", "rx5day", "wet_days", "heavy_rain_days", "cdd_dry"), (),
        ["RRd = Σ_h pr_mm_h(h)  (mm/giorno UTC);  prcptot = Σ_d RRd  (tutti i giorni);  prcptot_etccdi = Σ_d RRd sui giorni con RRd ≥ 1 mm  (PRCPTOT ETCCDI)", "rx1day = max_d RRd;  rx5day = max_d Σ_{i=0..4} RRd−i;  heavy_rain_days = #{d : RRd ≥ 20 mm}", "cdd_dry = lunghezza massima di sequenze con RRd < 1 mm;  wet_days = giorni umidi (soglia come da scheda dell'indicatore)"],
-       ["etccdi"], ["prcptot somma tutti i giorni (definizione del progetto); prcptot_etccdi somma solo quelli con RR ≥ 1 mm come ETCCDI PRCPTOT; Rx1day e Rx5day sono mensili in ETCCDI, qui annuali.", "Un modello a 5 km non risolve i temporali convettivi: intensità estreme probabilmente sottostimate.", "Unità e intervallo di media del flusso di precipitazione non verificati sui dati."], daily=True),
+       ["etccdi"], ["La precipitazione totale annua somma tutti i giorni (definizione del progetto); quella ETCCDI somma solo quelli con RR ≥ 1 mm come ETCCDI PRCPTOT; Rx1day e Rx5day sono mensili in ETCCDI, qui annuali.", "Un modello a 5 km non risolve i temporali convettivi: intensità estreme probabilmente sottostimate.", "Unità e intervallo di media del flusso di precipitazione non verificati sui dati."], daily=True),
     _g("Variabili orarie di base", ("t2m_c", "rh", "rh_mean", "wind10", "wind_mean", "wind_max", "wdir", "pr_mm_h"), (),
        ["RH = 100 · exp(17,62 Td/(243,12 + Td)) / exp(17,62 T/(243,12 + T))   (T, Td in °C)", "wind10 = √(u² + v²);  wdir = (270° − atan2(v, u)) mod 360°;  pr_mm_h = flusso [kg m⁻² s⁻¹] · 3600"],
        [], ["La media annua di RH non è pesata per la temperatura.", "Il vento è la media oraria di cella a 10 m, non una raffica.", "La direzione del vento va mediata sui campioni, non sugli angoli."]),
@@ -195,7 +196,7 @@ def add_formulas(doc, groups, names, num, n):
         doc.add_heading(f"{n}.{i} {g['name']}", 2)
         ind = _present(g, names)
         if ind:
-            _small(doc, "Indicatori nel report: " + ", ".join(ind[:14]) + (f" e altri {len(ind) - 14}" if len(ind) > 14 else "") + ".")
+            _small(doc, "Indicatori nel report (identificativo tecnico tra parentesi): " + ", ".join(f"{LB.indicator_label(k)} ({k})" for k in ind[:14]) + (f" e altri {len(ind) - 14}" if len(ind) > 14 else "") + ".")
         for f in g["formulas"]:
             _mono(doc, f)
         if g["refs"]:

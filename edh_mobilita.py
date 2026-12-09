@@ -445,6 +445,37 @@ COLONNE = ["area_km2", "strade_km", "strade_km_km2", "strade_principali_km", "st
            "ricarica_pun_potenza_kw", "ricarica_pun_fuori_servizio", "ricarica_n", "ricarica_n_km2", "ricarica_fonte", "verde_pct", "impermeabilizzazione_pct"]
 
 
+ETICHETTE = {   # nome italiano di ogni colonna (senza il prefisso mob_ delle zone); usato da edh_labels, Excel, report e mappe
+    "area_km2": "Area della zona [km²]", "strade_km": "Rete stradale [km]", "strade_km_km2": "Densità di strade [km/km²]",
+    "strade_principali_km": "Strade principali [km]", "strade_locali_km": "Strade locali [km]", "strade_ciclopedonali_km": "Percorsi ciclopedonali [km]",
+    "tpl_fermate_n": "Fermate del trasporto pubblico [n]", "tpl_fermate_km2": "Densità di fermate del trasporto pubblico [n/km²]",
+    "tpl_bus_n": "Fermate di autobus [n]", "tpl_tram_n": "Fermate del tram [n]", "tpl_metro_n": "Fermate della metropolitana [n]", "tpl_ferrovia_n": "Stazioni e fermate ferroviarie [n]",
+    "tpl_cop300_pct": "Area entro 300 m da una fermata [%]", "tpl_cop500_pct": "Area entro 500 m da una fermata [%]",
+    "tpl_cop500_rapido_pct": "Area entro 500 m da una fermata di tram, metropolitana o treno [%]", "tpl_dist_centroide_m": "Distanza del centro della zona dalla fermata più vicina [m]",
+    "tpl_partenze_ora": "Partenze del trasporto pubblico per ora (GTFS) [n/h]", "taxi_n": "Posteggi taxi [n]", "taxi_posti_noti": "Posti taxi dichiarati [n]",
+    "taxi_n_km2": "Densità di posteggi taxi [n/km²]", "sosta_parcheggi_n": "Parcheggi [n]", "sosta_parcheggi_con_capacity_n": "Parcheggi con capacità dichiarata [n]",
+    "sosta_stalli_noti": "Stalli di sosta noti (minimo) [n]", "sosta_stalli_noti_km2": "Densità di stalli di sosta noti (minimo) [n/km²]", "sosta_stalli_singoli_n": "Stalli di sosta mappati singolarmente [n]",
+    "ricarica_osm_n": "Colonnine di ricarica da OpenStreetMap [n]", "ricarica_osm_capacity_nota": "Punti di ricarica dichiarati da OpenStreetMap [n]",
+    "ricarica_stalli_dedicati": "Stalli dedicati alla ricarica [n]", "ricarica_pun_punti": "Punti di ricarica PUN [n]", "ricarica_pun_stazioni": "Stazioni di ricarica PUN [n]",
+    "ricarica_pun_potenza_kw": "Potenza dei punti di ricarica PUN [kW]", "ricarica_pun_fuori_servizio": "Punti di ricarica PUN fuori servizio [n]",
+    "ricarica_n": "Colonnine di ricarica [n]", "ricarica_n_km2": "Densità di colonnine di ricarica [n/km²]", "ricarica_fonte": "Fonte dei dati di ricarica",
+    "verde_pct": "Copertura arborea [%]", "impermeabilizzazione_pct": "Impermeabilizzazione [%]",
+}
+assert set(ETICHETTE) == set(COLONNE)
+
+
+def nome_colonna(col):
+    """Nome italiano senza l'unita (None se la colonna non e di mobilita)."""
+    t = ETICHETTE.get(col[4:] if col.startswith("mob_") else col)
+    return None if t is None else t.split(" [")[0]
+
+
+def unita_colonna(col):
+    """Unita della colonna ('' se assente)."""
+    t = ETICHETTE.get(col[4:] if col.startswith("mob_") else col, "")
+    return t.split(" [")[1].rstrip("]") if " [" in t else ""
+
+
 def _kmq(z):
     return z.geometry.area / 1e6
 

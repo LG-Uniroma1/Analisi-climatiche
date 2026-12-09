@@ -10,10 +10,10 @@ def test_indicatori_di_base_con_nome_completo():
 
 
 def test_ore_sopra_soglia_con_indice_condizione_e_soglia():
-    assert LB.var_label("h_heat_index_ge32") == "Ore con Heat Index da 32 °C in su"
-    assert LB.var_label("h_wbgt_shade_ge28") == "Ore con WBGT all'ombra da 28 °C in su"
-    assert LB.var_label("h_utci_sun_ge38") == "Ore con UTCI al sole da 38 °C in su"
-    assert LB.var_label("h_t2m_c_ge30") == "Ore con temperatura dell'aria da 30 °C in su"
+    assert LB.var_label("h_heat_index_ge32") == "Ore con Heat Index ≥ 32 °C"
+    assert LB.var_label("h_wbgt_shade_ge28") == "Ore con WBGT all'ombra ≥ 28 °C"
+    assert LB.var_label("h_utci_sun_ge38") == "Ore con UTCI al sole ≥ 38 °C"
+    assert LB.var_label("h_t2m_c_ge30") == "Ore con temperatura dell'aria ≥ 30 °C"
     assert LB.var_label("h_tmr_ge60").startswith("Ore con temperatura media radiante")
     assert "Tmr da radiazione" in LB.var_label("h_utci_shade_tmr_ge32")
 

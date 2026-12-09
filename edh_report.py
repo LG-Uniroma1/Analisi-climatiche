@@ -35,7 +35,11 @@ FIG_SECTIONS = [("Temperature e stagionalità", ("radar_T_", "Anomalia_T_", "sog
 
 
 def label(v):
-    return LABELS.get(v, v)
+    """Nome italiano di un indicatore: nomi brevi del report, altrimenti il nome completo di edh_labels (mai l'identificativo tecnico se esiste un'etichetta)."""
+    if v in LABELS:
+        return LABELS[v]
+    import edh_labels as LB
+    return LB.indicator_label(v)
 
 
 def ud(u):

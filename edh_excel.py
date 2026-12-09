@@ -251,8 +251,37 @@ def _scrivi_foglio(w, name, df, engine, streaming):
         _fmt(w, name, df, engine)
 
 
+def _nomi(df, colonna):
+    """Copia di df con i valori della colonna sostituiti dai nomi italiani e le unita in forma leggibile."""
+    import edh_labels as LB
+    d = df.copy()
+    d[colonna] = d[colonna].map(LB.var_label)
+    if "unita" in d.columns:
+        d["unita"] = d["unita"].map(LB.unit_label)
+    return d
+
+
+def _colonne(df):
+    """Rinomina le colonne note (indicatori, mobilita, rischio, orarie con suffisso __sito) con il nome italiano; le altre restano com'e."""
+    import edh_labels as LB
+    nuovi = {}
+    for c in df.columns:
+        base, sep, sito = str(c).partition("__")
+        nome = LB.var_label(base)
+        if nome != base and nome not in nuovi.values():
+            nuovi[c] = nome + (f" ({sito})" if sep else "")
+    return df.rename(columns=nuovi)
+
+
+def tabella_codici(chiavi):
+    """Foglio di corrispondenza tra nome italiano e identificativo tecnico (nota secondaria per chi riusa i dati)."""
+    import edh_labels as LB
+    righe = [{"nome": LB.var_label(k), "unita": LB.unit_label(indicator_unit(k) or HOURLY_UNITS.get(k, "")), "identificativo_tecnico": LB.indicator_tech(k)} for k in chiavi]
+    return pd.DataFrame(righe, columns=["nome", "unita", "identificativo_tecnico"])
+
+
 def export_excel(out, path, include_annual=True, include_hourly=True, include_cells=False, variables=HOURLY_VARS,
-                 hist_label="storico", fut_label="futuro", streaming="auto"):
+                 hist_label="storico", fut_label="futuro", streaming="auto", nomi_leggibili=True):
     """Scrive un file Excel dai risultati di run_pipeline (out) o da un dict con 'climate' e 'zones'. Ritorna il percorso.
     AC-11: i fogli sono scritti UNO alla volta nell'ordine di sempre e ciascun DataFrame orario e rilasciato (del + gc) subito dopo la scrittura.
     include_hourly: True | False | "auto" (omette i fogli orari, con avviso, oltre SOGLIA_RIGHE_ORARIE righe totali).
@@ -268,21 +297,33 @@ def export_excel(out, path, include_annual=True, include_hourly=True, include_ce
     del long_h, long_f
     stats = indicator_stats(annual)
     delta = delta_table(stats, hl, fl)
+    chiavi = list(dict.fromkeys(annual["indicatore"]))
+    if nomi_leggibili:      # nomi italiani al posto degli identificativi tecnici (elencati nel foglio Codici_indicatori)
+        stats, delta = _nomi(stats, "indicatore"), _nomi(delta, "indicatore")
     sheets = {}
     sheets["LEGGIMI"] = _readme({"hist": f"{h0}-{h1}", "fut": f"{f0}-{f1}"})
     if zones is not None:
         sheets["Zone"] = pd.DataFrame(zones.drop(columns="geometry", errors="ignore"))
+        if nomi_leggibili:
+            sheets["Zone"] = _colonne(sheets["Zone"])
     sheets["Stat_indicatori"] = stats
     sheets["Delta_indicatori"] = delta
     if include_annual:
         wide = annual.pivot_table(index=["periodo", "tipo", "unita_spaziale", "anno"], columns="indicatore", values="valore", sort=False).reset_index()
+        if nomi_leggibili:
+            import edh_labels as LB
+            wide = wide.rename(columns={c: LB.var_label(c) for c in chiavi})
         sheets["Indicatori_annuali"] = wide
     del annual
+    if nomi_leggibili:
+        sheets["Codici_indicatori"] = tabella_codici(chiavi)
     risk = out.get("risk")
     if risk is not None and risk.get("risk") is not None:
         sheets["Rischio"] = pd.DataFrame(risk["risk"].drop(columns="geometry", errors="ignore")).astype({c: str for c in risk["risk"].columns if str(risk["risk"][c].dtype) == "category"})
         if risk.get("sensitivity") is not None:
             sheets["Rischio_sensibilita"] = risk["sensitivity"].reset_index()
+        if nomi_leggibili:
+            sheets["Rischio"] = _colonne(sheets["Rischio"])
     if include_hourly == "auto":
         ore = 0
         for raw in (clim.get("raw_h"), clim.get("raw_f")):
@@ -335,7 +376,7 @@ def export_excel(out, path, include_annual=True, include_hourly=True, include_ce
                 if streaming == "auto" and w is None:
                     celle_tot += int(ser.shape[0]) * (int(ser.shape[1]) + 1) * 2       # stima: storico + futuro
                 ser_out = ser[[c for c in ser.columns if c.partition("__")[0] in variables]]
-                for i, ch in enumerate(_chunks(ser_out.reset_index().rename(columns={"time": "time_utc"}))):
+                for i, ch in enumerate(_chunks((_colonne(ser_out) if nomi_leggibili else ser_out).reset_index().rename(columns={"time": "time_utc"}))):
                     key = f"Serie_orarie_{'storico' if lab == hl else 'futuro'}" + (f"_{i + 1}" if len(ser) > MAX_ROWS else "")
                     scrivi(key, ch)
                     del ch
@@ -353,6 +394,8 @@ def export_excel(out, path, include_annual=True, include_hourly=True, include_ce
                     ok = "latitude" in d.dims and d.sizes["time"] * d.sizes["latitude"] * d.sizes["longitude"] <= MAX_ROWS
                 if ok:
                     celle_df = d.to_dataframe().reset_index()
+                    if nomi_leggibili:
+                        celle_df = _colonne(celle_df)
                     del d
                     scrivi(f"Celle_orarie_{'storico' if lab == hl else 'futuro'}", celle_df)
                     del celle_df
@@ -361,7 +404,8 @@ def export_excel(out, path, include_annual=True, include_hourly=True, include_ce
             del ser
             gc.collect()
         if hourly_parts:
-            scrivi("Stat_orarie", pd.concat(hourly_parts, ignore_index=True))
+            st_or = pd.concat(hourly_parts, ignore_index=True)
+            scrivi("Stat_orarie", _nomi(st_or, "variabile") if nomi_leggibili else st_or)
         tmm = [t for t in tmm_parts if len(t)]
         if tmm:
             scrivi("Stat_Tmin_Tmax", pd.concat(tmm, ignore_index=True))

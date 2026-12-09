@@ -573,8 +573,10 @@ def plot_annual(ind_h, ind_f, var, unit="", site=None, mask=None, ax=None):
         if len(s) > 1:
             k = np.polyfit(s.year, s.values, 1)
             ax.plot(s.year, np.polyval(k, s.year), color=c, ls="--", alpha=0.6)
-    ax.set_ylabel(f"{var} [{unit}]"); ax.set_xlabel("Anno"); ax.grid(alpha=0.3); ax.legend()
-    ax.set_title(f"{var}: serie annuale e tendenza lineare")
+    import edh_labels as _LB      # nome italiano al posto dell'identificativo tecnico (import locale: edh_labels importa edh_indici_nuovi)
+    nome = _LB.indicator_label(var)
+    ax.set_ylabel(f"{nome} [{unit}]" if unit else nome); ax.set_xlabel("Anno"); ax.grid(alpha=0.3); ax.legend()
+    ax.set_title(f"{nome}: serie annuale e tendenza lineare")
     return ax
 
 
@@ -714,7 +716,11 @@ def delta_grid_gdf(ds2d):
 
 def save_outputs(res, outdir="/content/edh_output"):
     out = Path(outdir); out.mkdir(parents=True, exist_ok=True)
-    res["table"].to_csv(out / "sintesi_indicatori.csv", index=False)
+    import edh_labels as _LB      # CSV di sintesi con i nomi italiani (import locale: edh_labels importa edh_indici_nuovi)
+    tab = res["table"].copy()
+    if "indicatore" in tab.columns:
+        tab["indicatore"] = tab["indicatore"].map(_LB.var_label)
+    tab.to_csv(out / "sintesi_indicatori.csv", index=False)
     res["ind_h"].to_netcdf(out / "indicatori_annuali_historical.nc")
     res["ind_f"].to_netcdf(out / "indicatori_annuali_ssp370.nc")
     if "latitude" in res["delta"].dims:

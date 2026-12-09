@@ -69,7 +69,7 @@ def test_nessuna_percentuale_per_gradi_celsius(out):
 
 
 def test_export_excel_fogli_e_delta(out, tmp_path):
-    p = X.export_excel(out, tmp_path / "dati.xlsx")
+    p = X.export_excel(out, tmp_path / "dati.xlsx", nomi_leggibili=False)   # identificativi tecnici (il caso predefinito e in test_etichette_indicatori.py)
     x = pd.read_excel(p, sheet_name=None)
     assert {"LEGGIMI", "Zone", "Stat_indicatori", "Delta_indicatori", "Indicatori_annuali", "Stat_orarie", "Stat_Tmin_Tmax",
             "Serie_orarie_storico", "Serie_orarie_futuro"} <= set(x)

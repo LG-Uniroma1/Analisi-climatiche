@@ -13,6 +13,8 @@ import matplotlib
 import matplotlib.pyplot as plt
 import edh_climate as E
 import edh_maplegend as ML
+import edh_labels as LB
+from edh_excel import indicator_unit
 
 DEFAULT_BASEMAP = "Esri.WorldImagery"
 
@@ -170,18 +172,19 @@ def export_images(out, outdir, indicators=None, fmt="png", dpi=200, basemap=Fals
                 warnings.warn(f"Indicatore '{v}' non presente: saltato")
                 continue
             p = outdir / f"delta_{v}.{fmt}"
-            fig, _ = static_map(delta[v], zones, title=f"{v}: futuro - storico", cmap="RdBu_r",
+            nome, un = LB.indicator_label(v), LB.unit_label(indicator_unit(v))
+            fig, _ = static_map(delta[v], zones, title=f"{nome}: futuro - storico", cmap="RdBu_r",
                                 vmin=-float(np.nanmax(np.abs(delta[v].values))) or None,
                                 vmax=float(np.nanmax(np.abs(delta[v].values))) or None,
-                                basemap=basemap, path=p, dpi=dpi, label=v, basemap_source=basemap_source)
+                                basemap=basemap, path=p, dpi=dpi, label=f"{nome} [{un}]" if un else nome, basemap_source=basemap_source)
             _libera(fig); created.append(p)
             if html:
-                f = _try_html(lambda: E.make_map(delta[v], zones, title=v, cmap="RdBu_r"), outdir / f"delta_{v}.html")
+                f = _try_html(lambda: E.make_map(delta[v], zones, title=nome, cmap="RdBu_r"), outdir / f"delta_{v}.html")
                 if f:
                     created.append(f)
         for v in names[:n_series]:
             if v in clim["ind_h"].data_vars and v in clim["ind_f"].data_vars:
-                ax = E.plot_annual(clim["ind_h"], clim["ind_f"], v, mask=clim.get("mask"))
+                ax = E.plot_annual(clim["ind_h"], clim["ind_f"], v, unit=LB.unit_label(indicator_unit(v)), mask=clim.get("mask"))
                 p = save_figure(ax, outdir / f"serie_{v}.{fmt}", dpi)
                 _libera(ax.figure); created.append(p)
     risk = out.get("risk")
