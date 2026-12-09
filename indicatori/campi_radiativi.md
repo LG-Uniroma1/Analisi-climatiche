@@ -24,7 +24,7 @@ Formula sintetica: `vedi `proc``
 
 - Flussi medi orari: convenzione sull'intervallo di media non verificata (`check_solar_timing`).
 - Risoluzione circa 0.35-0.44 gradi: l'interpolazione non crea informazione.
-- Nessuna correzione del bias con ERA5 nella pipeline (`correct_radiation` esiste ma non e collegata).
+- Nessuna correzione del bias con ERA5 nella pipeline (la funzione `correct_radiation`, mai collegata, e stata rimossa il 09/12/2026; recupero: `git show 28e019d:edh_radiation.py`).
 - Non validato su dati Earth Data Hub reali; verificato solo con dati sintetici. Copertura dei test per questo indicatore non verificata (file `test_*.py` non riletti).
 
 ## Riferimenti

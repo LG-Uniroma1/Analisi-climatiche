@@ -63,10 +63,6 @@ def open_edh(experiment="SSP3-7.0", mode="timeseries", token=None):
     return standardize(ds)
 
 
-def list_variables(experiment="SSP3-7.0", mode="timeseries", token=None):
-    ds = open_edh(experiment, mode, token)
-    return {v: (ds[v].attrs.get("units", "?"), ds[v].dims) for v in ds.data_vars}
-
 def geom_from_point(lat, lon, name="punto"):
     return gpd.GeoDataFrame({"name": [name]}, geometry=[Point(lon, lat)], crs=4326)
 
@@ -101,24 +97,6 @@ def geom_from_upload():
     from google.colab import files
     up = files.upload()
     return geom_from_file(list(up.keys())[0])
-
-
-def geom_from_leafmap(m):
-    """Legge i disegni (punti, poligoni, rettangoli) di una mappa leafmap."""
-    feats = getattr(m, "draw_features", None) or []
-    if not feats:
-        raise ValueError("Nessuna geometria disegnata sulla mappa.")
-    gdf = gpd.GeoDataFrame.from_features(feats, crs=4326)
-    gdf["name"] = [f"draw_{i}" for i in range(len(gdf))]
-    return gdf[["name", "geometry"]]
-
-
-def draw_map(center=(41.9, 12.5), zoom=8):
-    """Mappa interattiva con strumenti di disegno e basemap satellitare."""
-    import leafmap
-    m = leafmap.Map(center=center, zoom=zoom, draw_control=True, measure_control=False)
-    m.add_basemap("SATELLITE")
-    return m
 
 
 def is_points(gdf):
@@ -551,20 +529,6 @@ def _site(x, site=None):
     return x
 
 
-def plot_monthly_comparison(h, f, label, unit="", site=None, labels=("Storico", "Futuro (SSP3-7.0)"), ax=None):
-    """Climatologia mensile +/- dev. std. tra anni (serie 1D o con 'site')."""
-    ax = ax or plt.subplots(figsize=(8, 4))[1]
-    for x, lab, c in [(_site(h, site), labels[0], "tab:blue"), (_site(f, site), labels[1], "tab:red")]:
-        m = x.resample(time="MS").mean()
-        g = m.groupby("time.month")
-        mu, sd = g.mean(), g.std()
-        ax.plot(mu.month, mu, color=c, label=lab, marker="o")
-        ax.fill_between(mu.month, mu - sd, mu + sd, color=c, alpha=0.15)
-    ax.set_xticks(range(1, 13)); ax.set_xlabel("Mese"); ax.set_ylabel(f"{label} [{unit}]")
-    ax.grid(alpha=0.3); ax.legend(); ax.set_title(f"{label}: ciclo stagionale")
-    return ax
-
-
 def plot_annual(ind_h, ind_f, var, unit="", site=None, mask=None, ax=None):
     ax = ax or plt.subplots(figsize=(8, 4))[1]
     for ind, c, lab in [(ind_h, "tab:blue", "Storico"), (ind_f, "tab:red", "Futuro")]:
@@ -579,54 +543,6 @@ def plot_annual(ind_h, ind_f, var, unit="", site=None, mask=None, ax=None):
     ax.set_title(f"{nome}: serie annuale e tendenza lineare")
     return ax
 
-
-def plot_hour_month_heatmap(x, label, unit="", site=None, cmap="YlOrRd", ax=None):
-    ax = ax or plt.subplots(figsize=(8, 4))[1]
-    s = _site(x, site).to_series()
-    p = s.groupby([s.index.hour, s.index.month]).mean().unstack()
-    im = ax.imshow(p.values, aspect="auto", origin="lower", cmap=cmap, extent=[0.5, 12.5, -0.5, 23.5])
-    plt.colorbar(im, ax=ax, label=f"{label} [{unit}]")
-    ax.set_xlabel("Mese"); ax.set_ylabel("Ora (UTC)"); ax.set_title(f"{label}: ora x mese")
-    return ax
-
-
-def plot_duration_curve(h, f, label, unit="", site=None, ax=None):
-    ax = ax or plt.subplots(figsize=(8, 4))[1]
-    for x, c, lab in [(_site(h, site), "tab:blue", "Storico"), (_site(f, site), "tab:red", "Futuro")]:
-        v = np.sort(x.values.ravel())[::-1]
-        ax.plot(100 * np.arange(1, len(v) + 1) / len(v), v, color=c, label=lab)
-    ax.set_xlabel("% del tempo superato"); ax.set_ylabel(f"{label} [{unit}]")
-    ax.grid(alpha=0.3); ax.legend(); ax.set_title(f"{label}: curva di durata")
-    return ax
-
-
-def plot_windrose(ws, wd, site=None, bins=(0, 2, 4, 6, 8, 12, 100), title="Rosa dei venti"):
-    """Per aree passare ws/wd mascherati (.where(mask)), non mediati: la media di angoli e errata."""
-    ws, wd = _site(ws, site).values.ravel(), _site(wd, site).values.ravel()
-    ok = np.isfinite(ws) & np.isfinite(wd)
-    ws, wd = ws[ok], wd[ok]
-    sect = ((wd + 11.25) // 22.5 % 16).astype(int)
-    fig = plt.figure(figsize=(5, 5)); ax = fig.add_subplot(111, projection="polar")
-    ax.set_theta_zero_location("N"); ax.set_theta_direction(-1)
-    bottom = np.zeros(16); th = np.deg2rad(np.arange(16) * 22.5)
-    cmap = plt.get_cmap("viridis")
-    for i in range(len(bins) - 1):
-        sel = (ws >= bins[i]) & (ws < bins[i + 1])
-        cnt = np.bincount(sect[sel], minlength=16) / max(len(ws), 1) * 100
-        ax.bar(th, cnt, width=np.deg2rad(20), bottom=bottom, color=cmap(i / (len(bins) - 1)),
-               label=f"{bins[i]}-{bins[i+1]} m/s")
-        bottom += cnt
-    ax.set_title(title); ax.legend(loc="lower left", bbox_to_anchor=(1.0, 0), fontsize=7)
-    return ax
-
-
-def plot_delta_bars(table, indicators, site="area", ax=None):
-    ax = ax or plt.subplots(figsize=(8, 4))[1]
-    t = table[(table.site == site) & table.indicatore.isin(indicators)]
-    ax.barh(t.indicatore, t.delta_pct, color=np.where(t.delta_pct >= 0, "tab:red", "tab:blue"))
-    ax.set_xlabel("Variazione % futuro vs storico"); ax.grid(alpha=0.3, axis="x")
-    ax.set_title("Variazione degli indicatori")
-    return ax
 
 def _cell_polys(lat, lon):
     dlat = float(np.abs(np.diff(lat)).mean()) if len(lat) > 1 else RES_DEG["timeseries"]
@@ -838,20 +754,6 @@ def _score(attrs, tables, hz_cfg, ev_cfg, method, ev_norm):
     out["dR"] = out["R_futuro"] - out["R_storico"]
     for sc in ("storico", "futuro"):
         out[f"classe_{sc}"] = pd.cut(out[f"R_{sc}"], [-1e-9, .2, .4, .6, .8, 1 + 1e-9], labels=RISK_CLASSES)
-    return out
-
-
-def compute_risk(zones, res, hazard="caldo", hazard_cfg=HAZARD_CFG, ev_cfg=EV_CFG, method="geometric",
-                 ev_norm="minmax"):
-    """zones: GeoDataFrame con zone_id + attributi E/V; res: output di run_analysis (estrazione per AREA)."""
-    hz = hazard_cfg[hazard]
-    tables = prepare_hazard_tables(zones, res["ind_h"], res["ind_f"], res["windows"], list(hz))
-    sc = _score(zones.set_index("zone_id"), tables, hz, ev_cfg, method, ev_norm)
-    det = tables["storico"].add_prefix("storico_").join(tables["futuro"].add_prefix("futuro_"))
-    out = zones.set_index("zone_id")[["geometry"]].join(sc).join(det)
-    out["hazard"] = hazard
-    out = gpd.GeoDataFrame(out.reset_index(), geometry="geometry", crs=zones.crs)
-    out.attrs["tables"] = tables
     return out
 
 

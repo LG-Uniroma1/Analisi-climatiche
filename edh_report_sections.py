@@ -16,7 +16,6 @@ IND_FIGS = ("soglie_temperatura_",)
 COMP_FIGS = ("heat_index_", "humidex_", "temperatura_apparente")
 M.DATA.update({"heat_index_serie_annuali.csv": "Giorni all'anno per classe di Heat Index (CSV italiano, separatore ;)", "humidex_serie_annuali.csv": "Giorni all'anno per classe di Humidex (CSV italiano, separatore ;)",
                "differenze_soglie_temperatura.csv": "Differenze storico-futuro dei giorni di gelo, caldi (> 25 °C) e notti tropicali"})
-NOT_RUN = ("plot_monthly_comparison", "plot_hour_month_heatmap", "plot_duration_curve", "plot_windrose", "plot_delta_bars")
 MESI_IT = {1: "gennaio", 2: "febbraio", 3: "marzo", 4: "aprile", 5: "maggio", 6: "giugno", 7: "luglio", 8: "agosto", 9: "settembre", 10: "ottobre", 11: "novembre", 12: "dicembre"}
 SHADE_LIMITS = ["Terreno piano (nessun modello del terreno), edifici come blocchi con tetto piatto, nessuna vegetazione: alberi e rilievi non sono considerati.",
                 "Ombra calcolata su spazio aperto, non su facciate e tetti; posizioni del sole rappresentative (giorno 15 dei mesi indicati), non una serie oraria per anno.",
@@ -312,7 +311,6 @@ def add_graphic_inventory(doc, dirs, figures, risk_present, has_cards):
         rows.append((label, origin, where, str(len(png)), str(len(svg)), _status(kind, bool(png), in_figs, risk_present, has_cards)))
     import edh_report as R
     R._table(doc, pd.DataFrame(rows, columns=["Grafico", "Origine", "Sezione", "PNG/HTML", "SVG", "Esito"]), widths=[4.6, 4.2, 2.6, 1.4, 1.0, 3.2], size=7)
-    doc.add_paragraph("Funzioni grafiche disponibili in edh_climate ma non eseguite dal notebook: " + ", ".join(NOT_RUN) + ". Non verificate in dettaglio.").runs[0].font.size = Pt(9)
     doc.add_paragraph("Le mappe interattive (HTML) non sono incorporabili nel documento Word: restano file collegati. I PNG CMCC sono a 300 dpi con SVG modificabile.").runs[0].font.size = Pt(9)
 
 

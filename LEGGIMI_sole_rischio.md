@@ -77,7 +77,7 @@ all'ombra, esclusione degli indicatori mancanti con rinormalizzazione dei pesi, 
 - `run_sun_analysis` e il caso a punti non provati. Il modulo di rischio richiede estrazione per area.
 - Range e pesi di `HAZARD_SUN_CFG` sono SEGNAPOSTO, da tarare sul sito. Con i range attuali un punteggio non e interpretabile in assoluto.
 - Radiazione e skt dalla griglia 'standard' (~0.35-0.44 gradi) interpolata sulla griglia fine: la variabilita spaziale dei flussi e quella grossolana.
-  Radiazione storica e futura non sono corrette con ERA5 (esiste `correct_radiation`, non integrata qui).
+  Radiazione storica e futura non sono corrette con ERA5 (la funzione `correct_radiation`, mai integrata, e stata rimossa il 09/12/2026: recupero con `git show 28e019d:edh_radiation.py`).
 - Tmr in campo aperto senza ostacoli; "ombra" nei calcoli radiativi = fattore di vista del cielo uniforme (svf=0.5), non alberi/edifici reali.
   `ombra_pct` (da `edh_shadow` o indicato a mano) decide solo QUANTA quota di ore e contata all'ombra: non cambia il modello dell'ombra.
 - WBGT con il sole e approssimato (Tnw ~ bulbo umido psicrometrico): sottostima l'effetto del sole. WBGT "ombra" di edh_climate usa Tg ~ T:

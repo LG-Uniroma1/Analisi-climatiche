@@ -327,7 +327,7 @@ def sun_indicators(d, thr_hours=None):
     return xr.concat(out, dim="year")
 
 
-# =========================== 5. VALIDAZIONE E CORREZIONE BIAS DELLA RADIAZIONE ===========================
+# =========================== 5. VALIDAZIONE DELLA RADIAZIONE ===========================
 def validate_tmr_decomposition(era5_rad_raw, t_c, wind10=None, offset_min=-30):
     """ERA5 ha la diretta (fdir): confronta Tmr con diretta nota e con diretta stimata da ghi (Erbs). Misura l'errore dell'approssimazione."""
     f = radiation_fields(era5_rad_raw, "era5")
@@ -343,32 +343,5 @@ def validate_tmr_decomposition(era5_rad_raw, t_c, wind10=None, offset_min=-30):
                 p95_abs_err_C=float(np.quantile(np.abs(a[ok] - b[ok]), 0.95)), n_ore_giorno=int(ok.sum()))
 
 
-def correct_radiation(f_era5_hist, f_model_hist, f_model_fut, hour_blocks=6):
-    """QDM (via era5_compare.qdm): ghi moltiplicativa (lo zero notturno resta zero), ld additiva. Serie ridotte (punto o media d'area)."""
-    import era5_compare as C
-    sites = f_model_fut.site.values if "site" in f_model_fut.dims else [None]
-    parts = []
-    for s in sites:
-        sel = (lambda x: x.sel(site=s)) if s is not None else (lambda x: x)
-        o, mh, mf = sel(f_era5_hist), sel(f_model_hist), sel(f_model_fut)
-        c = mf.copy()
-        c["ghi"] = C.qdm(o["ghi"], mh["ghi"], mf["ghi"], "mul", hour_blocks)
-        c["ld"] = C.qdm(o["ld"], mh["ld"], mf["ld"], "add", hour_blocks)
-        parts.append(c)
-    return xr.concat(parts, dim="site").assign_coords(site=sites) if sites[0] is not None else parts[0]
-
-
-# =========================== 6. PIPELINE ===========================
-def sun_dataset(experiment, gdf, start, end, token=None, cache_dir="/content/edh_cache", ds_fine=None, ds_std=None,
-                with_utci=False, offset_min=OFFSET_CLIMATE_DT, svf_shade=0.5, mode="auto"):
-    """Alta risoluzione (T, UR, vento, pioggia) + radiazione/skt dal 'standard' portata sulla griglia fine -> indici con il sole.
-    Ritorna (d, f, mask): d = variabili derivate + indici (anche tmr_sun, tmr_shade, wbgt_sun, utci_*), f = campi radiativi.
-    offset_min: +30 per il Climate DT (flusso medio dell'ora che inizia al timestamp)."""
-    raw, mask, _ = E.extract(experiment, gdf, start=start, end=end, mode=mode, token=token, cache_dir=cache_dir, ds=ds_fine)
-    rs, _ = extract_standard(experiment, gdf, start, end, token=token, cache_dir=cache_dir, ds=ds_std)
-    f = radiation_fields(to_fine_grid(rs, raw))
-    d = add_sun_indices(E.compute_bio(E.derive(raw)), f, offset_min, with_utci, svf_shade)
-    return d, f, mask
-
-
+# =========================== 6. CORREZIONI APPLICATE ALL'IMPORTAZIONE ===========================
 apply_fixes()
