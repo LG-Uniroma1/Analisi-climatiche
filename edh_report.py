@@ -40,7 +40,7 @@ def label(v):
 
 
 def ud(u):
-    return {"degC": "°C", "degC giorno": "°C giorno"}.get(u, u or "")
+    return {"degC": "°C", "degC giorno": "°C giorno", "degC2": "°C²"}.get(u, u or "")
 
 
 def pct_txt(x):

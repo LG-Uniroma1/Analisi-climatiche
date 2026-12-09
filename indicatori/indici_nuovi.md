@@ -19,7 +19,7 @@ Indici opzionali, calcolati da serie GIORNALIERE xarray (non da `indicators_year
 | `CWD` | Periodo piovoso massimo (giorni consecutivi con almeno 1 mm) | giorni/anno | no |
 | `R95pTOT` | Precipitazione nei giorni molto piovosi (sopra il 95° percentile dei giorni piovosi) | mm | si |
 | `R99pTOT` | Precipitazione nei giorni estremamente piovosi (sopra il 99° percentile dei giorni piovosi) | mm | si |
-| `EHF_max` | Indice di ondata di calore EHF: valore massimo annuo | degC2 | si |
+| `EHF_max` | Indice di ondata di calore EHF: valore massimo annuo | °C² | si |
 | `EHF_giorni` | Giorni in ondata di calore secondo l'EHF (EHF > 0) | giorni/anno | si |
 | `EHF_severi` | Periodi di 3 giorni con ondata di calore severa (EHF ≥ EHF85) | giorni/anno | si |
 | `EHF_estremi` | Periodi di 3 giorni con ondata di calore estrema (EHF ≥ 3 × EHF85) | giorni/anno | si |
