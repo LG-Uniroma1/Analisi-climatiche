@@ -359,3 +359,28 @@ Fonti: ETCCDI https://etccdi.pacificclimate.org/list_27_indices.shtml ; climdex.
 - Emissività: 0,991 acqua (NDWI > 0); 0,966 se NDVI < 0,2; 0,973 se NDVI > 0,8; altrimenti 0,973·Pv + 0,966·(1 - Pv) + 0,005. LST = BT / (1 + (λ·BT/ρ)·ln ε), BT in kelvin (LST poi in °C; con BT in °C la correzione sarebbe quasi nulla), λ = 10,895 µm, ρ = 14 380 µm·K (Artis e Carnahan 1982); senza correzione atmosferica.
 - Valore di zona = mediana, tra gli anni, della mediana dei giorni validi (≥ 50 % di pixel validi) delle medie zonali giornaliere. Anomalia (SUHI) = valore di zona - media d'area pesata per superficie.
 - Modulatore opzionale: H' = clip(H · (1 + p · clip(SUHI / s, -1, 1)), 0, 1), p = 0,10 e s = 3 K (ipotesi non calibrate), `LST_MODULA_PERICOLO = False` di default.
+
+## Riferimenti e verifica formula-codice (09/12/2026)
+
+Le formule del report Word sono in `edh_report_methods.py` (30 gruppi, 105 formule). Ogni formula ha un tag in `TAGS` con le chiavi del registro bibliografico (`edh_bibliografia.py`, 53 voci di letteratura, 13 norme, 9 fonti dati), oppure `progetto` (scelta di progetto senza fonte) o `def` (definizione elementare). Nel documento il tag diventa l'etichetta a fine formula: `[n, m]`, `[scelta di progetto]`, `[definizione elementare]` o mista. `test_bibliografia.py` fallisce se una formula non ha tag valido, se una chiave non e nel registro, se ci sono duplicati, se una citazione manca dalla bibliografia o viceversa. L'elenco con metodo di verifica per voce e in `docs/BIBLIOGRAFIA.md` (generato con `python3 tools/verifica_riferimenti.py --scrivi`; senza `--scrivi` ripete la verifica in rete).
+
+Discrepanze formula-codice trovate e corrette nel testo del report (il codice non e cambiato, salvo l'ultima voce):
+
+- Umidita relativa limitata a [0, 100] e Td <= T.
+- Heat Index: selezione tra formula semplice e regressione con (HI_s + T)/2 >= 80 F.
+- Stull: RH limitata a 5-99 %.
+- EHF: DMT = (Tmax_d + Tmin_{d+1})/2, non la media di 24 ore.
+- GSL: usa la Tmedia di 24 ore; ET0, Winkler e Huglin usano (Tmax + Tmin)/2. Fine stagione = ultimo giorno se manca un periodo freddo.
+- Tmr all'ombra: svf 0,5, diretta 0, riflessione e lunghezza d'onda lunga non ridotte.
+- Mancavano nel testo: cos z, angolo orario, I0h, kt (S0 = 1361), Ra di FAO-56, conteggi SU / giorni caldi / TR-FD separati, wet days >= 1 mm.
+- LST Landsat: la formula usa BT in kelvin (`lst_da_bt`), come la forma originale di Artis e Carnahan; prima BT era in gradi Celsius. Cambia i risultati; funzione opt-in, non eseguita su dati reali.
+
+Scelte di progetto dichiarate nel report: ondata Tmax > 35 C per 3 giorni, soglie fisse dei conteggi e dei comfort, pesi preimpostati H/E/V e dei sotto-indici, classi di rischio a passo 0,2, pavimento 0,02 di `risk_index`, offset di +-30 min della geometria solare, pesi 0,5 degli emisferi isotropi della Tmr (adattamento semplificato di Thorsson 2007), NDVIv = 0,8, C = 0,005, modulatore LST (p = 0,10, s = 3 K), range dei punteggi di mobilita.
+
+### QDM (correzione del bias)
+
+tau = (rango - 0,5)/n nel campione futuro del gruppo (mese, blocco orario); additiva x' = F_o^-1(tau) + x - F_mh^-1(tau); moltiplicativa x' = F_o^-1(tau) * x / F_mh^-1(tau) con rapporto limitato a [0, 10]; quantili lineari (tipo 7); precipitazione: frequenza futura delle ore piovose p_o * p_f / p_h e QDM moltiplicativa solo sulle ore piovose; minimo 200 valori. Riferimento: Cannon, Sobie e Murdock (2015), https://doi.org/10.1175/JCLI-D-14-00754.1 (nel registro).
+
+### Limiti della verifica
+
+ISO 7243 e ISO 7726 (a pagamento) non consultate; ISO 7726:1998 e ritirata e sostituita da ISO 7726:2025, la formula del globo e quella del 1998. Spencer (1971), Sonntag (1990) e Huglin (1978) sono citazioni bibliografiche senza link. La formula Magnus usa 17,62 e 243,12 (WMO-No. 8, Sonntag), non i coefficienti di Alduchov-Eskridge.
