@@ -14,6 +14,7 @@ pixel e quote di elaborazione) e gli indirizzi degli zip ISTAT. I test usano ses
 import math
 import os
 import re
+import time
 import warnings
 from pathlib import Path
 from urllib.parse import urlparse
@@ -28,6 +29,7 @@ CDSE_TOKEN_URL = "https://identity.dataspace.copernicus.eu/auth/realms/CDSE/prot
 CDSE_PROCESS_URL = "https://sh.dataspace.copernicus.eu/api/v1/process"
 TCD_COLLECTION = "3751d55a-7370-4071-9543-493ec3341d16"   # CLMS HRL Tree Cover Density 10 m yearly (documentazione CDSE)
 TCD_BAND = "TCD"
+TCD_ANNO_MIN = 2018                                        # la serie annuale a 10 m parte dal 2018 (documentazione CDSE)
 NODATA = 255
 MAX_TILE_PX = 2000                                         # lato massimo per richiesta (prudenziale)
 MAX_TOTAL_PX = 80_000_000
@@ -115,12 +117,48 @@ def _read_tiff(content):
             return src.read(1)
 
 
+def _post_con_ripetizioni(s, url, headers, payload, quota=None, pu=0.0, max_retry=3, sleep=time.sleep, timeout=300):
+    """POST alla Process API con ripetizioni su 429/5xx e errori di rete (rispetta Retry-After); conta richieste e PU stimate in quota (edh_sentinel.Quota)."""
+    ultimo = "nessuna risposta"
+    for tentativo in range(max_retry + 1):
+        if quota is not None:
+            quota.attendi()
+        try:
+            r = s.post(url, headers=headers, json=payload, timeout=timeout)
+        except Exception as ex:
+            ultimo = f"errore di rete ({type(ex).__name__})"
+            sleep(min(2.0 ** tentativo, 30.0))
+            continue
+        if r.status_code == 200:
+            if quota is not None:
+                quota.registra(pu)
+            return r
+        if quota is not None:
+            quota.registra(0.0)
+        if r.status_code in (429, 500, 502, 503, 504):
+            ultimo = f"HTTP {r.status_code}"
+            try:
+                att = float((getattr(r, "headers", None) or {}).get("Retry-After", ""))
+            except (TypeError, ValueError):
+                att = min(2.0 ** (tentativo + 1), 60.0)
+            sleep(min(max(att, 0.0), 120.0))
+            continue
+        raise RuntimeError(f"Sentinel Hub ha risposto {r.status_code}: {getattr(r, 'text', '')[:300]}")
+    raise RuntimeError(f"Sentinel Hub non ha risposto correttamente dopo {max_retry + 1} tentativi ({ultimo})")
+
+
 def fetch_cdse_raster(zones, collection, band, year, token, res=10.0, margin_m=100.0, valid_max=100, session=None,
-                      cache_dir=None, max_total_px=MAX_TOTAL_PX):
+                      cache_dir=None, max_total_px=MAX_TOTAL_PX, quota=None, anno_min=TCD_ANNO_MIN, sleep=time.sleep):
     """Raster annuale di una collezione BYOC (CLMS) sulle zone, via Sentinel Hub Process API. Ritorna (DataArray y,x in UTM, CRS pyproj).
-    Valori > valid_max e nodata diventano NaN. Con cache_dir i risultati sono riutilizzati (le elaborazioni hanno una quota)."""
+    Valori > valid_max e nodata diventano NaN. Con cache_dir i risultati sono riutilizzati (le elaborazioni hanno una quota).
+    year deve essere tra anno_min (2018 per il TCD a 10 m) e l'anno corrente. Le richieste 429/5xx sono ripetute (Retry-After); quota (edh_sentinel.Quota) conta
+    richieste e PU stimate (1 banda UINT8: area/512^2 x 1/3 per riquadro) senza cambiare i risultati."""
     import requests
     from pyproj import CRS
+    from datetime import date
+    year = int(year)
+    if year < anno_min or year > date.today().year:
+        raise ValueError(f"Anno {year} non valido per questa collezione: disponibile dal {anno_min} all'anno corrente")
     epsg, bounds = utm_bounds(zones, margin_m)
     crs = CRS.from_epsg(epsg)
     W, H, minx, maxy, tiles = plan_tiles(bounds, res)
@@ -131,9 +169,12 @@ def fetch_cdse_raster(zones, collection, band, year, token, res=10.0, margin_m=1
         key = f"{collection}_{band}_{year}_{epsg}_" + "_".join(f"{v:.0f}" for v in bounds) + f"_{res:g}"
         cache = Path(cache_dir) / "cdse" / (re.sub(r"[^A-Za-z0-9_.-]", "_", key) + ".nc")
         if CS.fresco(cache, "cdse"):
-            da = xr.open_dataarray(cache).load()
-            print("[cache] cdse: da cache, nessuna elaborazione richiesta (quota risparmiata)", flush=True)
-            return da, crs
+            try:
+                da = xr.open_dataarray(cache).load()
+                print("[cache] cdse: da cache, nessuna elaborazione richiesta (quota risparmiata)", flush=True)
+                return da, crs
+            except Exception:
+                cache.unlink(missing_ok=True)   # file illeggibile: un solo nuovo scarico
     s = session or requests
     headers = {"Authorization": f"Bearer {token}", "Accept": "image/tiff"}
     full = np.full((H, W), np.nan, dtype="float32")
@@ -148,9 +189,8 @@ def fetch_cdse_raster(zones, collection, band, year, token, res=10.0, margin_m=1
             "output": {"width": w, "height": h, "responses": [{"identifier": "default", "format": {"type": "image/tiff"}}]},
             "evalscript": _evalscript(band),
         }
-        r = s.post(CDSE_PROCESS_URL, headers=headers, json=payload, timeout=300)
-        if r.status_code != 200:
-            raise RuntimeError(f"Sentinel Hub ha risposto {r.status_code}: {getattr(r, 'text', '')[:300]}")
+        pu = max(0.005, w * h / 512.0 ** 2) / 3.0
+        r = _post_con_ripetizioni(s, CDSE_PROCESS_URL, headers, payload, quota=quota, pu=pu, sleep=sleep)
         arr = _read_tiff(r.content).astype("float32")
         if arr.shape != (h, w):
             raise RuntimeError(f"Riquadro di forma {arr.shape} invece di {(h, w)}")
@@ -164,7 +204,12 @@ def fetch_cdse_raster(zones, collection, band, year, token, res=10.0, margin_m=1
                       attrs={"fonte": f"CLMS via Copernicus Data Space (byoc-{collection})", "anno": year, "risoluzione_m": res})
     if cache is not None:
         cache.parent.mkdir(parents=True, exist_ok=True)
-        da.to_netcdf(cache)
+        tmp = cache.with_name("." + cache.name + f".{os.getpid()}.tmp")
+        try:
+            da.to_netcdf(tmp)
+            os.replace(tmp, cache)
+        finally:
+            tmp.unlink(missing_ok=True)
     return da, crs
 
 
@@ -225,7 +270,7 @@ def verify_census(g, comune_total=None, tol=0.05):
 # ---------------------------------------------------------------- orchestrazione
 def fetch_all(point=None, zones=None, buffer_km=1.0, region=None, census_sources=None, census_cols=None,
               cache_dir="/content/dati_aperti", use_osm=True, use_cdse=True, tcd_year=2024, tcd_collection=TCD_COLLECTION,
-              impervious=None, impervious_cdse=None, comune_total=None, token=None, session=None, margin_m=100.0):
+              impervious=None, impervious_cdse=None, comune_total=None, token=None, session=None, margin_m=100.0, tcd_anni_ripiego=2, quota=None):
     """Recupera tutti gli strati possibili per un punto (lat, lon) o per zone gia definite.
     impervious: percorso di un GeoTIFF (opzionale); impervious_cdse: (collezione, banda, anno) BYOC se noto.
     Ritorna dict(zones, location, census, enrich_kwargs, status): passare a edh_open_data.enrich_zones_open(zones, census, **enrich_kwargs)."""
@@ -270,11 +315,23 @@ def fetch_all(point=None, zones=None, buffer_km=1.0, region=None, census_sources
         return tok
 
     if use_cdse:
+        anno_usato = tcd_year
         try:
-            da, crs = fetch_cdse_raster(zones, tcd_collection, TCD_BAND, tcd_year, _token(), margin_m=margin_m,
-                                        session=session, cache_dir=cache_dir)
+            while True:
+                try:
+                    da, crs = fetch_cdse_raster(zones, tcd_collection, TCD_BAND, anno_usato, _token(), margin_m=margin_m,
+                                                session=session, cache_dir=cache_dir, quota=quota)
+                    break
+                except RuntimeError as ex:
+                    # anno non ancora pubblicato o senza pixel validi: ripiego dichiarato sull'anno precedente (al massimo tcd_anni_ripiego anni indietro)
+                    if "Nessun pixel valido" in str(ex) and anno_usato - 1 >= TCD_ANNO_MIN and tcd_year - (anno_usato - 1) <= tcd_anni_ripiego:
+                        anno_usato -= 1
+                        continue
+                    raise
             kw.update(tree_cover=da, raster_crs=crs)
-            status["verde"] = {"stato": "ok", "fonte": da.attrs.get("fonte"), "anno": tcd_year}
+            status["verde"] = {"stato": "ok", "fonte": da.attrs.get("fonte"), "anno": anno_usato}
+            if anno_usato != tcd_year:
+                status["verde"]["dettaglio"] = f"anno {tcd_year} senza pixel validi: usato il {anno_usato}"
         except Exception as ex:
             status["verde"] = {"stato": "errore", "dettaglio": f"{type(ex).__name__}: {ex}"}
     else:
