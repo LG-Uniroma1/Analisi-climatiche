@@ -224,10 +224,6 @@ def add_limits(doc, groups, risk):
             doc.add_paragraph(s, style="List Bullet")
 
 
-GRAPH = [("delta_", "Mappa futuro - storico per cella (uno per indicatore annuale)"), ("serie_", "Andamento annuo storico e futuro (uno per indicatore)"), ("ciclo_mensile_", "Ciclo mensile delle variabili orarie"),
-         ("rischio_", "Mappe di rischio per zona"), ("classifica_rischio", "Classifica del rischio con intervallo di sensibilità"), ("radar_T_", "Radar Tmin-Tmax"), ("Anomalia_T_", "Anomalie di temperatura"),
-         ("soglie_temperatura_", "Soglie mensili di temperatura"), ("heat_index_", "Giorni per classe di Heat Index"), ("humidex_", "Giorni per classe di Humidex"), ("temperatura_apparente", "Temperatura apparente"),
-         ("rosa_venti_", "Rosa dei venti"), ("precipitazioni_medie_", "Precipitazioni mensili"), ("intensita_precipitazioni_", "Istogramma di intensità di precipitazione")]
 DATA = {"dati_climatici.xlsx": "Statistiche degli indicatori per periodo (min, max, mediana, media), differenze futuro-storico e statistiche orarie per periodo, mese e stagione",
         "statistiche_per_cella.csv": "Statistiche (min, max, mediana, media) di ogni variabile per cella, periodo e differenza", "statistiche_per_cella.gpkg": "Come il CSV, con la geometria delle celle (GIS)",
         "mappa_statistiche_per_cella.html": "Mappa interattiva con selettore di variabile, periodo e statistica"}
@@ -243,24 +239,6 @@ def _scan(dirs, suffixes):
             if p.is_file() and p.suffix.lower() in suffixes and p not in seen and p.stat().st_size > 0:
                 seen.add(p); out.append(p)
     return out
-
-
-def add_graphic_outputs(doc, dirs, figures):
-    files = _scan(dirs, (".png", ".svg", ".html")) + [Path(f) for f in (figures or []) if Path(f).exists()]
-    rows = []
-    for stem, desc in GRAPH:
-        sel = sorted({f for f in files if f.name.startswith(stem)}, key=lambda p: p.name)
-        if sel:
-            rows.append((desc, str(len(sel)), sel[0].parent.name, sel[0].name))
-    html = [f for f in files if f.suffix == ".html"]
-    if html:
-        rows.append(("Mappe interattive HTML", str(len(html)), html[0].parent.name, html[0].name))
-    if not rows:
-        doc.add_paragraph("Nessun file grafico trovato nelle cartelle di output al momento della generazione del report.")
-        return
-    from edh_report import _table
-    _table(doc, pd.DataFrame(rows, columns=["Output grafico", "File", "Cartella", "Esempio"]), widths=[7, 1.4, 3, 5], size=8)
-    doc.add_paragraph("I grafici sono PNG (300 dpi per quelli in stile CMCC, che hanno anche SVG); i grafici delle sezioni precedenti sono quelli di questa tabella.").runs[0].font.size = Pt(9)
 
 
 def add_data_outputs(doc, dirs, tab, risk, sens):
@@ -292,28 +270,3 @@ def add_data_outputs(doc, dirs, tab, risk, sens):
             R._table(doc, df[[cols[0]] + cols[i:i + 7]].head(60), size=7)
         if len(df) > 60:
             doc.add_paragraph(f"Prime 60 zone su {len(df)}; elenco completo nel file Excel.").runs[0].font.size = Pt(9)
-
-
-def add_method_sections(doc, n, tab, cards, risk, sens, outdir, report_path, images_dir, png_dir, figures, cards_extra=None):
-    """Aggiunge copertura, formule, riferimenti, limiti, output grafici e output dati; restituisce l'ultimo numero di sezione usato."""
-    names = list(tab.index) + [c["var"] for c in (cards or []) if c["kind"] == "oraria"] + [c["var"] for c in (cards_extra or [])]
-    has_risk = risk is not None and len(risk)
-    multi = has_risk and (getattr(risk, "attrs", None) or {}).get("modello") == "multi"
-    groups = [g for g in GROUPS if (not g.get("multi") or multi) and (g["always"] or (g["risk"] and has_risk) or (not g["risk"] and _present(g, names)))]
-    order = []
-    for g in groups:
-        for r in g["refs"]:
-            if r not in order:
-                order.append(r)
-    num = {r: i + 1 for i, r in enumerate(order)}
-    dirs = [images_dir, png_dir, Path(outdir) if outdir else None, Path(report_path).parent]
-    n += 1; doc.add_heading(f"{n}. Copertura del report", 1)
-    doc.add_paragraph("Verifica automatica di cosa contiene questo report rispetto ai risultati dell'elaborazione."); coverage(doc, tab, cards, risk, cards_extra)
-    n += 1; doc.add_heading(f"{n}. Formule e metodi di calcolo", 1)
-    doc.add_paragraph("Formule dei calcoli usati per gli indicatori presenti in questo report. T = temperatura a 2 m, Td = temperatura di rugiada, RH = umidità relativa, v10 = velocità del vento a 10 m, h = ora, d = giorno UTC.")
-    add_formulas(doc, groups, names, num, n)
-    n += 1; doc.add_heading(f"{n}. Riferimenti", 1); add_references(doc, order)
-    n += 1; doc.add_heading(f"{n}. Limiti dell'approccio", 1); add_limits(doc, groups, risk)
-    n += 1; doc.add_heading(f"{n}. Output grafici", 1); add_graphic_outputs(doc, dirs, figures)
-    n += 1; doc.add_heading(f"{n}. Output in forma di dati", 1); add_data_outputs(doc, dirs, tab, risk, sens)
-    return n

@@ -5,6 +5,7 @@ import numpy as np
 import pandas as pd
 from docx import Document
 import edh_report_methods as M
+import edh_report_sections as RS
 
 NAMES = ["tmean", "TXx", "summer_days", "heatwave_days", "HDD", "prcptot", "rx1day", "heat_index_max", "h_heat_index_ge32", "wbgt_sun", "h_utci_sun_ge32", "h_tmr_sun_ge60", "h_utci_ge32", "h_utci_shade_ge32", "humidex", "twb", "apparent_t"]
 
@@ -20,7 +21,7 @@ def _inputs():
 def _run(risk, sens, cards):
     tab = _inputs()[0]
     d = Path(tempfile.mkdtemp()); (d / "immagini").mkdir(); (d / "immagini" / "delta_tmean.png").write_bytes(b"x"); (d / "dati_climatici.xlsx").write_bytes(b"x")
-    doc = Document(); n = M.add_method_sections(doc, 5, tab, cards, risk, sens, d, d / "r.docx", d / "immagini", None, [])
+    doc = Document(); n = RS.add_appendices(doc, 5, tab, cards, risk, sens, d, d / "r.docx", d / "immagini", None, [])
     heads = [p.text for p in doc.paragraphs if p.style.name.startswith("Heading")]
     cells = " ".join(c.text for t in doc.tables for row in t.rows for c in row.cells)
     return n, heads, cells, "\n".join(p.text for p in doc.paragraphs)
@@ -33,7 +34,7 @@ def test_sections_with_risk():
     for h in ("6. Copertura del report", "7. Formule e metodi di calcolo", "8. Riferimenti", "9. Limiti dell'approccio", "10. Output grafici", "11. Output in forma di dati"):
         assert h in heads
     assert "Rischio da caldo" in " ".join(heads) and "inclusa (2 zone)" in cells and "Tabella completa del rischio per zona" in heads
-    assert "[1]" in txt and "delta_tmean.png" in cells and "dati_climatici.xlsx" in cells
+    assert "[1]" in txt and "PNG/HTML" in cells and "dati_climatici.xlsx" in cells
 
 
 def test_sections_without_risk_say_so():

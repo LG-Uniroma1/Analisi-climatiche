@@ -28,9 +28,6 @@ LABELS = {"tmean": "Temperatura media", "TXx": "Massima assoluta giornaliera (TX
           "frost_days": "Giorni di gelo (Tmin < 0 °C)", "heatwave_days": "Giorni in ondata di calore", "HDD": "Gradi-giorno di riscaldamento", "CDD": "Gradi-giorno di raffrescamento",
           "HDD_eurostat": "Gradi-giorno di riscaldamento (Eurostat)", "CDD_eurostat": "Gradi-giorno di raffrescamento (Eurostat)",
           "prcptot": "Precipitazione totale annua", "prcptot_etccdi": "Precipitazione annua nei giorni piovosi (ETCCDI)", "rx1day": "Massima precipitazione giornaliera", "rx5day": "Massima precipitazione su 5 giorni"}
-FIG_SECTIONS = [("Temperature e stagionalità", ("radar_T_", "Anomalia_T_", "soglie_temperatura_")),
-                ("Stress termico", ("heat_index_", "humidex_", "temperatura_apparente")),
-                ("Vento e precipitazioni", ("rosa_venti_", "precipitazioni_medie_", "intensita_precipitazioni_"))]
 
 
 def label(v):
