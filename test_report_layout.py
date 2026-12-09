@@ -168,7 +168,8 @@ def test_report_completo_ordine_logico(tmp_path, monkeypatch):
     path = RL.build_report(_out(tmp_path), tmp_path / "rep" / "r.docx", location="Roma", figures=figs, images_dir=tmp_path / "i", png_dir=tmp_path / "p")
     d, seq = _headings_and_captions(path)
     heads = [t for k, t in seq if k == "H"]
-    assert heads[0] == "1. Inquadramento dell'area" and heads[1] == "2. Sintesi esecutiva"
+    assert heads[0] == "Premessa: quadro normativo e finalità del documento"    # non numerata: la numerazione delle sezioni non cambia
+    assert heads[1] == "1. Inquadramento dell'area" and heads[2] == "2. Sintesi esecutiva"
     first = seq.index(("H", "1. Inquadramento dell'area"))
     assert seq[first + 1][0] == "F" and "Inquadramento" in seq[first + 1][1] and "Contesto territoriale" in seq[first + 2][1]
 

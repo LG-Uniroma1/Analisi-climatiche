@@ -84,7 +84,7 @@ def evalscript_ndvi(scl_valide=SCL_VALIDE):
 
 # Costanti del metodo single-channel (script CDSE/Sentinel Hub custom-scripts "land_surface_temperature_mapping" e notebook CDSE clms_lst_landsat_sharpening)
 NDVI_SUOLO = 0.2          # NDVIs, Sobrino & Raissouni 2000
-NDVI_VEG = 0.8            # NDVIv, Jimenez-Munoz et al. 2009
+NDVI_VEG = 0.8            # NDVIv: scelta di progetto (non ricavata da una fonte; vedi docs/FORMULE.md)
 EMISS_ACQUA = 0.991
 EMISS_SUOLO = 0.966
 EMISS_VEG = 0.973

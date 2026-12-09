@@ -9,6 +9,7 @@ from pathlib import Path
 import pandas as pd
 from docx.shared import Pt
 import edh_report_methods as M
+import edh_bibliografia as B
 
 COMPOSITE = ("heat_index", "h_heat_index", "humidex", "twb", "apparent_t", "wbgt", "h_wbgt", "utci", "h_utci", "utci_h_", "tmr", "h_tmr")
 BASE_FIGS = ("radar_T_", "Anomalia_T_", "rosa_venti_", "precipitazioni_medie_", "intensita_precipitazioni_")
@@ -264,8 +265,8 @@ def assumptions(key, ctx):
                     "Sensibilità: Monte Carlo (500 estrazioni, σ = 0,4 lognormale) sui pesi di H e delle componenti E/V; riporta 5° e 95° percentile di R futuro; non copre intervalli, soglie e dati climatici."] if ctx.get("risk") else
                    ["Sezione non calcolata in questa elaborazione: nessuna assunzione di rischio applicata. Le assunzioni sul pericolo sono nelle sezioni degli indicatori e degli indici composti."],
         "copertura": ["Controllo automatico: confronta gli indicatori presenti in ind_h/ind_f con le schede create e verifica la presenza del rischio."],
-        "formule": ["Testi fissi coerenti con le schede degli indicatori e con il codice (verifica del 28/11/2026, docs/VERIFICHE_E_CANDIDATI.md); compaiono solo i gruppi relativi agli indicatori presenti."],
-        "riferimenti": ["Fonti citate nelle schede; ISO 7243 e il polinomio UTCI non sono stati riletti sul testo originale; per Thorsson et al. (2007) e ISO 7726 si veda docs/VERIFICHE_E_CANDIDATI.md."],
+        "formule": ["Testi fissi coerenti con il codice (ultima verifica formula-codice 09/12/2026, docs/FORMULE.md); compaiono solo i gruppi relativi agli indicatori e alle sezioni presenti. Ogni formula ha in coda l'etichetta del riferimento [n] (elenco Letteratura nei Riferimenti), «[scelta di progetto]» se è una scelta del progetto senza fonte, «[definizione elementare]» per media, somma o conteggio."],
+        "riferimenti": ["Tre elenchi: letteratura e documenti tecnici [n], normativa europea e nazionale [N1...], fonti dei dati e licenze [D1...]. Ogni voce è stata verificata il 09/12/2026 (DOI o pagina ufficiale), con le eccezioni dichiarate in coda all'elenco; metodo per voce in docs/BIBLIOGRAFIA.md."],
         "limiti": ["Limiti comuni e per gruppo di indicatori, testi fissi allineati a indicatori/VERIFICA_E_LIMITI.md."],
         "output": ["Inventario ottenuto scansionando le cartelle di output al momento della generazione: ciò che non è stato prodotto non compare."],
     }
@@ -320,20 +321,20 @@ def add_appendices(doc, n, tab, cards, risk, sens, outdir, report_path, images_d
     names = list(tab.index) + [c["var"] for c in (cards or []) if c["kind"] == "oraria"] + [c["var"] for c in (cards_extra or [])]
     has_risk = risk is not None and len(risk)
     multi = bool(has_risk) and (getattr(risk, "attrs", None) or {}).get("modello") == "multi"
-    groups = [g for g in M.GROUPS if (not g.get("multi") or multi) and (g["always"] or (g["risk"] and has_risk) or (not g["risk"] and M._present(g, names)))]
+    groups = [g for g in M.GROUPS if (not g.get("multi") or multi) and (not g.get("ctx_key") or ctx.get(g["ctx_key"])) and (g["always"] or g.get("ctx_key") or (g["risk"] and has_risk) or (not g["risk"] and M._present(g, names)))]
     order = []
     for g in groups:
         for r in g["refs"]:
             if r not in order:
                 order.append(r)
-    num = {r: i + 1 for i, r in enumerate(order)}
+    num = B.numerazione(order)
     dirs = [images_dir, png_dir, Path(outdir) if outdir else None, Path(report_path).parent]
     n += 1; doc.add_heading(f"{n}. Copertura del report", 1); add_assumptions(doc, "copertura", ctx)
     doc.add_paragraph("Verifica automatica di cosa contiene questo report rispetto ai risultati dell'elaborazione."); M.coverage(doc, tab, cards, risk, cards_extra); add_provenance_coverage(doc, ctx)
     n += 1; doc.add_heading(f"{n}. Formule e metodi di calcolo", 1); add_assumptions(doc, "formule", ctx)
     doc.add_paragraph("T = temperatura a 2 m, Td = temperatura di rugiada, RH = umidità relativa, v10 = velocità del vento a 10 m, h = ora, d = giorno UTC.")
     M.add_formulas(doc, groups, names, num, n)
-    n += 1; doc.add_heading(f"{n}. Riferimenti", 1); add_assumptions(doc, "riferimenti", ctx); M.add_references(doc, order)
+    n += 1; doc.add_heading(f"{n}. Riferimenti", 1); add_assumptions(doc, "riferimenti", ctx); M.add_references(doc, order, num)
     n += 1; doc.add_heading(f"{n}. Limiti dell'approccio", 1); add_assumptions(doc, "limiti", ctx); M.add_limits(doc, groups, risk); add_provenance_limits(doc, ctx)
     n += 1; doc.add_heading(f"{n}. Output grafici", 1); add_assumptions(doc, "output", ctx); add_graphic_inventory(doc, dirs, figures, bool(has_risk), cards is not None)
     n += 1; doc.add_heading(f"{n}. Output in forma di dati", 1); M.add_data_outputs(doc, dirs, tab, risk, sens)
