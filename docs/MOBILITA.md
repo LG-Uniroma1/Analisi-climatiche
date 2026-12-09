@@ -1,6 +1,6 @@
 # Accessibilita e mobilita (`edh_mobilita.py`)
 
-Analisi opzionale (cella 5d, `RUN_MOBILITA`) dell'**offerta** di mobilita per zona, con mappe nella 7c, sezione del report Word e, opt-in, sotto-indice diagnostico di rischio. Fonti e limiti: `docs/MOBILITA_FONTI.md`.
+Analisi (cella 5d, sempre attiva nel notebook dal 09/12/2026) dell'**offerta** di mobilita per zona, con mappe nella 7c, sezione del report Word e, opt-in, sotto-indice diagnostico di rischio. Fonti e limiti: `docs/MOBILITA_FONTI.md`.
 
 ## Indicatori per zona (colonne `mob_*` nella tabella delle zone)
 - Rete stradale: km e km/km2 per gruppo OSM `highway` (principali, locali, ciclopedonali).
@@ -16,8 +16,36 @@ Analisi opzionale (cella 5d, `RUN_MOBILITA`) dell'**offerta** di mobilita per zo
 - Cache per tessera OSM (0,05 gradi) e per comune PUN, indipendente da finestra e area: stessa richiesta = zero download, area ridotta = zero, area allargata = solo tessere nuove, file corrotto = rigenerato solo quello (`test_mobilita.py`). Limite di 60 tessere per richiesta (uso equo di Overpass).
 - Un errore di rete non interrompe la pipeline: avviso e indicatori mancanti.
 
-## Sotto-indice «accessibilita e mobilita» (opt-in)
-`MOBILITA_NEL_RISCHIO = True` con `MODELLO_RISCHIO = "multi"`. Direzione: piu fermate, ricarica e taxi = minore vulnerabilita (capacita di adattamento, range invertito); rete stradale e sosta densa e impermeabilizzata = maggiore esposizione al calore urbano. Il punteggio e la media dei due gruppi (esposizione e capacita), a pesi uguali. Entra in E e in V solo se `MOBILITA_PESO_E` e `MOBILITA_PESO_V` sono maggiori di zero (default 0): R legacy e complessivo di default non cambiano. Pesi e range preimpostati (`edh_rischio_sottoindici.MOBILITA_PREDEFINITI`) sono segnaposto non validati, modificabili con `PESI_MOBILITA` e `RANGE_MOBILITA` e ottimizzabili con i metodi dei pesi (uguali, entropia, Monte Carlo). L'impermeabilizzazione e gia in V: con peso in E > 0 c'e un doppio conteggio dichiarato.
+## Sotto-indice «accessibilita e mobilita» (attivo nel notebook dal 09/12/2026)
+Nel notebook la cella 5d gira sempre (`RUN_MOBILITA = True` fisso) e `MOBILITA_NEL_RISCHIO = True` e il predefinito della sezione «Avanzate – sezione 5d»; vale solo con `MODELLO_RISCHIO = "multi"` (predefinito) e non entra nel rischio legacy. Nella libreria (`config_predefinita()`) `attiva` resta False, cosi chi usa i moduli fuori dal notebook ottiene R come prima.
+
+Direzione: piu fermate, ricarica e taxi = minore vulnerabilita (capacita di adattamento, range invertito); rete stradale e sosta densa = maggiore esposizione al calore urbano. I due gruppi sono sotto-indici distinti: «esposizione» entra in E con `MOBILITA_PESO_E`, «capacita» entra in V con `MOBILITA_PESO_V`.
+
+### Pesi prima e dopo (`edh_rischio_sottoindici.MOBILITA_PREDEFINITI`)
+
+| Indicatore | Gruppo | Prima | Dopo | Motivo |
+|---|---|---|---|---|
+| `mob_strade_km_km2` | esposizione | 0,40 | 0,70 | dato OSM piu completo; diventa l'indicatore principale del gruppo dopo aver tolto l'impermeabilizzazione |
+| `mob_sosta_stalli_noti_km2` | esposizione | 0,25 | 0,30 | superfici scure e auto ferme al sole, ma solo posti noti (minimo noto, spesso incompleto): peso minore delle strade |
+| `impermeabilizzazione_pct` | esposizione | 0,35 | 0,00 | gia in V con peso 0,35: con 0,35 anche qui contava due volte; resta come colonna di contesto |
+| `mob_tpl_cop500_pct` | capacita | 0,30 | 0,40 | quota dell'area entro 500 m da una fermata: misura diretta dell'accesso al trasporto pubblico |
+| `mob_tpl_cop300_pct` | capacita | 0,15 | 0,20 | soglia pedonale per anziani; e contenuta nella 500 m, quindi pesa la meta |
+| `mob_tpl_fermate_km2` | capacita | 0,15 | 0,15 | in parte correlata alla copertura: invariato |
+| `mob_ricarica_n_km2` | capacita | 0,25 | 0,10 | legame solo indiretto con il calore (meno motori termici) |
+| `mob_taxi_n_km2` | capacita | 0,10 | 0,05 | pochi punti per zona, alternativa marginale |
+| `mob_tpl_partenze_ora` | capacita | 0,00 | 0,10 | frequenza reale del servizio; esiste solo con un GTFS dell'utente, altrimenti la colonna manca e il peso si ridistribuisce |
+
+Entrambi i gruppi sommano a 1,00 (con il GTFS; senza, la capacita si rinormalizza sugli altri cinque).
+
+### Peso nel rischio (`peso_in_E`, `peso_in_V`)
+
+| Parametro | Prima | Dopo | Motivo |
+|---|---|---|---|
+| `MOBILITA_PESO_E` | 0,0 | 0,10 | densita e funzioni sensibili pesano 0,5 ciascuna: 0,10 / 1,10 = circa il 9 % di E, cioe un correttivo e non un pilastro |
+| `MOBILITA_PESO_V` | 0,0 | 0,10 | anziani 0,35, impermeabilizzazione 0,35, verde 0,30: circa il 9 % di V |
+| `MOBILITA_NEL_RISCHIO` (notebook) | False | True | richiesta del proprietario (09/12/2026): calcolo della mobilita sempre attivo |
+
+Doppio conteggio: l'impermeabilizzazione resta solo in V. Resta una correlazione spaziale tra densita stradale e impermeabilizzazione (le strade sono superficie impermeabile), dichiarata ma non eliminabile senza un dato separato; con 9 % di E l'effetto e contenuto. I pesi si cambiano con `PESI_MOBILITA` e `RANGE_MOBILITA` (Avanzate – sezione 5d) e si possono ottimizzare con i metodi dei pesi (uguali, entropia, Monte Carlo). Sono scelte motivate ma non validate con dati reali.
 
 ## Mappa e report
 La 7c mostra le categorie (fermate bus/tram/metro/ferrovia, taxi, parcheggi, stalli, colonnine OSM, stalli di ricarica, PUN) nel gruppo «Mobilita», con filtri per tipo e distanza. Il report ha la sezione «Accessibilita e mobilita» con tabella, fonti e limiti.

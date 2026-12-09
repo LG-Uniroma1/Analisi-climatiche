@@ -57,6 +57,19 @@ I tre `test_results_*.csv` citati dalle LEGGIMI come evidenza sono stati tenuti:
 
 Il punto B e C dell'incarico non rimuove file: vedere `docs/SAL_2026-12-09_mappe_esri_report.md` (elenco delle mappe corrette e test `test_report_copertura.py`). Per tornare al comportamento precedente: `git show 28e019d:<modulo>` (i default `basemap=False` erano in `edh_export.py`).
 
+## Notebook (09/12/2026)
+
+Incarico del proprietario: togliere dal notebook i riquadri non usati. Base `50bbbb2`; recupero: `git show 50bbbb2:pipeline_unica_edh.ipynb`. Tenute per scelta: 13 e 13a (validazione ERA5 e diagnostica dei chunk) e 14 (test).
+
+| Cella (id) | Contenuto | Motivo |
+|---|---|---|
+| `c0567e85f` (markdown) e `c06723842` (codice) | Sezione 3 «Verifica del catalogo EDH» con `VERIFICA_CATALOGO`: apriva tre dataset e stampava risoluzione e variabili | spenta di default e superata: gli errori di token e catalogo emergono gia alla 1b (token) e alla 6 (estrazione), i metadati dei dataset li mostra la 13a; apriva il catalogo in rete senza dare risultati alla pipeline |
+| parte di `c6b000002` (6b-1) | prova di lettura di 2 ore su `timeseries` e `maps` prima della calibrazione | diagnostica del 29/11 sui permessi del token, superata; faceva letture di rete ripetute a ogni esecuzione |
+| parte di `c28a38d08` (13) | esempio EPW commentato (`P.run_epw(raw_site, rad_site, ...)`) | codice morto: il notebook non produce `raw_site`/`rad_site`; uso spiegato in `docs/MANUALE_NOTEBOOK.md` |
+| righe della configurazione `c00cfg001` | `RISPARMIA_RAM`, `RISCARICA`, `RUN_MOBILITA`, `RUN_SENTINEL` come opzioni | ora sempre attivi (valori fissi in codice, `edh_config.SEMPRE_ATTIVI`) |
+
+Spostati (non rimossi): i parametri complessi della configurazione sono nelle 18 celle «⚙️ Avanzate – sezione X» (`cav002000` ... `cav013000`), una per sezione, subito prima della cella che esegue la sezione; elenco in `docs/MANUALE_NOTEBOOK.md`. Nessun duplicato residuo: i controlli dei valori sono in `edh_config.controlla` (prima nella configurazione).
+
 ## Esito
 
 Da `800fb00`: 63 file toccati, 292 righe tolte e 42 aggiunte (netto 250 righe in meno), circa 12 KB in meno nei file tracciati. Vulture a confidenza 60: da 184 a 168 segnalazioni, tutte classificate sopra. Suite completa e controlli notebook: vedere il rapporto del commit finale.

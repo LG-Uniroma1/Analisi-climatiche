@@ -1,6 +1,6 @@
 # Osservazioni satellitari: NDVI e temperatura superficiale (Copernicus Data Space)
 
-Moduli: `edh_sentinel.py` (richieste, quote, cache), `edh_sentinel_analisi.py` (indicatori per zona, uso nel modello), `edh_report_sentinel.py` (report e mappe). Cella 5e del notebook, `RUN_SENTINEL = False` di default. Test: `test_sentinel.py`, `test_sentinel_analisi.py`, `test_report_sentinel.py`, `test_report_copertura.py`, `test_autodata.py`, `test_pesi_ottimizzazione.py`, `test_gridmap.py`.
+Moduli: `edh_sentinel.py` (richieste, quote, cache), `edh_sentinel_analisi.py` (indicatori per zona, uso nel modello), `edh_report_sentinel.py` (report e mappe). Cella 5e del notebook: dal 09/12/2026 `RUN_SENTINEL = True` fisso (non piu opzione visibile); se mancano i Secrets `CDSE_CLIENT_ID`/`CDSE_CLIENT_SECRET` la sezione si salta con il messaggio «Osservazioni satellitari saltate: mancano i Secrets ... Non è un errore» e la pipeline prosegue senza dati satellitari. I parametri di quota e uso nel modello sono in «Avanzate – sezione 5e». Test: `test_sentinel.py`, `test_sentinel_analisi.py`, `test_report_sentinel.py`, `test_report_copertura.py`, `test_autodata.py`, `test_pesi_ottimizzazione.py`, `test_gridmap.py`.
 
 ## Che cosa si calcola
 
@@ -42,7 +42,7 @@ Credenziali: Secrets `CDSE_CLIENT_ID` e `CDSE_CLIENT_SECRET` letti dall'ambiente
 
 Ripiego dichiarato: senza credenziali, senza rete, con quota esaurita o con dati non disponibili, la cella non si interrompe; gli indicatori restano `n.d.` (NaN, mai zero), il report lo dichiara e il rischio non cambia.
 
-## Uso nel modello (tutto spento di default)
+## Uso nel modello (tutto spento di default anche con la sezione attiva)
 
 - Verde: l'NDVI affianca la copertura arborea nel sotto-indice descrittivo «suolo e verde» (peso `NDVI_PESO_SUOLO_VERDE` = 0,30). `verde_pct` (copertura arborea) non cambia. Nella vulnerabilità V il verde da NDVI entra solo con `NDVI_PESO_IN_V` > 0 (predefinito 0).
 - Modulatore del pericolo (`LST_MODULA_PERICOLO = False`): H' = clip(H · (1 + peso · clip(SUHI / scala, -1, 1)), 0, 1), con `LST_PESO_MODULATORE` = 0,10 e `LST_SCALA_SUHI_K` = 3 K. Peso e scala sono ipotesi non calibrate. Vale per il modello multi (6d) e per il legacy (cella 6); senza SUHI diurna H resta invariato e lo si dichiara. Con il legacy la sensibilità resta quella del rischio non modulato.
