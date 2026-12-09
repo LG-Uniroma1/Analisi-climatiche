@@ -105,6 +105,9 @@ def check_method(method):
 def build_all(ns, hazard=HAZARD):
     """Dalle variabili PESO_*/RISK_METHOD del notebook: (hazard_cfg, ev_spec, method, note)."""
     hw, ew = from_namespace(ns)
+    if "PERICOLO_OLTRE_SATURAZIONE" in ns or "PERICOLO_CAP" in ns:   # parametri avanzati della scala del pericolo (predefiniti True e 3,0), validi per il modello legacy e per il multi
+        import edh_scala_pericolo as SP
+        SP.imposta(ns.get("PERICOLO_OLTRE_SATURAZIONE", SP.stato()[0]), ns.get("PERICOLO_CAP", SP.stato()[1]))
     cfg, n1 = build_hazard_cfg(hw, hazard)
     spec, n2 = build_ev_spec(ew)
     return cfg, spec, check_method(ns.get("RISK_METHOD", "geometric")), n1 + n2

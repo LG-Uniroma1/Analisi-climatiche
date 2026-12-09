@@ -237,6 +237,12 @@ def _etichetta_breve(key):
     return LB.var_label(key)
 
 
+def _nota(key):
+    """Descrizione in linguaggio chiaro (cosa misura, come leggerla, perche conta) dal dizionario unico edh_descrizioni; vuota se manca."""
+    import edh_descrizioni as DD
+    return DD.descrizione(key) or ""
+
+
 def _descrizione(key):
     """Nome esteso e definizione breve degli indici aggiuntivi (vuota per gli altri): compare nella legenda."""
     try:
@@ -327,7 +333,7 @@ _JS = r"""
   legend.addTo(map);
   function drawClassLegend(m) {
     var cm = m.classi, fr = sel.p === 'differenza' ? null : cm.freq[sel.p];
-    var h = '<div><b>' + m.label + '</b></div><div>' + DATA.plabels[sel.p] + '</div>';
+    var h = '<div><b>' + m.label + '</b></div>' + (m.nota ? "<div style='font-size:11px;color:#555'>" + m.nota + '</div>' : '') + '<div>' + DATA.plabels[sel.p] + '</div>';
     if (!fr) {
       return h + "<div style='font-size:11px;color:#555'>Differenza tra la classe futura e quella storica di ogni cella, in numero di classi (positivo = classe successiva).</div>" +
         "<div style='height:12px;background:linear-gradient(to right," + [0, 0.25, 0.5, 0.75, 1].map(function (t) { return color(pal, t); }).join(',') + ");margin:4px 0;border:1px solid #888'></div>" +
@@ -345,7 +351,7 @@ _JS = r"""
     var m = DATA.meta[sel.v];
     if (m.classi) { legend._div.innerHTML = drawClassLegend(m); return; }
     var stops = [0, 0.25, 0.5, 0.75, 1].map(function (t) { return color(pal, t); }).join(',');
-    legend._div.innerHTML = '<div><b>' + m.label + '</b></div>' + (m.desc ? "<div style='font-size:11px;color:#555'>" + m.desc + '</div>' : '') + '<div>' + DATA.plabels[sel.p] + ' &mdash; ' + DATA.slabels[sel.s] + (m.unit ? ' [' + m.unit + ']' : '') + '</div>' +
+    legend._div.innerHTML = '<div><b>' + m.label + '</b></div>' + (m.desc ? "<div style='font-size:11px;color:#555'>" + m.desc + '</div>' : '') + (m.nota ? "<div style='font-size:11px;color:#555;margin-top:3px'>" + m.nota + '</div>' : '') + '<div>' + DATA.plabels[sel.p] + ' &mdash; ' + DATA.slabels[sel.s] + (m.unit ? ' [' + m.unit + ']' : '') + '</div>' +
       "<div style='height:12px;background:linear-gradient(to right," + stops + ");margin:4px 0;border:1px solid #888'></div>" +
       "<div style='display:flex;justify-content:space-between'><span>" + fmt(lo) + "</span><span>" + fmt((lo + hi) / 2) + "</span><span>" + fmt(hi) + "</span></div>";
   }
@@ -438,7 +444,7 @@ def make_stat_map_html(cs, gdf_user=None, title="Statistiche per cella", max_cel
     cells = json.loads(gpd.GeoDataFrame({"i": np.arange(len(polys))}, geometry=polys, crs=4326).to_json())
     data = {"vars": keys, "periods": list(PERIODS), "stats": list(STATS),
             "plabels": period_labels(cs["windows"]), "slabels": dict(STAT_LABELS),
-            "meta": {k: {"group": g, "unit": LB.unit_label(u), "label": _etichetta_breve(k), "desc": _descrizione(k), "classi": (cs.get("classi") or {}).get(k)} for k, g, u in cs["vars"]},
+            "meta": {k: {"group": g, "unit": LB.unit_label(u), "label": _etichetta_breve(k), "desc": _descrizione(k), "nota": _nota(k), "classi": (cs.get("classi") or {}).get(k)} for k, g, u in cs["vars"]},
             "v": {k: {p: {s: _num(cs["data"][k][p][s]) for s in STATS} for p in PERIODS} for k in keys},
             "bounds": [[float(cs["lat"].min()) - 0.02, float(cs["lon"].min()) - 0.02], [float(cs["lat"].max()) + 0.02, float(cs["lon"].max()) + 0.02]]}
     user = json.loads(gdf_user[["geometry"]].to_crs(4326).to_json()) if gdf_user is not None else None

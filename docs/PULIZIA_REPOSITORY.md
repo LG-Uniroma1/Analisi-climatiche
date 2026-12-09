@@ -59,7 +59,7 @@ Il punto B e C dell'incarico non rimuove file: vedere `docs/SAL_2026-12-09_mappe
 
 ## Notebook (09/12/2026)
 
-Incarico del proprietario: togliere dal notebook i riquadri non usati. Base `50bbbb2`; recupero: `git show 50bbbb2:pipeline_unica_edh.ipynb`. Tenute per scelta: 13 e 13a (validazione ERA5 e diagnostica dei chunk) e 14 (test).
+Incarico del proprietario: togliere dal notebook i riquadri non usati. Base `50bbbb2`; recupero: `git show 50bbbb2:pipeline_unica_edh.ipynb`. Tenute per scelta: 13 e 13a (validazione ERA5 e diagnostica dei chunk, spostate prima del report) e 14 (test).
 
 | Cella (id) | Contenuto | Motivo |
 |---|---|---|

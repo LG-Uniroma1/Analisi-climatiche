@@ -175,7 +175,7 @@ def _add_figs(doc, state, figs, stems):
 
 def build_report(out, path, location="Area di studio", figures=None, title="Analisi climatica e rischio da caldo", template=None,
                  map_vars=("tmean", "tropical_nights"), key_indicators=KEY, author=None, images_dir=None, reuse=True,
-                 per_variable=True, variables=None, screens=None, basemap=True, basemap_source="Esri.WorldImagery", png_dir=None, png_dpi=170):
+                 per_variable=True, variables=None, screens=None, basemap=True, basemap_source="Esri.WorldImagery", png_dir=None, png_dpi=170, validazione=None):
     """Crea il report .docx da out di run_pipeline.
     figures: PNG gia prodotti (es. edh_cmcc.run_cmcc), inseriti senza rigenerarli. images_dir: cartella 'immagini' di edh_export.export_images
     (delta_<var>.png, serie_<var>.png, rischio_*.png): riusata se reuse=True; default = <cartella del report>/immagini.
@@ -197,6 +197,7 @@ def build_report(out, path, location="Area di studio", figures=None, title="Anal
     sec = doc.sections[0]; F.imposta_a4(doc)
     fp = sec.footer.paragraphs[0]; fp.alignment = WD_ALIGN_PARAGRAPH.CENTER; fp.add_run("Pagina "); _field(fp, "PAGE")
     state = {"fig": 0}
+    import edh_report_limiti as LIM; ctx["validazione"] = state["validazione"] = LIM.prepara(validazione, [images_dir, png_dir, Path(out.get("outdir")) if out.get("outdir") else None, Path(path).parent], ctx.get("qdm"))   # rapporto di validazione ERA5: avvisi nelle schede e numeri nei limiti
     tmp = Path(path).parent / "report_figure"; tmp.mkdir(parents=True, exist_ok=True)
     cards, V = None, None
     if per_variable:
@@ -215,6 +216,7 @@ def build_report(out, path, location="Area di studio", figures=None, title="Anal
     c.paragraphs[0].runs[0].font.size = Pt(9)
     doc.add_paragraph(); _field(doc.add_paragraph(), " ".join(["TOC", BS + "o", '"1-2"', BS + "h", BS + "z", BS + "u"])); doc.add_page_break()
     import edh_report_normativa as RN; RN.add_premessa(doc)   # premessa normativa non numerata (rimandi [N#] e [D#] alla bibliografia)
+    import edh_report_riepilogo as RP; RP.aggiungi(doc, risk if has_risk else None, zones, png_dir=tmp, dpi=min(int(png_dpi), 150), state=state)   # valutazione riassuntiva dopo la premessa
 
     n = 1
     doc.add_heading(f"{n}. Sintesi esecutiva", 1); S.add_assumptions(doc, "sintesi", ctx)
@@ -275,6 +277,8 @@ def build_report(out, path, location="Area di studio", figures=None, title="Anal
     doc.add_heading(f"{n}. Rischio per zona: analisi finale", 1); S.add_assumptions(doc, "rischio", ctx)
     if has_risk:
         doc.add_paragraph("Il rischio combina pericolo climatico (H), esposizione (E) e vulnerabilità (V) con media geometrica; i punteggi servono a confrontare le zone, non sono misure assolute: pesi, intervalli e attributi sono ipotesi da verificare. La formula è nelle appendici; la tabella completa con le componenti è nell'appendice sugli output in forma di dati.")
+        import edh_descrizioni as DD
+        DD.aggiungi_elenco(doc, ["H", "E", "V", "R", "Z_densita_ab_km2", "Z_funzioni_sensibili", "Z_anziani_pct", "Z_impermeabilizzazione_pct", "Z_verde_pct"], "Che cosa misurano i punteggi (valori alti = più pericolo, esposizione o vulnerabilità):")
         r = risk.sort_values("R_futuro", ascending=False)
         t2 = pd.DataFrame({"Zona": r["zone_id"], "R storico": r["R_storico"].map(lambda x: fnum(x, 2)), "R futuro": r["R_futuro"].map(lambda x: fnum(x, 2)),
                            "Variazione": r["dR"].map(lambda x: f"{x:+.2f}".replace(".", ",")), "Classe futura": r["classe_futuro"].astype(str)})

@@ -1,6 +1,7 @@
 import os, json, hashlib, warnings
 from pathlib import Path
 import edh_cronometri as _CR
+import edh_scala_pericolo as SP
 import numpy as np
 import pandas as pd
 import xarray as xr
@@ -677,7 +678,7 @@ EV_CFG = {   # colonna: (gruppo E|V, peso, direzione +1 = valore alto, piu risch
     "densita_ab_km2": ("E", 0.5, +1), "funzioni_sensibili": ("E", 0.5, +1),
     "anziani_pct": ("V", 0.35, +1), "impermeabilizzazione_pct": ("V", 0.35, +1), "verde_pct": ("V", 0.30, -1),
 }
-RISK_CLASSES = ["molto basso", "basso", "medio", "alto", "molto alto"]
+RISK_CLASSES = SP.CLASSI_ETICHETTE      # cinque classi fino a 1 (passo 0,2) e, solo con la scala del pericolo oltre la saturazione, quattro classi sopra 1 (edh_scala_pericolo)
 
 
 def zones_from_file(path, id_col=None, layer=None):
@@ -734,9 +735,11 @@ def prepare_hazard_tables(zones, ind_h, ind_f, windows, indicators):
 
 
 def _hazard_score(table, hz_cfg):
+    """Pericolo H = media pesata dei punteggi degli indicatori; il punteggio prosegue oltre 1 sopra il limite alto del range (tetto PERICOLO_CAP) se la scala oltre la
+    saturazione e attiva (predefinito, edh_scala_pericolo), altrimenti e troncato a 1."""
     cfg = {k: v for k, v in hz_cfg.items() if k in table.columns}
     tw = sum(v[0] for v in cfg.values())
-    return sum((v[0] / tw) * _norm_fixed(table[k], *v[1]) for k, v in cfg.items())
+    return sum((v[0] / tw) * SP.norma_pericolo(table[k], *v[1]) for k, v in cfg.items())
 
 
 def _group_score(attrs, ev_cfg, group, how):
@@ -768,7 +771,7 @@ def _score(attrs, tables, hz_cfg, ev_cfg, method, ev_norm):
         out[f"R_{sc}"] = risk_index(out[f"H_{sc}"], E, V, method)
     out["dR"] = out["R_futuro"] - out["R_storico"]
     for sc in ("storico", "futuro"):
-        out[f"classe_{sc}"] = pd.cut(out[f"R_{sc}"], [-1e-9, .2, .4, .6, .8, 1 + 1e-9], labels=RISK_CLASSES)
+        out[f"classe_{sc}"] = SP.classifica(out[f"R_{sc}"])
     return out
 
 
@@ -805,12 +808,16 @@ def plot_risk_ranking(risk_gdf, sens=None, ax=None):
         ax.errorbar(d["R_futuro"], y + 0.2, xerr=[(d["R_futuro"].values - s["R_p5"].values).clip(0),
                                                  (s["R_p95"].values - d["R_futuro"].values).clip(0)],
                     fmt="none", ecolor="k", capsize=3, lw=1)
-    ax.set_yticks(y); ax.set_yticklabels(d["zone_id"]); ax.set_xlim(0, 1)
-    ax.set_xlabel("Indice di rischio R (0-1, adimensionale)"); ax.legend(); ax.grid(alpha=0.3, axis="x")
+    ax.set_yticks(y); ax.set_yticklabels(d["zone_id"])
+    xmax = SP.vmax_scala(pd.concat([d["R_storico"], d["R_futuro"]] + ([s["R_p95"]] if sens is not None else [])))   # 1 se nessun valore supera 1 (scala del pericolo oltre la saturazione)
+    ax.set_xlim(0, xmax)
+    if xmax > 1.0:
+        ax.axvline(1.0, color="black", lw=1.0, ls="--")
+    ax.set_xlabel("Indice di rischio R (0-1" + ("; oltre 1 = oltre il range" if xmax > 1.0 else "") + ", adimensionale)"); ax.legend(); ax.grid(alpha=0.3, axis="x")
     ax.set_title("Graduatoria di rischio" + (" (barre: 5-95 pct. sui pesi)" if sens is not None else ""))
     if nuovo:
         import edh_figure as F
-        ax.set_xlabel("Indice di rischio R (0-1, adimensionale)")
+        ax.set_xlabel("Indice di rischio R (0-1" + ("; oltre 1 = oltre il range" if xmax > 1.0 else "") + ", adimensionale)")
         F.stile_grafico(ax, assi_numerici="x")
         if len(d) > 40:
             ax.tick_params(axis="y", labelsize=F.FS["tick"])
@@ -825,7 +832,8 @@ def make_risk_map(risk_gdf, column="R_futuro", title="Rischio", cmap="YlOrRd", s
     from branca.colormap import LinearColormap
     g = risk_gdf.to_crs(4326).copy()
     cols = [matplotlib.colors.to_hex(plt.get_cmap(cmap)(x)) for x in np.linspace(0, 1, 9)]
-    cm = LinearColormap(cols, vmin=0, vmax=1, caption=title)
+    vmax = SP.vmax_scala(pd.to_numeric(g[column], errors="coerce")) if column in g.columns and column.startswith(("R_", "H_")) else 1.0   # oltre 1 con la scala del pericolo oltre la saturazione
+    cm = LinearColormap(cols, vmin=0, vmax=vmax, caption=title + ("" if vmax <= 1.0 else " (oltre 1 = oltre il range)"))
     b = g.total_bounds
     m = folium.Map(location=[(b[1] + b[3]) / 2, (b[0] + b[2]) / 2], zoom_start=12, tiles=None, control_scale=True)
     folium.TileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",

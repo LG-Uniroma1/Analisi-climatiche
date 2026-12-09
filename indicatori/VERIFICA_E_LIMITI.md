@@ -10,6 +10,7 @@ Data: 28/11/2026. Codice di riferimento: branch `main`, commit `16f0b23`. Il fil
 - Un solo modello (IFS-NEMO, Climate DT) e un solo scenario (SSP3-7.0): la differenza futuro-storico non include l'incertezza tra modelli e scenari.
 - Finestre di 20 anni: la variabilita interna del clima e solo parzialmente campionata; non e calcolata alcuna significativita statistica.
 - Dati del modello non corretti con osservazioni (nessuna correzione del bias nella pipeline): i valori assoluti, e soprattutto i conteggi sopra soglia, sono sensibili al bias; le differenze futuro-storico sono piu robuste.
+- Screening, non valutazione regolatoria: l'indice e comparativo; la zona piu piccola di una cella riceve il valore della cella (centroide); bias del modello rispetto a ERA5 su Roma (+0,8 gradi C sulla media riferito dal proprietario, soglie fisse sovrastimate; nel report i numeri vengono dal rapporto di validazione se presente); correzione QDM opzionale; LST diversa dalla temperatura dell'aria; OpenStreetMap incompleto; impermeabilizzazione ISPRA come proxy; pesi preimpostati; scala del pericolo oltre la saturazione (tetto 3,0, scelta di progetto).
 
 ## Limiti comuni agli indicatori giornalieri di temperatura
 

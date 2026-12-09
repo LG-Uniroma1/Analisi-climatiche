@@ -349,9 +349,10 @@ def sfondo(ax, est, basemap=True, sorgente=ESRI):
 
 
 # ---------------------------------------------------------------- legende
-def barra(lax, cmap, vmin, vmax, etichetta="", dati=None, valore_unico=None):
+def barra(lax, cmap, vmin, vmax, etichetta="", dati=None, valore_unico=None, ticks=None, marca=None):
     """Barra di colore orizzontale nella fascia lax: etichetta sopra (a capo), cinque numeri sotto (virgola decimale).
-    dati=(minimo, massimo) dei valori disegnati: se coincidono si mostra un solo numero. Ritorna la colorbar."""
+    dati=(minimo, massimo) dei valori disegnati: se coincidono si mostra un solo numero. ticks: elenco esplicito dei numeri (predefinito: cinque equidistanti);
+    marca: valore su cui tracciare una linea verticale (es. 1 = limite alto del range nella scala del pericolo). Ritorna la colorbar."""
     from matplotlib.cm import ScalarMappable
     from matplotlib.colors import Normalize
     fig = lax.figure
@@ -369,7 +370,10 @@ def barra(lax, cmap, vmin, vmax, etichetta="", dati=None, valore_unico=None):
     sm = ScalarMappable(norm=Normalize(vmin=vmin, vmax=vmax), cmap=cmap)
     sm.set_array([])
     cb = fig.colorbar(sm, cax=cax, orientation="horizontal")
-    if dati is not None and np.isfinite(dati[0]) and np.isfinite(dati[1]) and abs(dati[1] - dati[0]) <= 1e-12 * max(1.0, abs(dati[0])):
+    ticks_espliciti = ticks is not None
+    if ticks is not None:
+        ticks = [float(t) for t in ticks]
+    elif dati is not None and np.isfinite(dati[0]) and np.isfinite(dati[1]) and abs(dati[1] - dati[0]) <= 1e-12 * max(1.0, abs(dati[0])):
         ticks = [float(dati[0])]
     else:
         n = 5 if wcm >= 9 else 3
@@ -383,8 +387,12 @@ def barra(lax, cmap, vmin, vmax, etichetta="", dati=None, valore_unico=None):
             lab = [fmt(t, nd) for t in ticks]
     else:
         lab = [fmt(ticks[0])]
+    if ticks_espliciti:
+        lab = [fmt(t, 2 if abs(t * 4 - round(t * 4)) < 1e-9 and abs(t * 2 - round(t * 2)) > 1e-9 else (1 if abs(t - round(t)) > 1e-9 else 0)) for t in ticks]
     cb.set_ticks(ticks)
     cb.set_ticklabels(lab)
+    if marca is not None and vmin < marca < vmax:
+        cb.ax.axvline(marca, color="black", linewidth=1.2)
     cb.ax.tick_params(labelsize=FS["legenda"], length=2, pad=1.5)
     cb.outline.set_linewidth(0.5)
     return cb

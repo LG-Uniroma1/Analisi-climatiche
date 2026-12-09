@@ -250,7 +250,14 @@ def run_era5_validation(zones, hist_window=(1995, 2014), fut_window=(2030, 2049)
         **({} if retain_raw else {"retain_raw": False}), **({} if completo else {"completo": False, "anni_max": anni_max, "blocco_anni": blocco_anni, "workers": workers}),
     )
     out["windows_info"] = win_info
+    out["qdm"] = stato_qdm(out)
     return out
+
+
+def stato_qdm(era5_res):
+    """Stato della correzione QDM per il report (out["qdm"] della pipeline, letto da edh_report_limiti): True solo se run_era5_validation l'ha calcolata
+    (completo=True, ERA5_COMPLETA nel notebook), cioe se c'e la tabella correction_effect; con la sola validazione storica o senza risultato e False."""
+    return bool(isinstance(era5_res, dict) and era5_res.get("correction_effect") is not None)
 
 
 def _restamp_climate_dt_fluxes(raw_site, rad_site):

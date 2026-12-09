@@ -222,3 +222,27 @@ def test_sezione_5e_con_credenziali_chiama_sentinel_senza_riscaricare(capsys, mo
     exec(compile(_src("c5e000002"), "cella_5e", "exec"), g)
     assert len(chiamato) == 1 and chiamato[0]["riscarica"] is False and g["SENTINEL"]["meta"]["stato"] == "ok"
     assert "finto" not in capsys.readouterr().out   # i valori dei Secrets non sono stampati
+
+
+def test_validazione_era5_prima_del_report_e_stato_qdm_passato():
+    """13a e 13 stanno prima della 11: il report trova validazione.json alla prima esecuzione; la 13 passa out["qdm"] al report."""
+    pos = {i: IDS.index(i) for i in ("c2266c525", "c13d000001", "c13d000002", "c27a88bc0", "cav013000", "c28a38d08", "c23e50d52", "c241e1b60", "c26413b00")}
+    assert pos["c2266c525"] < pos["c13d000001"] < pos["c13d000002"] < pos["c27a88bc0"] < pos["cav013000"] < pos["c28a38d08"] < pos["c23e50d52"] < pos["c241e1b60"] < pos["c26413b00"]
+    assert 'out["qdm"] = P.stato_qdm(era5_res)' in _src("c28a38d08")
+    assert "validazione=(VALIDAZIONE_PERCORSO or None)" in _src("c241e1b60") and "VALIDAZIONE_PERCORSO" in CFG.nomi("11")
+
+
+def test_stato_qdm():
+    import edh_pipeline as P
+    assert P.stato_qdm({"correction_effect": None}) is False and P.stato_qdm(None) is False
+    assert P.stato_qdm({"correction_effect": object()}) is True
+
+
+def test_run_era5_validation_completa_valorizza_qdm(tmp_path):
+    import edh_pipeline as P
+    from test_pipeline import _synthetic_ds, _zones
+    z = P.prepare_zones(_zones())
+    ds_h, ds_f = _synthetic_ds((2013, 2014)), _synthetic_ds((2030, 2031), temp_offset=2.0)
+    ds_e = ds_h.drop_vars("avg_tprate").assign(tp=ds_h["avg_tprate"] * 3.6)
+    res = P.run_era5_validation(z, hist_window=(2013, 2014), fut_window=(2030, 2031), cache_dir=tmp_path / "c", ds_hist=ds_h, ds_fut=ds_f, ds_era5=ds_e)
+    assert res["correction_effect"] is not None and res["qdm"] is True

@@ -357,10 +357,11 @@ def section_cards(doc, state, cards, number, section, placement, windows, V):
 def build_report(out, path, location="Area di studio", figures=None, title="Analisi climatica e rischio da caldo", template=None,
                  map_vars=("tmean", "tropical_nights"), key_indicators=None, author=None, images_dir=None, reuse=True,
                  per_variable=True, variables=None, screens=None, basemap=True, basemap_source="Esri.WorldImagery", png_dir=None, png_dpi=170, frame_png=None, esposizione_png=None, esposizione_strati=None,
-                 indici_nuovi=None, indici_nuovi_kw=None, sottoindici="auto", mobilita=None, sentinel=None):
+                 indici_nuovi=None, indici_nuovi_kw=None, sottoindici="auto", mobilita=None, sentinel=None, validazione=None):
     """Come edh_report.build_report, con inquadramento iniziale e grafici CMCC sotto le variabili inerenti. frame_png: schermata GIS dell'area (facoltativa).
     esposizione_png: PNG (o elenco di PNG) di edh_mappe_esposizione; se indicato aggiunge la sezione «Dati di esposizione e vulnerabilità» prima del rischio (default None: report invariato).
     esposizione_strati: dict di edh_mappe_esposizione.prepara_strati per la tabella dei conteggi (facoltativo).
+    validazione: None (cerca il rapporto di validazione ERA5 nelle cartelle di output), dict del rapporto o percorso di un rapporto JSON (o di una cartella): il report lo integra nei limiti e negli avvisi delle schede; senza rapporto non esprime alcun giudizio.
     sottoindici: "auto" (default: aggiunge la sezione «Rischio per sotto-indice» solo se il rischio e del modello multi, risk.attrs['modello']=='multi'; con il modello legacy il report resta invariato), True o False.
     mobilita: None (default: report invariato) o il risultato di edh_mobilita.esegui: aggiunge la sezione «Accessibilita e mobilita» (descrittiva, offerta e non domanda) prima del rischio.
     sentinel: None (default: report invariato) o il risultato di edh_sentinel.esegui: aggiunge la sezione «Osservazioni satellitari» (NDVI, LST, anomalie per zona, mappe su Esri e valori d'area) prima del rischio; le colonne sat_* delle zone hanno la precedenza.
@@ -385,6 +386,7 @@ def build_report(out, path, location="Area di studio", figures=None, title="Anal
     F.imposta_a4(doc)                     # A4 verticale (python-docx crea Letter): area utile 16,6 x 24,7 cm
     fp = sec.footer.paragraphs[0]; fp.alignment = WD_ALIGN_PARAGRAPH.CENTER; fp.add_run("Pagina "); R._field(fp, "PAGE")
     state = {"fig": 0}
+    import edh_report_limiti as LIM; ctx["validazione"] = state["validazione"] = LIM.prepara(validazione, [images_dir, png_dir, Path(out.get("outdir")) if out.get("outdir") else None, Path(path).parent], ctx.get("qdm"))   # rapporto di validazione ERA5: avvisi nelle schede e numeri nei limiti
     tmp = Path(path).parent / "report_figure"; tmp.mkdir(parents=True, exist_ok=True)
     cards, V = None, None
     if per_variable:
@@ -405,6 +407,7 @@ def build_report(out, path, location="Area di studio", figures=None, title="Anal
     c.paragraphs[0].runs[0].font.size = Pt(9)
     doc.add_paragraph(); R._field(doc.add_paragraph(), " ".join(["TOC", R.BS + "o", '"1-2"', R.BS + "h", R.BS + "z", R.BS + "u"])); doc.add_page_break()
     import edh_report_normativa as RN; RN.add_premessa(doc)   # premessa normativa non numerata (rimandi [N#] e [D#] alla bibliografia)
+    import edh_report_riepilogo as RP; RP.aggiungi(doc, risk if has_risk else None, zones, png_dir=png_dir, dpi=min(int(png_dpi), 150), state=state)   # valutazione riassuntiva dopo la premessa
 
     n = 1
     add_framing(doc, state, n, zones, clim, tmp, location, screens, frame_png, basemap, basemap_source, png_dpi)
@@ -500,6 +503,8 @@ def build_report(out, path, location="Area di studio", figures=None, title="Anal
     doc.add_heading(f"{n}. Rischio per zona: analisi finale", 1); S.add_assumptions(doc, "rischio", ctx)
     if has_risk:
         doc.add_paragraph("Il rischio combina pericolo climatico (H), esposizione (E) e vulnerabilità (V) con media geometrica; i punteggi servono a confrontare le zone, non sono misure assolute: pesi, intervalli e attributi sono ipotesi da verificare. La formula è nelle appendici; la tabella completa con le componenti è nell'appendice sugli output in forma di dati.")
+        import edh_descrizioni as DD
+        DD.aggiungi_elenco(doc, ["H", "E", "V", "R", "Z_densita_ab_km2", "Z_funzioni_sensibili", "Z_anziani_pct", "Z_impermeabilizzazione_pct", "Z_verde_pct"], "Che cosa misurano i punteggi (valori alti = più pericolo, esposizione o vulnerabilità):")
         r = risk.sort_values("R_futuro", ascending=False)
         t2 = pd.DataFrame({"Zona": r["zone_id"], "R storico": r["R_storico"].map(lambda x: R.fnum(x, 2)), "R futuro": r["R_futuro"].map(lambda x: R.fnum(x, 2)),
                            "Variazione": r["dR"].map(lambda x: f"{x:+.2f}".replace(".", ",")), "Classe futura": r["classe_futuro"].astype(str)})

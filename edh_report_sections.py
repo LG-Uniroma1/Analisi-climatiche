@@ -10,6 +10,8 @@ import pandas as pd
 from docx.shared import Pt
 import edh_report_methods as M
 import edh_bibliografia as B
+import edh_scala_pericolo as SP
+import edh_report_limiti as LIM
 
 COMPOSITE = ("heat_index", "h_heat_index", "humidex", "twb", "apparent_t", "wbgt", "h_wbgt", "utci", "h_utci", "utci_h_", "tmr", "h_tmr")
 BASE_FIGS = ("radar_T_", "Anomalia_T_", "rosa_venti_", "precipitazioni_medie_", "intensita_precipitazioni_")
@@ -257,17 +259,18 @@ def assumptions(key, ctx):
                      "Classi dei grafici: Heat Index 26,7/32,2/40,6 °C (80/90/105 °F, scala del grafico NOAA consultato) e Humidex 30/40/45/54 come nel notebook CMCC originale; la scala NWS riportata oggi da fonti secondarie usa 80/90/103/125 °F (27/32/39/52 °C) e il grafico non ha la classe oltre 130 °F.",
                      "Radiazione dal dataset standard (circa 0,35-0,44°) interpolata alla griglia; offset temporale della geometria solare +30 min per i flussi del Climate DT (flusso medio dell'ora che inizia al timestamp), da una verifica su Roma, 1-5 luglio 2010, non su un anno intero; per ogni anno almeno il 99% di dati validi, altrimenti errore.",
                      "Trend dei grafici: regressione lineare dei massimi annui 1990-2049 senza test di significatività."],
-        "rischio": ["Il rischio è un indice di screening relativo (0-1), non una probabilità né un danno atteso.",
+        "rischio": ["Il rischio è un indice di screening relativo (0-1 entro i range; oltre 1 se il pericolo supera il limite alto del range), non una probabilità né un danno atteso.",
                     "R = media geometrica con esponenti uguali (1/3) di pericolo H, esposizione E e vulnerabilità V, ciascuno con minimo 0,02; dR = R futuro − R storico.",
                     "H = media pesata (pesi normalizzati) di indicatori normalizzati con intervalli fissi [lo, hi]; pesi e intervalli predefiniti sono segnaposto non calibrati su dati reali; gli indicatori mancanti sono esclusi con avviso.",
                     "E e V = media pesata delle componenti disponibili: densità (0-10000 ab/km²), funzioni sensibili (min-max tra zone), anziani (0-40%), impermeabilizzazione (0-100%), verde (0-100%, inversa); i massimi sono segnaposto e le componenti sono costanti nel tempo, quindi dR riflette solo la variazione del pericolo.",
-                    "Classi di rischio: cinque intervalli di ampiezza 0,2 (molto basso, basso, medio, alto, molto alto).",
+                    "Classi di rischio: cinque intervalli di ampiezza 0,2 fino a 1 (molto basso, basso, medio, alto, molto alto); oltre 1 (solo se il pericolo supera il range) alto (oltre il range) fino a 1,25, severo fino a 1,5, estremo fino a 2, critico oltre 2.",
+                    SP.descrizione(),
                     "Sensibilità: Monte Carlo (500 estrazioni, σ = 0,4 lognormale) sui pesi di H e delle componenti E/V; riporta 5° e 95° percentile di R futuro; non copre intervalli, soglie e dati climatici."] if ctx.get("risk") else
                    ["Sezione non calcolata in questa elaborazione: nessuna assunzione di rischio applicata. Le assunzioni sul pericolo sono nelle sezioni degli indicatori e degli indici composti."],
         "copertura": ["Controllo automatico: confronta gli indicatori presenti in ind_h/ind_f con le schede create e verifica la presenza del rischio."],
         "formule": ["Testi fissi coerenti con il codice (ultima verifica formula-codice 09/12/2026, docs/FORMULE.md); compaiono solo i gruppi relativi agli indicatori e alle sezioni presenti. Ogni formula ha in coda l'etichetta del riferimento [n] (elenco Letteratura nei Riferimenti), «[scelta di progetto]» se è una scelta del progetto senza fonte, «[definizione elementare]» per media, somma o conteggio."],
         "riferimenti": ["Tre elenchi: letteratura e documenti tecnici [n], normativa europea e nazionale [N1...], fonti dei dati e licenze [D1...]. Ogni voce è stata verificata il 09/12/2026 (DOI o pagina ufficiale), con le eccezioni dichiarate in coda all'elenco; metodo per voce in docs/BIBLIOGRAFIA.md."],
-        "limiti": ["Limiti comuni e per gruppo di indicatori, testi fissi allineati a indicatori/VERIFICA_E_LIMITI.md."],
+        "limiti": ["Limiti comuni e per gruppo di indicatori, testi fissi allineati a indicatori/VERIFICA_E_LIMITI.md, più i limiti dell'approccio di screening (edh_report_limiti): i numeri del bias del modello vengono dal rapporto di validazione ERA5 se presente nelle cartelle di output."],
         "output": ["Inventario ottenuto scansionando le cartelle di output al momento della generazione: ciò che non è stato prodotto non compare."],
     }
     out = list(A[key])
@@ -335,7 +338,7 @@ def add_appendices(doc, n, tab, cards, risk, sens, outdir, report_path, images_d
     doc.add_paragraph("T = temperatura a 2 m, Td = temperatura di rugiada, RH = umidità relativa, v10 = velocità del vento a 10 m, h = ora, d = giorno UTC.")
     M.add_formulas(doc, groups, names, num, n)
     n += 1; doc.add_heading(f"{n}. Riferimenti", 1); add_assumptions(doc, "riferimenti", ctx); M.add_references(doc, order, num)
-    n += 1; doc.add_heading(f"{n}. Limiti dell'approccio", 1); add_assumptions(doc, "limiti", ctx); M.add_limits(doc, groups, risk); add_provenance_limits(doc, ctx)
+    n += 1; doc.add_heading(f"{n}. Limiti dell'approccio", 1); add_assumptions(doc, "limiti", ctx); M.add_limits(doc, groups, risk); LIM.add_limiti_approccio(doc, None, ctx.get("validazione") or LIM.prepara(None, dirs, ctx.get("qdm"))); add_provenance_limits(doc, ctx)
     n += 1; doc.add_heading(f"{n}. Output grafici", 1); add_assumptions(doc, "output", ctx); add_graphic_inventory(doc, dirs, figures, bool(has_risk), cards is not None)
     n += 1; doc.add_heading(f"{n}. Output in forma di dati", 1); M.add_data_outputs(doc, dirs, tab, risk, sens)
     return n

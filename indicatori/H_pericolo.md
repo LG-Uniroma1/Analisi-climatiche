@@ -16,10 +16,10 @@ Punteggio di pericolo per zona, media pesata di indicatori normalizzati su range
 
 1. Indicatori annuali mediati sulla finestra (storica o futura) e portati alle zone con media pesata per area (`hazard_to_zones`).
 2. Chiavi combinate sole/ombra con `blend_tables`.
-3. Per indicatore: (x - lo) / (hi - lo) limitato a [0, 1]; pesi rinormalizzati sugli indicatori disponibili.
+3. Per indicatore: (x - lo) / (hi - lo) con minimo 0 e senza massimo a 1 (prolungamento lineare oltre il limite alto, tetto tecnico `PERICOLO_CAP` = 3,0; con `PERICOLO_OLTRE_SATURAZIONE = False` troncato a 1); pesi rinormalizzati sugli indicatori disponibili.
 4. H = somma dei punteggi pesati.
 
-Formula sintetica: `H = sum_k w_k clip((x_k - lo_k) / (hi_k - lo_k), 0, 1)`
+Formula sintetica: `H = sum_k w_k min(c, max(0, (x_k - lo_k) / (hi_k - lo_k)))`, c = 3,0 (o 1 con scala spenta)
 
 ## Ipotesi e limiti
 

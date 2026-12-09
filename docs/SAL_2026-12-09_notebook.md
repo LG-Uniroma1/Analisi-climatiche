@@ -11,6 +11,12 @@ Ramo `sviluppo_notebook`, base `50bbbb2` (= `origin/sviluppo` = `main` al moment
 - **Celle rimosse**: sezione 3 «Verifica del catalogo EDH» (`c0567e85f`, `c06723842`), prova di lettura della 6b-1, esempio EPW commentato della 13. Inventario e motivi in `docs/PULIZIA_REPOSITORY.md` («Notebook (09/12/2026)»). Tenute 13, 13a e 14.
 - Notebook: 73 celle, id unici, nessun output, nbformat 4 valido; `TEST_FILES` della sezione 14 con `test_config_notebook.py` e `test_nessun_riscarico.py`.
 
+## A2. Validazione ERA5 prima del report (richiesta del 09/12/2026, sera)
+
+- Le sezioni 13a e 13 sono spostate prima della 11: il report trova il rapporto di validazione alla prima esecuzione.
+- `edh_pipeline.stato_qdm(era5_res)` e `run_era5_validation(...)["qdm"]`: True solo se la QDM e stata calcolata (`ERA5_COMPLETA = True`); la cella 13 lo copia in `out["qdm"]`, che il report usa per dichiarare lo stato della QDM.
+- Integrati da `origin/sviluppo` (109f297) i nuovi parametri avanzati: `PERICOLO_OLTRE_SATURAZIONE`, `PERICOLO_CAP` (Avanzate – sezione 6), `SOGLIE_NDVI_DA_ISTOGRAMMA` (5e), `VALIDAZIONE_PERCORSO` (11).
+
 ## B. Esposizione e vulnerabilita
 
 Una mappa per tema a larghezza utile di pagina (`edh_mappe_esposizione.png_temi`, file `esposizione_<tema>.png`: densita, anziani, funzioni sensibili, impermeabilizzazione, verde), stile `edh_figure` (sfondo Esri, legenda sotto, attribuzione, valori d'area in didascalia), nel report e come PNG separati in `OUTDIR`. La figura a 6 pannelli resta solo come panoramica opzionale (`ESPOSIZIONE_PANORAMICA`).

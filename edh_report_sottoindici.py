@@ -67,7 +67,8 @@ def mappe(risk, outdir, basemap=True, dpi=150, periodi=("storico", "futuro"), ba
     res = []
     for col, titolo, nome in colonne_mappa(risk, periodi):
         fig, _ = X.static_risk_map(risk, column=col, title=titolo, basemap=basemap, path=out / nome, dpi=dpi, basemap_source=basemap_source,
-                                   label=f"Punteggio {titolo} (0-1, adimensionale)", meta=dict(indicatore=col, unita=""))
+                                   label=f"Punteggio {titolo} (0-1, adimensionale)", meta=dict(indicatore=col, unita=""),
+                                   scala_pericolo=col.startswith(("SI_caldo", "SI_precip", "SI_sicc", "SI_vento", "R_")))
         plt.close(fig)
         res.append({"colonna": col, "titolo": titolo, "file": out / nome})
     return res
@@ -182,6 +183,13 @@ def add_section(doc, state, n, risk, files=None, sens=None):
                       "e il proprio R = H x E x V (stesso metodo di combinazione), pubblicati qui a parte: NON entrano nel rischio complessivo. Energia (CDD/HDD) e sotto-indici di "
                       "popolazione, servizi e suolo e verde sono descrittivi.")
     p = doc.add_paragraph(NOTA_NON_VALIDATI); p.runs[0].font.size = Pt(9)
+    import edh_descrizioni as DD
+    ch = ["H", "E", "V", "R"] + ["SI_" + k for k in ("caldo_diurno", "caldo_notturno", "precipitazioni", "siccita", "vento", "energia_raffrescamento", "energia_riscaldamento", "popolazione", "servizi", "suolo_verde")]
+    ch += [c for c in ("SI_mobilita",) if c in risk.columns or d.get("mobilita")]
+    DD.aggiungi_elenco(doc, ch, "Come leggere i punteggi (valori alti = più pericolo, esposizione o vulnerabilità; 0 = limite basso del range, 1 = limite alto):")
+    ap = (state.get("validazione") or {}).get("avviso_precipitazioni") if isinstance(state, dict) else None
+    if ap:
+        pa = doc.add_paragraph(ap); pa.runs[0].font.size = Pt(9)
     doc.add_heading(f"{n}.1 Pesi, metodo e indicatori", 2)
     pm = d.get("pesi_metodo") or {}
     doc.add_paragraph(f"Metodo di pesatura: {pm.get('metodo', 'preimpostati')}" + (" (applicato)" if pm.get("applicato") else " (pesi preimpostati)") + f". Combinazione di H, E e V: {d['metodo_combinazione']}.")

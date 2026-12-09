@@ -35,6 +35,7 @@ import pandas as pd
 import geopandas as gpd
 
 import edh_climate as E
+import edh_scala_pericolo as SP
 import edh_risk_norm as N
 import edh_risk_sun as S
 import edh_sentinel_analisi as SN
@@ -134,6 +135,7 @@ def config_predefinita():
         "ev": copy.deepcopy(N.EV_SPEC),
         "category_weights": dict(CATEGORY_WEIGHTS),
         "metodo": "geometric",
+        "scala_pericolo": {"oltre": SP.PERICOLO_OLTRE_SATURAZIONE, "cap": SP.PERICOLO_CAP},   # punteggi di pericolo oltre 1 sopra il range (edh_scala_pericolo); E, V e mobilita restano in [0, 1]
         "mobilita": {"attiva": False, "peso_in_E": MOBILITA_PESO_E_PREDEFINITO, "peso_in_V": MOBILITA_PESO_V_PREDEFINITO,
                      "indicatori": {k: {"peso": float(v[0]), "lo": float(v[1]), "hi": float(v[2]), "gruppo": v[3]} for k, v in MOBILITA_PREDEFINITI.items()}},
     }
@@ -175,6 +177,9 @@ def valida_config(cfg):
         raise ValueError("category_weights: almeno un peso deve essere maggiore di zero")
     if cfg["metodo"] not in METODI:
         raise ValueError(f"metodo: {METODI}")
+    sp = cfg.get("scala_pericolo")
+    if sp is not None:
+        SP.valida(sp.get("oltre", SP.PERICOLO_OLTRE_SATURAZIONE), sp.get("cap", SP.PERICOLO_CAP))
     sn = cfg.get("sentinel")
     if sn is not None:
         if not isinstance(sn.get("modula_pericolo", False), bool):
@@ -268,6 +273,8 @@ def da_namespace(ns):
                            range_indicatori=g("RANGE_INDICATORI", None) or None, pesi_ev=drop(ev), category_weights=drop(cat),
                            metodo=g("RISK_METHOD", None), mobilita_attiva=g("MOBILITA_NEL_RISCHIO", None), pesi_mobilita=g("PESI_MOBILITA", None) or None,
                            range_mobilita=g("RANGE_MOBILITA", None) or None, peso_mob_E=g("MOBILITA_PESO_E", None), peso_mob_V=g("MOBILITA_PESO_V", None))
+    if "PERICOLO_OLTRE_SATURAZIONE" in ns or "PERICOLO_CAP" in ns:   # parametri avanzati della scala del pericolo (predefiniti: True e 3,0)
+        cfg["scala_pericolo"] = dict(zip(("oltre", "cap"), SP.valida(g("PERICOLO_OLTRE_SATURAZIONE", SP.PERICOLO_OLTRE_SATURAZIONE), g("PERICOLO_CAP", SP.PERICOLO_CAP))))
     nomi_sat = ("LST_MODULA_PERICOLO", "LST_PESO_MODULATORE", "LST_SCALA_SUHI_K", "NDVI_PESO_SUOLO_VERDE", "NDVI_PESO_IN_V")
     if any(n in ns for n in nomi_sat):   # osservazioni satellitari (sezione 5e): blocco presente solo se il notebook lo imposta; altrimenti valgono i predefiniti (modulatore spento)
         cfg["sentinel"] = SN.parametri_modello(g("LST_MODULA_PERICOLO", False), g("LST_PESO_MODULATORE", SN.PESO_MODULATORE), g("LST_SCALA_SUHI_K", SN.SCALA_SUHI_K),
@@ -290,8 +297,10 @@ def media_pesata(Z, w):
     return (Z.fillna(0.0) * w).sum(axis=1) / den.where(den > 0)
 
 
-def punteggio_sottoindice(tab, indicatori):
-    """tab: DataFrame zone x indicatori; indicatori: {nome: {peso, lo, hi}}. Ritorna (punteggio Series, Z DataFrame, usati {nome: peso normalizzato}, esclusi {nome: motivo})."""
+def punteggio_sottoindice(tab, indicatori, pericolo=False):
+    """tab: DataFrame zone x indicatori; indicatori: {nome: {peso, lo, hi}}. Ritorna (punteggio Series, Z DataFrame, usati {nome: peso normalizzato}, esclusi {nome: motivo}).
+    pericolo=True: indicatori di pericolo, punteggio oltre 1 sopra il limite alto del range (edh_scala_pericolo, tetto PERICOLO_CAP) se la scala oltre la saturazione e attiva;
+    pericolo=False (mobilita): punteggio sempre in [0, 1]."""
     Z, w, esclusi = {}, {}, {}
     for k, v in indicatori.items():
         if v["peso"] <= 0:
@@ -301,7 +310,7 @@ def punteggio_sottoindice(tab, indicatori):
         elif tab[k].notna().sum() == 0:
             esclusi[k] = "senza valori nelle zone"
         else:
-            Z[k] = norma(tab[k], v["lo"], v["hi"])
+            Z[k] = SP.norma_pericolo(tab[k], v["lo"], v["hi"]) if pericolo else norma(tab[k], v["lo"], v["hi"])
             w[k] = v["peso"]
     if not Z:
         return pd.Series(np.nan, index=tab.index), pd.DataFrame(index=tab.index), {}, esclusi
@@ -397,6 +406,13 @@ def punteggi_mobilita(attrs, cfg, avvisi=None):
 
 # ---------------------------------------------------------------------------------------------------- valutazione (veloce)
 def valuta(ctx, cfg=None, method=None, ridotto=False):
+    """Come _valuta, con la scala del pericolo della configurazione (cfg['scala_pericolo']; predefinito: oltre la saturazione con tetto 3,0) valida durante il calcolo."""
+    sp = (cfg or {}).get("scala_pericolo") or {}
+    with SP.usa(sp.get("oltre", SP.PERICOLO_OLTRE_SATURAZIONE), sp.get("cap", SP.PERICOLO_CAP)):
+        return _valuta(ctx, cfg, method, ridotto)
+
+
+def _valuta(ctx, cfg=None, method=None, ridotto=False):
     """Calcola tutti i punteggi per la configurazione cfg (veloce, nessuna sovrapposizione spaziale). Ritorna un dict:
     'tab' (DataFrame per zona con E, V, H_*, R_*, SI_*, R_<sotto-indice>_*, Z_*), 'info' (usati/esclusi/pesi per sotto-indice), 'avvisi', 'ev_prov', 'ev_spec',
     'Zind' ({(sotto-indice, periodo): punteggi degli indicatori usati}). ridotto=True calcola solo il rischio complessivo del caldo (per Monte Carlo e ottimizzazione)."""
@@ -409,7 +425,7 @@ def valuta(ctx, cfg=None, method=None, ridotto=False):
     Zi = {}
     for sub in (list(CALDO) if ridotto else list(SOTTOINDICI) + list(INFO)):
         for sc in ("storico", "futuro"):
-            sco, Z, usati, esclusi = punteggio_sottoindice(ctx["tabelle"][sc], cfg["indicatori"][sub])
+            sco, Z, usati, esclusi = punteggio_sottoindice(ctx["tabelle"][sc], cfg["indicatori"][sub], pericolo=sub in SOTTOINDICI)
             si[(sub, sc)] = sco.reindex(idx)
             Zi[(sub, sc)] = Z
             if sc == "futuro":
@@ -420,6 +436,10 @@ def valuta(ctx, cfg=None, method=None, ridotto=False):
             avvisi.append(f"sotto-indice {sub}: indicatori esclusi, pesi rinormalizzati: {info[sub]['esclusi']}")
     for k, m in ctx["sostituiti"].items():
         avvisi.append(f"{k}: {m}")
+    if not ridotto:   # indicatori con valori oltre il limite alto del range (quota di zone con punteggio > 1)
+        import edh_labels as LB
+        piatto = {k: v for sub in SOTTOINDICI for k, v in cfg["indicatori"][sub].items() if v["peso"] > 0}
+        avvisi += SP.avvisi_periodi(ctx["tabelle"], piatto, etichetta=LB.indicator_label)
     # H del caldo
     attive = {s: w for s, w in cfg["pesi_H_caldo"].items() if w > 0 and info[s]["usati"]}
     assenti = [s for s, w in cfg["pesi_H_caldo"].items() if w > 0 and not info[s]["usati"]]
@@ -473,7 +493,7 @@ def valuta(ctx, cfg=None, method=None, ridotto=False):
     tab["E"], tab["V"], tab["E_n"], tab["V_n"] = ev["E"], ev["V"], ev["E_n"], ev["V_n"]
     for sc in ("storico", "futuro"):
         tab[f"R_{sc}"] = E.risk_index(tab[f"H_{sc}"], tab["E"], tab["V"], method)
-        tab[f"classe_{sc}"] = pd.cut(tab[f"R_{sc}"], [-1e-9, .2, .4, .6, .8, 1 + 1e-9], labels=E.RISK_CLASSES)
+        tab[f"classe_{sc}"] = SP.classifica(tab[f"R_{sc}"])
     tab["dR"] = tab["R_futuro"] - tab["R_storico"]
     for sub in CALDO:
         for sc in ("storico", "futuro"):
@@ -544,7 +564,8 @@ def calcola_rischio_multi(zones, res, indici_nuovi=None, config=None, method=Non
     perdute = [k for s in CALDO for k, m in v["info"][s]["esclusi"].items()]
     gdf.attrs.update(modello="multi", config=cfg, sottoindici=v["info"], hazard_cfg=hz, hazard_used={k: round(x[0], 4) for k, x in hz.items()},
                      hazard_missing=perdute, ev_spec=v["ev_spec"], ev_provenance=v["ev_prov"], method=v["metodo"], tables=C["tabelle"],
-                     avvisi=v["avvisi"], motivazione=MOTIVAZIONE, pesi_H_caldo_usati=v["attive"], ctx=C, attrs_ev=v["attrs_ev"], ev_diag=v.get("ev_diag"))
+                     avvisi=v["avvisi"], motivazione=MOTIVAZIONE, pesi_H_caldo_usati=v["attive"], ctx=C, attrs_ev=v["attrs_ev"], ev_diag=v.get("ev_diag"),
+                     scala_pericolo=dict(cfg.get("scala_pericolo") or {"oltre": SP.PERICOLO_OLTRE_SATURAZIONE, "cap": SP.PERICOLO_CAP}))
     sn = cfg.get("sentinel") or {}
     if sn.get("modula_pericolo"):
         sh = C["attrs"]["sat_suhi_giorno_k"] if "sat_suhi_giorno_k" in C["attrs"].columns else None
@@ -612,9 +633,10 @@ def tabella_sottoindice(risk, sub, periodo="futuro"):
     t = a["tables"][periodo]
     cols = {}
     for k in a["sottoindici"][sub]["usati"]:
-        cols[k] = norma(t[k], cfg[k]["lo"], cfg[k]["hi"]).reindex(risk["zone_id"]).values
+        with SP.usa(*SP.da_attrs(risk)):
+            cols[k] = SP.norma_pericolo(t[k], cfg[k]["lo"], cfg[k]["hi"]).reindex(risk["zone_id"]).values
     d = pd.DataFrame(cols, index=risk["zone_id"])
-    d.insert(0, "sotto-indice (0-1)", risk[f"SI_{sub}_{periodo}"].values)
+    d.insert(0, "sotto-indice (0-1; oltre 1 = oltre il range)", risk[f"SI_{sub}_{periodo}"].values)
     if f"R_{sub}_{periodo}" in risk:
         d.insert(1, "R_sub = H_sub x E x V", risk[f"R_{sub}_{periodo}"].values)
     return d.rename_axis("zone_id")

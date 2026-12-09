@@ -70,7 +70,8 @@ def test_pipeline_rieseguita_zero_download_e_cmcc_e_era5_riusano_la_cache(rete, 
     ds_e = ds_h.drop_vars("avg_tprate").assign(tp=ds_h["avg_tprate"] * 3.6)
     v = dict(hist_window=(2013, 2014), fut_window=(2030, 2031), cache_dir=cache, ds_hist=ds_h, ds_fut=ds_f, ds_era5=ds_e,
              pad_cells=1, retain_raw=False, completo=False, anni_max=None)
-    P.run_era5_validation(z, **v)                                 # sezione 13 senza QDM: scarica solo ERA5, non di nuovo il modello storico
+    r13 = P.run_era5_validation(z, **v)                           # sezione 13 senza QDM: scarica solo ERA5, non di nuovo il modello storico
+    assert r13["qdm"] is False                                    # stato QDM per il report: non attiva
     assert rete.anni("modello") == [] and rete.anni("ERA5") == ["2013", "2014"]
     rete.chiamate.clear()
     P.run_era5_validation(z, **v)                                 # e rieseguita non scarica nulla

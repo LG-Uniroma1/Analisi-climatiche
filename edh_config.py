@@ -81,6 +81,7 @@ SEZIONI = {
         ("SENTINEL_ANNI", [], '{type:"raw"}', "estati (giugno-agosto) su cui prendere la mediana, es. [2023, 2024, 2025]; vuoto = le ultime tre estati concluse"),
         ("SENTINEL_INDICATORI", ["ndvi", "lst_giorno", "lst_notte"], '{type:"raw"}', "osservazioni da richiedere: ndvi, lst_giorno, lst_notte"),
         ("SENTINEL_PU_MAX", 1000, '{type:"number"}', "tetto di Processing Unit per esecuzione (quota mensile 10.000; non si supera comunque il 90 %)"),
+        ("SOGLIE_NDVI_DA_ISTOGRAMMA", False, '{type:"boolean"}', "soglie NDVIs/NDVIv dell'emissivita LST dai percentili 5 e 95 dell'NDVI estivo di zona (Sobrino et al. 2008) invece di 0,2 e 0,5 (Sobrino et al. 2004)"),
         ("LST_MODULA_PERICOLO", False, '{type:"boolean"}', "opt-in: modula il pericolo H con l'anomalia diurna di LST (ipotesi non calibrata)"),
         ("LST_PESO_MODULATORE", 0.10, '{type:"number"}', "variazione relativa massima di H (0,10 = ±10 %)"),
         ("LST_SCALA_SUHI_K", 3.0, '{type:"number"}', "kelvin di anomalia diurna a cui il modulatore raggiunge il massimo"),
@@ -112,6 +113,9 @@ SEZIONI = {
         ("SENS_N", 500, '{type:"integer"}', "estrazioni dell'analisi di sensibilita"),
         ("SENS_SPREAD", 0.4, '{type:"number"}', "scarto relativo dei pesi nell'analisi di sensibilita (0-2)"),
         ("PESI_SEED", 0, '{type:"integer"}', "seme delle estrazioni casuali (sensibilita e pesi Monte Carlo)"),
+        _M + "**Scala del pericolo**: con `True` il punteggio di un indicatore di pericolo prosegue linearmente oltre il limite alto del range (tetto tecnico `PERICOLO_CAP`, scelta di progetto) e il report avvisa quanti indicatori lo superano; con `False` e troncato a 1. Esposizione, vulnerabilita e mobilita restano in 0-1.",
+        ("PERICOLO_OLTRE_SATURAZIONE", True, '{type:"boolean"}', ""),
+        ("PERICOLO_CAP", 3.0, '{type:"number"}', ""),
     ]),
     "6b": dict(titolo="calibrazione del pericolo", descrizione=(
         "Raggio e modalita del campione ampio, applicazione dei range calibrati (opt-in) e calibrazione dei range dei sotto-indici (6c2)."), parametri=[
@@ -166,8 +170,9 @@ SEZIONI = {
         ("SERIE_CMCC", "dati gia scaricati (finestre storico e futuro)", '["dati gia scaricati (finestre storico e futuro)", "serie continua 1990-2049 (scarica anni mancanti)"]',
          "la serie continua scarica solo gli anni che non sono in cache"),
     ]),
-    "11": dict(titolo="report Word", descrizione="Schermata GIS propria dell'area da usare come inquadramento.", parametri=[
+    "11": dict(titolo="report Word", descrizione="Schermata GIS propria dell'area da usare come inquadramento e rapporto di validazione ERA5 da integrare.", parametri=[
         ("FRAME_PNG_PATH", "", '{type:"string"}', "PNG dell'inquadramento; vuoto = mappa generata"),
+        ("VALIDAZIONE_PERCORSO", "", '{type:"string"}', "rapporto di validazione ERA5 (validazione.json o cartella); vuoto = cerca nella cartella di output (sezione 13, eseguita prima del report). Senza rapporto il report non esprime giudizi sul bias"),
     ]),
     "13": dict(titolo="validazione ERA5", descrizione=(
         "Anni validati, lettura a blocchi e thread per la validazione storica (la correzione QDM si attiva con ERA5_COMPLETA nella configurazione)."), parametri=[
@@ -342,6 +347,8 @@ def controlla(ns, sezione):
         ind = g("SENTINEL_INDICATORI")
         if not isinstance(ind, (list, tuple)) or not ind or not set(ind) <= {"ndvi", "lst_giorno", "lst_notte"}:
             e.append("SENTINEL_INDICATORI: elenco con ndvi, lst_giorno e/o lst_notte")
+        if not isinstance(g("SOGLIE_NDVI_DA_ISTOGRAMMA"), (bool,)):
+            e.append("SOGLIE_NDVI_DA_ISTOGRAMMA: True o False")
         if not all(_numero(g(n)) for n in ("SENTINEL_PU_MAX", "LST_SCALA_SUHI_K", "LST_PESO_MODULATORE", "NDVI_PESO_SUOLO_VERDE", "NDVI_PESO_IN_V")) or \
                 g("SENTINEL_PU_MAX") <= 0 or g("LST_SCALA_SUHI_K") <= 0 or min(g("LST_PESO_MODULATORE"), g("NDVI_PESO_SUOLO_VERDE"), g("NDVI_PESO_IN_V")) < 0:
             e.append("SENTINEL_PU_MAX e LST_SCALA_SUHI_K maggiori di zero; LST_PESO_MODULATORE, NDVI_PESO_SUOLO_VERDE e NDVI_PESO_IN_V non negativi")
@@ -360,6 +367,11 @@ def controlla(ns, sezione):
             e.append("SENS_SPREAD deve essere maggiore di 0 e al massimo 2")
         if not _intero(g("PESI_SEED")):
             e.append("PESI_SEED: numero intero")
+        try:
+            import edh_scala_pericolo as SP
+            SP.valida(g("PERICOLO_OLTRE_SATURAZIONE"), g("PERICOLO_CAP"))
+        except ValueError as ex:
+            e.append(str(ex))
     elif sezione == "6b":
         if not _numero(g("CAL_BUFFER_KM")) or g("CAL_BUFFER_KM") <= 0:
             e.append("CAL_BUFFER_KM: maggiore di zero")
@@ -404,6 +416,8 @@ def controlla(ns, sezione):
     elif sezione == "11":
         if not isinstance(g("FRAME_PNG_PATH"), str):
             e.append("FRAME_PNG_PATH: percorso (anche vuoto)")
+        if not isinstance(g("VALIDAZIONE_PERCORSO"), str):
+            e.append("VALIDAZIONE_PERCORSO: percorso (anche vuoto)")
     elif sezione == "13":
         a = g("ERA5_ANNI_MAX")
         if a is not None and (not _intero(a) or a < 1):

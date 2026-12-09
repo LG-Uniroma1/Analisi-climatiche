@@ -142,7 +142,8 @@ def _matrice(v, cfg, nome, ps):
     if not cols:
         return pd.DataFrame(), []
     ps_u = list(cols)
-    return pd.DataFrame({i: cols[p] for i, p in enumerate(ps_u)}), ps_u
+    # i metodi di pesatura restano in [0,1]: l'eccesso oltre il range (scala del pericolo oltre la saturazione) non entra nei pesi
+    return pd.DataFrame({i: cols[p].astype(float).clip(upper=1.0) for i, p in enumerate(ps_u)}), ps_u
 
 
 def _distinte(X, n_zone):

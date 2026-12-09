@@ -23,8 +23,8 @@ Revisione del 09/12/2026 (ramo `sviluppo_notebook`). Il notebook si apre in Cola
 | 5b | funzioni sensibili | `USE_OSM`, `MARGINE_FUNZIONI_KM`, `OVERPASS_MIRRORS`, `OFFICIAL_SOURCES` |
 | 5c | ombreggiamento da edifici | `BUILDINGS_PATH`, `HEIGHT_RASTER_PATH`, `HEIGHT_COL`, `HEIGHT_FACTOR`, `SHADE_RES_M`, `SHADE_MARGIN_M`, `GBA_CONTINENT`, `GBA_MAX_GB` |
 | 5d | accessibilità e mobilità | `MOBILITA_PUN_CSV`, `MOBILITA_PUN_COMUNI`, `MOBILITA_GTFS_ZIP`, `MOBILITA_NEL_RISCHIO`, `MOBILITA_PESO_E`, `MOBILITA_PESO_V`, `PESI_MOBILITA`, `RANGE_MOBILITA` |
-| 5e | osservazioni satellitari | `SENTINEL_ANNI`, `SENTINEL_INDICATORI`, `SENTINEL_PU_MAX`, `LST_MODULA_PERICOLO`, `LST_PESO_MODULATORE`, `LST_SCALA_SUHI_K`, `NDVI_PESO_SUOLO_VERDE`, `NDVI_PESO_IN_V` |
-| 6 | modello e pesi del rischio | `MODELLO_RISCHIO`, `PAD_CELLS`, `PESO_H_UTCI_GE32`, `PESO_H_UTCI_GE38`, `PESO_H_WBGT_GE28`, `PESO_H_WBGT_GE31`, `PESO_TROPICAL_NIGHTS`, `PESO_HEATWAVE_DAYS`, `PESO_E_DENSITA`, `PESO_E_FUNZIONI_SENSIBILI`, `PESO_V_ANZIANI`, `PESO_V_IMPERMEABILIZZAZIONE`, `PESO_V_VERDE`, `RISK_METHOD`, `SENS_N`, `SENS_SPREAD`, `PESI_SEED` |
+| 5e | osservazioni satellitari | `SENTINEL_ANNI`, `SENTINEL_INDICATORI`, `SENTINEL_PU_MAX`, `SOGLIE_NDVI_DA_ISTOGRAMMA`, `LST_MODULA_PERICOLO`, `LST_PESO_MODULATORE`, `LST_SCALA_SUHI_K`, `NDVI_PESO_SUOLO_VERDE`, `NDVI_PESO_IN_V` |
+| 6 | modello e pesi del rischio | `MODELLO_RISCHIO`, `PAD_CELLS`, `PESO_H_UTCI_GE32`, `PESO_H_UTCI_GE38`, `PESO_H_WBGT_GE28`, `PESO_H_WBGT_GE31`, `PESO_TROPICAL_NIGHTS`, `PESO_HEATWAVE_DAYS`, `PESO_E_DENSITA`, `PESO_E_FUNZIONI_SENSIBILI`, `PESO_V_ANZIANI`, `PESO_V_IMPERMEABILIZZAZIONE`, `PESO_V_VERDE`, `RISK_METHOD`, `SENS_N`, `SENS_SPREAD`, `PESI_SEED`, `PERICOLO_OLTRE_SATURAZIONE`, `PERICOLO_CAP` |
 | 6b | calibrazione del pericolo | `CAL_BUFFER_KM`, `CAL_MODE`, `APPLY_CALIBRATED`, `CAL_SOTTOINDICI`, `CAL_PARZIALI`, `CAL_QUOTA_MAX_M` |
 | 6c | nuovi indici giornalieri | `INDICI_BASE_INIZIO`, `INDICI_BASE_FINE`, `INDICI_LANCET_MIN_GIORNI`, `INDICI_NEL_REPORT` |
 | 6d | rischio a sotto-indici | `PESI_METODO`, `PESI_N_MIN_ZONE`, `PESI_MC_N`, `PESI_MC_LIMITE`, `PESO_SI_CALDO_DIURNO`, `PESO_SI_CALDO_NOTTURNO`, `PESO_CAT_OSPEDALE`, `PESO_CAT_SCUOLA`, `PESO_CAT_STRUTTURA_ANZIANI`, `PESI_INDICATORI`, `RANGE_INDICATORI` |
@@ -33,12 +33,13 @@ Revisione del 09/12/2026 (ramo `sviluppo_notebook`). Il notebook si apre in Cola
 | 8 | Excel | `EXCEL_ORARIO` |
 | 9 | immagini PNG | `IMG_MAX_INDICATORI` |
 | 10 | grafici CMCC | `SERIE_CMCC` |
-| 11 | report Word | `FRAME_PNG_PATH` |
+| 11 | report Word | `FRAME_PNG_PATH`, `VALIDAZIONE_PERCORSO` |
 | 13 | validazione ERA5 | `ERA5_ANNI_MAX`, `ERA5_BLOCCO_ANNI`, `ERA5_WORKERS` |
 
 ## Uscite principali
 
 - Mappe di esposizione e vulnerabilita (7c): una mappa per tema a larghezza utile di pagina (`esposizione_<tema>.png`, sfondo Esri, legenda sotto, attribuzione, valori d'area in didascalia), nel report e come PNG separati; la panoramica a 6 pannelli solo con `ESPOSIZIONE_PANORAMICA = True`. Senza raster HRL l'impermeabilizzazione usa il consumo di suolo ISPRA 2024 come proxy, con titolo «Impermeabilizzazione: consumo di suolo ISPRA 2024 (proxy)» e nota sulla fonte; con `IMPERVIOUS_TIF_PATH` si usa il raster HRL Imperviousness indicato.
+- Ordine delle ultime sezioni: 10 (grafici CMCC), **13a e 13 (diagnostica e validazione ERA5)**, 11 (report Word), 12 (ZIP), 14 (test). La validazione sta prima del report perche il report integra `validazione_era5/validazione.json` (o il rapporto indicato con `VALIDAZIONE_PERCORSO`, «Avanzate – sezione 11»); con `ERA5_COMPLETA = True` la 13 imposta `out["qdm"]` (`edh_pipeline.stato_qdm`), letto dal report nei «Limiti dell'approccio».
 - Report Word (11), Excel (8), PNG (9), grafici CMCC (10), ZIP (12).
 
 ## EPW
