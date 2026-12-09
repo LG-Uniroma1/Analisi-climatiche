@@ -69,7 +69,7 @@ def _esposizione(zones, outdir, basemap=True, dpi=150):
     import edh_mappe_esposizione as ME
     from test_mappe_esposizione import _strati
     st = ME.prepara_strati(zones, _strati(), max_px=120)
-    return ME.png_esposizione(st, Path(outdir) / "esposizione.png", dpi=dpi, basemap=basemap), st
+    return ME.png_temi(st, outdir, nome="esposizione", dpi=dpi, basemap=basemap)["png"], st     # una mappa per tema, come la sezione 7c del notebook
 
 
 def sfondo_simulato(monkeypatch=None):

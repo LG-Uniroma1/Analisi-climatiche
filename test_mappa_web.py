@@ -124,7 +124,7 @@ def test_salva_mappe_scrive_la_pagina_nuova_con_il_pulsante_png(tmp_path):
     st = ME.prepara_strati(T._zones(), T._strati(), max_px=40)
     r = ME.salva_mappe(st, tmp_path / "o", dpi=50)
     h = r["html"].read_text(encoding="utf-8")
-    assert r["errori"] == [] and r["png"].exists() and h.index(W.LEAFLET_JS) < h.index(W.SCREENSHOTER_JS) and "folium" not in h.lower()
+    assert r["errori"] == [] and r["png"] is None and len(r["png_temi"]) == 5 and all(p.exists() for p in r["png_temi"]) and h.index(W.LEAFLET_JS) < h.index(W.SCREENSHOTER_JS) and "folium" not in h.lower()
     assert "Ospedale Alfa" in h and "Satellite" in h and "Legenda" in h
     assert "L.simpleMapScreenshoter" in h
 

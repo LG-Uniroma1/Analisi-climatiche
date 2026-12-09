@@ -1,12 +1,14 @@
 """Mappe dei dati di esposizione e vulnerabilita: sezioni ISTAT, ospedali, scuole, strutture per anziani, impermeabilizzazione, verde e consumo di suolo.
 
 Gli strati vengono raccolti durante l'arricchimento delle zone (parametro `strati` di edh_sensibili.enrich_zones_complete e di edh_open_data.enrich_zones_open: dict riempito sul posto,
-senza cambiare le zone arricchite). Qui si normalizzano (prepara_strati), si disegnano in una pagina HTML interattiva autonoma (spec_mappa/salva_mappe con edh_mappa_web; la folium di mappa_interattiva resta solo come alternativa) e in un PNG statico (png_esposizione),
+senza cambiare le zone arricchite). Qui si normalizzano (prepara_strati), si disegnano in una pagina HTML interattiva autonoma (spec_mappa/salva_mappe con edh_mappa_web; la folium di mappa_interattiva resta solo come alternativa) e in mappe PNG singole per tema
+(png_tema/png_temi: esposizione_<tema>.png a larghezza utile di pagina, quelle che vanno nel report; png_esposizione a sei pannelli resta solo come panoramica opzionale),
 e si prepara la sezione del report Word (add_section, richiamata da edh_report_layout.build_report con esposizione_png=...).
 
 Scelte:
 - i raster (HRL Imperviousness, copertura arborea, consumo di suolo ISPRA/SNPA) sono ricampionati con il vicino piu prossimo su una griglia lon/lat di al piu `max_px` pixel per lato, solo per la visualizzazione: nessun valore dei calcoli di rischio viene letto da qui;
-- il consumo di suolo e un ripiego (proxy) dell'impermeabilizzazione, non e HRL Imperviousness: la mappa lo mostra come strato a parte;
+- il consumo di suolo e un ripiego (proxy) dell'impermeabilizzazione, non e HRL Imperviousness: la mappa lo mostra come strato a parte; senza raster HRL
+  la mappa d'impermeabilizzazione e quella del proxy per zona, titolo «Impermeabilizzazione: consumo di suolo ISPRA 2024 (proxy)», con la nota sulla fonte;
 - ISTAT: densita = pop_tot / area della sezione (EPSG:3035, equivalente) in ab/km2; anziani_pct = 100 * pop_65p / pop_tot; sezioni senza popolazione restano senza valore;
 - un conteggio zero di strutture non prova l'assenza di strutture (OpenStreetMap e incompleto, gli elenchi ufficiali coprono solo una parte).
 Provato solo con dati sintetici (test_mappe_esposizione.py); non provato con ISTAT, Overture, Overpass, ISPRA, Copernicus o dati EDH reali ne in Colab.
@@ -156,6 +158,7 @@ def rgba(ov, alpha=170):
 
 # ---------------------------------------------------------------- impermeabilizzazione vera e ripiego
 CODICI_HRL_NON_VALIDI = (254, 255)   # HRL Imperviousness Density: 254 = non classificabile (nuvole, ombre, neve), 255 = fuori area; 0 = non impermeabile, 1-100 = % di impermeabilizzazione
+TITOLO_PROXY = "Impermeabilizzazione: consumo di suolo ISPRA 2024 (proxy)"
 FONTE_PROXY = "consumo di suolo permanente 2024 (SNPA/ISPRA), non HRL Imperviousness"
 
 
@@ -183,8 +186,9 @@ def stato_impermeabilizzazione(zones, strati=None):
              "nelle mappe il raster e mostrato, ma non entra nei calcoli. Per usarlo indicare il file in IMPERVIOUS_TIF_PATH e rieseguire le sezioni 5 e 5b.")
     elif proxy:
         st = "proxy"
-        t = ("Raster di impermeabilizzazione non indicato (IMPERVIOUS_TIF_PATH vuoto): l'impermeabilizzazione delle zone e il ripiego " + FONTE_PROXY + ". "
-             "Per l'indicatore vero scaricare Copernicus HRL Imperviousness Density (login CLMS o WEkEO) e indicarne il GeoTIFF.")
+        t = (TITOLO_PROXY + ". Non e un errore: il raster Copernicus HRL Imperviousness Density non e stato indicato (IMPERVIOUS_TIF_PATH vuoto), "
+             "quindi per ogni zona si usa come impermeabilizzazione la quota di " + FONTE_PROXY + ". "
+             "Per l'indicatore vero indicare il GeoTIFF HRL in IMPERVIOUS_TIF_PATH e rieseguire le sezioni 5 e 5b.")
     elif ha_raster or (ha_colonna and fonti.get("impermeabilizzazione")):
         st = "raster"
         t = ("Impermeabilizzazione dal raster indicato (Copernicus HRL Imperviousness Density, se e il file previsto): media dei pixel validi 0-100 per zona; "
@@ -487,8 +491,12 @@ def png_esposizione(strati, path, dpi=150, titolo="Esposizione e vulnerabilita",
         ov = strati.get(k)
         if ov is None:
             if k == "impermeabilizzazione":
-                pannelli.append(("Impermeabilizzazione (%): raster non indicato", None, dict(
-                    testo="raster non indicato:\nle zone usano il consumo di suolo" if stato_imp in ("proxy", "proxy_con_raster_visualizzato") else "dato non disponibile")))
+                d_proxy = spec_tema(strati, "impermeabilizzazione")
+                if d_proxy is not None and d_proxy["tipo"] == "coropleta":     # senza raster: mappa del proxy per zona invece del pannello vuoto
+                    pannelli.append((d_proxy["titolo"], "continua", dict(gdf=d_proxy["gdf"], col=d_proxy["col"], cmap=d_proxy["cmap"], etichetta=d_proxy["etichetta"],
+                                                                         vmin=d_proxy["vmin"], vmax=d_proxy["vmax"], dati=d_proxy["dati"])))
+                else:
+                    pannelli.append(("Impermeabilizzazione (%)", None, dict(testo="dato non disponibile")))
             else:
                 pannelli.append((t, None, dict(testo="dato non disponibile")))
         else:
@@ -506,7 +514,7 @@ def png_esposizione(strati, path, dpi=150, titolo="Esposizione e vulnerabilita",
     meta_p = []
     for ax, lax, (t, tp, d) in zip(L.assi, L.legende, pannelli):
         if "col" in d:
-            ist.plot(ax=ax, column=d["col"], cmap=d["cmap"], vmin=d["vmin"], vmax=d["vmax"], legend=False, alpha=alfa, linewidth=0.2, edgecolor="#777777",
+            d.get("gdf", ist).plot(ax=ax, column=d["col"], cmap=d["cmap"], vmin=d["vmin"], vmax=d["vmax"], legend=False, alpha=alfa, linewidth=0.2, edgecolor="#777777",
                      missing_kwds={"color": "#dddddd"}, zorder=2)
         elif "raster" in d:
             r = d["raster"]
@@ -546,12 +554,179 @@ def png_esposizione(strati, path, dpi=150, titolo="Esposizione e vulnerabilita",
     return Path(path)
 
 
-def salva_mappe(strati, outdir, nome="esposizione", dpi=150, screenshot=True, basemap=True, basemap_source="Esri.WorldImagery"):
-    """Scrive outdir/<nome>.html (pagina Leaflet autonoma di edh_mappa_web, da mostrare con edh_mappa_web.mostra_html) e outdir/<nome>.png.
-    Ritorna dict(html, png, mappa, errori): `mappa` e sempre None (prima era la folium.Map, che in Colab compariva come riquadro bianco; `mappa_interattiva` resta disponibile).
-    Un file che non si riesce a scrivere non blocca l'altro. screenshot=False toglie il pulsante PNG dalla pagina."""
+# ---------------------------------------------------------------- mappe singole per tema (una per pagina, larghezza utile)
+TEMI = ("densita", "anziani", "funzioni_sensibili", "impermeabilizzazione", "verde", "consumo_suolo")
+NOTA_PROXY = ("Fonte: consumo di suolo permanente 2024 (SNPA/ISPRA), quota per zona; e un ripiego (proxy) dell'impermeabilizzazione, non il dato "
+              "Copernicus HRL Imperviousness Density. Con il GeoTIFF HRL indicato in IMPERVIOUS_TIF_PATH la mappa e i calcoli usano il raster.")
+
+
+def _estensione_strati(strati):
+    import edh_figure as F
+    zone = strati.get("zone")
+    if zone is not None and len(zone):
+        return F.estensione(zone.total_bounds, margine=0.08)
+    bb = [g.total_bounds for g in (strati.get("istat"), strati.get("funzioni")) if g is not None and len(g)]
+    bb += [np.array(strati[k]["bounds"]) for k in ("impermeabilizzazione", "verde", "suolo") if strati.get(k) is not None]
+    if not bb:
+        raise ValueError("Nessuno strato da disegnare")
+    return F.estensione(*bb, margine=0.08)
+
+
+def _stat_pixel(valori):
+    v = np.asarray(valori, dtype=float)
+    v = v[np.isfinite(v)]
+    if not len(v):
+        return dict(n=0, minimo=np.nan, mediana=np.nan, media=np.nan, massimo=np.nan)
+    return dict(n=int(v.size), minimo=float(v.min()), mediana=float(np.median(v)), media=float(v.mean()), massimo=float(v.max()))
+
+
+def spec_tema(strati, tema):
+    """Cosa disegnare per un tema (vedi TEMI). Ritorna dict(titolo, tipo, ...) oppure None se il dato manca (la mappa si salta con una nota).
+    tipo: 'coropleta' (gdf, col, cmap, vmin, vmax, etichetta, statistiche), 'raster' (overlay), 'punti' (voci), 'classi' (overlay del consumo di suolo)."""
+    ist, zone = strati.get("istat"), strati.get("zone")
+    stato = (strati.get("impermeabilizzazione_stato") or {}).get("stato")
+
+    def coropleta(g, col, titolo, cmap, etichetta, statistiche, vmin=None, vmax=None, nota=None):
+        if g is None or not len(g) or col not in g.columns:
+            return None
+        v = pd.to_numeric(g[col], errors="coerce")
+        if not v.notna().any():
+            return None
+        return dict(titolo=titolo, tipo="coropleta", gdf=g, col=col, cmap=cmap, etichetta=etichetta, statistiche=statistiche, dati=v,
+                    vmin=float(v.min()) if vmin is None else vmin, vmax=float(v.max()) if vmax is None else vmax, nota=nota)
+
+    if tema in ("densita", "anziani"):
+        col, cmap, lab = (("densita_ab_km2", "YlOrRd", "Densita di popolazione (ab/km²)") if tema == "densita" else ("anziani_pct", "PuRd", "Anziani 65+ (% dei residenti)"))
+        t = "Densita di popolazione" if tema == "densita" else "Anziani 65+"
+        return (coropleta(ist, col, f"{t}, sezioni di censimento ISTAT", cmap, lab, "sezioni")
+                or coropleta(zone, col, f"{t}, valori per zona", cmap, lab, "zone"))
+    if tema == "funzioni_sensibili":
+        f = strati.get("funzioni")
+        if f is None or not len(f):
+            return None
+        voci = [(nome, col, f[f["categoria"] == cat]) for cat, (nome, col) in CATEGORIE.items()]
+        return dict(titolo="Funzioni sensibili (scuole, ospedali, strutture per anziani)", tipo="punti", voci=voci, nota=AVVERTENZA_ZERO)
+    if tema == "impermeabilizzazione":
+        ov = strati.get("impermeabilizzazione")
+        if ov is not None and stato != "proxy":
+            t = "Impermeabilizzazione (%): raster indicato (Copernicus HRL Imperviousness Density)"
+            if stato == "proxy_con_raster_visualizzato":
+                t += ", non usato nei calcoli delle zone"
+            return dict(titolo=t, tipo="raster", overlay=ov, etichetta="Impermeabilizzazione del suolo (%)", statistiche="pixel",
+                        nota="Codici HRL 254 e 255 esclusi (trasparenti).")
+        if stato in ("proxy", "proxy_con_raster_visualizzato", None) or str((getattr(zone, "attrs", None) or {}).get("impermeabilizzazione_fonte") or "").startswith("proxy"):
+            return coropleta(zone, "impermeabilizzazione_pct", TITOLO_PROXY, "magma_r", "Consumo di suolo permanente per zona (% della superficie)", "zone", 0.0, 100.0, NOTA_PROXY)
+        return coropleta(zone, "impermeabilizzazione_pct", "Impermeabilizzazione (%), valori per zona", "magma_r", "Impermeabilizzazione del suolo (%)", "zone", 0.0, 100.0)
+    if tema == "verde":
+        ov = strati.get("verde")
+        if ov is not None:
+            return dict(titolo="Copertura arborea (%)", tipo="raster", overlay=ov, etichetta="Copertura arborea (%)", statistiche="pixel")
+        return coropleta(zone, "verde_pct", "Copertura arborea (%), valori per zona", "Greens", "Copertura arborea (%)", "zone", 0.0, 100.0)
+    if tema == "consumo_suolo":
+        ov = strati.get("suolo")
+        if ov is None:
+            return None
+        t = ("Consumo di suolo 2024 (SNPA/ISPRA), usato come proxy dell'impermeabilizzazione" if stato in ("proxy", "proxy_con_raster_visualizzato", None)
+             else "Consumo di suolo 2024 (SNPA/ISPRA), non usato come impermeabilizzazione")
+        return dict(titolo=t, tipo="classi", overlay=ov)
+    raise ValueError(f"Tema sconosciuto: {tema} (validi: {', '.join(TEMI)})")
+
+
+def png_tema(strati, tema, path, dpi=150, basemap=True, basemap_source="Esri.WorldImagery"):
+    """Mappa singola di un tema di esposizione a larghezza utile di pagina (stile edh_figure: sfondo, legenda sotto, attribuzione nel piede).
+    I metadati PNG (edh_figure.leggi_meta) contengono tipo 'mappa_esposizione', tema, titolo, didascalia e i valori disegnati (dati_min/max/mediana/media,
+    statistiche 'sezioni', 'zone' o 'pixel'; per i punti i conteggi; per il consumo di suolo le classi presenti). Ritorna il percorso, None se il dato manca."""
+    from matplotlib.lines import Line2D
+    from matplotlib.patches import Patch
+    import edh_figure as F
+    d = spec_tema(strati, tema)
+    if d is None:
+        return None
+    est = _estensione_strati(strati)
+    zone = strati.get("zone")
+    alfa = 0.7 if basemap else 1.0
+    meta = dict(tipo="mappa_esposizione", tema=tema, titolo=d["titolo"])
+    if d["tipo"] in ("coropleta", "raster"):
+        leg = {"tipo": "continua", "etichetta": d["etichetta"]}
+    elif d["tipo"] == "punti":
+        leg = {"tipo": "voci", "nomi": [f"{n} ({len(s)})" for n, _, s in d["voci"]]}
+    else:
+        leg = {"tipo": "voci", "nomi": [nm for nm, _ in d["overlay"]["classi"].values()]}
+    nota = " ".join(x for x in (d.get("nota"), "Bordo blu: zone di analisi." if zone is not None and len(zone) else None) if x)
+    L = F.Impaginazione(est, 1, 1, titolo=d["titolo"], legende=[leg], nota=nota or None, dpi=dpi, sorgente=basemap_source)
+    ax, lax = L.ax, L.legende[0]
+    if d["tipo"] == "coropleta":
+        d["gdf"].plot(ax=ax, column=d["col"], cmap=d["cmap"], vmin=d["vmin"], vmax=d["vmax"], legend=False, alpha=alfa, linewidth=0.3, edgecolor="#555555",
+                      missing_kwds={"color": "#dddddd"}, zorder=2)
+        s = F.statistiche_zone(d["dati"])
+    elif d["tipo"] == "raster":
+        r = d["overlay"]
+        ww, ss, ee, nn = r["bounds"]
+        ax.imshow(np.ma.masked_invalid(r["valori"]), extent=(ww, ee, ss, nn), origin="upper", cmap=r["cmap"], vmin=r["vmin"], vmax=r["vmax"],
+                  interpolation="nearest", aspect="auto", alpha=alfa, zorder=2)
+        d.update(cmap=r["cmap"], vmin=float(r["vmin"]), vmax=float(r["vmax"]))
+        s = _stat_pixel(r["valori"])
+    elif d["tipo"] == "punti":
+        for nome, col, sub in d["voci"]:
+            if len(sub):
+                ax.scatter(sub.geometry.x, sub.geometry.y, s=28, c=col, edgecolors="white" if basemap else "#222222", linewidths=0.6, zorder=4)
+        meta["punti"] = {nome: int(len(sub)) for nome, _, sub in d["voci"]}
+        s = None
+    else:
+        r = d["overlay"]
+        ww, ss, ee, nn = r["bounds"]
+        ax.imshow(rgba(r, 255), extent=(ww, ee, ss, nn), origin="upper", interpolation="nearest", aspect="auto", alpha=alfa, zorder=2)
+        presenti = sorted({int(c) for c in np.unique(r["valori"][np.isfinite(r["valori"])])})
+        meta["classi_presenti"] = [r["classi"][c][0] for c in presenti if c in r["classi"]]
+        s = None
+    if zone is not None and len(zone):
+        zone.boundary.plot(ax=ax, color="#0057b8", linewidth=1.3, zorder=3)
+    F.limiti(ax, est)
+    ok = F.sfondo(ax, est, basemap, basemap_source)
+    if d["tipo"] in ("coropleta", "raster"):
+        F.barra(lax, d["cmap"], d["vmin"], d["vmax"], d["etichetta"], dati=(s["minimo"], s["massimo"]) if s and s["n"] else None)
+        meta.update(legenda="continua", etichetta_legenda=d["etichetta"], vmin=d["vmin"], vmax=d["vmax"], statistiche=d["statistiche"],
+                    dati_min=s["minimo"], dati_max=s["massimo"], dati_mediana=s["mediana"], dati_media=s["media"], n_valori=s["n"])
+    elif d["tipo"] == "punti":
+        F.voci(lax, [Line2D([0], [0], marker="o", linestyle="", markerfacecolor=col, markeredgecolor="#222222", label=f"{nome} ({len(sub)})") for nome, col, sub in d["voci"]])
+        meta["legenda"] = "punti"
+    else:
+        F.voci(lax, [Patch(color=c, label=nm) for nm, c in d["overlay"]["classi"].values()])
+        meta["legenda"] = "classi"
+    L.chiudi(ok, basemap_source)
+    meta.update(sfondo=basemap_source if basemap else None, sfondo_ok=ok, nota=d.get("nota"))
+    meta["didascalia"] = d["titolo"] + F.testo_valori(meta) + "."
+    F.salva(L.fig, path, dpi, meta)
+    return Path(path)
+
+
+def png_temi(strati, outdir, nome="esposizione", dpi=150, basemap=True, basemap_source="Esri.WorldImagery", temi=TEMI):
+    """Una mappa singola per tema: outdir/<nome>_<tema>.png. Ritorna dict(png=[percorsi nell'ordine di TEMI], temi=[temi disegnati], note=[temi saltati e perche])."""
+    od = Path(outdir)
+    od.mkdir(parents=True, exist_ok=True)
+    out = {"png": [], "temi": [], "note": []}
+    for tema in temi:
+        try:
+            p = png_tema(strati, tema, od / f"{nome}_{tema}.png", dpi=dpi, basemap=basemap, basemap_source=basemap_source)
+        except Exception as ex:
+            out["note"].append(f"{tema}: mappa non prodotta ({type(ex).__name__}: {ex})")
+            continue
+        if p is None:
+            out["note"].append(f"{tema}: dato non disponibile, mappa saltata")
+        else:
+            out["png"].append(p)
+            out["temi"].append(tema)
+    return out
+
+
+def salva_mappe(strati, outdir, nome="esposizione", dpi=150, screenshot=True, basemap=True, basemap_source="Esri.WorldImagery", panoramica=False):
+    """Scrive outdir/<nome>.html (pagina Leaflet autonoma di edh_mappa_web, da mostrare con edh_mappa_web.mostra_html) e una mappa singola per tema,
+    outdir/<nome>_<tema>.png (densita, anziani, funzioni_sensibili, impermeabilizzazione, verde, consumo_suolo; i temi senza dato sono saltati con una nota).
+    panoramica=True scrive anche outdir/<nome>.png con i sei pannelli insieme (panoramica opzionale, non va nel report).
+    Ritorna dict(html, png_temi, temi, png, note, mappa, errori): `png` e la panoramica (None se non chiesta), `mappa` e sempre None.
+    Un file che non si riesce a scrivere non blocca gli altri. screenshot=False toglie il pulsante PNG dalla pagina."""
     import edh_mappa_web as W
-    out = {"html": None, "png": None, "mappa": None, "errori": list(strati.get("errori", []))}
+    out = {"html": None, "png": None, "png_temi": [], "temi": [], "note": [], "mappa": None, "errori": list(strati.get("errori", []))}
     od = Path(outdir)
     od.mkdir(parents=True, exist_ok=True)
     try:
@@ -559,9 +734,15 @@ def salva_mappe(strati, outdir, nome="esposizione", dpi=150, screenshot=True, ba
     except Exception as ex:
         out["errori"].append(f"mappa interattiva: {type(ex).__name__}: {ex}")
     try:
-        out["png"] = png_esposizione(strati, od / f"{nome}.png", dpi=dpi, basemap=basemap, basemap_source=basemap_source)
+        t = png_temi(strati, od, nome=nome, dpi=dpi, basemap=basemap, basemap_source=basemap_source)
+        out.update(png_temi=t["png"], temi=t["temi"], note=t["note"])
     except Exception as ex:
-        out["errori"].append(f"PNG: {type(ex).__name__}: {ex}")
+        out["errori"].append(f"PNG per tema: {type(ex).__name__}: {ex}")
+    if panoramica:
+        try:
+            out["png"] = png_esposizione(strati, od / f"{nome}.png", dpi=dpi, basemap=basemap, basemap_source=basemap_source)
+        except Exception as ex:
+            out["errori"].append(f"PNG panoramica: {type(ex).__name__}: {ex}")
     return out
 
 
@@ -580,6 +761,23 @@ def tabella_esposizione(zones, con_consumo=False):
         x = pd.to_numeric(zones[c], errors="coerce")
         d[t] = [R.fnum(float(v), nd) if pd.notna(v) else "n.d." for v in x]
     return pd.DataFrame(d)
+
+
+def didascalia_png(path):
+    """Didascalia di un PNG di esposizione dai suoi metadati: per le mappe singole titolo e valori d'area disegnati (edh_figure.testo_valori),
+    per la panoramica a sei pannelli il testo d'insieme. Senza metadati: testo generico."""
+    import edh_figure as F
+    m = F.leggi_meta(path) if path is not None and Path(path).exists() else None
+    m = m or {}
+    if m.get("tipo") == "mappa_esposizione":
+        t = m.get("titolo") or "Dati di esposizione e vulnerabilità"
+        if m.get("punti"):
+            t += "; punti mostrati: " + ", ".join(f"{k.lower()} {v}" for k, v in m["punti"].items())
+        t += F.testo_valori(m)
+        if m.get("tema") == "impermeabilizzazione" and str(m.get("titolo", "")).startswith(TITOLO_PROXY):
+            t += "; fonte SNPA/ISPRA, ripiego in assenza del raster Copernicus HRL Imperviousness"
+        return t + " (bordo blu: zone di analisi)."
+    return "Dati di esposizione e vulnerabilità: sezioni ISTAT, funzioni sensibili, impermeabilizzazione, copertura arborea e consumo di suolo (bordo blu: zone di analisi)."
 
 
 def add_section(doc, state, number, zones, png_paths, strati=None, max_rows=20):
@@ -617,7 +815,7 @@ def add_section(doc, state, number, zones, png_paths, strati=None, max_rows=20):
     png = [Path(p) for p in (png_paths or []) if p is not None and Path(p).exists()]
     for p in png:
         RL._picture(doc, p)
-        R._caption(doc, state, "Dati di esposizione e vulnerabilità: sezioni ISTAT, funzioni sensibili, impermeabilizzazione, copertura arborea e consumo di suolo (bordo blu: zone di analisi).")
+        R._caption(doc, state, didascalia_png(p))
     if not png:
         doc.add_paragraph("Mappe non incluse: nessun PNG di esposizione disponibile in questa elaborazione.")
     for ln in LIMITI:

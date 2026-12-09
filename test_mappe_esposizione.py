@@ -169,9 +169,59 @@ def test_png_esposizione_scrive_il_file_e_non_tocca_rcparams(tmp_path):
 def test_salva_mappe_scrive_html_e_png_e_riferisce_gli_errori(tmp_path):
     st = ME.prepara_strati(_zones(), _strati(), max_px=50)
     out = ME.salva_mappe(st, tmp_path / "o", dpi=60)
-    assert out["html"].exists() and out["png"].exists() and out["errori"] == []
+    assert out["html"].exists() and out["png"] is None and out["errori"] == []          # la panoramica a sei pannelli solo se chiesta
+    assert out["temi"] == ["densita", "anziani", "funzioni_sensibili", "impermeabilizzazione", "verde"]
+    assert [p.name for p in out["png_temi"]] == [f"esposizione_{t}.png" for t in out["temi"]] and all(p.exists() for p in out["png_temi"])
+    assert out["note"] == ["consumo_suolo: dato non disponibile, mappa saltata"]
     out2 = ME.salva_mappe({"errori": ["x: prova"]}, tmp_path / "o2")
-    assert out2["html"] is None and out2["png"] is None and out2["errori"][0] == "x: prova" and len(out2["errori"]) == 3
+    assert out2["html"] is None and out2["png"] is None and out2["png_temi"] == [] and out2["errori"][0] == "x: prova" and len(out2["errori"]) == 2
+    assert len(out2["note"]) == len(ME.TEMI)
+    out3 = ME.salva_mappe({"errori": []}, tmp_path / "o3", panoramica=True)
+    assert out3["png"] is None and any(e.startswith("PNG panoramica") for e in out3["errori"])
+    out4 = ME.salva_mappe(st, tmp_path / "o4", dpi=50, panoramica=True)
+    assert out4["png"].name == "esposizione.png" and out4["png"].exists()
+
+
+def test_mappe_singole_per_tema_a_larghezza_utile_con_valori_in_didascalia(tmp_path):
+    import edh_figure as F
+    st = ME.prepara_strati(_zones(), _strati(), suolo=_suolo(), max_px=50)
+    r = ME.png_temi(st, tmp_path, dpi=60, basemap=False)
+    assert r["temi"] == list(ME.TEMI) and r["note"] == []
+    m = {t: F.leggi_meta(p) for t, p in zip(r["temi"], r["png"])}
+    for t, mm in m.items():
+        assert mm["tipo"] == "mappa_esposizione" and mm["tema"] == t and mm["larghezza_cm"] == pytest.approx(F.LARGHEZZA_UTILE_CM, abs=0.01)
+        assert mm["problemi_testo"] == 0 and mm["didascalia"].startswith(mm["titolo"])
+    d = ME.sezioni_istat(_census())["anziani_pct"].dropna()
+    assert m["anziani"]["statistiche"] == "sezioni" and m["anziani"]["dati_min"] == pytest.approx(d.min()) and m["anziani"]["dati_max"] == pytest.approx(d.max())
+    assert "tra le sezioni di censimento da 10,00 a 20,00" in m["anziani"]["didascalia"]
+    assert m["impermeabilizzazione"]["statistiche"] == "pixel" and "raster indicato" in m["impermeabilizzazione"]["titolo"]
+    assert m["funzioni_sensibili"]["punti"] == {"Ospedali": 1, "Scuole": 1, "Strutture per anziani": 1}
+    assert m["consumo_suolo"]["classi_presenti"] == ["Consumo permanente", "Consumo reversibile"]
+    assert "classi presenti: Consumo permanente, Consumo reversibile" in ME.didascalia_png(r["png"][-1])
+    assert "punti mostrati: ospedali 1, scuole 1, strutture per anziani 1" in ME.didascalia_png(r["png"][2])
+    with pytest.raises(ValueError):
+        ME.spec_tema(st, "nessuno")
+
+
+def test_senza_raster_la_mappa_e_il_proxy_ispra_per_zona(tmp_path):
+    import edh_figure as F
+    st = ME.prepara_strati(_zones_proxy(), None, suolo=_suolo(), max_px=40)
+    assert st["impermeabilizzazione"] is None and st["impermeabilizzazione_stato"]["stato"] == "proxy"
+    assert st["impermeabilizzazione_stato"]["testo"].startswith("Impermeabilizzazione: consumo di suolo ISPRA 2024 (proxy). Non e un errore")
+    p = ME.png_tema(st, "impermeabilizzazione", tmp_path / "i.png", dpi=50, basemap=False)
+    m = F.leggi_meta(p)
+    assert m["titolo"] == "Impermeabilizzazione: consumo di suolo ISPRA 2024 (proxy)" and m["statistiche"] == "zone"
+    assert m["dati_min"] == pytest.approx(35.0) and m["dati_max"] == pytest.approx(60.0) and "SNPA/ISPRA" in m["nota"]
+    assert "raster non indicato" not in json_testi(p)
+    q = ME.png_esposizione(st, tmp_path / "pan.png", dpi=50, basemap=False)
+    titoli = [x["titolo"] for x in F.leggi_meta(q)["dettaglio_pannelli"]]
+    assert "Impermeabilizzazione: consumo di suolo ISPRA 2024 (proxy)" in titoli and not any("raster non indicato" in t for t in titoli)
+
+
+def json_testi(p):
+    import json
+    import edh_figure as F
+    return json.dumps(F.leggi_meta(p), ensure_ascii=False)
 
 
 def test_tabella_esposizione_formato_italiano_e_colonne_mancanti():
@@ -381,7 +431,7 @@ def test_prepara_strati_dal_percorso_geotiff_se_rasterio_disponibile(tmp_path):
 def test_mappa_png_e_sezione_dichiarano_la_fonte(tmp_path):
     for nome, zone, strati, tif, attesi in (
         ("raster", _zones().assign(consumo_permanente_pct=[55.0, 30.0]), {"impermeabilizzazione": _raster_hrl()}, None, ("raster indicato", "Consumo di suolo perm. (%)")),
-        ("proxy", _zones_proxy(), None, None, ("raster non indicato", "ripiego")),
+        ("proxy", _zones_proxy(), None, None, ("Impermeabilizzazione: consumo di suolo ISPRA 2024 (proxy)", "ripiego")),
         ("misto", _zones_proxy(), None, _raster_hrl(), ("non usato nei calcoli", "IMPERVIOUS_TIF_PATH")),
     ):
         kw = {}
@@ -389,12 +439,15 @@ def test_mappa_png_e_sezione_dichiarano_la_fonte(tmp_path):
             kw = dict(impermeabilizzazione_tif=tif[0], crs_impermeabilizzazione=tif[1])
         st = ME.prepara_strati(zone, strati, suolo=_suolo(), max_px=40, **kw)
         r = ME.salva_mappe(st, tmp_path / nome, screenshot=False, dpi=50)
-        assert r["errori"] == [] and r["html"].exists() and r["png"].exists()
+        assert r["errori"] == [] and r["html"].exists() and r["png"] is None and len(r["png_temi"]) >= 3
         html = r["html"].read_text(encoding="utf-8")
-        assert attesi[0] in html or attesi[0] == "raster non indicato"
+        assert attesi[0] in html or nome == "proxy"
         doc = Document()
-        ME.add_section(doc, {"fig": 0}, 3, zone, [r["png"]], st)
+        ME.add_section(doc, {"fig": 0}, 3, zone, r["png_temi"], st)
         testi = [p.text for p in doc.paragraphs] + [c.text for t in doc.tables for row in t.rows for c in row.cells]
+        assert not any("raster non indicato" in t for t in testi)
+        if nome == "proxy":
+            assert any(t.startswith("Figura") and "consumo di suolo ISPRA 2024 (proxy)" in t for t in testi)
         assert any(t.startswith("Impermeabilizzazione: ") for t in testi), nome
         assert any(attesi[1] in t for t in testi), nome
         if nome == "raster":

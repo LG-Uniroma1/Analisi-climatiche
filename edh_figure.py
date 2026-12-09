@@ -736,6 +736,9 @@ def testo_valori(path_o_meta, prefisso=", "):
         cl = m.get("classi_presenti") or []
         return f"{prefisso}classi presenti: " + ", ".join(cl) if cl else ""
     if m.get("dati_min") is None:
-        return ""
-    dove = "tra le zone" if str(m.get("statistiche", "")).startswith("zone") else "tra le celle"
+        cl = m.get("classi_presenti")
+        return f"{prefisso}classi presenti: " + ", ".join(cl) if cl else ""
+    st = str(m.get("statistiche", ""))
+    dove = ("tra le zone" if st.startswith("zone") else "tra le sezioni di censimento" if st.startswith("sezioni")
+            else "tra i pixel" if st.startswith("pixel") else "tra le celle")
     return (f"{prefisso}valori mostrati {dove} da {_n2(m['dati_min'])} a {_n2(m['dati_max'])} (mediana {_n2(m.get('dati_mediana'))}, media {_n2(m.get('dati_media'))})")
