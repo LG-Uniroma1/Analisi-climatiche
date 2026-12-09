@@ -1,4 +1,5 @@
-"""Test del sotto-indice diagnostico opt-in «accessibilita e mobilita» (edh_rischio_sottoindici): valori a mano su zone sintetiche di test_rischio_sottoindici."""
+"""Test del sotto-indice «accessibilita e mobilita» (edh_rischio_sottoindici; attivo per default nel notebook, spento per default nella libreria):
+valori a mano su zone sintetiche di test_rischio_sottoindici, pesi rivisti il 09/12/2026 (docs/MOBILITA.md)."""
 import copy
 import json
 import warnings
@@ -39,7 +40,12 @@ def valuta(ctx, **kw):
 
 def test_predefinito_spento_e_nessun_effetto(basi):
     cfg = M.config_predefinita()
-    assert cfg["mobilita"]["attiva"] is False and cfg["mobilita"]["peso_in_E"] == 0 and cfg["mobilita"]["peso_in_V"] == 0
+    assert cfg["mobilita"]["attiva"] is False and cfg["mobilita"]["peso_in_E"] == 0.10 and cfg["mobilita"]["peso_in_V"] == 0.10
+    pesi = {k: v["peso"] for k, v in cfg["mobilita"]["indicatori"].items()}
+    assert pesi == {"mob_strade_km_km2": 0.70, "mob_sosta_stalli_noti_km2": 0.30, "impermeabilizzazione_pct": 0.0, "mob_tpl_cop500_pct": 0.40, "mob_tpl_cop300_pct": 0.20,
+                    "mob_tpl_fermate_km2": 0.15, "mob_ricarica_n_km2": 0.10, "mob_taxi_n_km2": 0.05, "mob_tpl_partenze_ora": 0.10}
+    for g in M.MOBILITA_GRUPPI:                     # pesi del gruppo a somma 1 (senza l'impermeabilizzazione, solo contesto)
+        assert sum(v["peso"] for v in cfg["mobilita"]["indicatori"].values() if v["gruppo"] == g) == pytest.approx(1.0)
     assert M.da_namespace({}) == cfg
     base = valuta(basi["senza"])
     v = valuta(basi["con"])                       # colonne di mobilita presenti ma sotto-indice spento
@@ -49,16 +55,43 @@ def test_predefinito_spento_e_nessun_effetto(basi):
 
 def test_diagnostico_con_valori_a_mano_e_rischio_invariato(basi):
     base = valuta(basi["con"])
-    v = valuta(basi["con"], mobilita_attiva=True)
+    v = valuta(basi["con"], mobilita_attiva=True, peso_mob_E=0.0, peso_mob_V=0.0)
     t = v["tab"]
-    esp = [0.4 * 0 + 0.25 * 0 + 0.35 * IMPERM[0] / 100, 0.4 * 0.5 + 0.25 * 0.5 + 0.35 * IMPERM[1] / 100, 0.4 * 1 + 0.25 * 1 + 0.35 * IMPERM[2] / 100]
+    esp = [0.7 * 0 + 0.3 * 0, 0.7 * 0.5 + 0.3 * 0.5, 0.7 * 1 + 0.3 * 1]          # impermeabilizzazione con peso 0: e gia in V, nessun doppio conteggio
     assert t["SI_mobilita_esposizione"].iloc[:3].tolist() == pytest.approx(esp)
     assert t["SI_mobilita_capacita"].iloc[:3].tolist() == pytest.approx([0.0, 0.5, 1.0])     # range invertito: piu copertura = punteggio piu basso
     assert t["SI_mobilita"].iloc[:3].tolist() == pytest.approx([(esp[0] + 0) / 2, (esp[1] + 0.5) / 2, (esp[2] + 1.0) / 2])
     for c in ("E", "V", "R_futuro", "R_storico", "H_futuro"):                                 # nessun peso in E/V: il rischio non cambia
         pd.testing.assert_series_equal(t[c], base["tab"][c])
-    assert v["mobilita"]["usati"]["capacita"]["mob_tpl_cop500_pct"] == pytest.approx(0.30 / 0.95)
-    assert "mob_tpl_partenze_ora" in v["mobilita"]["esclusi"]["capacita"]                      # peso 0 e nessun GTFS
+    assert v["mobilita"]["usati"]["capacita"]["mob_tpl_cop500_pct"] == pytest.approx(0.40 / 0.90)   # senza GTFS il peso delle partenze si ridistribuisce
+    assert "mob_tpl_partenze_ora" in v["mobilita"]["esclusi"]["capacita"]                      # nessun GTFS: colonna assente
+    assert v["mobilita"]["esclusi"]["esposizione"]["impermeabilizzazione_pct"] == "peso 0"
+    assert not any("doppio conteggio" in a for a in v["_avvisi"])
+
+
+def test_pesi_predefiniti_entrano_in_E_e_V_con_0_10(basi):
+    base = valuta(basi["con"])["tab"]
+    v = valuta(basi["con"], mobilita_attiva=True)           # come il notebook: MOBILITA_NEL_RISCHIO = True, pesi 0,10 e 0,10
+    t = v["tab"]
+    assert t["E"].tolist() == pytest.approx(((base["E"] + 0.10 * t["SI_mobilita_esposizione"]) / 1.10).tolist())
+    assert t["V"].tolist() == pytest.approx(((base["V"] + 0.10 * t["SI_mobilita_capacita"]) / 1.10).tolist())
+    assert not any("doppio conteggio" in a for a in v["_avvisi"])
+    ns = M.da_namespace({"MOBILITA_NEL_RISCHIO": True, "MOBILITA_PESO_E": 0.10, "MOBILITA_PESO_V": 0.10})
+    assert ns["mobilita"]["attiva"] and ns["mobilita"]["peso_in_E"] == 0.10 and ns["mobilita"]["peso_in_V"] == 0.10
+
+
+def test_mobilita_e_ndvi_in_V_insieme():
+    """Correzione: con il verde NDVI in V (opt-in) e la mobilita attiva, ev_spec contiene entrambi (prima la mobilita ripartiva da cfg['ev'] e perdeva l'NDVI)."""
+    import edh_sentinel_analisi as SN
+    r, n = sint_res()
+    z = sint_zone().assign(**MOB)
+    z["sat_verde_ndvi_pct"] = np.linspace(10, 60, len(z))
+    cfg = M.applica_override(M.config_predefinita(), mobilita_attiva=True)
+    cfg["sentinel"] = SN.parametri_modello(peso_ndvi_in_v=0.5)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        v = M.valuta(M.prepara_contesto(z, r, n), cfg)
+    assert {"sat_verde_ndvi_pct", "SI_mobilita_capacita", "SI_mobilita_esposizione"} <= set(v["ev_spec"])
 
 
 def test_opt_in_in_E_e_V(basi):
@@ -68,15 +101,17 @@ def test_opt_in_in_E_e_V(basi):
     assert t["E"].tolist() == pytest.approx(((base["E"] + 0.5 * t["SI_mobilita_esposizione"]) / 1.5).tolist())
     assert t["V"].tolist() == pytest.approx(((base["V"] + 1.0 * t["SI_mobilita_capacita"]) / 2.0).tolist())
     assert (t["R_futuro"] != base["R_futuro"]).any()
-    assert any("doppio conteggio" in a for a in v["_avvisi"])
+    assert not any("doppio conteggio" in a for a in v["_avvisi"])
+    dop = valuta(basi["con"], mobilita_attiva=True, peso_mob_E=0.5, pesi_mobilita={"impermeabilizzazione_pct": 0.35})
+    assert any("doppio conteggio" in a for a in dop["_avvisi"])                             # impermeabilizzazione rimessa a mano: doppio conteggio dichiarato
     assert "SI_mobilita_esposizione" in v["ev_spec"] and "SI_mobilita_esposizione" not in M.config_predefinita()["ev"]
-    solo_v = valuta(basi["con"], mobilita_attiva=True, peso_mob_V=1.0)["tab"]
+    solo_v = valuta(basi["con"], mobilita_attiva=True, peso_mob_E=0.0, peso_mob_V=1.0)["tab"]
     pd.testing.assert_series_equal(solo_v["E"], base["E"])
 
 
 def test_senza_dati_di_mobilita_nan_e_nessun_effetto(basi):
     base = valuta(basi["senza"])["tab"]
-    v = valuta(basi["senza"], mobilita_attiva=True, peso_mob_E=1.0, peso_mob_V=1.0)
+    v = valuta(basi["senza"], mobilita_attiva=True, peso_mob_E=1.0, peso_mob_V=1.0, pesi_mobilita={"impermeabilizzazione_pct": 0.35})
     t = v["tab"]
     assert t["SI_mobilita_capacita"].isna().all() and t["SI_mobilita_esposizione"].isna().all()    # la sola impermeabilizzazione non basta
     assert t["SI_mobilita"].isna().all()
@@ -114,12 +149,12 @@ def test_tabella_pesi_report_e_ottimizzazione(basi):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         spento = M.calcola_rischio_multi(zm, r, n, ctx=basi["con"])
-        cfg = M.applica_override(M.config_predefinita(), mobilita_attiva=True, peso_mob_V=0.5)
+        cfg = M.applica_override(M.config_predefinita(), mobilita_attiva=True, peso_mob_E=0.0, peso_mob_V=0.5)
         acceso = M.calcola_rischio_multi(zm, r, n, config=cfg, ctx=basi["con"])
     assert not any(str(x).startswith("mobilita") for x in M.tabella_pesi(spento)["Gruppo"]) and "mobilita" not in spento.attrs
     tp = M.tabella_pesi(acceso)
     m = tp[tp["Gruppo"].str.startswith("mobilita_")]
-    assert set(m["Gruppo"]) == {"mobilita_esposizione", "mobilita_capacita"} and (m["Stato"] == "usato").sum() == 8 and "mob_tpl_partenze_ora" in set(m["Voce"])
+    assert set(m["Gruppo"]) == {"mobilita_esposizione", "mobilita_capacita"} and (m["Stato"] == "usato").sum() == 7 and "mob_tpl_partenze_ora" in set(m["Voce"])
     assert acceso.attrs["mobilita"]["entra_in_V"] and not acceso.attrs["mobilita"]["entra_in_E"]
     assert "SI mobilita (diagnostico)" in M.tabella_riepilogo(acceso).columns and "SI mobilita (diagnostico)" not in M.tabella_riepilogo(spento).columns
     d = RS.pesi_dict(acceso)

@@ -94,26 +94,29 @@ INDICATORI_PREDEFINITI = {
 }
 PESI_H_CALDO = {"caldo_diurno": 0.60, "caldo_notturno": 0.40}
 CATEGORY_WEIGHTS = {"ospedale": 1.5, "scuola": 1.0, "struttura_anziani": 1.5}
-# Sotto-indice diagnostico opt-in «accessibilita e mobilita» (docs/MOBILITA.md). 1 = piu vulnerabile/esposto. Range e pesi sono SEGNAPOSTO non validati.
-# gruppo "esposizione": rete stradale, sosta densa e superfici impermeabili aumentano l'esposizione al calore urbano (entrano in E solo se peso_in_E > 0);
-# gruppo "capacita": piu offerta di trasporto pubblico, ricarica e taxi = piu capacita di adattamento, cioe minore vulnerabilita (range invertito lo > hi; entra in V solo se peso_in_V > 0).
+# Sotto-indice «accessibilita e mobilita» (docs/MOBILITA.md). 1 = piu vulnerabile/esposto. Range e pesi sono SEGNAPOSTO motivati ma non validati (revisione 09/12/2026).
+# gruppo "esposizione": rete stradale e sosta densa aumentano l'esposizione al calore urbano (entrano in E con peso_in_E);
+# gruppo "capacita": piu offerta di trasporto pubblico, ricarica e taxi = piu capacita di adattamento, cioe minore vulnerabilita (range invertito lo > hi; entra in V con peso_in_V).
+# L'impermeabilizzazione e gia in V (EV_SPEC, peso 0,35): qui ha peso 0 (solo contesto) per non contarla due volte.
 MOBILITA_GRUPPI = ("esposizione", "capacita")
 MOBILITA_SOLO_CONTESTO = ("impermeabilizzazione_pct",)   # gia in V del modello: da sola non basta a dare un punteggio di mobilita
 MOBILITA_PREDEFINITI = {   # colonna delle zone: (peso, lo, hi, gruppo, motivazione)
-    "mob_strade_km_km2": (0.40, 5.0, 25.0, "esposizione", "rete carrabile densa = piu asfalto e traffico, quindi piu calore antropico e superfici scure; 5 e 25 km/km2 sono segnaposto"),
-    "mob_sosta_stalli_noti_km2": (0.25, 0.0, 5000.0, "esposizione", "sosta densa = superfici impermeabili e scure; usa solo i posti noti da OSM (minimo noto); 5000 stalli/km2 e un segnaposto"),
-    "impermeabilizzazione_pct": (0.35, 0.0, 100.0, "esposizione", "superfici impermeabili trattengono il calore; e gia in V: con peso_in_E > 0 si ha un doppio conteggio dichiarato"),
-    "mob_tpl_cop500_pct": (0.30, 100.0, 0.0, "capacita", "quota dell'area entro 500 m da una fermata: piu copertura = meno dipendenza dall'auto e piu possibilita di raggiungere luoghi freschi o servizi"),
-    "mob_tpl_cop300_pct": (0.15, 100.0, 0.0, "capacita", "come sopra con soglia pedonale di 300 m (piu severa)"),
-    "mob_tpl_fermate_km2": (0.15, 20.0, 0.0, "capacita", "densita di fermate: 20 fermate/km2 e un segnaposto per una buona copertura urbana"),
-    "mob_ricarica_n_km2": (0.25, 5.0, 0.0, "capacita", "colonnine per km2: capacita di adattamento della mobilita elettrica (meno motori termici e meno calore e inquinanti locali); 5/km2 e un segnaposto"),
-    "mob_taxi_n_km2": (0.10, 1.0, 0.0, "capacita", "posteggi taxi: alternativa all'auto privata; 1/km2 e un segnaposto"),
-    "mob_tpl_partenze_ora": (0.0, 20.0, 0.0, "capacita", "partenze orarie da GTFS dell'utente (peso 0 di default: usarlo solo con un GTFS)"),
+    "mob_strade_km_km2": (0.70, 5.0, 25.0, "esposizione", "rete carrabile densa = traffico e calore antropico; dato OSM completo nelle citta italiane, quindi peso principale del gruppo; 5 e 25 km/km2 sono segnaposto"),
+    "mob_sosta_stalli_noti_km2": (0.30, 0.0, 5000.0, "esposizione", "sosta densa = superfici scure e auto ferme al sole; usa solo i posti noti da OSM (minimo noto, spesso incompleto), quindi peso minore; 5000 stalli/km2 e un segnaposto"),
+    "impermeabilizzazione_pct": (0.0, 0.0, 100.0, "esposizione", "solo contesto: l'impermeabilizzazione e gia in V (peso 0,35), qui conterebbe due volte; un peso > 0 e possibile ma dichiarato come doppio conteggio"),
+    "mob_tpl_cop500_pct": (0.40, 100.0, 0.0, "capacita", "quota dell'area entro 500 m da una fermata: indicatore principale di accesso al trasporto pubblico (meno dipendenza dall'auto, piu possibilita di raggiungere luoghi freschi o servizi)"),
+    "mob_tpl_cop300_pct": (0.20, 100.0, 0.0, "capacita", "come sopra con soglia pedonale di 300 m (piu severa, utile per anziani); contenuta nella 500 m, per questo pesa la meta"),
+    "mob_tpl_fermate_km2": (0.15, 20.0, 0.0, "capacita", "densita di fermate: 20 fermate/km2 e un segnaposto per una buona copertura urbana; in parte correlata alla copertura"),
+    "mob_ricarica_n_km2": (0.10, 5.0, 0.0, "capacita", "colonnine per km2: legame indiretto con il calore (meno motori termici), peso basso; 5/km2 e un segnaposto"),
+    "mob_taxi_n_km2": (0.05, 1.0, 0.0, "capacita", "posteggi taxi: alternativa marginale all'auto privata, pochi punti per zona; 1/km2 e un segnaposto"),
+    "mob_tpl_partenze_ora": (0.10, 20.0, 0.0, "capacita", "partenze orarie: frequenza reale del servizio; esiste solo con un GTFS dell'utente, altrimenti la colonna manca e il peso si ridistribuisce sugli altri"),
 }
-MOBILITA_MOTIVAZIONE = ("Sotto-indice diagnostico (opt-in): piu offerta di trasporto pubblico, ricarica e taxi = minore vulnerabilita (maggiore capacita di adattamento); rete stradale e sosta densa "
-                        "e impermeabilizzata = maggiore esposizione al calore urbano. Non entra nel rischio legacy ne nel complessivo di default; entra in E (esposizione) e in V (capacita inversa) "
-                        "solo se i pesi MOBILITA_PESO_E e MOBILITA_PESO_V sono maggiori di zero. Misura l'OFFERTA, non l'uso. Range e pesi non sono validati.")
-
+MOBILITA_PESO_E_PREDEFINITO = 0.10   # quota del gruppo esposizione in E (densita e funzioni sensibili pesano 0,5 ciascuna): circa il 9 % di E
+MOBILITA_PESO_V_PREDEFINITO = 0.10   # quota del gruppo capacita in V (anziani 0,35, impermeabilizzazione 0,35, verde 0,30): circa il 9 % di V
+MOBILITA_MOTIVAZIONE = ("Sotto-indice «accessibilita e mobilita»: piu offerta di trasporto pubblico, ricarica e taxi = minore vulnerabilita (maggiore capacita di adattamento); rete stradale "
+                        "e sosta densa = maggiore esposizione al calore urbano. Con MOBILITA_NEL_RISCHIO attivo (predefinito del notebook) entra in E con MOBILITA_PESO_E (0,10) e in V "
+                        "con MOBILITA_PESO_V (0,10); non entra nel rischio legacy. L'impermeabilizzazione resta solo in V (peso 0 nel gruppo esposizione: niente doppio conteggio). "
+                        "Misura l'OFFERTA, non l'uso. Range e pesi sono segnaposto motivati, non validati.")
 
 MOTIVAZIONE = (
     "Impostazione proposta dal proprietario (8/12/2026): UTCI e WBGT pesano di piu perche misurano lo stress termico sul corpo, gli altri indicatori del caldo diurno "
@@ -131,7 +134,7 @@ def config_predefinita():
         "ev": copy.deepcopy(N.EV_SPEC),
         "category_weights": dict(CATEGORY_WEIGHTS),
         "metodo": "geometric",
-        "mobilita": {"attiva": False, "peso_in_E": 0.0, "peso_in_V": 0.0,
+        "mobilita": {"attiva": False, "peso_in_E": MOBILITA_PESO_E_PREDEFINITO, "peso_in_V": MOBILITA_PESO_V_PREDEFINITO,
                      "indicatori": {k: {"peso": float(v[0]), "lo": float(v[1]), "hi": float(v[2]), "gruppo": v[3]} for k, v in MOBILITA_PREDEFINITI.items()}},
     }
 
@@ -254,7 +257,7 @@ def da_namespace(ns):
     """Configurazione dalle variabili del notebook (come edh_weights.from_namespace). Variabili usate (tutte facoltative, se assenti vale il predefinito):
     PESO_SI_CALDO_DIURNO, PESO_SI_CALDO_NOTTURNO, PESO_E_DENSITA, PESO_E_FUNZIONI_SENSIBILI, PESO_V_ANZIANI, PESO_V_IMPERMEABILIZZAZIONE, PESO_V_VERDE,
     PESO_CAT_OSPEDALE, PESO_CAT_SCUOLA, PESO_CAT_STRUTTURA_ANZIANI, PESI_INDICATORI (dict), RANGE_INDICATORI (dict), RISK_METHOD,
-    e per il sotto-indice opt-in di mobilita: MOBILITA_NEL_RISCHIO (bool), PESI_MOBILITA (dict), RANGE_MOBILITA (dict), MOBILITA_PESO_E, MOBILITA_PESO_V."""
+    e per il sotto-indice di mobilita (MOBILITA_NEL_RISCHIO, nel notebook True per default): MOBILITA_NEL_RISCHIO (bool), PESI_MOBILITA (dict), RANGE_MOBILITA (dict), MOBILITA_PESO_E, MOBILITA_PESO_V."""
     g = lambda n, d: ns[n] if n in ns else d
     pi = {"caldo_diurno": g("PESO_SI_CALDO_DIURNO", None), "caldo_notturno": g("PESO_SI_CALDO_NOTTURNO", None)}
     ev = {"densita_ab_km2": g("PESO_E_DENSITA", None), "funzioni_sensibili": g("PESO_E_FUNZIONI_SENSIBILI", None), "anziani_pct": g("PESO_V_ANZIANI", None),
@@ -452,8 +455,8 @@ def valuta(ctx, cfg=None, method=None, ridotto=False):
     mo = cfg.get("mobilita") or {}
     if mo.get("attiva"):
         mob = punteggi_mobilita(attrs, cfg, avvisi)
-        ev_spec = copy.deepcopy(cfg["ev"])
-        for g, gr, peso, nota in (("esposizione", "E", mo["peso_in_E"], "esposizione da rete stradale, sosta e superfici impermeabili"),
+        ev_spec = copy.deepcopy(ev_spec)         # parte da ev_spec (con l'eventuale verde NDVI in V), non da cfg["ev"]
+        for g, gr, peso, nota in (("esposizione", "E", mo["peso_in_E"], "esposizione da rete stradale e sosta"),
                                   ("capacita", "V", mo["peso_in_V"], "bassa capacita di accesso a trasporto pubblico, ricarica e taxi")):
             col = f"SI_mobilita_{g}"
             if peso > 0 and mob["tab"][col].notna().any():

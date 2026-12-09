@@ -2,7 +2,7 @@
 
 Che cosa fa: estrae da OpenStreetMap (Overpass) per tessere di 0,05 gradi, cache indipendente per tessera e quindi riusabile quando cambiano area o finestra
 (area ridotta = nessuna richiesta, area allargata = solo le tessere nuove, `edh_cache_servizi`, RISCARICA=False); calcola per ogni zona indicatori di OFFERTA
-(km di strada, fermate, stalli, colonnine); produce le categorie di punti per la mappa 7c e la sezione del report. Il sotto-indice di rischio opt-in e in edh_rischio_sottoindici.
+(km di strada, fermate, stalli, colonnine); produce le categorie di punti per la mappa 7c e la sezione del report. Il sotto-indice di rischio (attivo per default nel notebook, pesi 0,10 in E e in V) e in edh_rischio_sottoindici.
 
 Regole di progetto (docs/MOBILITA_FONTI.md):
 - Dato mancante != zero. Se una fonte non e stata interrogata o la richiesta e fallita, gli indicatori sono NaN; 0 solo dopo una richiesta riuscita, e anche allora
@@ -660,7 +660,7 @@ def strati_mappa(punti=None, pun=None, zones=None, tetto=TETTO_PUNTI_MAPPA):
 
 
 def aggiungi_a_zone(zones, tab, prefisso="mob_"):
-    """Copia degli indicatori nelle zone con il prefisso (mob_*), per il sotto-indice di rischio opt-in. Non tocca le colonne esistenti ne il rischio."""
+    """Copia degli indicatori nelle zone con il prefisso (mob_*), per il sotto-indice di rischio «accessibilita e mobilita». Non tocca le colonne esistenti ne il rischio."""
     z = zones.copy()
     for c in tab.columns:
         if c in ("ricarica_fonte",):
@@ -831,7 +831,9 @@ def add_section(doc, state, n, mob, zones=None, png_dir=None, basemap=True, base
     tab, meta = mob["tab"], mob.get("meta", {})
     doc.add_heading(f"{n}. Accessibilita e mobilita", 1)
     doc.add_paragraph("Offerta di rete stradale, trasporto pubblico, taxi, sosta e ricarica elettrica per zona. Sono indicatori descrittivi dell'offerta: non misurano l'uso dei servizi "
-                      "e non entrano nel rischio complessivo, salvo che il sotto-indice «accessibilita e mobilita» sia attivato nella configurazione (opt-in, diagnostico).")
+                      "e non sono un dato sanitario. Con il modello di rischio a sotto-indici (predefinito del notebook) e il sotto-indice «accessibilita e mobilita» attivo, rete stradale e sosta "
+                      "entrano nell'esposizione E e l'accesso a trasporto pubblico, ricarica e taxi nella vulnerabilita V come capacita inversa (pesi predefiniti 0,10 e 0,10, modificabili); "
+                      "l'impermeabilizzazione resta solo in V. I pesi effettivi sono nella tabella dei pesi del rischio.")
     R._table(doc, tabella_report(tab), size=7)
     sv = sintesi_valori(tab)
     if len(sv):
