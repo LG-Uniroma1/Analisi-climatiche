@@ -297,6 +297,12 @@ def _confronto_storico(gdf, hist_window, token, cache_dir, ds_hist, ds_era5, thr
     return raw_m, mask_m, raw_o, mask_o, fm, fo, diag, ind_bias
 
 
+def _area_descrizione(gdf):
+    """Coordinate dell'area d'analisi per il campo «Area» del rapporto di validazione (edh_validazione.descrivi_area)."""
+    import edh_validazione as V
+    return V.descrivi_area(gdf)
+
+
 def run_era5_validazione(gdf, hist_window=(1990, 2014), token=None, cache_dir="/content/edh_cache", ds_hist=None, ds_era5=None,
                          thr=E.THR, retain_raw=False, anni_max=10, blocco_anni=None, workers=1, controllo=True):
     """SOLA validazione: storico del modello contro ERA5 sull'area d'analisi (AC-11, cella 13 del notebook).
@@ -326,7 +332,7 @@ def run_era5_validazione(gdf, hist_window=(1990, 2014), token=None, cache_dir="/
     import gc
     gc.collect()
     return dict(diag=diag, indicator_bias=ind_bias, correction_effect=None, validation=None, fields_m=fm, fields_o=fo,
-                raw_corrected=None, raw_future=None, completo=False, anni_validazione=dich)
+                raw_corrected=None, raw_future=None, completo=False, anni_validazione=dich, area_descrizione=_area_descrizione(gdf))
 
 
 def _cartella_esistente(p):
@@ -359,7 +365,7 @@ def run_era5_comparison(gdf, hist_window=(1990, 2014), fut_window=(2030, 2049), 
                             E.window_mean(ind_f_raw, *fw), E.window_mean(ind_f_cor, *fw))
     val = split_sample_validation(ro, rm, hour_blocks) if (hist_window[1] - hist_window[0]) >= 9 else None
     return dict(diag=diag, indicator_bias=ind_bias, correction_effect=tab, validation=val, fields_m=fm, fields_o=fo,
-                raw_corrected=rf_cor, raw_future=rf)
+                raw_corrected=rf_cor, raw_future=rf, area_descrizione=_area_descrizione(gdf))
 
 
 def _indicator_effect(m_h, o_h, f_raw, f_cor):

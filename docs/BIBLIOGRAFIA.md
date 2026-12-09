@@ -1,0 +1,170 @@
+# Bibliografia del report
+
+Generata da `edh_bibliografia.py` (registro unico); verifica delle voci del 09/12/2026. Ripetibile con `python3 tools/verifica_riferimenti.py` (richiede rete).
+Formato: Autori (anno), Titolo, Fonte. Link. Nel report le voci sono numerate nell'ordine di citazione nell'appendice delle formule ([n], [N1...], [D1...]).
+
+## Letteratura e documenti tecnici
+
+- `etccdi`: Zhang X. et al. (2011), Indices for monitoring changes in extremes based on daily temperature and precipitation data, WIREs Climate Change 2(6), 851-870. https://doi.org/10.1002/wcc.147
+  - Verifica: Crossref (autori, anno, titolo, rivista, pagine).
+- `etccdi27`: ETCCDI (Expert Team on Climate Change Detection and Indices) (s.d.), Climate Change Indices: definitions of the 27 core indices, Pacific Climate Impacts Consortium. https://etccdi.pacificclimate.org/list_27_indices.shtml
+  - Verifica: pagina ufficiale raggiunta (HTTP 200), testo letto.
+- `climdex`: Pacific Climate Impacts Consortium (PCIC) (s.d.), climdex.pcic: PCIC implementation of Climdex routines (pacchetto R), CRAN. https://cran.r-project.org/package=climdex.pcic
+  - Verifica: pagina ufficiale raggiunta (HTTP 200).
+- `rothfusz`: Rothfusz L.P. (1990), The Heat Index «Equation» (or, More Than You Ever Wanted to Know About Heat Index), NWS Southern Region, Technical Attachment SR 90-23, Fort Worth (TX). https://www.weather.gov/media/ffc/ta_htindx.PDF
+  - Verifica: PDF ufficiale NWS scaricato e titolo/autore letti.
+- `steadman79`: Steadman R.G. (1979), The assessment of sultriness. Part I: a temperature-humidity index based on human physiology and clothing science, Journal of Applied Meteorology 18(7), 861-873. https://doi.org/10.1175/1520-0450(1979)018%3C0861:TAOSPI%3E2.0.CO;2
+  - Verifica: Crossref (autori, anno, titolo, rivista, pagine).
+- `steadman84`: Steadman R.G. (1984), A universal scale of apparent temperature, Journal of Climate and Applied Meteorology 23(12), 1674-1687. https://doi.org/10.1175/1520-0450(1984)023%3C1674:AUSOAT%3E2.0.CO;2
+  - Verifica: Crossref (autori, anno, titolo, rivista, pagine).
+- `bom_at`: Australian Bureau of Meteorology (s.d.), The Thermal Comfort observations: Apparent Temperature (AT) e formula AT = Ta + 0,33 e - 0,70 ws - 4,00 (versione senza radiazione), Bureau of Meteorology, Commonwealth of Australia. http://www.bom.gov.au/info/thermal_stress/
+  - Verifica: pagina ufficiale raggiunta (HTTP 200), formula letta sulla pagina (versione in ombra, Steadman).
+- `humidex`: Masterton J.M., Richardson F.A. (1979), Humidex: a method of quantifying human discomfort due to excessive heat and humidity, Environment Canada, Atmospheric Environment Service, CLI 1-79, Downsview (Ontario). https://publications.gc.ca/site/eng/9.865813/publication.html
+  - Verifica: scheda del catalogo del governo canadese (autori, titolo, serie, anno).
+- `stull`: Stull R. (2011), Wet-bulb temperature from relative humidity and air temperature, Journal of Applied Meteorology and Climatology 50(11), 2267-2269. https://doi.org/10.1175/JAMC-D-11-0143.1
+  - Verifica: Crossref (autori, anno, titolo, rivista, pagine).
+- `thorsson`: Thorsson S., Lindberg F., Eliasson I., Holmer B. (2007), Different methods for estimating the mean radiant temperature in an outdoor urban setting, International Journal of Climatology 27(14), 1983-1993. https://doi.org/10.1002/joc.1537
+  - Verifica: Crossref (autori, anno, titolo, rivista, pagine).
+- `lindberg`: Lindberg F., Holmer B., Thorsson S. (2008), SOLWEIG 1.0 - Modelling spatial variations of 3D radiant fluxes and mean radiant temperature in complex urban settings, International Journal of Biometeorology 52(7), 697-713. https://doi.org/10.1007/s00484-008-0162-7
+  - Verifica: Crossref (autori, anno, titolo, rivista, pagine).
+- `utci`: Bröde P. et al. (2012), Deriving the operational procedure for the Universal Thermal Climate Index (UTCI), International Journal of Biometeorology 56(3), 481-494. https://doi.org/10.1007/s00484-011-0454-1
+  - Verifica: Crossref (autori, anno, titolo, rivista, pagine).
+- `pytc`: Tartarini F., Schiavon S. (2020), pythermalcomfort: a Python package for thermal comfort research, SoftwareX 12, 100578. https://doi.org/10.1016/j.softx.2020.100578
+  - Verifica: Crossref (autori, anno, titolo, rivista, pagine).
+- `iso7243`: ISO (2017), ISO 7243:2017 Ergonomics of the thermal environment - Assessment of heat stress using the WBGT (wet bulb globe temperature) index, International Organization for Standardization, Ginevra (3a edizione). https://www.iso.org/standard/67188.html
+  - Verifica: pagina ISO letta (titolo, edizione, stato «Published»); testo della norma non consultato (a pagamento).
+- `iso7726`: ISO (1998), ISO 7726:1998 Ergonomics of the thermal environment - Instruments for measuring physical quantities, International Organization for Standardization, Ginevra (2a edizione; ritirata e sostituita da ISO 7726:2025). https://www.iso.org/standard/14562.html
+  - Verifica: pagina ISO letta (titolo, edizione, stato «Withdrawn», sostituita da ISO 7726:2025); testo non consultato; la formula del globo e quella della edizione 1998, non riverificata sulla 2025.
+- `liljegren`: Liljegren J.C., Carhart R.A., Lawday P., Tschopp S., Sharp R. (2008), Modeling the wet bulb globe temperature using standard meteorological measurements, Journal of Occupational and Environmental Hygiene 5(10), 645-655. https://doi.org/10.1080/15459620802310770
+  - Verifica: Crossref (autori, anno, titolo, rivista, pagine).
+- `noaa_solar`: NOAA Global Monitoring Laboratory (s.d.), General Solar Position Calculations (equazione del tempo e declinazione da serie di Fourier), NOAA GML, Solar Calculator. https://gml.noaa.gov/grad/solcalc/calcdetails.html
+  - Verifica: pagina ufficiale raggiunta (HTTP 200), pagina letta.
+- `spencer`: Spencer J.W. (1971), Fourier series representation of the position of the sun, Search 2(5), 172. [senza link: citazione bibliografica non disponibile online]
+  - Verifica: citazione bibliografica; il testo originale non e disponibile online: le stesse espressioni (coefficienti) sono riportate dalla pagina NOAA GML [noaa_solar].
+- `erbs`: Erbs D.G., Klein S.A., Duffie J.A. (1982), Estimation of the diffuse radiation fraction for hourly, daily and monthly-average global radiation, Solar Energy 28(4), 293-302. https://doi.org/10.1016/0038-092X(82)90302-4
+  - Verifica: Crossref (autori, anno, titolo, rivista, pagine).
+- `duffie`: Duffie J.A., Beckman W.A. (2013), Solar Engineering of Thermal Processes (4a ed.), Wiley, Hoboken (NJ). https://doi.org/10.1002/9781118671603
+  - Verifica: Crossref (autori, anno, titolo, rivista, pagine).
+- `kopp`: Kopp G., Lean J.L. (2011), A new, lower value of total solar irradiance: evidence and climate significance, Geophysical Research Letters 38, L01706. https://doi.org/10.1029/2010GL045777
+  - Verifica: Crossref (autori, anno, titolo, rivista, pagine).
+- `wmo8`: WMO (Organizzazione meteorologica mondiale) (2025), Guide to Instruments and Methods of Observation (WMO-No. 8), Volume I - Measurement of Meteorological Variables, cap. 4 (umidita), WMO, Ginevra. https://library.wmo.int/records/item/41650-guide-to-instruments-and-methods-of-observation
+  - Verifica: pagina della biblioteca WMO letta (edizione 2025 del volume I); la formula 6,112 exp[17,62 t/(243,12 + t)] (allegato 4.B delle edizioni 2018 e 2023) e riportata da fonti secondarie, non riverificata sul volume 2025.
+- `sonntag`: Sonntag D. (1990), Important new values of the physical constants of 1986, vapour pressure formulations based on the ITS-90, and psychrometer formulae, Zeitschrift fur Meteorologie 40(5), 340-344. [senza link: citazione bibliografica non disponibile online]
+  - Verifica: citazione bibliografica (volume e pagine concordi in piu fonti); il testo originale non e disponibile online.
+- `eurostat_dd`: Eurostat (s.d.), Cooling and heating degree days by country - annual data (nrg_chdd_a), metadati di riferimento (ESMS), Commissione europea, Eurostat. https://ec.europa.eu/eurostat/cache/metadata/en/nrg_chdd_esms.htm
+  - Verifica: pagina ufficiale raggiunta (HTTP 200), metadati letti.
+- `nairn`: Nairn J., Fawcett R. (2015), The excess heat factor: a metric for heatwave intensity and its use in classifying heatwave severity, International Journal of Environmental Research and Public Health 12(1), 227-253. https://doi.org/10.3390/ijerph120100227
+  - Verifica: Crossref (autori, anno, titolo, rivista, pagine).
+- `lancet`: Lancet Countdown (s.d.), Indicatore 1.1.1 - Heatwave exposure (data explorer e definizione), The Lancet Countdown on health and climate change. https://data.lancetcountdown.org/data-explorer/1.1.1-heatwave-exposure
+  - Verifica: pagina ufficiale raggiunta (HTTP 200), definizione letta.
+- `fao56`: Allen R.G., Pereira L.S., Raes D., Smith M. (1998), Crop evapotranspiration - Guidelines for computing crop water requirements, FAO Irrigation and Drainage Paper 56, FAO, Roma (cap. 3). https://www.fao.org/4/x0490e/x0490e07.htm
+  - Verifica: pagina ufficiale raggiunta (HTTP 200), equazioni di Ra lette.
+- `hargreaves`: Hargreaves G.H., Samani Z.A. (1985), Reference crop evapotranspiration from temperature, Applied Engineering in Agriculture 1(2), 96-99. https://doi.org/10.13031/2013.26773
+  - Verifica: Crossref (autori, anno, titolo, rivista, pagine).
+- `unccd`: UNCCD (2024), The Global Threat of Drying Lands: regional and global aridity trends and future projections, United Nations Convention to Combat Desertification, Bonn. https://www.unccd.int/sites/default/files/2024-12/aridity_report.pdf
+  - Verifica: PDF ufficiale scaricato, titolo letto; classi UNEP dell'indice di aridita riportate nel documento.
+- `oiv`: OIV (Organizzazione internazionale della vigna e del vino) (2012), Resolution OIV-VITI 423-2012 REV1: OIV guidelines for vitiviniculture zoning (indici di Huglin e di Winkler), OIV, Parigi. https://www.oiv.int/public/medias/400/viti-2012-1-en.pdf
+  - Verifica: PDF ufficiale scaricato; la risoluzione cita gli indici di Winkler e Huglin tra i gradi-giorno.
+- `huglin`: Huglin P. (1978), Nouveau mode d'evaluation des possibilites heliothermiques d'un milieu viticole, Comptes Rendus de l'Academie d'Agriculture de France 64, 1117-1126. [senza link: citazione bibliografica non disponibile online]
+  - Verifica: citazione bibliografica; il testo originale non e disponibile online; i coefficienti k per latitudine sono quelli dello standard OIV [oiv].
+- `winkler`: Amerine M.A., Winkler A.J. (1944), Composition and quality of musts and wines of California grapes, Hilgardia 15(6), 493-675. https://doi.org/10.3733/hilg.v15n06p493
+  - Verifica: Crossref (autori, anno, titolo, rivista, pagine).
+- `nmsu`: New Mexico State University, Cooperative Extension Service (s.d.), Guida H-338: growing degree days e regioni climatiche (Winkler 1974), NMSU College of ACES. https://pubs.nmsu.edu/_h/H338/
+  - Verifica: pagina ufficiale raggiunta (HTTP 200), tabella delle regioni in gradi-giorno letta.
+- `xclim`: Bourgault P. et al. (2023), xclim: xarray-based climate data analytics, Journal of Open Source Software 8(85), 5415. https://doi.org/10.21105/joss.05415
+  - Verifica: Crossref (autori, anno, titolo, rivista, pagine).
+- `critic`: Diakoulaki D., Mavrotas G., Papayannakis L. (1995), Determining objective weights in multiple criteria problems: the CRITIC method, Computers & Operations Research 22(7), 763-770. https://doi.org/10.1016/0305-0548(94)00059-H
+  - Verifica: Crossref (autori, anno, titolo, rivista, pagine).
+- `shannon`: Shannon C.E. (1948), A mathematical theory of communication, Bell System Technical Journal 27(3), 379-423. https://doi.org/10.1002/j.1538-7305.1948.tb01338.x
+  - Verifica: Crossref (autori, anno, titolo, rivista, pagine).
+- `hwang`: Hwang C.L., Yoon K. (1981), Multiple Attribute Decision Making: Methods and Applications, Springer, Berlino (Lecture Notes in Economics and Mathematical Systems 186). https://doi.org/10.1007/978-3-642-48318-9
+  - Verifica: Crossref (autori, anno, titolo, rivista, pagine).
+- `ipcc`: IPCC (2014), Climate Change 2014: Impacts, Adaptation, and Vulnerability. Part A: Global and Sectoral Aspects (contributo del GdL II al quinto rapporto di valutazione), Cambridge University Press. https://doi.org/10.1017/CBO9781107415379
+  - Verifica: Crossref (autori, anno, titolo, rivista, pagine).
+- `oecd_jrc`: OECD, Commissione europea - JRC (2008), Handbook on Constructing Composite Indicators: Methodology and User Guide, OECD Publishing, Parigi. https://doi.org/10.1787/9789264043466-en
+  - Verifica: Crossref (autori, anno, titolo, rivista, pagine).
+- `cannon`: Cannon A.J., Sobie S.R., Murdock T.Q. (2015), Bias correction of GCM precipitation by quantile mapping: how well do methods preserve changes in quantiles and extremes?, Journal of Climate 28(17), 6938-6959. https://doi.org/10.1175/JCLI-D-14-00754.1
+  - Verifica: Crossref (autori, anno, titolo, rivista, pagine).
+- `hyndman`: Hyndman R.J., Fan Y. (1996), Sample quantiles in statistical packages, The American Statistician 50(4), 361-365. https://doi.org/10.1080/00031305.1996.10473566
+  - Verifica: Crossref (autori, anno, titolo, rivista, pagine).
+- `spearman`: Spearman C. (1904), The proof and measurement of association between two things, The American Journal of Psychology 15(1), 72-101. https://doi.org/10.2307/1412159
+  - Verifica: Crossref (autori, anno, titolo, rivista, pagine).
+- `hersbach`: Hersbach H. et al. (2020), The ERA5 global reanalysis, Quarterly Journal of the Royal Meteorological Society 146(730), 1999-2049. https://doi.org/10.1002/qj.3803
+  - Verifica: Crossref (autori, anno, titolo, rivista, pagine).
+- `rouse`: Rouse J.W., Haas R.H., Schell J.A., Deering D.W. (1974), Monitoring vegetation systems in the Great Plains with ERTS, Third ERTS-1 Symposium, NASA SP-351, vol. 1, 309-317. https://ntrs.nasa.gov/citations/19740022614
+  - Verifica: scheda NASA NTRS letta (titolo, autori, anno).
+- `carlson`: Carlson T.N., Ripley D.A. (1997), On the relation between NDVI, fractional vegetation cover, and leaf area index, Remote Sensing of Environment 62(3), 241-252. https://doi.org/10.1016/S0034-4257(97)00104-1
+  - Verifica: Crossref (autori, anno, titolo, rivista, pagine).
+- `sobrino2000`: Sobrino J.A., Raissouni N. (2000), Toward remote sensing methods for land cover dynamic monitoring: application to Morocco, International Journal of Remote Sensing 21(2), 353-366. https://doi.org/10.1080/014311600210876
+  - Verifica: Crossref (autori, anno, titolo, rivista, pagine).
+- `artis`: Artis D.A., Carnahan W.H. (1982), Survey of emissivity variability in thermography of urban areas, Remote Sensing of Environment 12(4), 313-329. https://doi.org/10.1016/0034-4257(82)90043-8
+  - Verifica: Crossref (autori, anno, titolo, rivista, pagine).
+- `avdan`: Avdan U., Jovanovska G. (2016), Algorithm for automated mapping of land surface temperature using Landsat 8 satellite data, Journal of Sensors 2016, 1480307. https://doi.org/10.1155/2016/1480307
+  - Verifica: Crossref (autori, anno, titolo, rivista, pagine).
+- `mcfeeters`: McFeeters S.K. (1996), The use of the Normalized Difference Water Index (NDWI) in the delineation of open water features, International Journal of Remote Sensing 17(7), 1425-1432. https://doi.org/10.1080/01431169608948714
+  - Verifica: Crossref (autori, anno, titolo, rivista, pagine).
+- `peng`: Peng S. et al. (2012), Surface urban heat island across 419 global big cities, Environmental Science & Technology 46(2), 696-703. https://doi.org/10.1021/es2030438
+  - Verifica: Crossref (autori, anno, titolo, rivista, pagine).
+- `cdse_lst`: Copernicus Data Space Ecosystem (s.d.), Custom script «Land surface temperature mapping» per Landsat 8-9 (Sentinel Hub custom scripts repository), Sentinel Hub / CDSE. https://custom-scripts.sentinel-hub.com/custom-scripts/landsat-8/land_surface_temperature_mapping/
+  - Verifica: pagina ufficiale raggiunta (HTTP 200), script letto.
+- `cdse_doc`: Copernicus Data Space Ecosystem (s.d.), Documentazione dell'API Sentinel Hub: Sentinel-2 L2A, Landsat 8-9 e Sentinel-3 SLSTR L2, CDSE Documentation. https://documentation.dataspace.copernicus.eu/APIs/SentinelHub/Data/S3SLSTRL2.html
+  - Verifica: pagina ufficiale raggiunta (HTTP 200).
+- `osm_wiki`: OpenStreetMap contributors (s.d.), OpenStreetMap Wiki: chiavi e tag usati (highway, amenity=taxi, amenity=charging_station, parking), OpenStreetMap Wiki. https://wiki.openstreetmap.org/wiki/Key:highway
+  - Verifica: pagina ufficiale raggiunta (HTTP 200) (pagine Key:highway, Tag:amenity=taxi, Tag:amenity=charging_station, Key:parking).
+
+## Normativa europea e nazionale
+
+- `n_clima`: Parlamento europeo e Consiglio (2021), Regolamento (UE) 2021/1119 del 30 giugno 2021 che istituisce il quadro per il conseguimento della neutralita climatica («Normativa europea sul clima»), art. 5 (adattamento ai cambiamenti climatici), GU L 243 del 9.7.2021, pp. 1-17. https://eur-lex.europa.eu/eli/reg/2021/1119/oj
+  - Verifica: EUR-Lex (estremi e titolo letti sul documento ufficiale).
+- `n_adatt`: Commissione europea (2021), COM(2021) 82 final del 24.2.2021: Plasmare un'Europa resiliente ai cambiamenti climatici - la nuova strategia dell'UE di adattamento ai cambiamenti climatici, Comunicazione al Parlamento europeo, al Consiglio, al Comitato economico e sociale e al Comitato delle regioni. https://eur-lex.europa.eu/legal-content/IT/TXT/?uri=CELEX:52021DC0082
+  - Verifica: EUR-Lex (estremi e titolo letti sul documento ufficiale).
+- `n_tass`: Parlamento europeo e Consiglio (2020), Regolamento (UE) 2020/852 del 18 giugno 2020 relativo all'istituzione di un quadro che favorisce gli investimenti sostenibili (Tassonomia), art. 17 (principio di non arrecare un danno significativo, DNSH), GU L 198 del 22.6.2020, pp. 13-43. https://eur-lex.europa.eu/eli/reg/2020/852/oj
+  - Verifica: EUR-Lex (estremi e titolo letti sul documento ufficiale).
+- `n_tass_del`: Commissione europea (2021), Regolamento delegato (UE) 2021/2139 del 4 giugno 2021 (criteri di vaglio tecnico per mitigazione e adattamento ai cambiamenti climatici), allegato II, appendice A: criteri DNSH generici per l'adattamento (valutazione del rischio climatico e della vulnerabilita), GU L 442 del 9.12.2021, pp. 1-349. https://eur-lex.europa.eu/eli/reg_del/2021/2139/oj
+  - Verifica: EUR-Lex (estremi e titolo letti sul documento ufficiale); appendice A letta nella versione consolidata.
+- `n_dnsh`: Ministero dell'economia e delle finanze, Ragioneria generale dello Stato (2024), Circolare del 14 maggio 2024, n. 22: aggiornamento della Guida operativa per il rispetto del principio di non arrecare danno significativo all'ambiente (DNSH), MEF-RGS (aggiorna le circolari n. 32 del 30.12.2021 e n. 33 del 13.10.2022; riferita al PNRR). https://www.rgs.mef.gov.it/VERSIONE-I/circolari/2024/circolare_n_22_2024/
+  - Verifica: pagina RGS letta (titolo, data e numero).
+- `n_epbd`: Parlamento europeo e Consiglio (2024), Direttiva (UE) 2024/1275 del 24 aprile 2024 sulla prestazione energetica nell'edilizia (rifusione), GU L, 2024/1275, 8.5.2024. https://eur-lex.europa.eu/eli/dir/2024/1275/oj
+  - Verifica: EUR-Lex (estremi e titolo letti sul documento ufficiale).
+- `n_psi`: Parlamento europeo e Consiglio (2019), Direttiva (UE) 2019/1024 del 20 giugno 2019 relativa all'apertura dei dati e al riutilizzo dell'informazione del settore pubblico (rifusione), GU L 172 del 26.6.2019, pp. 56-83. https://eur-lex.europa.eu/eli/dir/2019/1024/oj
+  - Verifica: EUR-Lex (estremi e titolo letti sul documento ufficiale).
+- `n_dlgs200`: Repubblica italiana (2021), Decreto legislativo 8 novembre 2021, n. 200: attuazione della direttiva (UE) 2019/1024 relativa all'apertura dei dati e al riutilizzo dell'informazione del settore pubblico, GU Serie Generale n. 285 del 30-11-2021, S.O. n. 42. https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:decreto.legislativo:2021-11-08;200
+  - Verifica: Normattiva raggiunta (HTTP 200); estremi da Normattiva/GU.
+- `n_spazio`: Parlamento europeo e Consiglio (2021), Regolamento (UE) 2021/696 del 28 aprile 2021 che istituisce il programma spaziale dell'Unione e l'Agenzia dell'Unione europea per il programma spaziale, art. 53 (politica dei dati Copernicus), GU L 170 del 12.5.2021, pp. 69-148. https://eur-lex.europa.eu/eli/reg/2021/696/oj
+  - Verifica: EUR-Lex (estremi e titolo letti sul documento ufficiale).
+- `n_gmes`: Commissione europea (2013), Commission Delegated Regulation (EU) No 1159/2013 of 12 July 2013 supplementing Regulation (EU) No 911/2010 on the European Earth monitoring programme (GMES) by establishing registration and licensing conditions for GMES users and defining criteria for restricting access to GMES dedicated data and GMES service information (titolo ufficiale in inglese), GU L 309 del 19.11.2013, p. 1. https://eur-lex.europa.eu/eli/reg_del/2013/1159/oj
+  - Verifica: EUR-Lex (estremi e titolo letti sul documento ufficiale).
+- `n_pnacc`: Ministero dell'ambiente e della sicurezza energetica (2023), Decreto n. 434 del 21 dicembre 2023: approvazione del Piano nazionale di adattamento ai cambiamenti climatici (PNACC), GU Serie Generale n. 42 del 20-02-2024 (in attuazione della Strategia nazionale di adattamento, SNAC, 2015). https://climadat.isprambiente.it/pnacc/
+  - Verifica: pagina ISPRA/MASE del PNACC raggiunta (HTTP 200); estremi del decreto e della GU da pagina MASE.
+- `n_salute`: Ministero della Salute (2026), Linee di indirizzo per la prevenzione: ondate di calore e inquinamento atmosferico (aggiornamento luglio 2026), nell'ambito del Piano nazionale per la prevenzione degli effetti del caldo sulla salute, Ministero della Salute, Roma (aggiornano le linee del 2019). https://www.salute.gov.it/new/it/pubblicazione/linee-di-indirizzo-su-ondate-di-calore-e-inquinamento-atmosferico-0/
+  - Verifica: pagina del Ministero raggiunta (HTTP 200) e letta.
+- `n_censimento`: Repubblica italiana (2017), Legge 27 dicembre 2017, n. 205, art. 1, commi 227-237 (indizione del Censimento permanente della popolazione e delle abitazioni), GU Serie Generale n. 302 del 29-12-2017, S.O. n. 62. https://www.istat.it/statistiche-per-temi/censimenti/popolazione-e-abitazioni/normativa-e-privacy/
+  - Verifica: pagina ISTAT «Normativa e privacy» letta; Normattiva raggiunta (HTTP 200).
+
+## Fonti dei dati e licenze
+
+- `d_osm`: OpenStreetMap contributors (s.d.), Dati OpenStreetMap, licenza Open Database License (ODbL) 1.0: attribuzione «© OpenStreetMap contributors», OpenStreetMap Foundation. https://www.openstreetmap.org/copyright
+  - Verifica: pagina ufficiale raggiunta (HTTP 200).
+- `d_odbl`: Open Data Commons (s.d.), Open Database License (ODbL) v1.0, testo della licenza, Open Data Commons. https://opendatacommons.org/licenses/odbl/1-0/
+  - Verifica: pagina ufficiale raggiunta (HTTP 200).
+- `d_istat`: ISTAT (s.d.), Note legali: dati e prodotti ISTAT diffusi con licenza Creative Commons Attribuzione 4.0 (CC BY 4.0), Istituto nazionale di statistica. https://www.istat.it/note-legali/
+  - Verifica: pagina ufficiale raggiunta (HTTP 200).
+- `d_ccby`: Creative Commons (s.d.), Attribuzione 4.0 Internazionale (CC BY 4.0), testo della licenza, Creative Commons. https://creativecommons.org/licenses/by/4.0/deed.it
+  - Verifica: pagina ufficiale raggiunta (HTTP 200).
+- `d_copernicus`: Commissione europea, ESA (s.d.), Legal notice on the use of Copernicus Sentinel data and service information (attribuzione «Contains modified Copernicus Sentinel data [anno]»), Copernicus Sentinel Data. https://sentinels.copernicus.eu/documents/247904/690755/Sentinel_Data_Legal_Notice
+  - Verifica: pagina ufficiale raggiunta (HTTP 200).
+- `d_cdse`: Copernicus Data Space Ecosystem (s.d.), Terms and conditions (accesso ai dati e ai servizi, quote), CDSE. https://dataspace.copernicus.eu/terms-and-conditions
+  - Verifica: pagina ufficiale raggiunta (HTTP 200).
+- `d_landsat`: USGS (s.d.), Landsat data access (dati Landsat USGS/NASA, accesso libero), U.S. Geological Survey. https://www.usgs.gov/landsat-missions/landsat-data-access
+  - Verifica: pagina ufficiale raggiunta (HTTP 200).
+- `d_esri`: Esri (s.d.), Master agreement: condizioni d'uso dei servizi cartografici (sfondi World Imagery nelle mappe), Esri. https://www.esri.com/en-us/legal/terms/full-master-agreement
+  - Verifica: pagina ufficiale raggiunta (HTTP 200).
+- `d_pun`: Piattaforma Unica Nazionale (PUN) (s.d.), Punti di ricarica per veicoli elettrici (dati aperti della piattaforma), PUN - Piattaforma Unica Nazionale. https://www.piattaformaunicanazionale.it
+  - Verifica: pagina ufficiale raggiunta (HTTP 200); licenza dei dati non riletta: verificare prima del riuso.
+
+## Escluse e non verificate
+
+- Direttiva 2007/2/CE (INSPIRE) e D.Lgs. 27 gennaio 2010, n. 32: non pertinenti, il software non produce ne pubblica metadati o servizi INSPIRE.
+- D.Lgs. 31 marzo 2023, n. 36 (codice dei contratti pubblici, CAM): non pertinente, il report non e uno strumento di appalto.
+- ESRS E1 / Regolamento delegato (UE) 2023/2772: non verificato e non usato dal software.
+- Testi ISO 7243:2017 e ISO 7726 (norme a pagamento) non consultati; Huglin 1978, Spencer 1971, Sonntag 1990: solo citazione bibliografica.

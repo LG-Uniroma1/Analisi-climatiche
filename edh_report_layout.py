@@ -376,7 +376,8 @@ def build_report(out, path, location="Area di studio", figures=None, title="Anal
     png_dir = Path(png_dir) if png_dir else Path(path).parent / "report_png"
     tab = R.indicator_table(clim)
     has_risk = risk is not None and len(risk) > 0
-    ctx = dict(h0=h0, h1=h1, f0=f0, f1=f1, risk=has_risk, prov=S.provenance(zones))
+    ctx = dict(h0=h0, h1=h1, f0=f0, f1=f1, risk=has_risk, prov=S.provenance(zones),
+               sentinel=sentinel is not None and sentinel is not False, mobilita=mobilita is not None and mobilita is not False, qdm=bool(out.get("qdm")))   # gruppi di formule opzionali
     doc = Document(template) if template else Document()
     st = doc.styles["Normal"]; st.font.name = "Calibri"; st.font.size = Pt(10.5)
     sec = doc.sections[0]
@@ -403,6 +404,7 @@ def build_report(out, path, location="Area di studio", figures=None, title="Anal
     c.text = "Stato di validazione: risultati calcolati su un solo modello e scenario, non ancora validati con dati Earth Data Hub reali; unità e convenzioni temporali da verificare. Usare per confronto e screening, non come previsione puntuale."
     c.paragraphs[0].runs[0].font.size = Pt(9)
     doc.add_paragraph(); R._field(doc.add_paragraph(), " ".join(["TOC", R.BS + "o", '"1-2"', R.BS + "h", R.BS + "z", R.BS + "u"])); doc.add_page_break()
+    import edh_report_normativa as RN; RN.add_premessa(doc)   # premessa normativa non numerata (rimandi [N#] e [D#] alla bibliografia)
 
     n = 1
     add_framing(doc, state, n, zones, clim, tmp, location, screens, frame_png, basemap, basemap_source, png_dpi)
