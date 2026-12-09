@@ -3,7 +3,7 @@
 Dal Blocco 4 (08/12/2026) il selettore della mappa per cella (cella 7b) comprende, oltre agli indicatori annuali e orari, gli indici aggiuntivi del registro (`docs/REGISTRO_INDICI.md`), raggruppati per famiglia e con nome italiano.
 
 ## Famiglie nel selettore
-Indicatori annuali; Gradi-giorno (Eurostat: HDD e CDD); ETCCDI: temperatura; ETCCDI: precipitazione; Ondate di calore: EHF; Ondate di calore: Lancet Countdown; Aridita e bilancio idrico; Viticoltura: Winkler e Huglin; Valori orari. L'elenco e in `edh_gridmap.FAMIGLIE` e l'ordine in `ORDINE_GRUPPI`.
+Indicatori annuali; Gradi-giorno (Eurostat: HDD e CDD); ETCCDI: temperatura; ETCCDI: precipitazione; Ondate di calore: EHF; Ondate di calore: Lancet Countdown; Aridita e bilancio idrico; Accumulo termico stagionale: Winkler e Huglin; Valori orari. L'elenco e in `edh_gridmap.FAMIGLIE` e l'ordine in `ORDINE_GRUPPI`.
 
 Il selettore mostra il nome breve (`edh_indici_nuovi.NOMI_BREVI`, p.es. «TX90p: giorni caldi»); la legenda aggiunge la definizione estesa (`ETICHETTE`) e l'unita. Le statistiche per cella sono le stesse degli altri indicatori (media, mediana, minimo, massimo, deviazione standard, per storico, futuro e differenza).
 

@@ -53,7 +53,7 @@ def test_cell_stats_aggiunge_gli_indici_per_famiglia_con_valori_a_mano():
     gruppi = {k: g for k, g, _ in cs["vars"]}
     assert gruppi["TX90p"] == "ETCCDI: temperatura" and gruppi["R10mm"] == "ETCCDI: precipitazione" and gruppi["EHF_max"] == "Ondate di calore: EHF"
     assert gruppi["lancet_giorni"] == "Ondate di calore: Lancet Countdown" and gruppi["aridity_index"] == "Aridita e bilancio idrico"
-    assert gruppi["huglin"] == gruppi["winkler_class"] == "Viticoltura: Winkler e Huglin" and gruppi["HDD_eurostat"] == "Gradi-giorno (Eurostat)" and gruppi["tmean"] == G.G_ANN
+    assert gruppi["huglin"] == gruppi["winkler_class"] == "Accumulo termico stagionale: Winkler e Huglin" and gruppi["HDD_eurostat"] == "Gradi-giorno (Eurostat)" and gruppi["tmean"] == G.G_ANN
     # ordine: base, Eurostat, ETCCDI..., come ORDINE_GRUPPI
     pos = [G.ORDINE_GRUPPI.index(g) for _, g, _ in cs["vars"]]
     assert pos == sorted(pos)
@@ -96,7 +96,7 @@ def test_html_ha_un_gruppo_per_famiglia_e_la_descrizione_nella_legenda():
     import json
     d = json.loads(dati)
     assert {m["group"] for m in d["meta"].values()} == {"Indicatori annuali", "Gradi-giorno (Eurostat)", "ETCCDI: temperatura", "ETCCDI: precipitazione", "Ondate di calore: EHF",
-                                                        "Ondate di calore: Lancet Countdown", "Aridita e bilancio idrico", "Viticoltura: Winkler e Huglin"}
+                                                        "Ondate di calore: Lancet Countdown", "Aridita e bilancio idrico", "Accumulo termico stagionale: Winkler e Huglin"}
     assert d["meta"]["TX90p"]["label"] == "TX90p: giorni caldi" and "90° percentile" in d["meta"]["TX90p"]["desc"] and d["meta"]["tmean"]["desc"] == ""
     assert "m.desc" in h
 
@@ -196,7 +196,7 @@ def test_browser_selettore_con_famiglie_legenda_e_download(tmp_path):
             fr.wait_for_function("() => document.querySelector('[class*=Screenshoter]')", timeout=30000)
             gruppi = fr.evaluate("() => Array.from(document.querySelectorAll('#selv optgroup')).map(g => g.label)")
             assert gruppi == ["Indicatori annuali", "Gradi-giorno (Eurostat)", "ETCCDI: temperatura", "ETCCDI: precipitazione", "Ondate di calore: EHF",
-                              "Ondate di calore: Lancet Countdown", "Aridita e bilancio idrico", "Viticoltura: Winkler e Huglin"]
+                              "Ondate di calore: Lancet Countdown", "Aridita e bilancio idrico", "Accumulo termico stagionale: Winkler e Huglin"]
             assert fr.evaluate("document.getElementById('edh-err').style.display") in ("", "none")
             fr.select_option("#selv", "TX90p")
             testo = fr.locator(".legend").inner_text()

@@ -199,7 +199,7 @@ def test_report_con_indici_nuovi_sezione_e_schede(ctx):
     i = next(k for k, h in enumerate(h1) if "Indici climatici aggiuntivi" in h)
     assert h1[i].startswith("7.") or h1[i][0].isdigit()
     for t in ("Periodo di base e parametri", "Sintesi dei valori", "Come leggere le statistiche", "Temperatura (ETCCDI)", "Precipitazione (ETCCDI)", "Ondate di calore: EHF",
-              "Ondate di calore: Lancet Countdown", "Evapotraspirazione e aridità", "Viticoltura"):
+              "Ondate di calore: Lancet Countdown", "Evapotraspirazione e aridità", "Accumulo termico stagionale (Winkler e Huglin)"):
         assert any(t in h for h in h1), t
     schede = [h for h in h1 if any(v in h for v in ("TX90p", "Lancet:", "Regione Winkler", "Indice di Huglin", "ET0 di Hargreaves", "EHF:"))]
     assert len(schede) >= 8
@@ -210,7 +210,7 @@ def test_report_con_indici_nuovi_sezione_e_schede(ctx):
     num = [int(x.text.split(".")[0]) for x in Document(ctx["p1"]).paragraphs if x.style.name == "Heading 1" and x.text.split(".")[0].isdigit()]
     assert num == list(range(1, len(num) + 1)) and len(num) >= 14
     # sezioni di metodo: gruppi degli indici aggiuntivi
-    for t in ("Indici ETCCDI aggiuntivi: temperatura", "Ondate di calore: EHF", "Viticoltura: GDD, Winkler, Huglin", "Statistiche spaziali degli indici aggiuntivi"):
+    for t in ("Indici ETCCDI aggiuntivi: temperatura", "Ondate di calore: EHF", "Accumulo termico stagionale: gradi-giorno di Winkler e indice di Huglin", "Statistiche spaziali degli indici aggiuntivi"):
         assert any(t in h for h in h1), t
 
 

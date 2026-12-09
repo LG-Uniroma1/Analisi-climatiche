@@ -148,7 +148,7 @@ GROUPS = [
         "cwb = P − ET0;  aridity_index = P / ET0",
         "Classi UNEP: iperarido < 0,05; arido < 0,20; semiarido < 0,50; subumido secco < 0,65; umido ≥ 0,65"],
        ["fao56", "unccd", "xclim"], ["La classificazione UNEP è definita su medie di 30 anni: il report la applica alle finestre di 20 anni (media di finestra del cwb e di ET0), quindi è indicativa.", "ET0 di Hargreaves-Samani è stimata dalle sole temperature e in clima umido o ventoso differisce da Penman-Monteith."], daily=True),
-    _g("Viticoltura: GDD, Winkler, Huglin", ("GDD_winkler", "winkler_class", "huglin"), (),
+    _g("Accumulo termico stagionale: gradi-giorno di Winkler e indice di Huglin", ("GDD_winkler", "winkler_class", "huglin"), (),
        ["GDD_winkler = Σ_apr-ott max(Tmedia − 10 °C, 0)  con Tmedia = (Tmax + Tmin)/2;  regioni I-V: limiti 1389, 1667, 1944, 2222 °C giorno (2500, 3000, 3500, 4000 °F giorno)",
         "huglin = k · Σ_apr-set max([(Tmedia − 10) + (Tmax − 10)]/2, 0);  k = 1,00 fino a 40° di latitudine, 1,02 (42°), 1,03 (44°), 1,04 (46°), 1,05 (48°), 1,06 (50°), non calcolato oltre 50°"],
        ["winkler", "oiv", "xclim"], ["Solo emisfero Nord.", "La regione Winkler è una classe: nel report è calcolata sulla media di finestra, mai come media di classi."], daily=True),

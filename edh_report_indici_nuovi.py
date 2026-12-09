@@ -1,4 +1,4 @@
-"""Sezione del report Word per gli indici aggiuntivi di edh_indici_nuovi (ETCCDI, EHF, Lancet, evapotraspirazione e aridità, viticoltura).
+"""Sezione del report Word per gli indici aggiuntivi di edh_indici_nuovi (ETCCDI, EHF, Lancet, evapotraspirazione e aridità, accumulo termico stagionale).
 
 Non cambia gli indicatori esistenti: il report senza `indici_nuovi` resta identico. Gli indici si collegano al flusso del report in due modi:
 - `edh_report_layout.build_report(out, path, indici_nuovi=dict)` con il risultato di `edh_indici_nuovi.indici_nuovi_da_clim(out["climate"])` (cella 6c del notebook);
@@ -25,7 +25,7 @@ GRUPPI = [
     ("Ondate di calore: EHF", ["EHF_max", "EHF_giorni", "EHF_severi", "EHF_estremi"]),
     ("Ondate di calore: Lancet Countdown", ["lancet_giorni", "lancet_eventi"]),
     ("Evapotraspirazione e aridità", ["et0_hargreaves", "aridity_index", "cwb", "aridity_class"]),
-    ("Viticoltura", ["GDD_winkler", "winkler_class", "huglin"]),
+    ("Accumulo termico stagionale (Winkler e Huglin)", ["GDD_winkler", "winkler_class", "huglin"]),
 ]
 ORDINE = [v for _, vs in GRUPPI for v in vs]
 DERIVATE = {"aridity_class"}      # variabili calcolate dal report (classe sulla media), non presenti nei dataset annuali
@@ -459,7 +459,7 @@ def add_section(doc, state, n, clim, res, cards, location=None):
     import edh_report as R
     (h0, h1), (f0, f1) = clim["windows"]
     b, ind = res.get("base") or {}, res["ind_h"]
-    doc.add_heading(f"{n}. Indici climatici aggiuntivi (ETCCDI, EHF, Lancet, aridità, viticoltura)", 1)
+    doc.add_heading(f"{n}. Indici climatici aggiuntivi (ETCCDI, EHF, Lancet, aridità, accumulo termico stagionale)", 1)
     doc.add_paragraph("Indici calcolati da serie giornaliere (massimo, minimo e media giornalieri di temperatura, precipitazione giornaliera) con edh_indici_nuovi. "
                       "Si aggiungono agli indicatori delle sezioni precedenti senza modificarli e non entrano nei pesi del rischio. "
                       "Per ogni indice: serie annua storica e futura, tabelle tra gli anni e tra le celle, mappa della differenza futuro - storico (dove esiste la griglia).")

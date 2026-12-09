@@ -39,7 +39,7 @@ FAMIGLIE = {
     "Ondate di calore: EHF": ("EHF_max", "EHF_giorni", "EHF_severi", "EHF_estremi"),
     "Ondate di calore: Lancet Countdown": ("lancet_giorni", "lancet_eventi"),
     "Aridita e bilancio idrico": ("et0_hargreaves", "aridity_index", "cwb", "aridity_class"),
-    "Viticoltura: Winkler e Huglin": ("GDD_winkler", "winkler_class", "huglin"),
+    "Accumulo termico stagionale: Winkler e Huglin": ("GDD_winkler", "winkler_class", "huglin"),
 }
 ORDINE_GRUPPI = (G_ANN,) + tuple(FAMIGLIE) + (G_HOUR,)
 _FAM_DI = {k: f for f, ks in FAMIGLIE.items() for k in ks}
