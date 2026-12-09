@@ -1,5 +1,7 @@
 """AC-11: misura e controllo della RAM (edh_memoria), lettura per anno di dataset dask con chunk lunghi nel tempo, limite effettivo del volume,
 e sola validazione ERA5 (run_era5_validazione) senza futuro. Dati sintetici; non provato in Colab ne su zarr reali."""
+import os
+import sys
 import time
 import warnings
 
@@ -8,11 +10,13 @@ import pandas as pd
 import pytest
 import xarray as xr
 
-import bench_memoria as B
 import edh_climate as E
 import edh_memoria as M
 import edh_pipeline as P
 import era5_compare as EC
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "tools"))   # bench_memoria e in tools/
+import bench_memoria as B  # noqa: E402
 
 HW, FW = (2013, 2014), (2048, 2049)
 

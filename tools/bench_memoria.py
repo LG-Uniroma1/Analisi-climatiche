@@ -1,6 +1,6 @@
 """Misura del picco di memoria per fase con dati SINTETICI di dimensione realistica (AC-11). Script, non test.
 
-Uso:  python3 bench_memoria.py --fase pipeline --anni 2 [--modo legacy|basso] [--celle 36]
+Uso:  python3 tools/bench_memoria.py --fase pipeline --anni 2 [--modo legacy|basso] [--celle 36]
 Ogni misura gira in un processo separato (lancia_tutto) per avere picchi indipendenti. Dati: dataset dask lazy (nessun dato resta in RAM prima di
 essere letto), griglia fine 0,044 gradi e griglia standard 0,35 gradi attorno a Roma; storico 2013..(2013+anni-1), futuro 2048-anni+1..2048.
 Il risultato e una riga JSON: baseline RSS (cio che il processo gia tiene), picco RSS assoluto, incremento, picco tracemalloc.
@@ -16,6 +16,8 @@ import tempfile
 import time
 import warnings
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))   # i moduli edh_* sono nella radice del repository
 
 import numpy as np
 import pandas as pd

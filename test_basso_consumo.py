@@ -1,5 +1,7 @@
 """AC-11: modalita a basso consumo di RAM (retain_raw=False): stessi risultati della modalita legacy, nessun caricamento dell'intera serie nei consumatori
 convertiti, picco di memoria inferiore. Dati sintetici (griglia piccola, 2+2 anni): non provato su dati EDH reali ne in Colab."""
+import os
+import sys
 import tracemalloc
 
 import numpy as np
@@ -7,7 +9,6 @@ import pandas as pd
 import pytest
 import xarray as xr
 
-import bench_memoria as B
 import edh_cache as K
 import edh_climate as E
 import edh_excel as X
@@ -18,6 +19,9 @@ import edh_raw as RAW
 import edh_report_vars as RV
 import edh_cmcc_windows as CW
 import era5_compare as EC
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "tools"))   # bench_memoria e in tools/
+import bench_memoria as B  # noqa: E402
 
 HW, FW = (2013, 2014), (2048, 2049)
 NLAT = NLON = 6

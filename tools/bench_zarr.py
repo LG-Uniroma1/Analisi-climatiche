@@ -1,5 +1,5 @@
 """Esperimento sintetico: memoria della lettura di UN anno da uno zarr con chunk lunghi nel tempo (struttura ipotizzata per ERA5 'timeseries', AC-11).
-Uso:  python3 bench_zarr.py crea ANNI CARTELLA   |   python3 bench_zarr.py leggi CARTELLA legacy|basso [workers]
+Uso:  python3 tools/bench_zarr.py crea ANNI CARTELLA   |   python3 tools/bench_zarr.py leggi CARTELLA legacy|basso [workers]
 Il layout reale del dataset EDH non e noto: serve confermarlo in Colab con la cella diagnostica (edh_memoria.diagnostica_dataset)."""
 import json
 import sys

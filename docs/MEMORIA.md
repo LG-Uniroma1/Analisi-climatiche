@@ -1,10 +1,10 @@
 # Memoria della pipeline (AC-11): misure, correzioni, limiti
 
-Ramo `sviluppo`. Tutte le misure sono fatte in sandbox (4 CPU, circa 8 GB di RAM, Python 3.14, pandas 3.1, xarray 2026.12, dask 2026.11) con dati sintetici e griglia 8x8 (circa 30 celle estratte per area 5x5 km, PAD_CELLS 1, 0,044 gradi), ogni fase in un processo separato (`bench_memoria.py`). Le cifre sono picchi di RSS del processo in MB (non incrementi), baseline del processo vuoto circa 300 MB. Non sono misure di Colab.
+Ramo `sviluppo`. Tutte le misure sono fatte in sandbox (4 CPU, circa 8 GB di RAM, Python 3.14, pandas 3.1, xarray 2026.12, dask 2026.11) con dati sintetici e griglia 8x8 (circa 30 celle estratte per area 5x5 km, PAD_CELLS 1, 0,044 gradi), ogni fase in un processo separato (`tools/bench_memoria.py`). Le cifre sono picchi di RSS del processo in MB (non incrementi), baseline del processo vuoto circa 300 MB. Non sono misure di Colab.
 
 ## Cosa e provato e cosa no
 
-Provato in sandbox: equivalenza dei risultati fra modalita legacy e a basso consumo (test in `test_basso_consumo.py`, `test_excel_ram.py`, `test_immagini_ram.py`, `test_memoria.py`), riduzione del picco di memoria misurata (tracemalloc e RSS), comportamento di dask/zarr su dataset sintetico a chunk lunghi in tempo (`bench_zarr.py`), basemap contextily reale (rete disponibile qui).
+Provato in sandbox: equivalenza dei risultati fra modalita legacy e a basso consumo (test in `test_basso_consumo.py`, `test_excel_ram.py`, `test_immagini_ram.py`, `test_memoria.py`), riduzione del picco di memoria misurata (tracemalloc e RSS), comportamento di dask/zarr su dataset sintetico a chunk lunghi in tempo (`tools/bench_zarr.py`), basemap contextily reale (rete disponibile qui).
 
 Non provato: kernel Colab reale, dati EDH reali (layout dei chunk zarr di Climate DT e di ERA5), GBA/DuckDB reale (duckdb non e installato in sandbox: i limiti `memory_limit`/`threads` sono testati solo con un oggetto finto), sottoprocesso pytest della cella 14, memoria di un ZIP finale grande. Con dati sintetici piccoli nessuna fase singola spiega da sola un picco di oltre 1 GB: la causa piu probabile e la struttura reale dei dati (chunk lunghi in tempo) o l'accumulo fra celle, da confermare in Colab con la cella 13a.
 
@@ -104,7 +104,7 @@ Il picco non cresce con la finestra (test: 25 anni <= 1,25 x 12 anni + 2 MB), cr
 
 ## Default True di RUN_INDICI_NUOVI e RUN_MAPPE_DATI (9/12)
 
-Per decisione del proprietario `RUN_INDICI_NUOVI`, `INDICI_NEL_REPORT` e `RUN_MAPPE_DATI` sono True nella cella di configurazione. Costo misurato con `bench_memoria.py` (modo basso, `RISPARMIA_RAM=True`, banco sintetico 8x8 con 30 celle estratte, cache calda, dati orari su disco; nuova fase `mappe_celle_indici` = 6c + 7b con gli indici e le classi per cella):
+Per decisione del proprietario `RUN_INDICI_NUOVI`, `INDICI_NEL_REPORT` e `RUN_MAPPE_DATI` sono True nella cella di configurazione. Costo misurato con `tools/bench_memoria.py` (modo basso, `RISPARMIA_RAM=True`, banco sintetico 8x8 con 30 celle estratte, cache calda, dati orari su disco; nuova fase `mappe_celle_indici` = 6c + 7b con gli indici e le classi per cella):
 
 | Fase | 2 anni: picco RSS MB (incremento), tempo | 10 anni: picco RSS MB (incremento), tempo |
 |---|---|---|

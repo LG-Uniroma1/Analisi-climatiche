@@ -40,7 +40,7 @@ Un file illeggibile va in quarantena e si riscarica solo quello. Limite: la scad
 Ogni fase ha `sotto_tempi_s` (secondi): `download` (somma dei tempi dei thread di rete; con download paralleli puo superare la durata della fase), `lettura_cache`, e il calcolo `utci`, `tmr` (temperatura media radiante) e `ombra` (`edh_cronometri`). Il totale per fase e in `sotto_tempi_per_fase_s`; anche `cache` ha ora `secondi_download`, `secondi_lettura_cache`, `mb_scaricati`, `ritentativi`, `file_quarantena`. Non sono ancora cronometrati il calcolo della radiazione solare diversa dalla Tmr e la lettura delle statiche.
 
 ## Banco sintetico (prima e dopo)
-`bench_cache.py` (griglia 12x12 a 0,044 gradi, 5 variabili orarie, 15 anni, latenza simulata di 0,3 s per anno letto). "Vecchio" e la cache a cartella con chiave (area e variabili ordinate), "nuovo" l'indice. Secondi totali inclusa la lettura dei file; una sola esecuzione.
+`tools/bench_cache.py` (griglia 12x12 a 0,044 gradi, 5 variabili orarie, 15 anni, latenza simulata di 0,3 s per anno letto). "Vecchio" e la cache a cartella con chiave (area e variabili ordinate), "nuovo" l'indice. Secondi totali inclusa la lettura dei file; una sola esecuzione.
 
 | Scenario | Anni scaricati (vecchio) | Secondi (vecchio) | Anni scaricati (nuovo) | Secondi (nuovo) |
 |---|---|---|---|---|

@@ -1,10 +1,13 @@
 """Banco sintetico della cache per anno (Blocco 2): confronto tra la chiave del vecchio schema (finestra + area + variabili) e l'indice per anno,
 con latenza di rete simulata (LATENZA_S per lettura di un blocco). Stampa una tabella Markdown.
-Uso: PYTHONPATH=. python3 bench_cache.py [latenza_s]   (predefinita 0,3). Non misura la rete reale."""
+Uso: python3 tools/bench_cache.py [latenza_s]   (predefinita 0,3). Non misura la rete reale."""
 import sys
 import tempfile
 import time
 import warnings
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))   # i moduli edh_* sono nella radice del repository
 
 import geopandas as gpd
 import numpy as np
