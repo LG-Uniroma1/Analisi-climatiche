@@ -37,6 +37,7 @@ import geopandas as gpd
 import edh_climate as E
 import edh_risk_norm as N
 import edh_risk_sun as S
+import edh_sentinel_analisi as SN
 
 MODELLI = ("legacy", "multi")
 MODELLO_PREDEFINITO = "legacy"     # predefinito del notebook e della libreria: il modello multi e opt-in (MODELLO_RISCHIO = "multi"); nessun nuovo indice entra implicitamente nel rischio legacy
@@ -171,6 +172,15 @@ def valida_config(cfg):
         raise ValueError("category_weights: almeno un peso deve essere maggiore di zero")
     if cfg["metodo"] not in METODI:
         raise ValueError(f"metodo: {METODI}")
+    sn = cfg.get("sentinel")
+    if sn is not None:
+        if not isinstance(sn.get("modula_pericolo", False), bool):
+            raise ValueError("sentinel.modula_pericolo: True o False")
+        for k in ("peso_modulatore", "peso_ndvi_suolo_verde", "peso_ndvi_in_V"):
+            if k in sn:
+                _num(sn[k], f"sentinel.{k}", 0)
+        if "scala_suhi_k" in sn and _num(sn["scala_suhi_k"], "sentinel.scala_suhi_k") <= 0:
+            raise ValueError("sentinel.scala_suhi_k: deve essere maggiore di zero")
     m = cfg.get("mobilita")
     if m is not None:
         if not isinstance(m.get("attiva"), bool):
@@ -251,10 +261,16 @@ def da_namespace(ns):
           "impermeabilizzazione_pct": g("PESO_V_IMPERMEABILIZZAZIONE", None), "verde_pct": g("PESO_V_VERDE", None)}
     cat = {"ospedale": g("PESO_CAT_OSPEDALE", None), "scuola": g("PESO_CAT_SCUOLA", None), "struttura_anziani": g("PESO_CAT_STRUTTURA_ANZIANI", None)}
     drop = lambda d: {k: v for k, v in d.items() if v is not None}
-    return applica_override(config_predefinita(), pesi_sottoindici=drop(pi), pesi_indicatori=g("PESI_INDICATORI", None) or None,
-                            range_indicatori=g("RANGE_INDICATORI", None) or None, pesi_ev=drop(ev), category_weights=drop(cat),
-                            metodo=g("RISK_METHOD", None), mobilita_attiva=g("MOBILITA_NEL_RISCHIO", None), pesi_mobilita=g("PESI_MOBILITA", None) or None,
-                            range_mobilita=g("RANGE_MOBILITA", None) or None, peso_mob_E=g("MOBILITA_PESO_E", None), peso_mob_V=g("MOBILITA_PESO_V", None))
+    cfg = applica_override(config_predefinita(), pesi_sottoindici=drop(pi), pesi_indicatori=g("PESI_INDICATORI", None) or None,
+                           range_indicatori=g("RANGE_INDICATORI", None) or None, pesi_ev=drop(ev), category_weights=drop(cat),
+                           metodo=g("RISK_METHOD", None), mobilita_attiva=g("MOBILITA_NEL_RISCHIO", None), pesi_mobilita=g("PESI_MOBILITA", None) or None,
+                           range_mobilita=g("RANGE_MOBILITA", None) or None, peso_mob_E=g("MOBILITA_PESO_E", None), peso_mob_V=g("MOBILITA_PESO_V", None))
+    nomi_sat = ("LST_MODULA_PERICOLO", "LST_PESO_MODULATORE", "LST_SCALA_SUHI_K", "NDVI_PESO_SUOLO_VERDE", "NDVI_PESO_IN_V")
+    if any(n in ns for n in nomi_sat):   # osservazioni satellitari (sezione 5e): blocco presente solo se il notebook lo imposta; altrimenti valgono i predefiniti (modulatore spento)
+        cfg["sentinel"] = SN.parametri_modello(g("LST_MODULA_PERICOLO", False), g("LST_PESO_MODULATORE", SN.PESO_MODULATORE), g("LST_SCALA_SUHI_K", SN.SCALA_SUHI_K),
+                                               g("NDVI_PESO_SUOLO_VERDE", SN.PESO_NDVI_SUOLO_VERDE), g("NDVI_PESO_IN_V", SN.PESO_NDVI_IN_V))
+        valida_config(cfg)
+    return cfg
 
 
 # ---------------------------------------------------------------------------------------------------- punteggi
@@ -411,6 +427,15 @@ def valuta(ctx, cfg=None, method=None, ridotto=False):
     tab = pd.DataFrame(index=idx)
     for sc in ("storico", "futuro"):
         tab[f"H_{sc}"] = media_pesata(pd.DataFrame({s: si[(s, sc)] for s in attive}), pd.Series(attive))
+    sn = dict(SN.parametri_modello(), **(cfg.get("sentinel") or {}))
+    if sn["modula_pericolo"]:   # opt-in: modulatore intra-cella del pericolo da anomalia diurna di LST (edh_sentinel_analisi.modula_H); predefinito spento
+        suhi = ctx["attrs"]["sat_suhi_giorno_k"] if "sat_suhi_giorno_k" in ctx["attrs"].columns else None
+        if suhi is None or suhi.notna().sum() == 0:
+            avvisi.append("modulatore del pericolo da LST attivo ma anomalia diurna di LST non disponibile (sezione 5e): H invariato")
+        else:
+            for sc in ("storico", "futuro"):
+                tab[f"H_{sc}"] = SN.modula_H(tab[f"H_{sc}"], suhi.reindex(idx), sn["peso_modulatore"], sn["scala_suhi_k"])
+            avvisi.append(f"H modulato dall'anomalia diurna di LST (peso {sn['peso_modulatore']:g}, scala {sn['scala_suhi_k']:g} K): " + SN.TESTO_MODULATORE)
     # E e V (come il legacy), con funzioni sensibili da conteggi per categoria
     attrs = ctx["attrs"].copy()
     if "verde_pct" not in attrs.columns and "tree_canopy_pct" in attrs.columns:   # alias retrocompatibile: verde_pct e la copertura arborea (chioma), non il verde urbano in senso lato
@@ -419,6 +444,10 @@ def valuta(ctx, cfg=None, method=None, ridotto=False):
     if fs.notna().any():
         attrs["funzioni_sensibili"] = fs
     ev_spec = cfg["ev"]
+    if sn["peso_ndvi_in_V"] > 0 and "sat_verde_ndvi_pct" in attrs.columns and attrs["sat_verde_ndvi_pct"].notna().any():   # opt-in: verde da NDVI anche in V (predefinito 0)
+        ev_spec = copy.deepcopy(ev_spec)
+        ev_spec["sat_verde_ndvi_pct"] = dict(group="V", weight=float(sn["peso_ndvi_in_V"]), direction=-1, norm="absolute", lo=0.0, hi=100.0,
+                                             note="verde da NDVI estivo Sentinel-2 (opt-in)")
     mob = None
     mo = cfg.get("mobilita") or {}
     if mo.get("attiva"):
@@ -469,6 +498,9 @@ def valuta(ctx, cfg=None, method=None, ridotto=False):
     tab["SI_popolazione"] = media_pesata(pd.DataFrame({k: Z[k] for k in pop}), pd.Series(1.0, index=pop)) if pop else np.nan   # pesi uguali (descrittivo)
     tab["SI_servizi"] = Z.get("funzioni_sensibili", pd.Series(np.nan, index=idx))
     sv = {k: cfg["ev"][k]["weight"] for k in ("impermeabilizzazione_pct", "verde_pct") if k in Z}
+    if sn["peso_ndvi_suolo_verde"] > 0 and "sat_verde_ndvi_pct" in attrs.columns and attrs["sat_verde_ndvi_pct"].notna().any():   # descrittivo: affianca copertura arborea
+        Z["sat_verde_ndvi_pct"] = Z.get("sat_verde_ndvi_pct", N.norm_component(attrs["sat_verde_ndvi_pct"], dict(group="V", weight=1.0, direction=-1, norm="absolute", lo=0.0, hi=100.0))[0].reindex(idx))
+        sv["sat_verde_ndvi_pct"] = float(sn["peso_ndvi_suolo_verde"])
     if sv:
         tab["SI_suolo_verde"] = media_pesata(pd.DataFrame({k: Z[k] for k in sv}), pd.Series(sv))
     else:
@@ -510,6 +542,11 @@ def calcola_rischio_multi(zones, res, indici_nuovi=None, config=None, method=Non
     gdf.attrs.update(modello="multi", config=cfg, sottoindici=v["info"], hazard_cfg=hz, hazard_used={k: round(x[0], 4) for k, x in hz.items()},
                      hazard_missing=perdute, ev_spec=v["ev_spec"], ev_provenance=v["ev_prov"], method=v["metodo"], tables=C["tabelle"],
                      avvisi=v["avvisi"], motivazione=MOTIVAZIONE, pesi_H_caldo_usati=v["attive"], ctx=C, attrs_ev=v["attrs_ev"], ev_diag=v.get("ev_diag"))
+    sn = cfg.get("sentinel") or {}
+    if sn.get("modula_pericolo"):
+        sh = C["attrs"]["sat_suhi_giorno_k"] if "sat_suhi_giorno_k" in C["attrs"].columns else None
+        gdf.attrs["modulatore_lst"] = {"applicato": bool(sh is not None and sh.notna().any()), "peso": float(sn.get("peso_modulatore", SN.PESO_MODULATORE)),
+                                       "scala_k": float(sn.get("scala_suhi_k", SN.SCALA_SUHI_K)), "colonna": "sat_suhi_giorno_k"}
     if v.get("mobilita") is not None:
         mb = v["mobilita"]
         mo = cfg["mobilita"]

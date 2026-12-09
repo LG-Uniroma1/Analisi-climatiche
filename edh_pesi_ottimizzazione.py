@@ -24,7 +24,8 @@ import pandas as pd
 
 import edh_rischio_sottoindici as M
 
-METODI_PESI = ("preimpostati", "uguali", "entropia", "critic", "monte_carlo")
+METODI_PESI = ("preimpostati", "uguali", "entropia", "critic", "monte_carlo", "lst_riferimento")
+COLONNE_LST_RIF = ("sat_lst_giorno_c", "sat_lst_notte_c")   # riferimento osservato (LST estiva per zona, edh_sentinel); solo con il metodo opt-in lst_riferimento
 N_MIN_ZONE = 5
 LIMITE_MC = 0.5
 
@@ -223,6 +224,39 @@ def monte_carlo(ctx, cfg, method=None, n=500, spread=0.4, seed=0, limite=None):
     return {"sens": sens, "stabilita": stab, "configs": cfgs, "R": R, "proposta": cfgs[j]}
 
 
+def lst_riferimento(ctx, cfg, method=None, n=500, spread=0.4, seed=0, limite=LIMITE_MC, colonne=COLONNE_LST_RIF):
+    """Pesi opt-in con la temperatura superficiale (LST) come riferimento osservato: tra n estrazioni dei pesi (stessa perturbazione limitata del Monte Carlo) sceglie quella il cui
+    R storico ha la correlazione di Spearman piu alta con la LST estiva di zona (diurna se disponibile, altrimenti notturna). Il baseline (pesi preimpostati) e sempre il confronto: se
+    nessuna estrazione fa meglio, restano i preimpostati. Ritorna dict (proposta, colonna, rho_preimpostati, rho_proposta, n_zone, n, seed, limite) oppure None se la LST manca.
+    Limite dichiarato: e una taratura verso un proxy (LST non e rischio ne temperatura dell'aria) e verde e impermeabilizzazione influenzano sia i pesi sia la LST: rischio di circolarita."""
+    from scipy.stats import spearmanr
+    attrs = ctx["attrs"]
+    col = next((c for c in colonne if c in attrs.columns and pd.to_numeric(attrs[c], errors="coerce").nunique() > 1), None)
+    if col is None:
+        return None
+    ref = pd.to_numeric(attrs[col], errors="coerce")
+    rng = np.random.default_rng(seed)
+    base = M.valuta(ctx, cfg, method, ridotto=True)
+    method = base["metodo"]
+
+    def rho(R):
+        d = pd.DataFrame({"r": R, "l": ref}).dropna()
+        if len(d) < 3 or d["r"].nunique() < 2:
+            return float("nan")
+        return float(spearmanr(d["r"], d["l"])[0])
+    r0 = rho(base["tab"]["R_storico"])
+    best, rb = M.valida_config(copy.deepcopy(cfg)), r0
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        for _ in range(int(n)):
+            c = _perturba(cfg, rng, spread, limite)
+            r = rho(M.valuta(ctx, c, method, ridotto=True)["tab"]["R_storico"])
+            if np.isfinite(r) and (not np.isfinite(rb) or r > rb + 1e-12):
+                best, rb = c, r
+    return {"proposta": best, "colonna": col, "rho_preimpostati": r0 if np.isfinite(r0) else None, "rho_proposta": rb if np.isfinite(rb) else None,
+            "n_zone": int(pd.DataFrame({"r": base["tab"]["R_storico"], "l": ref}).dropna().shape[0]), "n": int(n), "seed": int(seed), "limite": float(limite), "spread": float(spread)}
+
+
 # ---------------------------------------------------------------------------------------------------- interfaccia
 def ottimizza(ctx, cfg, metodo="preimpostati", method=None, n_min_zone=N_MIN_ZONE, n=500, spread=0.4, seed=0, limite=LIMITE_MC):
     """Applica il metodo di pesatura. Ritorna (cfg_nuova, rapporto): rapporto = {metodo, applicato, avvisi, confronto (DataFrame), n_zone_distinte, note, stabilita (solo monte_carlo)}.
@@ -256,6 +290,23 @@ def ottimizza(ctx, cfg, metodo="preimpostati", method=None, n_min_zone=N_MIN_ZON
         nuova = mc["proposta"]
         rap.update(applicato=True, stabilita=mc["stabilita"], sens=mc["sens"])
         rap["note"].append(f"proposta = estrazione con stabilita del rango massima fra {n} (limite +-{limite:.0%}, scarto {spread:g}, seme {seed}); nessuna validazione")
+        rap["confronto"] = confronto_pesi(cfg, nuova)
+        return nuova, rap
+    if metodo == "lst_riferimento":
+        lr = lst_riferimento(ctx, cfg, method, n=n, spread=spread, seed=seed, limite=limite if limite is not None else LIMITE_MC)
+        if lr is None:
+            rap["avvisi"].append("lst_riferimento: LST di zona non disponibile (esegui la sezione 5e con RUN_SENTINEL = True): restano i pesi preimpostati")
+        else:
+            nuova = lr["proposta"]
+            rap["applicato"] = bool(lr["rho_proposta"] is not None and lr["rho_preimpostati"] is not None and lr["rho_proposta"] > lr["rho_preimpostati"] + 1e-12)
+            rap["lst"] = {k: v for k, v in lr.items() if k != "proposta"}
+            rap["note"].append(f"pesi scelti tra {lr['n']} estrazioni (limite +-{lr['limite']:.0%}, seme {lr['seed']}) per la massima correlazione di Spearman tra R storico e {lr['colonna']}: "
+                               f"rho {lr['rho_preimpostati'] if lr['rho_preimpostati'] is None else round(lr['rho_preimpostati'], 3)} con i preimpostati, "
+                               f"{lr['rho_proposta'] if lr['rho_proposta'] is None else round(lr['rho_proposta'], 3)} con la proposta ({lr['n_zone']} zone)")
+            rap["note"].append("riferimento osservato ma indiretto: la LST non e il rischio ne la temperatura dell'aria, e verde e impermeabilizzazione influenzano sia i pesi sia la LST (circolarita); nessuna validazione")
+            if not rap["applicato"]:
+                rap["note"].append("nessuna estrazione migliora la correlazione: restano i pesi preimpostati")
+                nuova = copy.deepcopy(cfg)
         rap["confronto"] = confronto_pesi(cfg, nuova)
         return nuova, rap
     f = {"entropia": pesi_entropia, "critic": pesi_critic}[metodo]
