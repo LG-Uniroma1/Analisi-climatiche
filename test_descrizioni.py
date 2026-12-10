@@ -13,6 +13,7 @@ import edh_indici_nuovi as IN
 import edh_rischio_sottoindici as M
 import edh_mobilita as MB
 import edh_sentinel_analisi as SN
+import edh_erba_acqua as EA
 
 LETTURA = re.compile(r"alt|bass|più|meno|positiv|negativ|vicin|lontan|non è un punteggio|diagnostic|informativ", re.I)
 NUM = re.compile(r"\d+(?:[.,]\d+)?")
@@ -29,7 +30,7 @@ def _universo():
     chiavi |= {"utci_h_" + c[2].replace(" ", "_") for c in E.UTCI_CLASSES}
     chiavi |= {"H", "E", "V", "R", "SI_mobilita"} | {"SI_" + k for k in M.SOTTOINDICI} | {"SI_" + k for k in M.INFO} | {"SI_" + k for k in M.DESCRITTIVI}
     chiavi |= {"Z_densita_ab_km2", "Z_funzioni_sensibili", "Z_anziani_pct", "Z_impermeabilizzazione_pct", "Z_verde_pct"}
-    chiavi |= {"mob_" + k for k in MB.ETICHETTE} | set(SN.COLONNE)
+    chiavi |= {"mob_" + k for k in MB.ETICHETTE} | set(SN.COLONNE) | set(EA.COLONNE)
     return sorted(chiavi)
 
 

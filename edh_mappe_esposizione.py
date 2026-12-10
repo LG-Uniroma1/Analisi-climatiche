@@ -205,6 +205,9 @@ def stato_impermeabilizzazione(zones, strati=None):
 
 
 # ---------------------------------------------------------------- raccolta strati
+STRATI_EXTRA = (("erba", "Copertura erbacea (Copernicus HER)", "YlGn"), ("acqua", "Corpi idrici (Copernicus HRWL)", "Blues"))   # (chiave in `strati`, nome in mappa, tavolozza)
+
+
 def prepara_strati(zones, strati=None, suolo=None, max_px=700, impermeabilizzazione_tif=None, crs_impermeabilizzazione=None):
     """Normalizza gli strati raccolti da enrich_zones_complete (dict `strati`) e il consumo di suolo (suolo = SOIL['soil']).
     Ritorna dict con chiavi: zone (4326), istat, funzioni, impermeabilizzazione, verde, suolo (None se mancano), errori (stringhe sugli strati non preparati),
@@ -241,6 +244,10 @@ def prepara_strati(zones, strati=None, suolo=None, max_px=700, impermeabilizzazi
     for chiave, nome, cmap, vr in (("impermeabilizzazione", nome_imp, "magma_r", (0, 100)), ("verde", "Copertura arborea (%)", "Greens", None)):
         s = strati.get(chiave)
         prova(chiave, (lambda s=s, nome=nome, cmap=cmap, vr=vr: overlay_da(s[0], s[1], nome, "%", 0.0, 100.0, cmap, max_px, valid_range=vr)) if s is not None else (lambda: None))
+    for chiave, nome, cmap in STRATI_EXTRA:   # copertura erbacea e corpi idrici (sezione 5f, edh_erba_acqua): strati raster facoltativi
+        s = strati.get(chiave)
+        if s is not None:
+            prova(chiave, lambda s=s, nome=nome, cmap=cmap: overlay_da(s[0], s[1], nome, "%", 0.0, 100.0, cmap, max_px, valid_range=(0, 100)))
     prova("suolo", (lambda: overlay_suolo(suolo, max_px)) if suolo is not None else (lambda: None))
     if out.get("suolo") is not None and stato["stato"] in ("proxy", "proxy_con_raster_visualizzato"):
         out["suolo"]["nome"] += " - usato come ripiego dell'impermeabilizzazione"
@@ -259,7 +266,7 @@ def conteggi(strati):
 
 def disponibilita(strati):
     """Dict strato -> True se presente (per le didascalie e i messaggi)."""
-    return {k: strati.get(k) is not None for k in ("istat", "funzioni", "impermeabilizzazione", "verde", "suolo") + (("mobilita",) if "mobilita" in strati else ())}
+    return {k: strati.get(k) is not None for k in ("istat", "funzioni", "impermeabilizzazione", "verde", "suolo") + (("mobilita",) if "mobilita" in strati else ()) + tuple(k for k, _, _ in STRATI_EXTRA if k in strati)}
 
 
 # ---------------------------------------------------------------- mappa interattiva
@@ -276,7 +283,7 @@ def mappa_interattiva(strati, titolo="Esposizione e vulnerabilita", opacita=0.65
         g = strati.get(k)
         if g is not None and len(g):
             bb.append(g.total_bounds)
-    for k in ("impermeabilizzazione", "verde", "suolo"):
+    for k in ("impermeabilizzazione", "verde", "suolo") + tuple(c for c, _, _ in STRATI_EXTRA):
         if strati.get(k) is not None:
             w, s, e, n = strati[k]["bounds"]
             bb.append([w, s, e, n])
@@ -331,7 +338,7 @@ def mappa_interattiva(strati, titolo="Esposizione e vulnerabilita", opacita=0.65
                 folium.CircleMarker([geom.y, geom.x], radius=5, color="#222222", weight=1, fill=True, fill_color=col, fill_opacity=0.9, tooltip=testo).add_to(fg)
             fg.add_to(m)
     if zone is not None and len(zone):
-        cols = [c for c in ("zone_id", "popolazione", "densita_ab_km2", "anziani_pct", "impermeabilizzazione_pct", "verde_pct", "funzioni_sensibili") if c in zone.columns]
+        cols = [c for c in ("zone_id", "popolazione", "densita_ab_km2", "anziani_pct", "impermeabilizzazione_pct", "verde_pct", "erba_pct", "acqua_pct", "funzioni_sensibili") if c in zone.columns]
         z = zone[cols + ["geometry"]].copy()
         for c in cols[1:]:
             z[c] = pd.to_numeric(z[c], errors="coerce").round(1)
@@ -402,7 +409,7 @@ def spec_mappa(strati, opacita=0.65, semplifica_m=2.0):
             spec["coropleti"].append({"id": col, "nome": nome, "caption": caption, "colori": colori(cmap), "vmin": lo, "vmax": max(hi, lo + 1e-9),
                                       "vmin_txt": _it(lo), "vmax_txt": _it(hi), "show": show,
                                       "geojson": W.geojson_compatto(d, ("v", "etichetta", "pop"), semplifica_m=semplifica_m)})
-    for k in ("impermeabilizzazione", "verde", "suolo"):
+    for k in ("impermeabilizzazione", "verde", "suolo") + tuple(c for c, _, _ in STRATI_EXTRA):
         ov = strati.get(k)
         if ov is None:
             continue

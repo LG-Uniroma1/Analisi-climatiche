@@ -91,6 +91,15 @@ SEZIONI = {
         ("SENTINEL_PU_MAX", 1000, '{type:"number"}', "tetto di Processing Unit per esecuzione (quota mensile 10.000; non si supera comunque il 90 %)"),
         ("SOGLIE_NDVI_DA_ISTOGRAMMA", False, '{type:"boolean"}', "soglie NDVIs/NDVIv dell'emissivita LST dai percentili 5 e 95 dell'NDVI estivo di zona (Sobrino et al. 2008) invece di 0,2 e 0,5 (Sobrino et al. 2004)"),
     ]),
+    "5f": dict(titolo="copertura erbacea e corpi idrici", descrizione=(
+        "Anno dei dati Copernicus (HER e High Resolution Water Layer, 10 m) e parametri dei corpi idrici. L'anno «auto» prende l'ultimo disponibile nel catalogo CDSE (senza credenziali: l'ultimo in cache). "
+        "Il peso della copertura erbacea nel sotto-indice «suolo e verde» è nella sezione «Pesi» della configurazione. I corpi idrici sono solo descrittivi. Fonti e limiti: docs/ERBA_ACQUA.md."), parametri=[
+        ("ERBA_ANNO", "auto", '{type:"raw"}', "anno della copertura erbacea (da 2017): «auto» = ultimo anno disponibile, oppure un anno intero"),
+        ("ACQUA_ANNO", "auto", '{type:"raw"}', "anno dei corpi idrici (HRWL, da 2021): «auto» = ultimo anno disponibile, oppure un anno intero"),
+        ("RAGGIO_ACQUA_M", 500, '{type:"number"}', "raggio entro cui si cerca il corpo idrico più vicino (m; scelta di progetto: circa cinque minuti a piedi); ridotto al margine di ricerca se maggiore"),
+        ("ACQUA_TEMPORANEA", False, '{type:"boolean"}', "conta come acqua anche le superfici d'acqua temporanee (False = solo acqua permanente)"),
+        ("ACQUA_MARE", True, '{type:"boolean"}', "conta come acqua anche il mare"),
+    ]),
     "6": dict(titolo="pesi e metodo del rischio", descrizione=(
         "Celle di margine, metodo di combinazione di H, E e V e analisi di sensibilita. I pesi di E e V sono nella sezione «Pesi» della configurazione "
         "(se la somma di un gruppo non e 1 vengono normalizzati; peso 0 = componente esclusa)."),
@@ -178,6 +187,7 @@ SEZIONI = {
         ("PESI_INDICATORI", {}, '{type:"raw"}', "pesi per indicatore dei sotto-indici (H)"),
         ("PESI_MOBILITA", {}, '{type:"raw"}', "pesi per indicatore dell'accessibilita e mobilita (docs/MOBILITA.md)"),
         ("NDVI_PESO_SUOLO_VERDE", 0.30, '{type:"number"}', "verde da NDVI nel sotto-indice descrittivo «suolo e verde»"),
+        ("ERBA_PESO_SUOLO_VERDE", 0.15, '{type:"number"}', "copertura erbacea (Copernicus HER) nel sotto-indice descrittivo «suolo e verde»: metà della copertura arborea (docs/ERBA_ACQUA.md)"),
         _M + "**Metodo dei pesi**",
         ("PESI_METODO", "preimpostati", '["preimpostati", "uguali", "entropia", "critic", "monte_carlo"]',
          "preimpostati = pesi qui sopra; gli altri sono calcolati dai dati, mostrati accanto ai preimpostati e mai applicati in silenzio"),
@@ -391,6 +401,16 @@ def controlla(ns, sezione):
             e.append("SOGLIE_NDVI_DA_ISTOGRAMMA: True o False")
         if not _numero(g("SENTINEL_PU_MAX")) or g("SENTINEL_PU_MAX") <= 0:
             e.append("SENTINEL_PU_MAX: maggiore di zero")
+    elif sezione == "5f":
+        for n in ("ERBA_ANNO", "ACQUA_ANNO"):
+            v = g(n)
+            if not (v == "auto" or (_intero(v) and 2015 <= v <= 2100)):
+                e.append(f"{n}: «auto» oppure un anno intero")
+        if not _numero(g("RAGGIO_ACQUA_M")) or g("RAGGIO_ACQUA_M") <= 0:
+            e.append("RAGGIO_ACQUA_M: metri maggiori di zero")
+        for n in ("ACQUA_TEMPORANEA", "ACQUA_MARE"):
+            if not isinstance(g(n), bool):
+                e.append(f"{n}: True o False")
     elif sezione == "6":
         if not _intero(g("PAD_CELLS")) or not 0 <= g("PAD_CELLS") <= 3:
             e.append("PAD_CELLS: intero da 0 a 3")
@@ -458,7 +478,7 @@ def controlla(ns, sezione):
                    "esposizione (E)": ("PESO_E_DENSITA", "PESO_E_FUNZIONI_SENSIBILI"),
                    "vulnerabilità (V)": ("PESO_V_ANZIANI", "PESO_V_IMPERMEABILIZZAZIONE", "PESO_V_VERDE"),
                    "categorie di funzioni sensibili": ("PESO_CAT_OSPEDALE", "PESO_CAT_SCUOLA", "PESO_CAT_STRUTTURA_ANZIANI")}, e)
-        for n in ("MOBILITA_PESO_E", "MOBILITA_PESO_V", "NDVI_PESO_IN_V", "NDVI_PESO_SUOLO_VERDE"):
+        for n in ("MOBILITA_PESO_E", "MOBILITA_PESO_V", "NDVI_PESO_IN_V", "NDVI_PESO_SUOLO_VERDE", "ERBA_PESO_SUOLO_VERDE"):
             if not _numero(g(n)) or g(n) < 0:
                 e.append(f"{n}: numero non negativo")
         for n in ("PESI_INDICATORI", "PESI_MOBILITA"):

@@ -226,6 +226,21 @@ _SAT = {
                          "Evidenzia le zone che di notte restano più calde, cioè le isole di calore notturne."),
 }
 
+# ---------------------------------------------------------------------------------------------------- erba e acqua (edh_erba_acqua): (cosa, unita, lettura, perche)
+_EA = {
+    "erba_pct": ("Quota della zona coperta da erba (prati e vegetazione erbacea, anche temporanea) da Copernicus Herbaceous Cover a 10 m", "% dell'area", "Valori più alti = più prati.",
+                 "I prati raffrescano la superficie con l'evaporazione ma danno poca ombra: contano meno degli alberi nel sotto-indice «suolo e verde»."),
+    "acqua_pct": ("Quota della zona coperta da acqua (fiumi, laghi, canali, mare) da Copernicus High Resolution Water Layer a 10 m", "% dell'area", "Valori più alti = più acqua.",
+                  "Le superfici d'acqua possono rinfrescare l'aria vicina; è un'informazione descrittiva e non entra nel rischio."),
+    "acqua_dist_media_m": ("Distanza media dei punti della zona dal corpo idrico più vicino, con i punti oltre il raggio dichiarato contati come il raggio", "m", "Valori più bassi = acqua più vicina.",
+                           "Più si è vicini all'acqua, più si può sentire il suo effetto rinfrescante; è un'informazione descrittiva."),
+    "acqua_dist_min_m": ("Distanza minima tra la zona e il corpo idrico più vicino, entro il raggio dichiarato (0 se l'acqua è dentro la zona)", "m", "Valori più bassi = acqua più vicina; manca se non c'è acqua entro il raggio.",
+                         "Indica se una zona ha un corpo idrico a portata di camminata; è un'informazione descrittiva."),
+    "acqua_entro_raggio_pct": ("Quota della zona che dista meno del raggio dichiarato dal corpo idrico più vicino", "% dell'area", "Valori più alti = più area vicina all'acqua.",
+                               "Mostra quanta parte della zona può avere un effetto rinfrescante dell'acqua vicina; è un'informazione descrittiva."),
+}
+
+
 # ---------------------------------------------------------------------------------------------------- mobilita: (cosa, unita, lettura, perche)
 _P = "Aiuta a leggere quanto la zona dipende dall'auto e quanto raggiunge servizi e luoghi freschi."
 _MOB = {
@@ -282,6 +297,8 @@ def _costruisci():
     for k, t in _RISCHIO.items():
         d[k] = _componi(t)
     for k, t in _SAT.items():
+        d[k] = _componi(t)
+    for k, t in _EA.items():
         d[k] = _componi(t)
     for k, t in _MOB.items():
         d["mob_" + k] = _componi(t)

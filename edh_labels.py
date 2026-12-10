@@ -44,6 +44,22 @@ _ZONA = {"zone_id": "Zona", "popolazione": "Popolazione", "densita_ab_km2": "Den
 _HOURS = re.compile(r"h_(.+)_ge([0-9]+(?:[.][0-9]+)?)")
 
 
+MODULI_ZONA = ("edh_erba_acqua", "edh_terreno")   # indicatori per zona con ETICHETTE e UNITA propri (copertura erbacea, corpi idrici, terreno)
+
+
+def _extra(key):
+    """(etichetta, unita) di un indicatore per zona dei moduli in MODULI_ZONA, oppure None."""
+    import importlib
+    for nome in MODULI_ZONA:
+        try:
+            m = importlib.import_module(nome)
+        except ImportError:
+            continue
+        if key in getattr(m, "ETICHETTE", {}):
+            return m.ETICHETTE[key], getattr(m, "UNITA", {}).get(key, "")
+    return None
+
+
 def indicator_label(key):
     """Nome completo di un indicatore annuale; la chiave stessa se non e riconosciuta."""
     key = str(key)
@@ -76,6 +92,9 @@ def indicator_label(key):
             pass
         if key in _ZONA:
             return _ZONA[key]
+    extra = _extra(key)
+    if extra:
+        return extra[0]
     try:     # nuovi indici giornalieri (ETCCDI, EHF, Lancet, aridita, vite): nome breve italiano da edh_indici_nuovi
         import edh_indici_nuovi as _IN
         if key in _IN.NOMI_BREVI:
@@ -104,6 +123,8 @@ def indicator_label_unit(key, unit=""):
             unit = _MB.unita_colonna(str(key))
         except ImportError:
             pass
+    if not unit and _extra(str(key)):
+        unit = _extra(str(key))[1]
     u = unit_label(unit) if unit else ""
     return indicator_label(key) + (f" [{u}]" if u else "")
 

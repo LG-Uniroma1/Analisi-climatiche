@@ -41,6 +41,7 @@ import edh_scala_pericolo as SP
 import edh_risk_norm as N
 import edh_risk_sun as S
 import edh_sentinel_analisi as SN
+import edh_erba_acqua as EA
 
 METODI = ("geometric", "product", "sum")
 
@@ -185,6 +186,9 @@ def valida_config(cfg):
         for k in ("peso_ndvi_suolo_verde", "peso_ndvi_in_V"):
             if k in sn:
                 _num(sn[k], f"sentinel.{k}", 0)
+    ea = cfg.get("erba")
+    if ea is not None and "peso_erba_suolo_verde" in ea:
+        _num(ea["peso_erba_suolo_verde"], "erba.peso_erba_suolo_verde", 0)
     m = cfg.get("mobilita")
     if m is not None:
         if not isinstance(m.get("attiva"), bool):
@@ -274,6 +278,9 @@ def da_namespace(ns):
     nomi_sat = ("NDVI_PESO_SUOLO_VERDE", "NDVI_PESO_IN_V")
     if any(n in ns for n in nomi_sat):   # osservazioni satellitari (sezione 5e): blocco presente solo se il notebook lo imposta; altrimenti valgono i predefiniti
         cfg["sentinel"] = SN.parametri_modello(g("NDVI_PESO_SUOLO_VERDE", SN.PESO_NDVI_SUOLO_VERDE), g("NDVI_PESO_IN_V", SN.PESO_NDVI_IN_V))
+        valida_config(cfg)
+    if "ERBA_PESO_SUOLO_VERDE" in ns:   # copertura erbacea (sezione 5f): peso nel sotto-indice descrittivo «suolo e verde»
+        cfg["erba"] = EA.parametri_modello(g("ERBA_PESO_SUOLO_VERDE", EA.ERBA_PESO_SUOLO_VERDE))
         valida_config(cfg)
     return cfg
 
@@ -511,6 +518,10 @@ def _valuta(ctx, cfg=None, method=None, ridotto=False):
     if sn["peso_ndvi_suolo_verde"] > 0 and "sat_verde_ndvi_pct" in attrs.columns and attrs["sat_verde_ndvi_pct"].notna().any():   # descrittivo: affianca copertura arborea
         Z["sat_verde_ndvi_pct"] = Z.get("sat_verde_ndvi_pct", N.norm_component(attrs["sat_verde_ndvi_pct"], dict(group="V", weight=1.0, direction=-1, norm="absolute", lo=0.0, hi=100.0))[0].reindex(idx))
         sv["sat_verde_ndvi_pct"] = float(sn["peso_ndvi_suolo_verde"])
+    pe = float(dict(EA.parametri_modello(), **(cfg.get("erba") or {}))["peso_erba_suolo_verde"])
+    if pe > 0 and "erba_pct" in attrs.columns and attrs["erba_pct"].notna().any():   # descrittivo: prati, con peso minore della copertura arborea (edh_erba_acqua.MOTIVAZIONE_PESO)
+        Z["erba_pct"] = Z.get("erba_pct", N.norm_component(attrs["erba_pct"], dict(group="V", weight=1.0, direction=-1, norm="absolute", lo=0.0, hi=100.0))[0].reindex(idx))
+        sv["erba_pct"] = pe
     if sv:
         tab["SI_suolo_verde"] = media_pesata(pd.DataFrame({k: Z[k] for k in sv}), pd.Series(sv))
     else:

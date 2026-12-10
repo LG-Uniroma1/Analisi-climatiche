@@ -11,6 +11,7 @@ import pandas as pd
 
 import edh_rischio_sottoindici as RM
 import edh_sentinel_analisi as SN
+import edh_erba_acqua as EA
 
 COLONNE = ["Gruppo", "Voce", "Parametro", "Peso", "Totale gruppo", "Quota normalizzata", "Nota"]
 
@@ -91,9 +92,11 @@ def tabella_pesi_modello(cfg, pesi_metodo="preimpostati"):
             _gruppo(righe, titolo, voci)
     # suolo e verde (descrittivo)
     ns_ = float(sn["peso_ndvi_suolo_verde"])
+    pe_ = float(dict(EA.parametri_modello(), **(cfg.get("erba") or {}))["peso_erba_suolo_verde"])
     voci = [(ETICHETTE_EV["impermeabilizzazione_pct"][0], "PESO_V_IMPERMEABILIZZAZIONE", ev["impermeabilizzazione_pct"]["weight"], ev["impermeabilizzazione_pct"]["weight"], "stesso peso di V"),
             (ETICHETTE_EV["verde_pct"][0], "PESO_V_VERDE", ev["verde_pct"]["weight"], ev["verde_pct"]["weight"], "stesso peso di V"),
-            ("Verde da NDVI (Sentinel-2)", "NDVI_PESO_SUOLO_VERDE", ns_, ns_, "solo se l'NDVI è disponibile")]
+            ("Verde da NDVI (Sentinel-2)", "NDVI_PESO_SUOLO_VERDE", ns_, ns_, "solo se l'NDVI è disponibile; si sovrappone alla copertura arborea"),
+            ("Copertura erbacea (Copernicus HER)", "ERBA_PESO_SUOLO_VERDE", pe_, pe_, "solo se il dato è disponibile; metà della copertura arborea; si sovrappone all'NDVI")]
     _gruppo(righe, "Suolo e verde (sotto-indice descrittivo)", voci)
     t = pd.DataFrame(righe, columns=COLONNE)
     meta = pd.DataFrame([{"Gruppo": "Metodo", "Voce": "Metodo dei pesi", "Parametro": "PESI_METODO", "Peso": float("nan"), "Totale gruppo": float("nan"),
