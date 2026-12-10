@@ -111,25 +111,6 @@ def test_modula_H_peso_zero_clip_e_nan():
         assert SN.modula_H(pd.Series([2.9]), pd.Series([3.0]), 0.5, 3.0).iloc[0] == 3.0
 
 
-def _legacy_risk(z):
-    ids = z["zone_id"].astype(str)
-    r = pd.DataFrame({"zone_id": ids, "H_storico": np.linspace(.3, .6, len(z)), "H_futuro": np.linspace(.5, .9, len(z)), "E": np.linspace(.4, .8, len(z)), "V": np.linspace(.8, .3, len(z))})
-    import edh_climate as E
-    for sc in ("storico", "futuro"):
-        r[f"R_{sc}"] = E.risk_index(r[f"H_{sc}"], r["E"], r["V"], "geometric")
-    return r
-
-
-def test_modula_rischio_legacy(z_sat):
-    r = _legacy_risk(z_sat)
-    out, d = SN.modula_rischio_legacy(r, z_sat, peso=0.1, scala_k=3.0)
-    assert d["applicato"] and out["H_futuro"].iloc[-1] > r["H_futuro"].iloc[-1] and out["H_futuro"].iloc[0] < r["H_futuro"].iloc[0]
-    assert (out["R_futuro"] != r["R_futuro"]).any() and "dR" in out.columns and out.attrs["modulatore_lst"]["applicato"]
-    assert r["H_futuro"].tolist() == _legacy_risk(z_sat)["H_futuro"].tolist()                   # l'originale non e toccato
-    out0, d0 = SN.modula_rischio_legacy(r, z_sat.drop(columns=["sat_suhi_giorno_k"]))
-    assert not d0["applicato"] and out0 is r and "non disponibile" in d0["motivo"]
-
-
 # ---------------------------------------------------------------- uso nel modello a sotto-indici
 def test_parametri_e_validazione():
     p = SN.parametri_modello()

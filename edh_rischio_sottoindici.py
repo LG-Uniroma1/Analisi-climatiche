@@ -1,4 +1,4 @@
-"""Modello di rischio a sotto-indici (modello "multi"), accanto al modello "legacy" (edh_risk_norm.compute_risk_abs, invariato).
+"""Modello di rischio a sotto-indici (modello "multi"), l'unico del notebook (il modello standard "legacy" e stato rimosso dal notebook il 10/12/2026; restano come primitive di libreria edh_risk_norm.compute_risk_abs ed edh_pipeline.run_risk).
 
 Struttura (docs/SOTTOINDICI_PROPOSTA.md, risposte del proprietario dell'8/12/2026):
 - 9 sotto-indici: 1 caldo diurno e comfort, 2 caldo notturno e ondate, 3 precipitazioni intense, 4 siccita e aridita, 5 vento, 6 popolazione,
@@ -40,8 +40,6 @@ import edh_risk_norm as N
 import edh_risk_sun as S
 import edh_sentinel_analisi as SN
 
-MODELLI = ("legacy", "multi")
-MODELLO_PREDEFINITO = "legacy"     # predefinito del notebook e della libreria: il modello multi e opt-in (MODELLO_RISCHIO = "multi"); nessun nuovo indice entra implicitamente nel rischio legacy
 METODI = ("geometric", "product", "sum")
 
 # chiave -> (nome, ruolo): "caldo" = nel rischio complessivo; "pericolo" = rischio per pericolo a parte; "info" = solo informativo

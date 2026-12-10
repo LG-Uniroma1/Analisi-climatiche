@@ -270,7 +270,7 @@ def limiti_approccio(num=None, validazione=None):
             "La temperatura della superficie (LST) non è la temperatura dell'aria: il passaggio satellitare è a una sola ora, il cielo coperto riduce le osservazioni e l'emissività è stimata da NDVI; il modulatore del pericolo da LST è spento di default.",
             "Le soglie NDVI (0,2 e 0,5) e le emissività (0,97 e 0,99) usate per l'emissività della LST (Sobrino et al. 2004) sono definite per superfici non urbane: su tessuto urbano, tetti e asfalto l'emissività è approssimata e la LST assoluta ne risente.",
             "OpenStreetMap è incompleto e disomogeneo: servizi sensibili, edifici e rete stradale possono mancare; un conteggio zero non prova l'assenza di strutture.",
-            "Impermeabilizzazione e consumo di suolo da ISPRA sono proxy: misurano la copertura artificiale, non l'impermeabilità effettiva né l'inerzia termica degli edifici."]),
+            "Il consumo di suolo ISPRA, usato come impermeabilizzazione di ripiego, è un proxy: misura la copertura artificiale, non l'impermeabilità effettiva né l'inerzia termica degli edifici; anche HRL Imperviousness Density è una stima da satellite (la sezione «Provenienza» dichiara quale delle due fonti è stata usata)."]),
     ]
 
 

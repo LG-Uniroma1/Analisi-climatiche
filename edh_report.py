@@ -304,5 +304,7 @@ def build_report(out, path, location="Area di studio", figures=None, title="Anal
     doc.add_heading(f"{n}. Allegati", 1)
     doc.add_paragraph(f"Generato il {datetime.now().strftime('%d/%m/%Y %H:%M')}. File collegati: dati_climatici.xlsx (statistiche), mappa_statistiche_per_cella.html (selettore per cella), cartelle immagini, cmcc e report_png (PNG).")
     Path(path).parent.mkdir(parents=True, exist_ok=True)
+    import edh_report_layout as _RL
+    _RL.finalizza_tabelle(doc)
     doc.save(path)
     return Path(path)

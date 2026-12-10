@@ -91,7 +91,7 @@ Allineamento con le statistiche per cella esistenti: `edh_gridmap.cell_stats` ca
 
 ### Modello di rischio a sotto-indici (8/12/2026, opt-in)
 
-Implementato in `f6760e1` (conteggi per categoria e deduplicazione unica), `6883508` (modello), `6168240` (pesi ottimizzabili), `417bc98` (pipeline e report), `e218dfa` (notebook), `b5de19e` (metodi, FORMULE, documentazione). Il predefinito resta `legacy` (`legacy_heat_v1`, test di regressione); `multi` si attiva con `MODELLO_RISCHIO = "multi"` nella cella di configurazione. Rischio complessivo = solo caldo; precipitazioni intense, siccita e vento hanno H_sub e R_sub a parte; energia, agroclima e freddo sono descrittivi. Pesi, range e motivazioni: `docs/SOTTOINDICI_PROPOSTA.md`; formule: `docs/FORMULE.md` sezione 13. Provato solo con dati sintetici.
+Implementato in `f6760e1` (conteggi per categoria e deduplicazione unica), `6883508` (modello), `6168240` (pesi ottimizzabili), `417bc98` (pipeline e report), `e218dfa` (notebook), `b5de19e` (metodi, FORMULE, documentazione). [Nota 10/12/2026: il modello `legacy` è stato rimosso dal notebook e `multi` è l'unico; il testo seguente è la cronologia.] Il predefinito resta `legacy` (`legacy_heat_v1`, test di regressione); `multi` si attiva con `MODELLO_RISCHIO = "multi"` nella cella di configurazione. Rischio complessivo = solo caldo; precipitazioni intense, siccita e vento hanno H_sub e R_sub a parte; energia, agroclima e freddo sono descrittivi. Pesi, range e motivazioni: `docs/SOTTOINDICI_PROPOSTA.md`; formule: `docs/FORMULE.md` sezione 13. Provato solo con dati sintetici.
 
 ## Non fatto
 

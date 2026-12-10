@@ -77,7 +77,9 @@ def provenance(zones):
         lo, hi = pd.to_numeric(zones["ombra_pct_lo"], errors="coerce"), pd.to_numeric(zones["ombra_pct_hi"], errors="coerce")
         if lo.notna().any() and hi.notna().any():
             rng = (float(lo.min()), float(hi.max()))
+    imp = at.get("impermeabilizzazione_stato")
     return {"ombra": {"stato": stato, "info": dict(sh) if stato == "edifici" else {}, "range": rng},
+            "imperm": dict(imp) if isinstance(imp, dict) and imp.get("stato") else None,
             "sens": {"presente": "funzioni_sensibili" in zones.columns, "report": at.get("sensitive_report"), "stato": at.get("funzioni_sensibili_stato")}}
 
 
@@ -181,6 +183,20 @@ def _shade_status(prov):
     return "presente, origine non registrata" if o["stato"] == "utente" else "assente: 0% di ombra (tutto al sole)"
 
 
+def _imperm_status(prov):
+    """Stato dell'impermeabilizzazione (zones.attrs['impermeabilizzazione_stato']): copernicus, ispra (ripiego) o file indicato. None se non registrato."""
+    i = (prov or {}).get("imperm")
+    if not i:
+        return None
+    st = i.get("stato")
+    if st == "copernicus":
+        return f"stato copernicus: Copernicus HRL Imperviousness Density 2024 a {i.get('risoluzione') or 'n.d.'}, scaricata con l'API CLMS (media dei pixel validi 0-100 per zona)"
+    if st == "file":
+        return f"raster indicato dall'utente ({i.get('fonte') or 'origine non registrata'}), media dei pixel validi 0-100 per zona"
+    d = str(i.get("dettaglio") or "").strip()
+    return "stato ispra (ripiego): consumo di suolo permanente 2024 SNPA/ISPRA come proxy, non HRL Imperviousness" + (f"; motivo: {d}" if d else "")
+
+
 def _sens_status(prov):
     s = prov["sens"]
     if not s["presente"]:
@@ -201,7 +217,15 @@ def add_provenance_coverage(doc, ctx):
         return
     import edh_report as R
     doc.add_paragraph("Provenienza dei dati opzionali del rischio:").runs[0].font.size = Pt(9)
-    R._table(doc, pd.DataFrame([("Ombreggiamento (ombra_pct)", _shade_status(prov)), ("Funzioni sensibili", _sens_status(prov))], columns=["Voce", "Esito"]), widths=[6, 10], size=9)
+    R._table(doc, pd.DataFrame([("Ombreggiamento (ombra_pct)", _shade_status(prov)), ("Funzioni sensibili", _sens_status(prov))]
+                                + ([("Impermeabilizzazione", _imperm_status(prov))] if _imperm_status(prov) else []), columns=["Voce", "Esito"]), widths=[6, 10], size=9)
+
+
+IMPERM_LIMITS_COPERNICUS = [
+    "HRL Imperviousness Density è una stima da satellite del grado di impermeabilizzazione (0-100 % per pixel), non una misura in situ: i pixel 254 (non classificabili) e 255 (fuori area) sono esclusi dalla media; una zona con meno dell'80 % di pixel validi non ha valore.",
+    "Descrive la copertura impermeabile, non l'inerzia termica né l'albedo delle superfici: non sostituisce un modello di bilancio energetico."]
+IMPERM_LIMITS_ISPRA = [
+    "Il consumo di suolo permanente ISPRA/SNPA 2024 è un ripiego (proxy): misura la copertura artificiale, non la percentuale di impermeabilizzazione di Copernicus HRL Imperviousness Density; i valori non sono confrontabili con quelli ottenuti da Copernicus."]
 
 
 def add_provenance_limits(doc, ctx):
@@ -211,6 +235,11 @@ def add_provenance_limits(doc, ctx):
     blocks = []
     if prov["ombra"]["stato"] == "edifici":
         blocks.append(("Ombreggiamento da edifici (edh_shadow)", SHADE_LIMITS))
+    ist = (prov.get("imperm") or {}).get("stato")
+    if ist == "copernicus":
+        blocks.append(("Impermeabilizzazione (Copernicus HRL Imperviousness Density 2024)", IMPERM_LIMITS_COPERNICUS))
+    elif ist == "ispra":
+        blocks.append(("Impermeabilizzazione (ripiego ISPRA)", IMPERM_LIMITS_ISPRA))
     if prov["sens"]["presente"]:
         st = prov["sens"]["stato"]
         if _overture_n(st):

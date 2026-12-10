@@ -91,7 +91,9 @@ EMISS_SUOLO = 0.97        # εs
 EMISS_VEG = 0.99          # εv
 FATTORE_F = 0.55          # F: fattore di forma medio (Sobrino et al. 1990, citato in Sobrino et al. 2004) del termine di cavita dε = (1 - εs)(1 - Pv) F εv
 PERCENTILI_SOGLIE_NDVI = (5.0, 95.0)   # opzione SOGLIE_NDVI_DA_ISTOGRAMMA (Sobrino et al. 2008): NDVIs e NDVIv come percentili 5 e 95 dell'NDVI dell'area (scelta dichiarata)
-# Verde da NDVI [%] (Carlson e Ripley 1997): soglie proprie, distinte dall'emissivita; restano la scelta di progetto 0,2 e 0,8 (non cambiano con Sobrino 2004)
+# Verde da NDVI [%] (Carlson e Ripley 1997): soglie proprie, distinte dall'emissivita. Confrontate con la letteratura (10/12/2026) e confermate: 0,2 = NDVI medio del suolo
+# (Montandon e Small 2008, RSE 112:1835, doi 10.1016/j.rse.2007.09.007: 0,2 +- 0,1 su 2906 campioni; i valori ~0,04 di Gutman e Ignatov 1998 valgono per AVHRR a scala di km);
+# 0,8 = vegetazione piena a 10 m con riflettanza L2A, scelta di progetto (Carlson e Ripley non danno un valore globale: NDVI(inf) dipende dalla scena, ~0,05 sotto il massimo dell'immagine)
 NDVI_SUOLO_VERDE = 0.2
 NDVI_VEG_VERDE = 0.8
 LAMBDA_M = 0.000010895    # lunghezza d'onda effettiva della banda 10 di Landsat 8 (m)

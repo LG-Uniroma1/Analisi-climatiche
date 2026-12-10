@@ -18,7 +18,7 @@ HZ = S.HAZARD_SUN_CFG["caldo_sole"]
 def _cella_config():
     """Pesi del rischio: dal 09/12/2026 sono nelle celle «Avanzate – sezione 6» (cav006000) e «Avanzate – sezione 6d» (cav06d000)."""
     celle = {c["id"]: "".join(c["source"]) for c in json.loads(NB.read_text(encoding="utf-8"))["cells"] if c["cell_type"] == "code"}
-    assert "PESO_H_UTCI_GE32" in celle["cav006000"] and "PESO_SI_CALDO_DIURNO" in celle["cav06d000"], "celle Avanzate con i pesi non trovate nel notebook"
+    assert "PESO_E_DENSITA" in celle["cav006000"] and "PESO_H_UTCI_GE32" not in celle["cav006000"] and "PESO_SI_CALDO_DIURNO" in celle["cav06d000"], "celle Avanzate con i pesi non trovate nel notebook"
     return celle["cav006000"] + "\n" + celle["cav06d000"]
 
 
@@ -33,14 +33,29 @@ def test_variabili_e_valori_predefiniti_del_notebook_coincidono_con_il_codice():
     multi = {k for k in vals if k.startswith(("PESO_SI_", "PESO_CAT_"))}                      # pesi del modello a sotto-indici (opt-in): testati in test_rischio_sottoindici.py
     assert multi == {"PESO_SI_CALDO_DIURNO", "PESO_SI_CALDO_NOTTURNO", "PESO_CAT_OSPEDALE", "PESO_CAT_SCUOLA", "PESO_CAT_STRUTTURA_ANZIANI"}
     vals = {k: v for k, v in vals.items() if k not in multi}
-    assert set(vals) == set(W.HAZARD_VARS) | set(W.EV_VARS)
+    assert set(vals) == set(W.EV_VARS)     # dal 10/12/2026 il notebook non ha piu i pesi del pericolo standard (PESO_H_*): H viene dai sotto-indici
     assert set(W.HAZARD_VARS.values()) == set(HZ) and set(W.EV_VARS.values()) == set(N.EV_SPEC)
-    for var, k in W.HAZARD_VARS.items():
-        assert vals[var] == pytest.approx(HZ[k][0]), var
     for var, k in W.EV_VARS.items():
         assert vals[var] == pytest.approx(N.EV_SPEC[k]["weight"]), var
     m = re.search(r'^RISK_METHOD = "([a-z]+)"', s, re.M)
     assert m and m.group(1) in W.METHODS and "SENS_N" in s and "SENS_SPREAD" in s
+
+
+def test_build_ev_senza_pesi_del_pericolo_applica_la_scala_e_valida():
+    import edh_scala_pericolo as SP
+    ns = {v: N.EV_SPEC[k]["weight"] for v, k in W.EV_VARS.items()}
+    ns.update(RISK_METHOD="sum", PERICOLO_OLTRE_SATURAZIONE=True, PERICOLO_CAP=2.5)
+    prima = SP.stato()
+    try:
+        spec, metodo, note = W.build_ev(ns)
+        assert metodo == "sum" and set(spec) == set(N.EV_SPEC) and SP.stato() == (True, 2.5)
+    finally:
+        SP.imposta(*prima)
+    assert list(W.weights_table(None, spec)["gruppo"].unique()) == ["Esposizione (E)", "Vulnerabilita (V)"]
+    with pytest.raises(ValueError):
+        W.build_ev({k: v for k, v in ns.items() if k != "PESO_V_VERDE"})
+    with pytest.raises(ValueError):
+        W.build_ev(dict(ns, RISK_METHOD="altro"))
 
 
 def test_pericolo_pesi_scelti_range_invariati_e_note():

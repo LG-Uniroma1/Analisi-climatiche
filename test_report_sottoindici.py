@@ -137,7 +137,7 @@ def test_mappe_e_tabelle(ctx, tmp_path):
 def test_notebook_e_opzioni_di_default():
     nb = json.load(open("pipeline_unica_edh.ipynb", encoding="utf-8"))
     src = "\n".join("".join(c["source"]) for c in nb["cells"] if c["cell_type"] == "code")
-    assert 'MODELLO_RISCHIO = "legacy"' in src and "PESI_METODO" in src and "PESO_CAT_OSPEDALE" in src
+    assert "MODELLO_RISCHIO" not in src and "PESI_METODO" in src and "PESO_CAT_OSPEDALE" in src
 
 
 def test_metodi_e_riferimenti_nel_report_multi(ctx):

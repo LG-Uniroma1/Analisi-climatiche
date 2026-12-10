@@ -1,7 +1,7 @@
 """Cella di configurazione essenziale e celle «⚙️ Avanzate – sezione X» del notebook (edh_config.py).
 
 Controlla: predefiniti delle celle Avanzate = edh_config.SEZIONI; ogni cella Avanzate sta subito prima della cella che esegue la sezione;
-opzioni sempre attive fissate in codice (non piu #@param); MODELLO_RISCHIO = "multi" predefinito con legacy selezionabile; controlli dei valori;
+opzioni sempre attive fissate in codice (non piu #@param); modello di rischio unico a sotto-indici (legacy rimosso il 10/12/2026); controlli dei valori;
 celle rimosse assenti e celle da conservare presenti; sezione 5e senza credenziali saltata con messaggio. Solo dati sintetici, nessuna rete.
 """
 import json
@@ -83,10 +83,16 @@ def test_sempre_attivi_fissati_in_codice_e_non_piu_nel_modulo():
     assert "VERIFICA_CATALOGO" not in json.dumps(NB, ensure_ascii=False)
 
 
-def test_modello_multi_predefinito_e_legacy_selezionabile_solo_in_avanzate():
+def test_modello_legacy_rimosso_dal_notebook_e_dalla_configurazione():
+    """Il modello standard (legacy) e la sua calibrazione a quantili non esistono piu: nessuna opzione, nessuna cella, nessun modulo."""
+    testo = json.dumps(NB, ensure_ascii=False)
+    for nome in ("MODELLO_RISCHIO", "import edh_calibrate_range", "calibrate_from_climate(", "CR.", "modula_rischio_legacy", "risk_legacy", "pesi_rischio_legacy", "PESO_H_UTCI_GE32", "PESO_TROPICAL_NIGHTS", "RANGE_CAL"):
+        assert nome not in testo, nome
+    assert "MODELLO_RISCHIO" not in CFG.predefiniti() and "PESO_H_UTCI_GE32" not in CFG.predefiniti()
+    assert "c6b000003" not in [c["id"] for c in NB["cells"]]
+    assert not (ROOT / "edh_calibrate_range.py").exists() and not (ROOT / "test_calibrate_range.py").exists()
     av6 = _src(_id_avanzate("6"))
-    assert 'MODELLO_RISCHIO = "multi"  #@param ["multi", "legacy"]' in av6
-    assert CFG.predefiniti()["MODELLO_RISCHIO"] == "multi" and "MODELLO_RISCHIO" not in _src("c00cfg001").split("# --- sempre attivi")[0].replace("Modello di rischio predefinito", "")
+    assert "PESO_E_DENSITA" in av6 and "PESO_V_VERDE" in av6 and "PERICOLO_CAP" in av6
 
 
 def _esegui_config(monkeypatch, **campi):
@@ -115,7 +121,7 @@ def test_cella_di_configurazione_esegue_controlla_e_mostra_il_riepilogo(monkeypa
     assert g["HIST_WINDOW"] == (1990, 2014) and g["FUT_WINDOW"] == (2026, 2049) and g["IMPERVIOUS_TIF"] is None
     assert g["RISPARMIA_RAM"] is True and g["RISCARICA"] is False and g["RUN_MOBILITA"] is True and g["RUN_SENTINEL"] is True
     html = mostrati[-1]
-    for n in ("AOI_MODE", "HIST_WINDOW", "RUN_ERA5", "ERA5_COMPLETA", "RISPARMIA_RAM", "RISCARICA", "RUN_MOBILITA", "RUN_SENTINEL", "Sempre attivi", "multi"):
+    for n in ("AOI_MODE", "HIST_WINDOW", "RUN_ERA5", "ERA5_COMPLETA", "RISPARMIA_RAM", "RISCARICA", "RUN_MOBILITA", "RUN_SENTINEL", "Sempre attivi", "sotto-indici"):
         assert n in html, n
     with pytest.raises(ValueError, match="periodo storico deve stare"):
         _esegui_config(monkeypatch, HIST_START=1980)
@@ -127,7 +133,7 @@ def test_completa_imposta_i_predefiniti_e_i_derivati_senza_toccare_i_valori_gia_
     ns = {"PESO_V_VERDE": 0.9, "SHADE_SOURCE": "gba"}
     nuovi = CFG.completa(ns)
     assert "PESO_V_VERDE" not in nuovi and ns["PESO_V_VERDE"] == 0.9
-    assert ns["MODELLO_RISCHIO"] == "multi" and ns["MOBILITA_NEL_RISCHIO"] is True and ns["MOBILITA_PESO_E"] == 0.10 and ns["MOBILITA_PESO_V"] == 0.10
+    assert ns["MOBILITA_NEL_RISCHIO"] is True and ns["MOBILITA_PESO_E"] == 0.10 and ns["MOBILITA_PESO_V"] == 0.10
     assert ns["ESPOSIZIONE_PANORAMICA"] is False and ns["ERA5_ANNI_MAX"] == 10
     assert ns["BUILDINGS_PATH"] is None and ns["FRAME_PNG"] is None and ns["SERIE_CONTINUA"] is False and ns["SCALA_MAPPE_MODE"] == "periodi"
     assert ns["EXCEL_ORARIO_MODE"] == "auto" and ns["IMG_MAX_IND"] is None and ns["HEIGHT_RASTER"] is None
@@ -137,7 +143,6 @@ def test_completa_imposta_i_predefiniti_e_i_derivati_senza_toccare_i_valori_gia_
 
 
 @pytest.mark.parametrize("sez,modifica,messaggio", [
-    ("6", {"MODELLO_RISCHIO": "altro"}, "MODELLO_RISCHIO"),
     ("6", {"PESO_V_ANZIANI": -1}, "negativi"),
     ("6", {"SENS_SPREAD": 0}, "SENS_SPREAD"),
     ("2", {"PARALLELO_DOWNLOAD": 9}, "PARALLELO_DOWNLOAD"),

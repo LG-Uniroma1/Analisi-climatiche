@@ -336,6 +336,33 @@ def section_cards(doc, state, cards, number, section, placement, windows, V):
         _add_extras(doc, state, a, placement.pop(a), windows)
 
 
+def finalizza_tabelle(doc):
+    """Tabelle lunghe su piu pagine: prima riga ripetuta come intestazione (w:tblHeader), righe divisibili tra pagine (nessun w:cantSplit) e nessun keep-with-next nelle celle
+    (che legherebbe l'intera tabella al blocco seguente e la sposterebbe tutta a pagina nuova). Si applica a tutte le tabelle con piu di una riga; ritorna il numero di tabelle."""
+    from docx.oxml import OxmlElement as _Oxml
+    from docx.oxml.ns import qn as _qn
+    n = 0
+    for t in doc.tables:
+        if len(t.rows) < 2:
+            continue
+        n += 1
+        for i, row in enumerate(t.rows):
+            trpr = row._tr.get_or_add_trPr()
+            for e in trpr.findall(_qn("w:cantSplit")):
+                trpr.remove(e)
+            for e in trpr.findall(_qn("w:tblHeader")):
+                trpr.remove(e)
+            if i == 0:
+                trpr.append(_Oxml("w:tblHeader"))
+            for c in row.cells:
+                for p in c.paragraphs:
+                    if p.paragraph_format.keep_with_next:
+                        p.paragraph_format.keep_with_next = None
+                    if p.paragraph_format.keep_together:
+                        p.paragraph_format.keep_together = None
+    return n
+
+
 def build_report(out, path, location="Area di studio", figures=None, title="Analisi climatica e rischio da caldo", template=None,
                  map_vars=("tmean", "tropical_nights"), key_indicators=None, author=None, images_dir=None, reuse=True,
                  per_variable=True, variables=None, screens=None, basemap=True, basemap_source="Esri.WorldImagery", png_dir=None, png_dpi=170, frame_png=None, esposizione_png=None, esposizione_strati=None,
@@ -531,6 +558,7 @@ def build_report(out, path, location="Area di studio", figures=None, title="Anal
     doc.add_heading(f"{n}. Allegati", 1)
     doc.add_paragraph(f"Generato il {datetime.now().strftime('%d/%m/%Y %H:%M')}. File collegati: dati_climatici.xlsx (statistiche), mappa_statistiche_per_cella.html (selettore per cella), cartelle immagini, cmcc e report_png (PNG).")
     Path(path).parent.mkdir(parents=True, exist_ok=True)
+    finalizza_tabelle(doc)
     doc.save(path)
     try:
         import edh_plain as PL

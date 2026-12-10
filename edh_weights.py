@@ -105,7 +105,7 @@ def check_method(method):
 def build_all(ns, hazard=HAZARD):
     """Dalle variabili PESO_*/RISK_METHOD del notebook: (hazard_cfg, ev_spec, method, note)."""
     hw, ew = from_namespace(ns)
-    if "PERICOLO_OLTRE_SATURAZIONE" in ns or "PERICOLO_CAP" in ns:   # parametri avanzati della scala del pericolo (predefiniti True e 3,0), validi per il modello legacy e per il multi
+    if "PERICOLO_OLTRE_SATURAZIONE" in ns or "PERICOLO_CAP" in ns:   # parametri avanzati della scala del pericolo (predefiniti True e 3,0), validi per il rischio di libreria e per il modello a sotto-indici
         import edh_scala_pericolo as SP
         SP.imposta(ns.get("PERICOLO_OLTRE_SATURAZIONE", SP.stato()[0]), ns.get("PERICOLO_CAP", SP.stato()[1]))
     cfg, n1 = build_hazard_cfg(hw, hazard)
@@ -113,9 +113,22 @@ def build_all(ns, hazard=HAZARD):
     return cfg, spec, check_method(ns.get("RISK_METHOD", "geometric")), n1 + n2
 
 
+def build_ev(ns):
+    """Dalle variabili PESO_E_*, PESO_V_*, RISK_METHOD e dalla scala del pericolo del notebook: (ev_spec, method, note). I pesi del pericolo non servono: con il modello a sotto-indici
+    (sezione 6d) H si compone dai sotto-indici. Applica anche la scala del pericolo (PERICOLO_OLTRE_SATURAZIONE, PERICOLO_CAP), come build_all."""
+    mancanti = [v for v in EV_VARS if v not in ns]
+    if mancanti:
+        raise ValueError(f"Variabili di configurazione mancanti: {mancanti}")
+    if "PERICOLO_OLTRE_SATURAZIONE" in ns or "PERICOLO_CAP" in ns:
+        import edh_scala_pericolo as SP
+        SP.imposta(ns.get("PERICOLO_OLTRE_SATURAZIONE", SP.stato()[0]), ns.get("PERICOLO_CAP", SP.stato()[1]))
+    spec, note = build_ev_spec({k: ns[v] for v, k in EV_VARS.items()})
+    return spec, check_method(ns.get("RISK_METHOD", "geometric")), note
+
+
 def weights_table(hazard_cfg, ev_spec, hazard=HAZARD):
-    """Tabella dei pesi inseriti e normalizzati (gruppo, componente, peso, peso normalizzato, range/normalizzazione)."""
-    hz = hazard_cfg[hazard] if hazard in hazard_cfg else hazard_cfg
+    """Tabella dei pesi inseriti e normalizzati (gruppo, componente, peso, peso normalizzato, range/normalizzazione). hazard_cfg=None: solo E e V."""
+    hz = {} if hazard_cfg is None else (hazard_cfg[hazard] if hazard in hazard_cfg else hazard_cfg)
     rows = []
     tot = sum(v[0] for v in hz.values())
     for k, (w, rng) in hz.items():
