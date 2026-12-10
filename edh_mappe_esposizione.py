@@ -2,7 +2,7 @@
 
 Gli strati vengono raccolti durante l'arricchimento delle zone (parametro `strati` di edh_sensibili.enrich_zones_complete e di edh_open_data.enrich_zones_open: dict riempito sul posto,
 senza cambiare le zone arricchite). Qui si normalizzano (prepara_strati), si disegnano in una pagina HTML interattiva autonoma (spec_mappa/salva_mappe con edh_mappa_web; la folium di mappa_interattiva resta solo come alternativa) e in mappe PNG singole per tema
-(png_tema/png_temi: esposizione_<tema>.png a larghezza utile di pagina, quelle che vanno nel report; png_esposizione a sei pannelli resta solo come panoramica opzionale),
+(png_tema/png_temi: esposizione_<tema>.png a larghezza utile di pagina, quelle che vanno nel report; la tavola a sei pannelli e stata eliminata il 10/12/2026),
 e si prepara la sezione del report Word (add_section, richiamata da edh_report_layout.build_report con esposizione_png=...).
 
 Scelte:
@@ -444,118 +444,6 @@ def mappa_html(strati, path, titolo="Esposizione e vulnerabilita", nome_png="esp
     return W.salva_pagina(spec_mappa(strati), path, titolo=titolo, nome_png=nome_png, avvertenza=AVVERTENZA_ZERO)
 
 
-# ---------------------------------------------------------------- PNG statico
-def png_esposizione(strati, path, dpi=150, titolo="Esposizione e vulnerabilita", basemap=True, basemap_source="Esri.WorldImagery"):
-    """PNG con sei pannelli: densita ISTAT, anziani ISTAT, funzioni sensibili, impermeabilizzazione, verde, consumo di suolo. Gli strati assenti mostrano 'dato non disponibile'.
-    Ritorna il percorso. Usa Figure (nessun pyplot): non altera rcParams ne figure aperte.
-    basemap=True (predefinito): sfondo satellitare Esri World Imagery con attribuzione sotto i livelli (resi semitrasparenti); se il download fallisce
-    il PNG si salva comunque con la nota «Sfondo cartografico non disponibile» in ogni pannello."""
-    from matplotlib.figure import Figure
-    from matplotlib.backends.backend_agg import FigureCanvasAgg
-    from matplotlib.patches import Patch
-    from matplotlib.lines import Line2D
-    zone = strati.get("zone")
-    bb = [g.total_bounds for g in (strati.get("zone"), strati.get("istat")) if g is not None and len(g)]
-    for k in ("impermeabilizzazione", "verde", "suolo"):
-        if strati.get(k) is not None:
-            bb.append(np.array(strati[k]["bounds"]))
-    if zone is not None and len(zone):
-        bb = [zone.total_bounds]
-    if not bb:
-        f = strati.get("funzioni")
-        if f is not None and len(f):
-            bb = [f.total_bounds]
-    if not bb:
-        raise ValueError("Nessuno strato da disegnare")
-    import edh_figure as F
-    est = F.estensione(*bb, margine=0.08)
-    alfa = 0.7 if basemap else 1.0
-    ist = strati.get("istat")
-    f = strati.get("funzioni")
-    stato_imp = (strati.get("impermeabilizzazione_stato") or {}).get("stato")
-    t_imp = "Impermeabilizzazione (%), raster indicato" + (", non usato nei calcoli" if stato_imp == "proxy_con_raster_visualizzato" else "")
-    t_suolo = ("Consumo di suolo 2024 (proxy dell'impermeabilizzazione)" if stato_imp in ("proxy", "proxy_con_raster_visualizzato", None)
-               else "Consumo di suolo 2024 (SNPA/ISPRA), non usato come impermeabilizzazione")
-    pannelli = []          # (titolo, tipo, dati)
-    for col, t, cmap, lab in (("densita_ab_km2", "Densita di popolazione, sezioni ISTAT", "YlOrRd", "Densita di popolazione (ab/km²)"),
-                              ("anziani_pct", "Anziani 65+, sezioni ISTAT", "PuRd", "Anziani 65+ (% dei residenti)")):
-        v = pd.to_numeric(ist[col], errors="coerce") if ist is not None and len(ist) and col in ist.columns else None
-        if v is not None and v.notna().any():
-            pannelli.append((t, "continua", dict(col=col, cmap=cmap, etichetta=lab, vmin=float(v.min()), vmax=float(v.max()), dati=v)))
-        else:
-            pannelli.append((t, None, dict(testo="dato non disponibile")))
-    if f is not None and len(f):
-        voci_f = [(nome, col, f[f["categoria"] == cat]) for cat, (nome, col) in CATEGORIE.items()]
-        pannelli.append(("Funzioni sensibili", "voci", dict(voci=voci_f, nomi=[f"{nome} ({len(sub)})" for nome, _, sub in voci_f])))
-    else:
-        pannelli.append(("Funzioni sensibili", None, dict(testo="dato non disponibile")))
-    for k, t, lab in (("impermeabilizzazione", t_imp, "Impermeabilizzazione del suolo (%)"), ("verde", "Copertura arborea (%)", "Copertura arborea (%)")):
-        ov = strati.get(k)
-        if ov is None:
-            if k == "impermeabilizzazione":
-                d_proxy = spec_tema(strati, "impermeabilizzazione")
-                if d_proxy is not None and d_proxy["tipo"] == "coropleta":     # senza raster: mappa del proxy per zona invece del pannello vuoto
-                    pannelli.append((d_proxy["titolo"], "continua", dict(gdf=d_proxy["gdf"], col=d_proxy["col"], cmap=d_proxy["cmap"], etichetta=d_proxy["etichetta"],
-                                                                         vmin=d_proxy["vmin"], vmax=d_proxy["vmax"], dati=d_proxy["dati"])))
-                else:
-                    pannelli.append(("Impermeabilizzazione (%)", None, dict(testo="dato non disponibile")))
-            else:
-                pannelli.append((t, None, dict(testo="dato non disponibile")))
-        else:
-            pannelli.append((t, "continua", dict(raster=ov, cmap=ov["cmap"], etichetta=lab, vmin=float(ov["vmin"]), vmax=float(ov["vmax"]))))
-    ov = strati.get("suolo")
-    if ov is None:
-        pannelli.append((t_suolo, None, dict(testo="dato non disponibile")))
-    else:
-        pannelli.append((t_suolo, "voci", dict(raster_rgba=ov, nomi=[nm for nm, _ in ov["classi"].values()])))
-    legende = [({"tipo": tp, "etichetta": d.get("etichetta", ""), "nomi": d.get("nomi", ())} if tp else None) for _, tp, d in pannelli]
-    L = F.Impaginazione(est, 6, 2, titolo=titolo, titoli=[t for t, _, _ in pannelli], legende=legende, dpi=dpi,
-                        nota=AVVERTENZA_ZERO + " Bordo blu: zone di analisi.")
-    fig = L.fig
-    ok_tutti = None
-    meta_p = []
-    for ax, lax, (t, tp, d) in zip(L.assi, L.legende, pannelli):
-        if "col" in d:
-            d.get("gdf", ist).plot(ax=ax, column=d["col"], cmap=d["cmap"], vmin=d["vmin"], vmax=d["vmax"], legend=False, alpha=alfa, linewidth=0.2, edgecolor="#777777",
-                     missing_kwds={"color": "#dddddd"}, zorder=2)
-        elif "raster" in d:
-            r = d["raster"]
-            ww, ss, ee, nn = r["bounds"]
-            ax.imshow(np.ma.masked_invalid(r["valori"]), extent=(ww, ee, ss, nn), origin="upper", cmap=r["cmap"], vmin=r["vmin"], vmax=r["vmax"],
-                      interpolation="nearest", aspect="auto", alpha=alfa, zorder=2)
-        elif "raster_rgba" in d:
-            r = d["raster_rgba"]
-            ww, ss, ee, nn = r["bounds"]
-            ax.imshow(rgba(r, 255), extent=(ww, ee, ss, nn), origin="upper", interpolation="nearest", aspect="auto", alpha=alfa, zorder=2)
-        elif "voci" in d:
-            for nome, col, sub in d["voci"]:
-                if len(sub):
-                    ax.scatter(sub.geometry.x, sub.geometry.y, s=20, c=col, edgecolors="#222222" if not basemap else "white", linewidths=0.5, zorder=4)
-        if zone is not None and len(zone):
-            zone.boundary.plot(ax=ax, color="#0057b8", linewidth=1.2, zorder=3)
-        F.limiti(ax, est)
-        ok = F.sfondo(ax, est, basemap, basemap_source)
-        ok_tutti = ok if ok_tutti is None else (ok_tutti and ok)
-        if "testo" in d:
-            ax.text(0.5, 0.5, d["testo"], transform=ax.transAxes, ha="center", va="center", fontsize=F.FS["legenda"], color="#444444",
-                    bbox=dict(facecolor="white", alpha=0.8, edgecolor="none", pad=3), zorder=30)
-        if tp == "continua":
-            dati = d.get("dati")
-            F.barra(lax, d["cmap"], d["vmin"], d["vmax"], d["etichetta"], dati=(float(dati.min()), float(dati.max())) if dati is not None else None)
-            meta_p.append(dict(titolo=t, legenda="continua", etichetta_legenda=d["etichetta"], vmin=d["vmin"], vmax=d["vmax"]))
-        elif tp == "voci" and "voci" in d:
-            F.voci(lax, [Line2D([0], [0], marker="o", linestyle="", markerfacecolor=col, markeredgecolor="#222222", label=f"{nome} ({len(sub)})") for nome, col, sub in d["voci"]])
-            meta_p.append(dict(titolo=t, legenda="punti", voci=d["nomi"]))
-        elif tp == "voci":
-            F.voci(lax, [Patch(color=c, label=nm) for nm, c in d["raster_rgba"]["classi"].values()])
-            meta_p.append(dict(titolo=t, legenda="classi", classi_legenda=d["nomi"]))
-        else:
-            meta_p.append(dict(titolo=t, legenda=None))
-    L.chiudi(ok_tutti, basemap_source)
-    F.salva(fig, path, dpi, dict(tipo="mappa_pannelli", titolo=titolo, pannelli=6, dettaglio_pannelli=meta_p, sfondo=basemap_source if basemap else None, sfondo_ok=ok_tutti))
-    return Path(path)
-
-
 # ---------------------------------------------------------------- mappe singole per tema (una per pagina, larghezza utile)
 TEMI = ("densita", "anziani", "funzioni_sensibili", "impermeabilizzazione", "verde", "consumo_suolo")
 NOTA_PROXY = ("Fonte: consumo di suolo permanente 2024 (SNPA/ISPRA), quota per zona; e un ripiego (proxy) dell'impermeabilizzazione, non il dato "
@@ -724,21 +612,20 @@ def png_temi(strati, outdir, nome="esposizione", dpi=150, basemap=True, basemap_
 def png_categorie(strati, outdir, prefisso="poi", dpi=150, basemap=True, basemap_source="Esri.WorldImagery"):
     """Una mappa singola per categoria di funzione sensibile (scuole, ospedali, strutture per anziani): outdir/<prefisso>_<categoria>.png (edh_mappe_punti).
     Ritorna [dict(categoria, nome, n, png, testo)] nell'ordine di CATEGORIE: senza punti png e None e testo e la riga che sostituisce la mappa.
-    La mappa combinata (tema funzioni_sensibili) resta come panoramica."""
+    La mappa combinata (tema funzioni_sensibili) resta come panoramica di tutte le categorie."""
     import edh_mappe_punti as MP
     return MP.mappe_categorie((strati or {}).get("funzioni"), (strati or {}).get("zone"), CATEGORIE, outdir, prefisso=prefisso, gruppo="funzioni_sensibili",
                               dpi=dpi, basemap=basemap, basemap_source=basemap_source)
 
 
-def salva_mappe(strati, outdir, nome="esposizione", dpi=150, screenshot=True, basemap=True, basemap_source="Esri.WorldImagery", panoramica=False):
+def salva_mappe(strati, outdir, nome="esposizione", dpi=150, screenshot=True, basemap=True, basemap_source="Esri.WorldImagery"):
     """Scrive outdir/<nome>.html (pagina Leaflet autonoma di edh_mappa_web, da mostrare con edh_mappa_web.mostra_html) e una mappa singola per tema,
     outdir/<nome>_<tema>.png (densita, anziani, funzioni_sensibili, impermeabilizzazione, verde, consumo_suolo; i temi senza dato sono saltati con una nota).
-    panoramica=True scrive anche outdir/<nome>.png con i sei pannelli insieme (panoramica opzionale, non va nel report).
     Scrive anche una mappa per categoria di funzione sensibile, outdir/poi_<categoria>.png (png_categorie; le categorie senza punti sono in `poi` con la riga di testo).
-    Ritorna dict(html, png_temi, temi, png, png_poi, poi, note, mappa, errori): `png` e la panoramica (None se non chiesta), `mappa` e sempre None.
+    Ritorna dict(html, png_temi, temi, png_poi, poi, note, mappa, errori): `mappa` e sempre None.
     Un file che non si riesce a scrivere non blocca gli altri. screenshot=False toglie il pulsante PNG dalla pagina."""
     import edh_mappa_web as W
-    out = {"html": None, "png": None, "png_temi": [], "temi": [], "png_poi": [], "poi": [], "note": [], "mappa": None, "errori": list(strati.get("errori", []))}
+    out = {"html": None, "png_temi": [], "temi": [], "png_poi": [], "poi": [], "note": [], "mappa": None, "errori": list(strati.get("errori", []))}
     od = Path(outdir)
     od.mkdir(parents=True, exist_ok=True)
     try:
@@ -755,11 +642,6 @@ def salva_mappe(strati, outdir, nome="esposizione", dpi=150, screenshot=True, ba
         out["png_poi"] = [r["png"] for r in out["poi"] if r["png"] is not None]
     except Exception as ex:
         out["errori"].append(f"PNG per categoria: {type(ex).__name__}: {ex}")
-    if panoramica:
-        try:
-            out["png"] = png_esposizione(strati, od / f"{nome}.png", dpi=dpi, basemap=basemap, basemap_source=basemap_source)
-        except Exception as ex:
-            out["errori"].append(f"PNG panoramica: {type(ex).__name__}: {ex}")
     return out
 
 
@@ -782,7 +664,7 @@ def tabella_esposizione(zones, con_consumo=False):
 
 def didascalia_png(path):
     """Didascalia di un PNG di esposizione dai suoi metadati: per le mappe singole titolo e valori d'area disegnati (edh_figure.testo_valori),
-    per la panoramica a sei pannelli il testo d'insieme. Senza metadati: testo generico."""
+    Senza metadati: testo generico."""
     import edh_figure as F
     m = F.leggi_meta(path) if path is not None and Path(path).exists() else None
     m = m or {}

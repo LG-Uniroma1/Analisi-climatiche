@@ -284,10 +284,11 @@ def test_esposizione_png_con_sfondo_esri(tmp_path, monkeypatch):
     monkeypatch.setattr(X, "_add_basemap", lambda ax, crs=4326, source="": chiamate.append(source) or True)
     z = sint_zone()
     ist = gpd.GeoDataFrame({"densita_ab_km2": [1.0, 2.0], "anziani_pct": [10.0, 20.0], "pop_tot": [5, 6]}, geometry=list(z.geometry[:2]), crs=4326)
-    p = ME.png_esposizione({"zone": z, "istat": ist}, tmp_path / "e.png", dpi=50)
-    assert p.exists() and chiamate == [ESRI] * 6                           # un pannello per strato, tutti con lo sfondo
+    st = {"zone": z, "istat": ist}
+    p = ME.png_tema(st, "densita", tmp_path / "e.png", dpi=50)
+    assert p.exists() and chiamate == [ESRI]                               # una mappa per tema, con lo sfondo
     chiamate.clear()
-    ME.png_esposizione({"zone": z, "istat": ist}, tmp_path / "n.png", dpi=50, basemap=False)
+    ME.png_tema(st, "densita", tmp_path / "n.png", dpi=50, basemap=False)
     assert chiamate == []
 
 
@@ -296,14 +297,14 @@ def test_senza_rete_le_mappe_restano_con_la_nota(tmp_path, ctx):
     z = sint_zone()
     ist = gpd.GeoDataFrame({"densita_ab_km2": [1.0, 2.0], "anziani_pct": [10.0, 20.0], "pop_tot": [5, 6]}, geometry=list(z.geometry[:2]), crs=4326)
     with pytest.warns(UserWarning, match="Sfondo cartografico non disponibile"):
-        pe = ME.png_esposizione({"zone": z, "istat": ist}, tmp_path / "e.png", dpi=50)
+        pe = ME.png_tema({"zone": z, "istat": ist}, "densita", tmp_path / "e.png", dpi=50)
         pm = MOB.mappa_png(ctx["mob"], z, tmp_path / "m.png", dpi=50)
     assert pe.stat().st_size > 1000 and pm.stat().st_size > 1000
     assert "non disponibile" in X.NOTA_SENZA_SFONDO
 
 
 def test_predefinito_sfondo_attivo_in_tutte_le_funzioni_di_mappa():
-    for f in (X.static_map, X.static_risk_map, X.export_images, RS.mappe, RN.schede, V.variable_cards, R.delta_map_png, ME.png_esposizione, MOB.mappa_png, RN._mappa_classi_png):
+    for f in (X.static_map, X.static_risk_map, X.export_images, RS.mappe, RN.schede, V.variable_cards, R.delta_map_png, ME.png_tema, MOB.mappa_png, RN._mappa_classi_png):
         assert inspect.signature(f).parameters["basemap"].default is True, f.__name__
-    for f in (X.static_map, X.static_risk_map, X.export_images, RS.mappe, RN.schede, V.variable_cards, R.delta_map_png, ME.png_esposizione, MOB.mappa_png):
+    for f in (X.static_map, X.static_risk_map, X.export_images, RS.mappe, RN.schede, V.variable_cards, R.delta_map_png, ME.png_tema, MOB.mappa_png):
         assert inspect.signature(f).parameters["basemap_source"].default == ESRI, f.__name__

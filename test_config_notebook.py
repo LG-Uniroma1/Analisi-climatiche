@@ -33,7 +33,7 @@ def _id_avanzate(sez):
 
 
 PRIMA_DI = {"2": "c02e00001", "4": "c0872dfee", "5": "c1030aa02", "5b": "c1030aa04", "5c": "c1030aa06", "5d": "c5d0000002", "5e": "c5e000002",
-            "6": "c128eb1fa", "6b": "c6b000002", "6c": "c6c000002", "6d": "c6d000002", "7c": "c7d000002", "7b": "c1636027d", "8": "c18e79ab3",
+            "6": "c128eb1fa", "6b": "c6b000002", "6c": "c6c000002", "6d": "c6d000002", "7b": "c1636027d", "8": "c18e79ab3",
             "9": "c2039bd6b", "10": "c2266c525", "11": "c241e1b60", "13": "c28a38d08"}
 
 
@@ -134,7 +134,7 @@ def test_completa_imposta_i_predefiniti_e_i_derivati_senza_toccare_i_valori_gia_
     nuovi = CFG.completa(ns)
     assert "PESO_V_VERDE" not in nuovi and ns["PESO_V_VERDE"] == 0.9
     assert ns["MOBILITA_NEL_RISCHIO"] is True and ns["MOBILITA_PESO_E"] == 0.05 and ns["MOBILITA_PESO_V"] == 0.10
-    assert ns["ESPOSIZIONE_PANORAMICA"] is False and ns["ERA5_ANNI_MAX"] == 10
+    assert ns["ERA5_ANNI_MAX"] == 10
     assert ns["BUILDINGS_PATH"] is None and ns["FRAME_PNG"] is None and ns["SERIE_CONTINUA"] is False and ns["SCALA_MAPPE_MODE"] == "periodi"
     assert ns["EXCEL_ORARIO_MODE"] == "auto" and ns["IMG_MAX_IND"] is None and ns["HEIGHT_RASTER"] is None
     assert ns["RISCARICA"] is False and ns["RISPARMIA_RAM"] is True

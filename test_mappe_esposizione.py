@@ -152,34 +152,35 @@ def test_mappa_interattiva_solo_zone():
     assert "Zone di analisi" in m.get_root().render()
 
 
-def test_png_esposizione_scrive_il_file_e_non_tocca_rcparams(tmp_path):
+def test_png_tema_scrive_il_file_e_non_tocca_rcparams(tmp_path):
     import matplotlib
     prima = dict(matplotlib.rcParams)
     aperte = matplotlib.get_backend()
     st = ME.prepara_strati(_zones(), _strati(), suolo=_suolo(), max_px=60)
-    p = ME.png_esposizione(st, tmp_path / "x" / "e.png", dpi=60)
+    p = ME.png_tema(st, "densita", tmp_path / "x" / "e.png", dpi=60)
     assert p.exists() and p.stat().st_size > 5000 and p.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
-    q = ME.png_esposizione(ME.prepara_strati(_zones(), None), tmp_path / "vuoto.png", dpi=60)
-    assert q.exists()
     assert dict(matplotlib.rcParams) == prima and matplotlib.get_backend() == aperte
-    with pytest.raises(ValueError):
-        ME.png_esposizione({}, tmp_path / "n.png")
+
+
+def test_tavola_a_sei_pannelli_eliminata_il_10_12_2026():
+    """Niente piu esposizione.png combinato: ne la funzione, ne il parametro panoramica, ne la chiave `png` di salva_mappe, ne il parametro del notebook."""
+    import inspect
+    assert not hasattr(ME, "png_esposizione")
+    assert "panoramica" not in inspect.signature(ME.salva_mappe).parameters
+    import edh_config as CFG
+    assert "ESPOSIZIONE_PANORAMICA" not in CFG.nomi() and "7c" not in CFG.SEZIONI
 
 
 def test_salva_mappe_scrive_html_e_png_e_riferisce_gli_errori(tmp_path):
     st = ME.prepara_strati(_zones(), _strati(), max_px=50)
     out = ME.salva_mappe(st, tmp_path / "o", dpi=60)
-    assert out["html"].exists() and out["png"] is None and out["errori"] == []          # la panoramica a sei pannelli solo se chiesta
+    assert out["html"].exists() and "png" not in out and out["errori"] == []          # nessuna tavola a sei pannelli
     assert out["temi"] == ["densita", "anziani", "funzioni_sensibili", "impermeabilizzazione", "verde"]
     assert [p.name for p in out["png_temi"]] == [f"esposizione_{t}.png" for t in out["temi"]] and all(p.exists() for p in out["png_temi"])
     assert out["note"] == ["consumo_suolo: dato non disponibile, mappa saltata"]
     out2 = ME.salva_mappe({"errori": ["x: prova"]}, tmp_path / "o2")
-    assert out2["html"] is None and out2["png"] is None and out2["png_temi"] == [] and out2["errori"][0] == "x: prova" and len(out2["errori"]) == 2
+    assert out2["html"] is None and out2["png_temi"] == [] and out2["errori"][0] == "x: prova" and len(out2["errori"]) == 2
     assert len(out2["note"]) == len(ME.TEMI)
-    out3 = ME.salva_mappe({"errori": []}, tmp_path / "o3", panoramica=True)
-    assert out3["png"] is None and any(e.startswith("PNG panoramica") for e in out3["errori"])
-    out4 = ME.salva_mappe(st, tmp_path / "o4", dpi=50, panoramica=True)
-    assert out4["png"].name == "esposizione.png" and out4["png"].exists()
 
 
 def test_mappe_singole_per_tema_a_larghezza_utile_con_valori_in_didascalia(tmp_path):
@@ -213,9 +214,6 @@ def test_senza_raster_la_mappa_e_il_proxy_ispra_per_zona(tmp_path):
     assert m["titolo"] == "Impermeabilizzazione: consumo di suolo ISPRA 2024 (proxy)" and m["statistiche"] == "zone"
     assert m["dati_min"] == pytest.approx(35.0) and m["dati_max"] == pytest.approx(60.0) and "SNPA/ISPRA" in m["nota"]
     assert "raster non indicato" not in json_testi(p)
-    q = ME.png_esposizione(st, tmp_path / "pan.png", dpi=50, basemap=False)
-    titoli = [x["titolo"] for x in F.leggi_meta(q)["dettaglio_pannelli"]]
-    assert "Impermeabilizzazione: consumo di suolo ISPRA 2024 (proxy)" in titoli and not any("raster non indicato" in t for t in titoli)
 
 
 def json_testi(p):
@@ -240,7 +238,7 @@ def _docx_testi(path):
 
 def test_add_section_scrive_titolo_tabella_figura_e_limiti(tmp_path):
     st = ME.prepara_strati(_zones(), _strati(), max_px=50)
-    png = ME.png_esposizione(st, tmp_path / "e.png", dpi=60)
+    png = ME.png_tema(st, "densita", tmp_path / "e.png", dpi=60)
     doc = Document()
     state = {"fig": 0}
     assert ME.add_section(doc, state, 7, _zones(), [png], strati=st) == 7
@@ -249,7 +247,7 @@ def test_add_section_scrive_titolo_tabella_figura_e_limiti(tmp_path):
     d, testi = _docx_testi(f)
     assert "7. Dati di esposizione e vulnerabilità" in testi
     n_poi = int(st["funzioni"]["categoria"].isin(list(ME.CATEGORIE)).groupby(st["funzioni"]["categoria"]).any().sum())    # una mappa per categoria con punti
-    assert state["fig"] == 1 + n_poi and any(t.startswith("Figura 1. Dati di esposizione") for t in testi)
+    assert state["fig"] == 1 + n_poi and any(t.startswith("Figura 1. Densit") for t in testi)
     celle = [c.text for t in d.tables for r in t.rows for c in r.cells]
     assert "Zona" in celle and "22,0" in celle and "Ospedali" in celle and "OpenStreetMap" in celle
     assert any("non prova l'assenza" in t or "conteggio zero non prova" in t for t in testi)
@@ -267,7 +265,7 @@ def test_build_report_sezione_solo_se_richiesta(tmp_path, monkeypatch):
     import edh_report_layout as RL
     T._fake_modules(monkeypatch)
     st = ME.prepara_strati(_zones(), _strati(), max_px=40)
-    png = ME.png_esposizione(st, tmp_path / "e.png", dpi=50)
+    png = ME.png_tema(st, "densita", tmp_path / "e.png", dpi=50)
     z = _zones()
     out = T._out(tmp_path)
     out["zones"] = z
@@ -440,7 +438,7 @@ def test_mappa_png_e_sezione_dichiarano_la_fonte(tmp_path):
             kw = dict(impermeabilizzazione_tif=tif[0], crs_impermeabilizzazione=tif[1])
         st = ME.prepara_strati(zone, strati, suolo=_suolo(), max_px=40, **kw)
         r = ME.salva_mappe(st, tmp_path / nome, screenshot=False, dpi=50)
-        assert r["errori"] == [] and r["html"].exists() and r["png"] is None and len(r["png_temi"]) >= 3
+        assert r["errori"] == [] and r["html"].exists() and "png" not in r and len(r["png_temi"]) >= 3
         html = r["html"].read_text(encoding="utf-8")
         assert attesi[0] in html or nome == "proxy"
         doc = Document()

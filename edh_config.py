@@ -146,10 +146,6 @@ SEZIONI = {
         ("PESI_INDICATORI", {}, '{type:"raw"}', ""),
         ("RANGE_INDICATORI", {}, '{type:"raw"}', ""),
     ]),
-    "7c": dict(titolo="mappe di esposizione", descrizione=(
-        "Le mappe di esposizione sono singole, una per tema (esposizione_<tema>.png); la panoramica a sei pannelli e facoltativa e non va nel report."), parametri=[
-        ("ESPOSIZIONE_PANORAMICA", False, '{type:"boolean"}', "scrive anche esposizione.png con i sei pannelli insieme"),
-    ]),
     "7b": dict(titolo="mappa per cella", descrizione="Scala dei colori delle mappe per cella e indici aggiuntivi nel selettore.", parametri=[
         ("SCALA_MAPPE", "storico e futuro (stessa statistica)", '["storico e futuro (stessa statistica)", "storico, futuro e quattro statistiche", "una scala per ogni mappa (come prima)"]',
          "scala comune tra periodi (e statistiche) o una scala per mappa"),
@@ -396,9 +392,6 @@ def controlla(ns, sezione):
         if not _intero(g("PESI_N_MIN_ZONE")) or g("PESI_N_MIN_ZONE") < 3 or not _intero(g("PESI_MC_N")) or g("PESI_MC_N") < 10 or \
                 not _numero(g("PESI_MC_LIMITE")) or not 0 < g("PESI_MC_LIMITE") < 1:
             e.append("PESI_N_MIN_ZONE almeno 3, PESI_MC_N almeno 10, PESI_MC_LIMITE tra 0 e 1 (esclusi)")
-    elif sezione == "7c":
-        if not isinstance(g("ESPOSIZIONE_PANORAMICA"), bool):
-            e.append("ESPOSIZIONE_PANORAMICA: True o False")
     elif sezione == "7b":
         if g("SCALA_MAPPE") not in ("storico e futuro (stessa statistica)", "storico, futuro e quattro statistiche", "una scala per ogni mappa (come prima)"):
             e.append("SCALA_MAPPE: una delle tre scelte del menu")
