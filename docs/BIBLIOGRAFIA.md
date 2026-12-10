@@ -95,6 +95,8 @@ Formato: Autori (anno), Titolo, Fonte. Link. Nel report le voci sono numerate ne
   - Verifica: scheda NASA NTRS letta (titolo, autori, anno).
 - `carlson`: Carlson T.N., Ripley D.A. (1997), On the relation between NDVI, fractional vegetation cover, and leaf area index, Remote Sensing of Environment 62(3), 241-252. https://doi.org/10.1016/S0034-4257(97)00104-1
   - Verifica: Crossref (autori, anno, titolo, rivista, pagine).
+- `montandon`: Montandon L.M., Small E.E. (2008), The impact of soil reflectance on the quantification of the green vegetation fraction from NDVI, Remote Sensing of Environment 112(4), 1835-1845. https://doi.org/10.1016/j.rse.2007.09.007
+  - Verifica: Crossref (autori, anno, titolo, rivista, pagine); scheda NASA NTRS letta (NDVI medio del suolo 0,2, deviazione standard 0,1, 2906 campioni).
 - `sobrino2000`: Sobrino J.A., Raissouni N. (2000), Toward remote sensing methods for land cover dynamic monitoring: application to Morocco, International Journal of Remote Sensing 21(2), 353-366. https://doi.org/10.1080/014311600210876
   - Verifica: Crossref (autori, anno, titolo, rivista, pagine).
 - `sobrino2004`: Sobrino J.A., Jiménez-Muñoz J.C., Paolini L. (2004), Land surface temperature retrieval from LANDSAT TM 5, Remote Sensing of Environment 90(4), 434-440. https://doi.org/10.1016/j.rse.2004.02.003
@@ -157,6 +159,8 @@ Formato: Autori (anno), Titolo, Fonte. Link. Nel report le voci sono numerate ne
   - Verifica: pagina ufficiale raggiunta (HTTP 200).
 - `d_copernicus`: Commissione europea, ESA (s.d.), Legal notice on the use of Copernicus Sentinel data and service information (attribuzione «Contains modified Copernicus Sentinel data [anno]»), Copernicus Sentinel Data. https://sentinels.copernicus.eu/documents/247904/690755/Sentinel_Data_Legal_Notice
   - Verifica: pagina ufficiale raggiunta (HTTP 200).
+- `d_clms`: Agenzia europea dell'ambiente (EEA) (s.d.), CLMS API documentation: authentication and download (servizio di download Copernicus Land Monitoring Service, HRL Imperviousness Density), EEA, Copernicus Land Monitoring Service. https://eea.github.io/clms-api-docs/download.html
+  - Verifica: pagina ufficiale raggiunta (HTTP 200), testo letto.
 - `d_cdse`: Copernicus Data Space Ecosystem (s.d.), Terms and conditions (accesso ai dati e ai servizi, quote), CDSE. https://dataspace.copernicus.eu/terms-and-conditions
   - Verifica: pagina ufficiale raggiunta (HTTP 200).
 - `d_landsat`: USGS (s.d.), Landsat data access (dati Landsat USGS/NASA, accesso libero), U.S. Geological Survey. https://www.usgs.gov/landsat-missions/landsat-data-access
