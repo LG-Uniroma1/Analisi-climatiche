@@ -34,7 +34,7 @@ def _id_avanzate(sez):
     return "cav" + sez.zfill(3) + "000"
 
 
-PRIMA_DI = {"2": "c02e00001", "4": "c0872dfee", "5": "c1030aa02", "5b": "c1030aa04", "5b2": "c5b2000002", "5c": "c1030aa06", "5d": "c5d0000002", "5e": "c5e000002", "5f": "c5f000002",
+PRIMA_DI = {"2": "c02e00001", "4": "c0872dfee", "5": "c1030aa02", "5b": "c1030aa04", "5b2": "c5b2000002", "5c": "c1030aa06", "5d": "c5d0000002", "5e": "c5e000002", "5f": "c5f000002", "5g": "c5g000002",
             "6": "c128eb1fa", "6b": "c6b000002", "6c": "c6c000002", "6d": "c6d000002", "7b": "c1636027d", "8": "c18e79ab3",
             "9": "c2039bd6b", "10": "c2266c525", "11": "c241e1b60", "13": "c28a38d08"}
 
@@ -157,6 +157,9 @@ def test_completa_imposta_i_predefiniti_e_i_derivati_senza_toccare_i_valori_gia_
     ("pesi", {"MOBILITA_PESO_E": -0.1}, "MOBILITA_PESO_E"),
     ("pesi", {"PESI_MOBILITA": {"sconosciuto": 1.0}}, "mobilita"),
     ("5e", {"SENTINEL_INDICATORI": ["xx"]}, "SENTINEL_INDICATORI"),
+    ("5g", {"CAMS_PERIODO": [2001, 2010]}, "CAMS_PERIODO"),
+    ("5g", {"CAMS_MAX_PUNTI": 0}, "CAMS_MAX_PUNTI"),
+    ("5g", {"CAMS_SCOMPOSIZIONE": "si"}, "CAMS_SCOMPOSIZIONE"),
     ("pesi", {"PESI_METODO": "boh"}, "PESI_METODO"),
     ("13", {"ERA5_ANNI_MAX": 0}, "ERA5_ANNI_MAX"),
 ])
@@ -233,6 +236,47 @@ def test_sezione_5e_con_credenziali_chiama_sentinel_senza_riscaricare(capsys, mo
     exec(compile(_src("c5e000002"), "cella_5e", "exec"), g)
     assert len(chiamato) == 1 and chiamato[0]["riscarica"] is False and g["SENTINEL"]["meta"]["stato"] == "ok"
     assert "finto" not in capsys.readouterr().out   # i valori dei Secrets non sono stampati
+
+
+def _g_5g(chiave, **extra):
+    import os
+    import pandas as pd
+    return {"_richiede": lambda *n: None, "_secret": lambda k: chiave, "RUN_CAMS": True, "WITH_RADIATION": True, "HIST_WINDOW": (1995, 2014), "zones": "Z", "DATI_DIR": "/tmp", "os": os,
+            "display": lambda x: None, **CFG.predefiniti("5g"), **extra}
+
+
+def test_sezione_5g_senza_chiave_si_salta_con_un_messaggio_e_senza_richieste(capsys):
+    g = _g_5g(None)
+    exec(compile(_src("c5g000002"), "cella_5g", "exec"), g)
+    out = capsys.readouterr().out
+    assert g["CAMS"]["stato"] == "non_attivo" and g["CAMS"]["curva"] is None and g["CAMS"]["richieste"] == 0
+    assert "ADS_API_KEY" in out and "Erbs" in out and "Non è un errore" in out
+    g2 = _g_5g("x", RUN_CAMS=False)
+    exec(compile(_src("c5g000002"), "cella_5g", "exec"), g2)
+    assert g2["CAMS"] is None and "RUN_CAMS = False" in capsys.readouterr().out
+    g3 = _g_5g("x", WITH_RADIATION=False)
+    exec(compile(_src("c5g000002"), "cella_5g", "exec"), g3)
+    assert g3["CAMS"] is None and "WITH_RADIATION" in capsys.readouterr().out
+
+
+def test_sezione_5g_con_chiave_chiama_cams_senza_riscaricare_e_senza_stampare_la_chiave(capsys, monkeypatch):
+    import edh_cams as CAM
+    chiamato = []
+    monkeypatch.setattr(CAM, "esegui", lambda zones, **k: chiamato.append(k) or {"stato": "errore", "messaggio": "x", "avvisi": ["a"], "curva": None})
+    g = _g_5g("chiave-segreta-123")
+    exec(compile(_src("c5g000002"), "cella_5g", "exec"), g)
+    assert len(chiamato) == 1 and chiamato[0]["riscarica"] is False and chiamato[0]["chiave"] == "chiave-segreta-123" and chiamato[0]["max_punti"] == 4
+    assert chiamato[0]["timeout_s"] == 900 and chiamato[0]["usa_curva"] is True and chiamato[0]["periodo"] is None and chiamato[0]["hist_window"] == (1995, 2014)
+    assert "chiave-segreta-123" not in capsys.readouterr().out
+    g2 = _g_5g("k", CAMS_PERIODO=[2010, 2020])
+    exec(compile(_src("c5g000002"), "cella_5g", "exec"), g2)
+    assert str(chiamato[-1]["periodo"][0]) == "2010-01-01" and str(chiamato[-1]["periodo"][1]) == "2020-12-31"
+
+
+def test_cams_passata_alla_pipeline_e_al_report():
+    assert 'cams=globals().get("CAMS")' in _src("c128eb1fa") and 'cams=out["climate"].get("cams")' in _src("c241e1b60")
+    assert IDS.index("c5g000002") < IDS.index("c128eb1fa") and IDS.index("c5f000002") < IDS.index("cav05g000") < IDS.index("c5g000002")
+    assert "RUN_CAMS" in CFG.SEMPRE_ATTIVI and "cdsapi" in _src("c02a00001")
 
 
 def test_validazione_era5_prima_del_report_e_stato_qdm_passato():

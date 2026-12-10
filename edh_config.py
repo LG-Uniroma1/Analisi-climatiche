@@ -22,6 +22,7 @@ SEMPRE_ATTIVI = {
     "RISCARICA": (False, "cache sempre usata: gli anni, le variabili e le tessere gia scaricati non si scaricano di nuovo in nessuna sezione"),
     "RUN_MOBILITA": (True, "sezione 5d sempre eseguita; il sotto-indice «accessibilita e mobilita» entra nel rischio con peso 0,05 in E e 0,10 in V (docs/MOBILITA.md)"),
     "RUN_SENTINEL": (True, "sezione 5e sempre eseguita; senza i Secrets CDSE_CLIENT_ID e CDSE_CLIENT_SECRET si salta con un messaggio, senza errore"),
+    "RUN_CAMS": (True, "sezione 5g sempre eseguita; senza il Secret ADS_API_KEY si salta con un messaggio, senza errore (resta la scomposizione di Erbs)"),
 }
 
 _M = "#@markdown "
@@ -109,6 +110,14 @@ SEZIONI = {
         ("RAGGIO_ACQUA_M", 500, '{type:"number"}', "raggio entro cui si cerca il corpo idrico più vicino (m; scelta di progetto: circa cinque minuti a piedi); ridotto al margine di ricerca se maggiore"),
         ("ACQUA_TEMPORANEA", False, '{type:"boolean"}', "conta come acqua anche le superfici d'acqua temporanee (False = solo acqua permanente)"),
         ("ACQUA_MARE", True, '{type:"boolean"}', "conta come acqua anche il mare"),
+    ]),
+    "5g": dict(titolo="radiazione CAMS", descrizione=(
+        "Radiazione solare osservata da satellite (CAMS solar radiation time-series, Atmosphere Data Store): serve a calibrare la frazione diffusa locale kd(kt) al posto di Erbs (storico e futuro con la stessa curva) "
+        "e a confrontare la radiazione del modello nella stessa cella (confronto climatologico, non ora per ora). Il futuro non è coperto da CAMS. Richiede il Secret ADS_API_KEY. Fonti e limiti: docs/CAMS.md."), parametri=[
+        ("CAMS_PERIODO", None, '{type:"raw"}', "None = automatico (finestra storica ristretta a CAMS, dal 2004-02, se ha almeno 5 anni; altrimenti gli ultimi 10 anni conclusi); oppure [anno_inizio, anno_fine], es. [2010, 2024]"),
+        ("CAMS_MAX_PUNTI", 4, '{type:"integer"}', "punti rappresentativi richiesti (1-10; una richiesta per punto e periodo; limite ADS 100 richieste al giorno); punti a meno di 5 km condividono la serie"),
+        ("CAMS_SCOMPOSIZIONE", True, '{type:"boolean"}', "usa la curva kd(kt) CAMS al posto di Erbs nella scomposizione diretta/diffusa (UTCI, Tmr e WBGT al sole); False = solo confronto, risultati del modello invariati"),
+        ("CAMS_TIMEOUT_MIN", 15, '{type:"number"}', "attesa massima di una richiesta ADS in minuti (la richiesta è elaborata sul server e può restare in coda); scaduta, la sezione si salta con un messaggio"),
     ]),
     "6": dict(titolo="pesi e metodo del rischio", descrizione=(
         "Celle di margine, metodo di combinazione di H, E e V e analisi di sensibilita. I pesi di E e V sono nella sezione «Pesi» della configurazione "
@@ -409,6 +418,16 @@ def controlla(ns, sezione):
             e.append("SOGLIE_NDVI_DA_ISTOGRAMMA: True o False")
         if not _numero(g("SENTINEL_PU_MAX")) or g("SENTINEL_PU_MAX") <= 0:
             e.append("SENTINEL_PU_MAX: maggiore di zero")
+    elif sezione == "5g":
+        p = g("CAMS_PERIODO")
+        if p is not None and (not isinstance(p, (list, tuple)) or len(p) != 2 or any(not _intero(a) for a in p) or p[0] > p[1] or p[0] < 2004):
+            e.append("CAMS_PERIODO: None oppure [anno_inizio, anno_fine] interi dal 2004 (CAMS copre dal 2004-02)")
+        if not _intero(g("CAMS_MAX_PUNTI")) or not 1 <= g("CAMS_MAX_PUNTI") <= 10:
+            e.append("CAMS_MAX_PUNTI: intero da 1 a 10")
+        if not isinstance(g("CAMS_SCOMPOSIZIONE"), bool):
+            e.append("CAMS_SCOMPOSIZIONE: True o False")
+        if not _numero(g("CAMS_TIMEOUT_MIN")) or not 1 <= g("CAMS_TIMEOUT_MIN") <= 240:
+            e.append("CAMS_TIMEOUT_MIN: minuti da 1 a 240")
     elif sezione == "5b2":
         if not _numero(g("SHADE_MARGIN_M")) or g("SHADE_MARGIN_M") < 0:
             e.append("SHADE_MARGIN_M: zero o piu")
