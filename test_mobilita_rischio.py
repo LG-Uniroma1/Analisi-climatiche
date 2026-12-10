@@ -40,7 +40,7 @@ def valuta(ctx, **kw):
 
 def test_predefinito_spento_e_nessun_effetto(basi):
     cfg = M.config_predefinita()
-    assert cfg["mobilita"]["attiva"] is False and cfg["mobilita"]["peso_in_E"] == 0.10 and cfg["mobilita"]["peso_in_V"] == 0.10
+    assert cfg["mobilita"]["attiva"] is False and cfg["mobilita"]["peso_in_E"] == 0.05 and cfg["mobilita"]["peso_in_V"] == 0.10
     pesi = {k: v["peso"] for k, v in cfg["mobilita"]["indicatori"].items()}
     assert pesi == {"mob_strade_km_km2": 0.70, "mob_sosta_stalli_noti_km2": 0.30, "impermeabilizzazione_pct": 0.0, "mob_tpl_cop500_pct": 0.40, "mob_tpl_cop300_pct": 0.20,
                     "mob_tpl_fermate_km2": 0.15, "mob_ricarica_n_km2": 0.10, "mob_taxi_n_km2": 0.05, "mob_tpl_partenze_ora": 0.10}
@@ -69,15 +69,15 @@ def test_diagnostico_con_valori_a_mano_e_rischio_invariato(basi):
     assert not any("doppio conteggio" in a for a in v["_avvisi"])
 
 
-def test_pesi_predefiniti_entrano_in_E_e_V_con_0_10(basi):
+def test_pesi_predefiniti_entrano_in_E_con_0_05_e_in_V_con_0_10(basi):
     base = valuta(basi["con"])["tab"]
-    v = valuta(basi["con"], mobilita_attiva=True)           # come il notebook: MOBILITA_NEL_RISCHIO = True, pesi 0,10 e 0,10
+    v = valuta(basi["con"], mobilita_attiva=True)           # come il notebook: MOBILITA_NEL_RISCHIO = True, pesi 0,05 e 0,10
     t = v["tab"]
-    assert t["E"].tolist() == pytest.approx(((base["E"] + 0.10 * t["SI_mobilita_esposizione"]) / 1.10).tolist())
+    assert t["E"].tolist() == pytest.approx(((base["E"] + 0.05 * t["SI_mobilita_esposizione"]) / 1.05).tolist())
     assert t["V"].tolist() == pytest.approx(((base["V"] + 0.10 * t["SI_mobilita_capacita"]) / 1.10).tolist())
     assert not any("doppio conteggio" in a for a in v["_avvisi"])
-    ns = M.da_namespace({"MOBILITA_NEL_RISCHIO": True, "MOBILITA_PESO_E": 0.10, "MOBILITA_PESO_V": 0.10})
-    assert ns["mobilita"]["attiva"] and ns["mobilita"]["peso_in_E"] == 0.10 and ns["mobilita"]["peso_in_V"] == 0.10
+    ns = M.da_namespace({"MOBILITA_NEL_RISCHIO": True, "MOBILITA_PESO_E": 0.05, "MOBILITA_PESO_V": 0.10})
+    assert ns["mobilita"]["attiva"] and ns["mobilita"]["peso_in_E"] == 0.05 and ns["mobilita"]["peso_in_V"] == 0.10
 
 
 def test_mobilita_e_ndvi_in_V_insieme():

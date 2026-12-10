@@ -18,7 +18,7 @@ TITOLO_CELLA = "⚙️ Avanzate – sezione {sez}: {titolo}"
 SEMPRE_ATTIVI = {
     "RISPARMIA_RAM": (True, "dati orari su disco, letti un anno alla volta: stessi risultati (test di equivalenza), picco di RAM piu basso"),
     "RISCARICA": (False, "cache sempre usata: gli anni, le variabili e le tessere gia scaricati non si scaricano di nuovo in nessuna sezione"),
-    "RUN_MOBILITA": (True, "sezione 5d sempre eseguita; il sotto-indice «accessibilita e mobilita» entra nel rischio con pesi 0,10 in E e in V (docs/MOBILITA.md)"),
+    "RUN_MOBILITA": (True, "sezione 5d sempre eseguita; il sotto-indice «accessibilita e mobilita» entra nel rischio con peso 0,05 in E e 0,10 in V (docs/MOBILITA.md)"),
     "RUN_SENTINEL": (True, "sezione 5e sempre eseguita; senza i Secrets CDSE_CLIENT_ID e CDSE_CLIENT_SECRET si salta con un messaggio, senza errore"),
 }
 
@@ -77,7 +77,7 @@ SEZIONI = {
         ("MOBILITA_PUN_COMUNI", False, '{type:"boolean"}', "punti PUN dal Cruscotto Italia (AgID) per i comuni delle zone (serve la colonna pro_com); cache 30 giorni"),
         ("MOBILITA_GTFS_ZIP", None, '{type:"raw"}', "percorso di un GTFS (zip) per la frequenza del trasporto pubblico (facoltativo)"),
         ("MOBILITA_NEL_RISCHIO", True, '{type:"boolean"}', "il sotto-indice (sezione 6d) entra in E e in V con i pesi qui sotto"),
-        ("MOBILITA_PESO_E", 0.10, '{type:"number"}', "peso del gruppo esposizione (strade, sosta) in E: densita e funzioni sensibili pesano 0,5 ciascuna, quindi circa il 9 %"),
+        ("MOBILITA_PESO_E", 0.05, '{type:"number"}', "peso del gruppo esposizione (strade, sosta) in E: densita e funzioni sensibili pesano 0,5 ciascuna, quindi circa il 5 % (scelta di progetto, docs/MOBILITA.md)"),
         ("MOBILITA_PESO_V", 0.10, '{type:"number"}', "peso del gruppo capacita (trasporto pubblico, ricarica, taxi) in V: circa il 9 %"),
         ("PESI_MOBILITA", {}, '{type:"raw"}', 'pesi per indicatore, es. {"mob_strade_km_km2": 0.5}; vuoto = preimpostati (docs/MOBILITA.md)'),
         ("RANGE_MOBILITA", {}, '{type:"raw"}', "range [min, max] per indicatore (min > max = indicatore di capacita); vuoto = preimpostati"),

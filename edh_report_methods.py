@@ -148,7 +148,7 @@ GROUPS = [
         "Tag OSM: highway=*, public_transport/railway/highway=bus_stop, amenity=taxi, amenity=charging_station, parking=*",
         "Sotto-indice «accessibilità e mobilità» = media a pesi uguali dei punteggi dei gruppi esposizione (rete stradale, sosta; l'impermeabilizzazione, già in V, ha peso 0) e capacità (copertura e densità delle fermate, ricarica, taxi, partenze GTFS; direzione invertita); punteggio = clip[(x − lo)/(hi − lo), 0, 1]"],
        [], ["Descrive l'offerta, non la domanda né l'occupazione: nessuna stima di flussi.", "I conteggi OSM dipendono dalla completezza della mappatura volontaria; i dati PUN sono dichiarati a parte e non sommati.",
-            "Pesi e range del sotto-indice di mobilità sono scelte motivate ma non validate; nel notebook (predefinito) il gruppo esposizione entra in E e quello di capacità in V con peso 0,10 ciascuno (circa il 9 %), solo nel modello multi."], ctx_key="mobilita"),
+            "Pesi e range del sotto-indice di mobilità sono scelte motivate ma non validate; nel notebook (predefinito) il gruppo esposizione entra in E con peso 0,05 (circa il 5 %: scelta di progetto, perché strade e sosta sono in parte ridondanti con l'impermeabilizzazione già in V, i dati OSM sono di completezza variabile e il gruppo è un correttivo, non un pilastro) e quello di capacità in V con peso 0,10 (circa il 9 %)."], ctx_key="mobilita"),
     _g("Correzione del bias: Quantile Delta Mapping (QDM)", (), (),
        ["τ_i = (rango_i − 0,5)/n  (rango medio nel campione futuro del gruppo mese × blocco orario;  n = numero di valori del gruppo)",
         "Additiva (temperatura):  x̂_i = F_o⁻¹(τ_i) + x_i − F_mh⁻¹(τ_i)",

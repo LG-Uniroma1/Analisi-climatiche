@@ -34,6 +34,8 @@ Modulatore (rimosso): H' = clip[H · (1 + 0,10 · clip(SUHI / 3 K, −1, 1)), 0,
 
 Proposta: rimuovere il modulatore dal rischio e mantenere LST e SUHI come indicatori descrittivi; se si vuole conservarlo, usarlo solo come ritocco ≤ 0,05 sulla LST notturna (correlazione con la temperatura dell'aria molto più alta di notte). Motivi: doppio conteggio con V (impermeabilizzazione e verde sono già in V); nessuna fonte fornisce 0,10 né 3 K.
 
-## 3. Peso della mobilità: proposta, non applicata
+## 3. Peso della mobilità: E = 0,05 applicato il 10/12/2026 (V invariato a 0,10)
+
+Proposta accolta dal proprietario. L'istruttoria seguente resta come motivazione.
 
 Oggi `MOBILITA_PESO_E = 0,10` (circa 9,1 % di E) e `MOBILITA_PESO_V = 0,10` (circa 9,1 % di V). Proposta: V invariato a 0,10 (capacità di adattamento: accesso al trasporto pubblico) ed E ridotto a 0,05 (circa 4,8 %), alternativa E = 0. Motivi: strade e sosta sono proxy della superficie impermeabile già contata in V (correlazione residua dichiarata in `docs/MOBILITA.md`); dati OSM di completezza variabile (la sosta è un minimo noto); nessuna evidenza che la densità stradale aggiunga esposizione al caldo oltre densità abitativa e funzioni sensibili; coerenza con i pesi preimpostati, dove i correttivi pesano meno dei pilastri. I pesi interni della mobilità restano invariati.

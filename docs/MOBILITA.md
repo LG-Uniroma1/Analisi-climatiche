@@ -41,11 +41,11 @@ Entrambi i gruppi sommano a 1,00 (con il GTFS; senza, la capacita si rinormalizz
 
 | Parametro | Prima | Dopo | Motivo |
 |---|---|---|---|
-| `MOBILITA_PESO_E` | 0,0 | 0,10 | densita e funzioni sensibili pesano 0,5 ciascuna: 0,10 / 1,10 = circa il 9 % di E, cioe un correttivo e non un pilastro |
+| `MOBILITA_PESO_E` | 0,10 (09/12/2026) | 0,05 (10/12/2026) | scelta di progetto approvata dal proprietario: densita e funzioni sensibili pesano 0,5 ciascuna, quindi 0,05 / 1,05 = circa il 4,8 % di E. Motivi: (1) strade e sosta sono in parte ridondanti con l'impermeabilizzazione, gia in V; (2) i dati OSM hanno completezza variabile (la sosta e un minimo noto); (3) il gruppo e un correttivo, non un pilastro, come negli altri pesi preimpostati; nessuna evidenza che la densita stradale aggiunga esposizione al caldo oltre densita abitativa e funzioni sensibili. Alternativa non adottata: 0 |
 | `MOBILITA_PESO_V` | 0,0 | 0,10 | anziani 0,35, impermeabilizzazione 0,35, verde 0,30: circa il 9 % di V |
 | `MOBILITA_NEL_RISCHIO` (notebook) | False | True | richiesta del proprietario (09/12/2026): calcolo della mobilita sempre attivo |
 
-Doppio conteggio: l'impermeabilizzazione resta solo in V. Resta una correlazione spaziale tra densita stradale e impermeabilizzazione (le strade sono superficie impermeabile), dichiarata ma non eliminabile senza un dato separato; con 9 % di E l'effetto e contenuto. I pesi si cambiano con `PESI_MOBILITA` e `RANGE_MOBILITA` (Avanzate – sezione 5d) e si possono ottimizzare con i metodi dei pesi (uguali, entropia, Monte Carlo). Sono scelte motivate ma non validate con dati reali.
+Doppio conteggio: l'impermeabilizzazione resta solo in V. Resta una correlazione spaziale tra densita stradale e impermeabilizzazione (le strade sono superficie impermeabile), dichiarata ma non eliminabile senza un dato separato; con circa il 5 % di E l'effetto e ancora piu contenuto. I pesi si cambiano con `PESI_MOBILITA` e `RANGE_MOBILITA` (Avanzate – sezione 5d) e si possono ottimizzare con i metodi dei pesi (uguali, entropia, Monte Carlo). Sono scelte motivate ma non validate con dati reali.
 
 ## Mappa e report
 La 7c mostra le categorie (fermate bus/tram/metro/ferrovia, taxi, parcheggi, stalli, colonnine OSM, stalli di ricarica, PUN) nel gruppo «Mobilita», con filtri per tipo e distanza. Il report ha la sezione «Accessibilita e mobilita» con tabella, fonti e limiti.

@@ -133,7 +133,7 @@ def test_completa_imposta_i_predefiniti_e_i_derivati_senza_toccare_i_valori_gia_
     ns = {"PESO_V_VERDE": 0.9, "SHADE_SOURCE": "gba"}
     nuovi = CFG.completa(ns)
     assert "PESO_V_VERDE" not in nuovi and ns["PESO_V_VERDE"] == 0.9
-    assert ns["MOBILITA_NEL_RISCHIO"] is True and ns["MOBILITA_PESO_E"] == 0.10 and ns["MOBILITA_PESO_V"] == 0.10
+    assert ns["MOBILITA_NEL_RISCHIO"] is True and ns["MOBILITA_PESO_E"] == 0.05 and ns["MOBILITA_PESO_V"] == 0.10
     assert ns["ESPOSIZIONE_PANORAMICA"] is False and ns["ERA5_ANNI_MAX"] == 10
     assert ns["BUILDINGS_PATH"] is None and ns["FRAME_PNG"] is None and ns["SERIE_CONTINUA"] is False and ns["SCALA_MAPPE_MODE"] == "periodi"
     assert ns["EXCEL_ORARIO_MODE"] == "auto" and ns["IMG_MAX_IND"] is None and ns["HEIGHT_RASTER"] is None

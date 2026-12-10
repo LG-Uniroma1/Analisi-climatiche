@@ -110,11 +110,11 @@ MOBILITA_PREDEFINITI = {   # colonna delle zone: (peso, lo, hi, gruppo, motivazi
     "mob_taxi_n_km2": (0.05, 1.0, 0.0, "capacita", "posteggi taxi: alternativa marginale all'auto privata, pochi punti per zona; 1/km2 e un segnaposto"),
     "mob_tpl_partenze_ora": (0.10, 20.0, 0.0, "capacita", "partenze orarie: frequenza reale del servizio; esiste solo con un GTFS dell'utente, altrimenti la colonna manca e il peso si ridistribuisce sugli altri"),
 }
-MOBILITA_PESO_E_PREDEFINITO = 0.10   # quota del gruppo esposizione in E (densita e funzioni sensibili pesano 0,5 ciascuna): circa il 9 % di E
+MOBILITA_PESO_E_PREDEFINITO = 0.05   # quota del gruppo esposizione in E (densita e funzioni sensibili pesano 0,5 ciascuna): circa il 4,8 % di E; scelta di progetto del 10/12/2026 (prima 0,10)
 MOBILITA_PESO_V_PREDEFINITO = 0.10   # quota del gruppo capacita in V (anziani 0,35, impermeabilizzazione 0,35, verde 0,30): circa il 9 % di V
 MOBILITA_MOTIVAZIONE = ("Sotto-indice «accessibilita e mobilita»: piu offerta di trasporto pubblico, ricarica e taxi = minore vulnerabilita (maggiore capacita di adattamento); rete stradale "
-                        "e sosta densa = maggiore esposizione al calore urbano. Con MOBILITA_NEL_RISCHIO attivo (predefinito del notebook) entra in E con MOBILITA_PESO_E (0,10) e in V "
-                        "con MOBILITA_PESO_V (0,10); non entra nel rischio legacy. L'impermeabilizzazione resta solo in V (peso 0 nel gruppo esposizione: niente doppio conteggio). "
+                        "e sosta densa = maggiore esposizione al calore urbano. Con MOBILITA_NEL_RISCHIO attivo (predefinito del notebook) entra in E con MOBILITA_PESO_E (0,05) e in V "
+                        "con MOBILITA_PESO_V (0,10); L'impermeabilizzazione resta solo in V (peso 0 nel gruppo esposizione: niente doppio conteggio). "
                         "Misura l'OFFERTA, non l'uso. Range e pesi sono segnaposto motivati, non validati.")
 
 MOTIVAZIONE = (
