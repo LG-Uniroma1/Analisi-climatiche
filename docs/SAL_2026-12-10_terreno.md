@@ -20,3 +20,5 @@ Ramo `sviluppo`. Descrizione completa in `docs/TERRENO.md`.
 - Copernicus DEM è un DSM: non usato nelle ombre di default.
 - Correzione di quota non applicata agli indicatori a soglia (valutazione dell'estensione in `docs/TERRENO.md`, decisione sulla temperatura di rugiada).
 - Sky View Factor TINITALY non usato.
+
+Nota del 10/12/2026 (sera): la correzione di quota descritta sopra, limitata agli indicatori in gradi, è stata sostituita dalla correzione esatta per coppia zona-cella sulle serie orarie (`edh_quota_serie.py`, `docs/SAL_2026-12-10_correzione_quota_soglia.md`).
