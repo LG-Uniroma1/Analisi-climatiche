@@ -89,6 +89,41 @@ def test_conteggi_ancorati_a_zero():
     assert cal["parametri"]["ancoraggio_zero_conteggi"] is True
 
 
+def _lsm(nlat=6, nlon=6, mare_riga0=True):
+    a = np.ones((nlat, nlon))
+    if mare_riga0:
+        a[0, :] = 0.0
+    return xr.DataArray(a, dims=("latitude", "longitude"), coords={"latitude": np.linspace(41.0, 42.0, nlat), "longitude": np.linspace(12.0, 13.0, nlon)})
+
+
+def test_mare_escluso_con_la_sola_frazione_terra_lsm():
+    """Senza la maschera di run_climate ma con lsm, le celle con lsm <= 0,5 sono mare e non entrano nei quantili (nessun avviso di mare incluso)."""
+    c = campione({"rx1day": 10}, {"rx1day": 30}, mare=True)
+    c["mask"] = None
+    c["lsm"] = _lsm()
+    cal = CS.calibra_sottoindici(c)
+    assert cal["range"]["rx1day"][1] == 30.0
+    assert cal["campione"]["n_celle"] == 30 and cal["campione"]["maschera_terra"] == "lsm"
+    assert not any("senza maschera" in a for a in cal["avvisi"])
+
+
+def test_mare_escluso_se_la_maschera_lo_include_ma_lsm_no():
+    """Maschera tutta vera (land_only senza lsm al momento dell'estrazione) + lsm del campione: l'intersezione esclude il mare."""
+    c = campione({"rx1day": 10}, {"rx1day": 30}, mare=True)
+    c["mask"] = xr.ones_like(c["mask"], dtype=bool)
+    c["lsm"] = _lsm()
+    cal = CS.calibra_sottoindici(c)
+    assert cal["range"]["rx1day"][1] == 30.0 and cal["campione"]["n_celle"] == 30 and cal["campione"]["maschera_terra"] == "mask+lsm"
+
+
+def test_maschera_terra_dichiara_l_origine_e_l_assenza():
+    c = campione({"rx1day": 10}, {"rx1day": 30}, mare=True)
+    assert CS.maschera_terra(c)[1] == "mask"
+    c["mask"] = None
+    m, origine = CS.maschera_terra(c)
+    assert m is None and origine == "assente"
+
+
 def test_cella_mare_esclusa_dalla_maschera():
     cal = CS.calibra_sottoindici(campione({"rx1day": 10}, {"rx1day": 30}, mare=True))
     assert cal["campione"]["n_celle"] == 30 and cal["campione"]["celle_escluse_mare_o_fuori_area"] == 6

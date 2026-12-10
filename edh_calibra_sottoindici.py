@@ -16,7 +16,7 @@ Regole (criteri guida del proprietario, verificati e in parte corretti):
   precipitazione totale (la scarsita idrica e assoluta), massimi annui con scala fisiologica (indice di calore, WBGT all'ombra), energia (solo informativa, fuori dal rischio).
 - range degenere (quantili uguali), troppo stretto rispetto al segnaposto (meno di ampiezza_min_frac della sua ampiezza), campione troppo piccolo (celle o righe):
   si ripiega sul range preimpostato con avviso, senza errore.
-- il campione usa solo celle terrestri (maschera di run_climate con land_only=True) e avvisa se l'altitudine del campione e eterogenea (soglia_quota_m) o se le zone stanno
+- il campione usa solo celle di terra: maschera di run_climate (land_only=True) intersecata con lsm > 0,5 (maschera_terra, origine dichiarata in meta); avvisa se l'altitudine del campione e eterogenea (soglia_quota_m) o se le zone stanno
   fuori dall'intervallo di quota del campione.
 - mai in silenzio: calibra_sottoindici() non cambia nulla; applica() restituisce una copia della configurazione (opt-in) e dichiara i range di partenza; un range
   impostato a mano dall'utente (diverso dal preimpostato) non viene sostituito.
@@ -107,11 +107,11 @@ def tabella_decisioni():
 
 
 # ---------------------------------------------------------------------------------------------------- campione
-def _quota(campione):
-    """Quota (orog, m) 2D del campione: campione['orog'] se presente, altrimenti dalle variabili statiche di raw_h (senza caricare i dati orari). None se non c'e."""
+def _statica(campione, nome):
+    """Variabile statica 2D (orog, lsm) del campione: campione[nome] se presente, altrimenti dalle variabili statiche di raw_h (senza caricare i dati orari). None se non c'e."""
     try:
-        if campione.get("orog") is not None:
-            da = campione["orog"]
+        if campione.get(nome) is not None:
+            da = campione[nome]
         else:
             raw = campione.get("raw_h")
             if raw is None:
@@ -119,14 +119,43 @@ def _quota(campione):
             import edh_raw as RAW
             if RAW.e_lazy(raw):
                 st = raw._statiche()
-                da = None if st is None or "orog" not in st else st["orog"]
+                da = None if st is None or nome not in st else st[nome]
             else:
-                da = raw["orog"] if "orog" in raw else None
+                da = raw[nome] if nome in raw else None
         if da is None:
             return None
         return da.isel(time=0, drop=True) if "time" in da.dims else da
     except Exception:
         return None
+
+
+def _quota(campione):
+    """Quota (orog, m) 2D del campione, oppure None."""
+    return _statica(campione, "orog")
+
+
+def maschera_terra(campione):
+    """Maschera delle sole celle di terra del campione: la maschera di run_climate (land_only=True) intersecata con lsm > 0,5 (stessa soglia di edh_climate.select_region)
+    quando la frazione terra e disponibile; se la maschera manca ma c'e lsm, usa lsm. Ritorna (maschera o None, origine: 'mask+lsm', 'mask', 'lsm' o 'assente').
+    Una cella di mare falserebbe notti tropicali e UTCI (e i quantili 5-95 %) verso il basso: per questo la maschera e applicata a ogni indicatore."""
+    m = campione.get("mask")
+    lsm = _statica(campione, "lsm")
+    terra = None
+    if lsm is not None:
+        try:
+            terra = lsm > 0.5
+        except Exception:
+            terra = None
+    if m is None and terra is None:
+        return None, "assente"
+    if m is None:
+        return terra, "lsm"
+    if terra is None:
+        return m, "mask"
+    try:
+        return (m & terra), "mask+lsm"
+    except Exception:
+        return m, "mask"
 
 
 def _vals(ds, col, maschera):
@@ -166,13 +195,14 @@ def _pool(k, sorgenti, maschera, avvisi):
 def descrivi_campione(campione, zone_res=None, soglia_quota_m=500.0):
     """Metadati del campione: celle (totali, terrestri), anni, finestre, quota (q05, q95, scarto) e avvisi di eterogeneita. Non cambia nulla."""
     ih = campione["ind_h"]
-    maschera = campione.get("mask")
+    maschera, origine_maschera = maschera_terra(campione)
     meta, avvisi = {"mescola_storico_futuro": True, "anni_storico": int(ih.sizes.get("year", 0)), "anni_futuro": int(campione["ind_f"].sizes.get("year", 0)),
                     "finestre": [list(map(int, w)) for w in campione["windows"]] if campione.get("windows") is not None else None}, []
     if "latitude" not in ih.dims:
         raise ValueError("Il campione deve essere un'estrazione per AREA (griglia latitude/longitude), non per punti.")
     n_tot = int(ih.sizes["latitude"] * ih.sizes["longitude"])
     meta["n_celle_totali"] = n_tot
+    meta["maschera_terra"] = origine_maschera
     if maschera is not None:
         meta["n_celle"] = int(np.asarray(maschera.values if hasattr(maschera, "values") else maschera).sum())
         if meta["n_celle"] < n_tot:

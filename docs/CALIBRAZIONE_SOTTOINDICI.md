@@ -1,6 +1,6 @@
 # Calibrazione dei range dei sotto-indici (modello multi)
 
-Modulo: `edh_calibra_sottoindici.py`; test: `test_calibra_sottoindici.py`; cella del notebook: 6c2 (tra la 6c e la 6d). Il modello legacy (`edh_calibrate_range`, cella 6b-2) resta invariato.
+Modulo: `edh_calibra_sottoindici.py`; test: `test_calibra_sottoindici.py`; cella del notebook: 6c2 (tra la 6c e la 6d). La calibrazione a quantili del modello `legacy` (`edh_calibrate_range`, cella 6b-2) è stata rimossa il 10/12/2026: questa è l'unica calibrazione rimasta.
 
 ## Scopo e principio
 
@@ -68,7 +68,7 @@ Restituisce `range` (i soli calibrati e applicabili), `tabella` (una riga per in
 
 - `edh_pipeline.run_risk_multi(..., calibrazione=cal, applica_calibrati=False)`. Con `applica_calibrati=False` (predefinito) il rischio usa i range preimpostati e il rischio con i calibrati è solo in `risk_range_calibrati`; con `True` il rischio usa i calibrati e quello coi preimpostati è in `risk_range_preimpostati`. Nel notebook l'opt-in è `APPLY_CALIBRATED`. Mai applicata in silenzio.
 - Un range impostato a mano (`RANGE_INDICATORI`) non viene sostituito: avviso e dichiarazione in `range_utente`.
-- **Sensibilità**: l'analisi Monte Carlo del multi usa la configurazione in vigore, quindi funziona anche con i range calibrati (test). Nel legacy (cella 6b-2) con `APPLY_CALIBRATED` il rischio calibrato sostituisce `out["risk"]` **senza** sensibilità: resta così, dichiarato, perché il legacy non cambia.
+- **Sensibilità**: l'analisi Monte Carlo del multi usa la configurazione in vigore, quindi funziona anche con i range calibrati (test).
 - **Dichiarazione**: `risk.attrs["calibrazione"]`; `pesi_rischio.json` (per indicatore `range_preimpostato`, `range_calibrato`, `origine_range`; blocco `calibrazione`); manifest (`multi.calibrazione`); tabella dei pesi (colonne «Range preimpostato» e «Origine range» solo con calibrazione); CSV `sottoindici_calibrazione_range.csv`; paragrafo e tabella nella sezione del report. Senza calibrazione tutto resta identico a prima (test).
 - Notebook: `CAL_SOTTOINDICI` (predefinito `False`), `CAL_PARZIALI` (`True`), `CAL_QUOTA_MAX_M` (500). La cella 6c2 salva `calibrazione_sottoindici.json`.
 
@@ -76,6 +76,6 @@ Restituisce `range` (i soli calibrati e applicabili), `tabella` (una riga per in
 
 - Provato solo con dati sintetici e valori calcolati a mano (suite `test_calibra_sottoindici.py`). **Non provato**: Colab, rete, dati EDH reali, il comportamento dei range sui dati reali (celle di terra, quota, distribuzioni zero-inflate).
 - I range sono quantili di un campione: dipendono da raggio (`CAL_BUFFER_KM`), anni, scenario e modello climatico, e non correggono un errore del modello.
-- Mescolare storico e futuro è una scelta (come nel legacy): evita saturazione futura ma rende il punteggio storico non confrontabile con altri campioni.
+- Mescolare storico e futuro è una scelta (come nella calibrazione `legacy` rimossa): evita saturazione futura ma rende il punteggio storico non confrontabile con altri campioni.
 - Scelte da confermare: limite basso a zero per i conteggi; 17,2 m/s come minimo del limite alto del vento; 500 m di soglia altimetrica; 10% di ampiezza minima; inclusione dei parziali per impostazione predefinita (nel notebook `CAL_PARZIALI = True`).
-- Difetto del legacy, non corretto perché il legacy resta invariato: `edh_calibrate_range.climate_samples` ignora `res["mask"]`. Dalla lettura di `edh_climate.select_region` e `run_climate`, con `land_only=True` la maschera (terra e dentro l'area) è restituita ma i dati `ind_h` e `ind_f` non sono mascherati: il campione legacy contiene tutte le celle del rettangolo estratto, mare compreso, contrariamente a quanto dice la nota della sezione 6b del notebook («solo celle terrestri»). Verificato sul codice, non su dati reali. Il campione dei sotto-indici applica la maschera.
+- Maschera terra (10/12/2026): la calibrazione `legacy` rimossa ignorava `res["mask"]` e poteva includere il mare. Qui `maschera_terra(campione)` intersecata la maschera di `run_climate` con `lsm > 0,5` (stessa soglia di `edh_climate.select_region`), usa solo `lsm` se manca la maschera e dichiara l'origine in `campione["maschera_terra"]` (`mask+lsm`, `mask`, `lsm`, `assente`; con `assente` un avviso dice che il mare è incluso). Test: `test_cella_mare_esclusa_dalla_maschera`, `test_mare_escluso_con_la_sola_frazione_terra_lsm`, `test_mare_escluso_se_la_maschera_lo_include_ma_lsm_no`, `test_maschera_terra_dichiara_l_origine_e_l_assenza`. Provato su dati sintetici, non su dati EDH reali.
