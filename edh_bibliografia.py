@@ -49,9 +49,13 @@ REG = {
                  fonte="SoftwareX 12, 100578", doi="10.1016/j.softx.2020.100578", metodo=_C),
     "iso7243": dict(sez="L", tipo="standard", autori="ISO", anno="2017", titolo="ISO 7243:2017 Ergonomics of the thermal environment - Assessment of heat stress using the WBGT (wet bulb globe temperature) index",
                     fonte="International Organization for Standardization, Ginevra (3a edizione)", url="https://www.iso.org/standard/67188.html", metodo="pagina ISO letta (titolo, edizione, stato «Published»); testo della norma non consultato (a pagamento)"),
-    "iso7726": dict(sez="L", tipo="standard", autori="ISO", anno="1998", titolo="ISO 7726:1998 Ergonomics of the thermal environment - Instruments for measuring physical quantities",
-                    fonte="International Organization for Standardization, Ginevra (2a edizione; ritirata e sostituita da ISO 7726:2025)", url="https://www.iso.org/standard/14562.html",
-                    metodo="pagina ISO letta (titolo, edizione, stato «Withdrawn», sostituita da ISO 7726:2025); testo non consultato; la formula del globo e quella della edizione 1998, non riverificata sulla 2025"),
+    "iso7726": dict(sez="L", tipo="standard", autori="ISO", anno="2025", titolo="ISO 7726:2025 Ergonomics of the thermal environment - Instruments for measuring and monitoring physical quantities",
+                    fonte="International Organization for Standardization, Ginevra (3a edizione, ottobre 2025; sostituisce ISO 7726:1998, ritirata)", url="https://www.iso.org/standard/78238.html",
+                    metodo=("pagina ISO letta (titolo, edizione 3, 2025-10, stato «Published», ISO 7726:1998 «Withdrawn»); preambolo (Foreword) dell'anteprima gratuita letto: le modifiche principali sono la "
+                            "divisione delle grandezze in fondamentali e derivate e l'introduzione dell'incertezza di misura; l'Annex B (informativo) tratta misura e calcolo della temperatura media radiante; "
+                            "testo integrale a pagamento NON consultato. La formula del globo usata dal codice (convezione forzata, c = 1,1e8 v^0,6/(eps D^0,4)) e quella dell'edizione 1998: non riverificata sul testo "
+                            "della 2025; compare identica in MDPI Atmosphere 17(12) 1214 (2026, https://www.mdpi.com/2073-4433/17/12/1214), che dichiara di aver consultato entrambe le edizioni "
+                            "ma non afferma esplicitamente che la formula sia invariata")),
     "liljegren": dict(sez="L", tipo="articolo", autori="Liljegren J.C., Carhart R.A., Lawday P., Tschopp S., Sharp R.", anno="2008", titolo="Modeling the wet bulb globe temperature using standard meteorological measurements",
                       fonte="Journal of Occupational and Environmental Hygiene 5(10), 645-655", doi="10.1080/15459620802310770", metodo=_C),
     "noaa_solar": dict(sez="L", tipo="web", autori="NOAA Global Monitoring Laboratory", anno="s.d.", titolo="General Solar Position Calculations (equazione del tempo e declinazione da serie di Fourier)",

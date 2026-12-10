@@ -146,3 +146,29 @@ def test_gruppi_opzionali_solo_con_il_contesto():
     nomi = {g["name"]: g["ctx_key"] for g in M.GROUPS if g.get("ctx_key")}
     assert set(nomi.values()) == {"sentinel", "mobilita", "qdm"}
     assert len(nomi) == 3
+
+
+def test_iso7726_e_la_terza_edizione_2025_con_nota_sul_testo_non_consultato():
+    v = B.REG["iso7726"]
+    assert v["anno"] == "2025" and "ISO 7726:2025" in v["titolo"] and v["url"] == "https://www.iso.org/standard/78238.html"
+    assert "3a edizione" in v["fonte"] and "ottobre 2025" in v["fonte"] and "1998" in v["fonte"]
+    m = v["metodo"]
+    assert "fondamentali e derivate" in m and "incertezza di misura" in m          # modifiche principali dal preambolo
+    assert "NON consultato" in m and "1,1e8" in m and "https://www.mdpi.com/2073-4433/17/12/1214" in m
+    assert "ISO 7726:2025" in B.formatta("iso7726") and "78238" in B.formatta("iso7726")
+
+
+def test_globo_usa_solo_convezione_forzata_e_la_scelta_naturale_forzata_iso_e_ininfluente_col_vento_minimo():
+    """Segnalazione (10/12/2026): il codice usa solo c = 1,1e8 v^0,6/(eps D^0,4) (convezione forzata). Con v >= 0,3 m/s e D = 0,15 m
+    h_forzata = 6,3 v^0,6/D^0,4 = 6,53 supera h_libera = 1,4 (|Ta-Tg|/D)^0,25 fino a circa 71 K di differenza: la scelta max() non cambierebbe il risultato."""
+    import numpy as np
+    import xarray as xr
+    import edh_radiation as RD
+    d = 0.15
+    assert 6.3 * 0.3**0.6 / d**0.4 > 1.4 * (60.0 / d) ** 0.25
+    assert 1.4 * (72.0 / d) ** 0.25 > 6.3 * 0.3**0.6 / d**0.4 > 1.4 * (70.0 / d) ** 0.25
+    ta, tmr, v = xr.DataArray(np.array([32.0])), xr.DataArray(np.array([55.6])), xr.DataArray(np.array([2.0]))
+    tg = float(RD.globe_temperature(ta, tmr, v)[0])
+    c = 1.1e8 * 2.0**0.6 / (0.95 * d**0.4)
+    assert abs((tg + 273.15) ** 4 + c * (tg - 32.0) - (55.6 + 273.15) ** 4) < 1e6  # equazione del globo soddisfatta (K^4, scala 1e10)
+    assert abs(tg - 38.1) < 0.2

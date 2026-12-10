@@ -117,6 +117,10 @@ Temperatura media radiante (persona in piedi):
 
 Temperatura del globo (convezione forzata, ISO 7726; D = 0,15 m, eps = 0,95, vento minimo 0,3 m/s):
   Tg^4 + c (Tg - Ta) = Tmr^4,   c = 1,1e8 v^0,6 / (eps D^0,4)       (temperature in K)
+  Solo convezione forzata: il codice NON applica la scelta ISO tra convezione naturale e forzata, h = max(h_libera, h_forzata) con
+  h_libera = 1,4 (|Ta - Tg| / D)^0,25 e h_forzata = 6,3 v^0,6 / D^0,4 (formule indicate nella richiesta del 10/12/2026, non lette sul testo ISO).
+  Con vento minimo 0,3 m/s e D = 0,15 m h_forzata = 6,53 W/(m2 K); h_libera la supera solo per |Ta - Tg| > circa 71 K,
+  differenza non raggiunta nei casi attesi (esempio: 10 K -> 4,0; 30 K -> 5,3; 50 K -> 6,0): per questo il vento minimo rende la scelta ininfluente nei calcoli del progetto.
 WBGT al sole:   WBGT = 0,7 Tnwb + 0,2 Tg + 0,1 Ta     (Tnwb sostituito dal bulbo umido psicrometrico)
   h_wbgt_sun_geS: S = 28 e 31 degC
 UTCI al sole / UTCI all'ombra con Tmr ridotta:   UTCI = f(Ta, Tmr - Ta, v10, RH)
@@ -386,7 +390,7 @@ tau = (rango - 0,5)/n nel campione futuro del gruppo (mese, blocco orario); addi
 
 ### Limiti della verifica
 
-ISO 7243 e ISO 7726 (a pagamento) non consultate; ISO 7726:1998 e ritirata e sostituita da ISO 7726:2025, la formula del globo e quella del 1998. Spencer (1971), Sonntag (1990) e Huglin (1978) sono citazioni bibliografiche senza link. La formula Magnus usa 17,62 e 243,12 (WMO-No. 8, Sonntag), non i coefficienti di Alduchov-Eskridge.
+I testi integrali di ISO 7243 e ISO 7726 (a pagamento) non sono stati consultati; ISO 7726:1998 e ritirata e sostituita da ISO 7726:2025 (3a edizione, ottobre 2025, https://www.iso.org/standard/78238.html: modifiche principali secondo il preambolo = grandezze fondamentali/derivate e incertezza di misura), la formula del globo e quella del 1998, non riverificata sulla 2025. Spencer (1971), Sonntag (1990) e Huglin (1978) sono citazioni bibliografiche senza link. La formula Magnus usa 17,62 e 243,12 (WMO-No. 8, Sonntag), non i coefficienti di Alduchov-Eskridge.
 
 
 ## Scala del pericolo oltre la saturazione (09/12/2026)
