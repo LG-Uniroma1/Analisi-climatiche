@@ -305,15 +305,19 @@ def test_hazard_cfg_piatto_somma_a_uno(rischio):
     assert rischio.attrs["hazard_cfg"]["h_utci_ge32"][0] == pytest.approx(0.6 * 0.25, abs=1e-5)
 
 
-# ---------------------------------------------------------------------------------------------------- legacy invariato e conteggi
-def test_modello_legacy_invariato_e_senza_attrs_multi(dati):
-    import edh_pipeline as P
-    r, _, z = dati
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        o = P.run_risk(z, r, with_sensitivity=False)
+# ---------------------------------------------------------------------------------------------------- rischio senza modello e conteggi
+def rischio_senza_modello(multi):
+    """Rischio nella forma 'standard' (senza attrs del modello multi e senza colonne SI_*): serve a provare il comportamento di riserva del report,
+    ora che il modello a pericolo unico (run_risk) e stato rimosso. Ritorna {'risk': GeoDataFrame, 'sensitivity': None}."""
+    g = multi["risk"].drop(columns=[c for c in multi["risk"].columns if str(c).startswith("SI_")]).copy()
+    g.attrs = {k: v for k, v in multi["risk"].attrs.items() if k not in ("modello", "config", "sottoindici", "modulatore_lst")}
+    return {"risk": g, "sensitivity": None}
+
+
+def test_rischio_senza_modello_non_ha_attrs_multi(rischio):
+    o = rischio_senza_modello({"risk": rischio})
     assert "modello" not in o["risk"].attrs and "SI_caldo_diurno_futuro" not in o["risk"].columns
-    assert not any(c.startswith("R_precipitazioni") for c in o["risk"].columns)
+    assert "modello" in rischio.attrs and "SI_caldo_diurno_futuro" in rischio.columns
 
 
 def _punti(rows):

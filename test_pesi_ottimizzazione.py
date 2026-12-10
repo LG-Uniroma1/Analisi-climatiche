@@ -119,7 +119,7 @@ def test_monte_carlo_riproducibile_e_limitato(ctx):
         OP.monte_carlo(ctx, cfg, n=2, limite=1.5)
 
 
-def test_monte_carlo_senza_limite_e_come_sensitivity_abs(ctx):
+def test_monte_carlo_senza_limite(ctx):
     d = OP.monte_carlo(ctx, M.config_predefinita(), n=10, seed=1)             # limite None: lognormale non limitata
     assert d["stabilita"]["limite"] is None and len(d["sens"]) == 6
 

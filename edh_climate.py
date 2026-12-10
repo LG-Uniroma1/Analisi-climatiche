@@ -663,23 +663,10 @@ def save_outputs(res, outdir="/content/edh_output"):
 
 # ======================= MODULO DI RISCHIO =======================
 # Rischio = f(Pericolo H, Esposizione E, Vulnerabilita V), tutti in [0, 1], per zona del masterplan.
-# H: indicatori del modello (griglia ~5 km) portati alle zone con media pesata per area e normalizzati su RANGE FISSI
-#    (cosi zone nella stessa cella non collassano su valori identici; i range vanno tarati sul sito).
-# E, V: attributi delle zone forniti dall'utente, normalizzati tra le zone (minmax o rank).
+# H: indicatori del modello (griglia ~5 km) portati alle zone con media pesata per area (hazard_to_zones, prepare_hazard_tables).
+# Il calcolo di H, E, V e R e in edh_rischio_sottoindici; qui restano l'indice composto risk_index, le classi, i grafici, le mappe e il salvataggio.
+# Rimossi il 10/12/2026: HAZARD_CFG, EV_CFG, _hazard_score, _group_score, _norm_zone, _score, sensitivity (rischio a pericolo unico).
 
-HAZARD_CFG = {   # indicatore: (peso, (valore_basso, valore_alto)); range invertito = meno e peggio
-    "caldo": {"tropical_nights": (0.25, (0, 60)), "very_hot_days": (0.20, (0, 40)), "heatwave_days": (0.20, (0, 40)),
-              "h_wbgt_shade_ge28": (0.15, (0, 300)), "h_heat_index_ge32": (0.10, (0, 600)), "CDD": (0.10, (0, 700))},
-    "precipitazione_intensa": {"rx1day": (0.35, (20, 150)), "rx5day": (0.25, (40, 250)),
-                               "heavy_rain_days": (0.40, (0, 10))},
-    "siccita": {"cdd_dry": (0.6, (10, 120)), "prcptot": (0.4, (1200, 300))},
-    "vento": {"wind_max": (1.0, (8, 30))},
-}
-
-EV_CFG = {   # colonna: (gruppo E|V, peso, direzione +1 = valore alto, piu rischio; -1 = inverso)
-    "densita_ab_km2": ("E", 0.5, +1), "funzioni_sensibili": ("E", 0.5, +1),
-    "anziani_pct": ("V", 0.35, +1), "impermeabilizzazione_pct": ("V", 0.35, +1), "verde_pct": ("V", 0.30, -1),
-}
 RISK_CLASSES = SP.CLASSI_ETICHETTE      # cinque classi fino a 1 (passo 0,2) e, solo con la scala del pericolo oltre la saturazione, quattro classi sopra 1 (edh_scala_pericolo)
 
 
@@ -697,14 +684,6 @@ def zones_from_file(path, id_col=None, layer=None):
 
 def _norm_fixed(x, lo, hi):
     return ((x - lo) / (hi - lo)).clip(0, 1)
-
-
-def _norm_zone(s, how="minmax"):
-    s = s.astype(float)
-    if how == "rank":
-        return s.rank(pct=True) if s.notna().sum() > 1 else s * 0 + 0.5
-    rng = s.max() - s.min()
-    return (s - s.min()) / rng if rng > 0 else s * 0 + 0.5
 
 
 def hazard_to_zones(zones, field):
@@ -736,24 +715,6 @@ def prepare_hazard_tables(zones, ind_h, ind_f, windows, indicators):
             "futuro": hazard_to_zones(zones, window_mean(ind_f, *fw)[need])}
 
 
-def _hazard_score(table, hz_cfg):
-    """Pericolo H = media pesata dei punteggi degli indicatori; il punteggio prosegue oltre 1 sopra il limite alto del range (tetto PERICOLO_CAP) se la scala oltre la
-    saturazione e attiva (predefinito, edh_scala_pericolo), altrimenti e troncato a 1."""
-    cfg = {k: v for k, v in hz_cfg.items() if k in table.columns}
-    tw = sum(v[0] for v in cfg.values())
-    return sum((v[0] / tw) * SP.norma_pericolo(table[k], *v[1]) for k, v in cfg.items())
-
-
-def _group_score(attrs, ev_cfg, group, how):
-    cfg = {k: v for k, v in ev_cfg.items() if v[0] == group}
-    miss = [k for k in cfg if k not in attrs.columns]
-    if miss:
-        raise ValueError(f"Colonne mancanti nelle zone: {miss}")
-    tw = sum(v[1] for v in cfg.values())
-    return sum((w / tw) * (_norm_zone(attrs[k], how) if d > 0 else 1 - _norm_zone(attrs[k], how))
-               for k, (_, w, d) in cfg.items())
-
-
 def risk_index(H, E, V, method="geometric", eps=0.02):
     if method == "geometric":
         return (np.maximum(H, eps) * np.maximum(E, eps) * np.maximum(V, eps)) ** (1 / 3)
@@ -762,37 +723,6 @@ def risk_index(H, E, V, method="geometric", eps=0.02):
     if method == "sum":
         return (H + E + V) / 3
     raise ValueError("method: geometric | product | sum")
-
-
-def _score(attrs, tables, hz_cfg, ev_cfg, method, ev_norm):
-    E = _group_score(attrs, ev_cfg, "E", ev_norm)
-    V = _group_score(attrs, ev_cfg, "V", ev_norm)
-    out = pd.DataFrame({"E": E, "V": V})
-    for sc in ("storico", "futuro"):
-        out[f"H_{sc}"] = _hazard_score(tables[sc], hz_cfg).reindex(out.index)
-        out[f"R_{sc}"] = risk_index(out[f"H_{sc}"], E, V, method)
-    out["dR"] = out["R_futuro"] - out["R_storico"]
-    for sc in ("storico", "futuro"):
-        out[f"classe_{sc}"] = SP.classifica(out[f"R_{sc}"])
-    return out
-
-
-def sensitivity(zones, risk_gdf, hazard="caldo", hazard_cfg=HAZARD_CFG, ev_cfg=EV_CFG, method="geometric",
-                ev_norm="minmax", n=500, spread=0.4, seed=0):
-    """Monte Carlo sui pesi (lognormale, sigma=spread): stabilita di punteggio e graduatoria (scenario futuro)."""
-    rng = np.random.default_rng(seed)
-    tables, attrs, hz = risk_gdf.attrs["tables"], zones.set_index("zone_id"), hazard_cfg[hazard]
-    R, RK = [], []
-    for _ in range(n):
-        hz_p = {k: (v[0] * rng.lognormal(0, spread), v[1]) for k, v in hz.items()}
-        ev_p = {k: (v[0], v[1] * rng.lognormal(0, spread), v[2]) for k, v in ev_cfg.items()}
-        s = _score(attrs, tables, hz_p, ev_p, method, ev_norm)["R_futuro"]
-        R.append(s); RK.append(s.rank(ascending=False))
-    R, RK = pd.concat(R, axis=1), pd.concat(RK, axis=1)
-    return pd.DataFrame({
-        "R_media": R.mean(axis=1), "R_p5": R.quantile(0.05, axis=1), "R_p95": R.quantile(0.95, axis=1),
-        "rank_mediano": RK.median(axis=1), "rank_p5": RK.quantile(0.05, axis=1), "rank_p95": RK.quantile(0.95, axis=1),
-        "freq_top_quartile": R.ge(R.quantile(0.75, axis=0), axis=1).mean(axis=1)}).round(3)
 
 
 def plot_risk_ranking(risk_gdf, sens=None, ax=None):

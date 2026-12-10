@@ -1,7 +1,7 @@
 """Ombreggiamento da edifici per zona (ombra_pct) da altezze degli edifici, per il rischio caldo con sole e ombra (edh_risk_sun).
 
 Cosa calcola: per ogni zona la quota media di SPAZIO APERTO (pixel non occupati da edifici) in ombra degli edifici, mediata su posizioni del sole rappresentative
-(giorno 15 dei mesi indicati, ore SOLARI indicate; predefinito giugno-agosto, 10-18). E il valore da dare a edh_risk_sun.compute_risk_sun (colonna 'ombra_pct', 0-100),
+(giorno 15 dei mesi indicati, ore SOLARI indicate; predefinito giugno-agosto, 10-18). E il valore da dare a edh_rischio_sottoindici (shade_col) (colonna 'ombra_pct', 0-100),
 che miscela gli indicatori al sole e all'ombra: ombra_pct = quota di spazio/tempo in ombra nelle ore calde.
 Metodo: griglia metrica (UTM) con l'altezza dell'ostacolo per pixel; un pixel e in ombra se lungo la direzione del sole c'e un ostacolo piu alto della retta di vista.
 Posizione del sole da declinazione (Spencer) e angolo orario in ORA SOLARE: nessuna dipendenza da fuso orario o equazione del tempo.
@@ -303,7 +303,7 @@ def compute_shade(zones, buildings=None, height_raster=None, res=5.0, margin_m=2
 
 
 def attach_to_zones(zones, table, col="ombra_pct", overwrite=False, id_col="zone_id"):
-    """Aggiunge a zones ombra_pct (e _lo/_hi) dalla tabella di compute_shade, allineando per zona. Con zone NaN non riempie: compute_risk_sun lo segnalera."""
+    """Aggiunge a zones ombra_pct (e _lo/_hi) dalla tabella di compute_shade, allineando per zona. Con zone NaN non riempie: il calcolo del rischio lo segnalera."""
     if col in zones.columns and not overwrite:
         raise ValueError(f"La colonna '{col}' esiste gia: usare overwrite=True per sostituirla")
     if set(table.index) != set(zones[id_col]):

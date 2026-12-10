@@ -11,8 +11,7 @@ import edh_metadata as MD
 import edh_pipeline as P
 from test_pipeline import _synthetic_ds, _zones
 
-HZ = {"caldo_sole": {"tropical_nights": (0.5, (0, 60)), "very_hot_days": (0.5, (0, 40))}}
-BASE = dict(hist_window=(2013, 2014), fut_window=(2030, 2031), hazard="caldo_sole", hazard_cfg=HZ)
+BASE = dict(hist_window=(2013, 2014), fut_window=(2030, 2031))
 
 
 @pytest.fixture(scope="module")
@@ -28,6 +27,19 @@ def pipe(res, monkeypatch):
     return P.run_pipeline
 
 
+def _con_rischio(pipe, outdir, sens_n=None, **kw):
+    """Clima con run_pipeline, poi rischio a sotto-indici (run_risk_multi) e salvataggio completo con il manifest (come la sezione 6d del notebook)."""
+    import warnings
+    out = pipe(_zones(), **{**BASE, **kw})
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        risk_out = P.run_risk_multi(out["zones"], out["climate"], with_sensitivity=sens_n is not None, **({"sens_n": sens_n} if sens_n else {}))
+    params = dict(sens_n=sens_n, sens_spread=0.4, sens_seed=0)
+    P.save_all(outdir, out["climate"], risk_out=risk_out, env_checks=out["env_checks"], run_id=out["run_id"], params=params)
+    out["risk"] = risk_out
+    return out
+
+
 def _strict(path):
     def rifiuta(c):
         raise ValueError(f"costante non ammessa: {c}")
@@ -35,28 +47,28 @@ def _strict(path):
 
 
 def test_run_pipeline_scrive_pesi_e_stato_senza_report(pipe, tmp_path):
-    out = pipe(_zones(), outdir=tmp_path, with_sensitivity=True, sens_n=10, **BASE)
+    out = _con_rischio(pipe, tmp_path, sens_n=10)
     m = _strict(tmp_path / "pipeline_manifest.json")
     assert m["schema_version"] == MD.SCHEMA_VERSION and m["run_id"] == out["run_id"]
     assert m["risk_status"] == "computed"
-    assert set(m["pesi_rischio"]["pericolo"]) == {"tropical_nights", "very_hot_days"}
+    assert "tropical_nights" in m["pesi_rischio"]["pericolo"]
     assert m["sensibilita"]["calcolata"] is True and m["sensibilita"]["n"] == 10 and m["sensibilita"]["spread"] == 0.4
     assert {"contract", "windows", "env_checks", "software", "parametri", "artifacts"} <= set(m)
-    assert "rischio_caldo_sole.csv" in m["artifacts"] and "pipeline_manifest.json" not in m["artifacts"]
+    assert "rischio_caldo_multi.csv" in m["artifacts"] and "pipeline_manifest.json" not in m["artifacts"]
     assert not list(tmp_path.glob("*.tmp"))
 
 
 def test_run_senza_rischio_dichiara_not_requested(pipe, tmp_path):
-    pipe(_zones(), outdir=tmp_path, compute_risk_flag=False, **BASE)
+    pipe(_zones(), outdir=tmp_path, **BASE)
     m = _strict(tmp_path / "pipeline_manifest.json")
     assert m["risk_status"] == "not_requested" and "pesi_rischio" not in m
     assert m["sensibilita"]["calcolata"] is False
 
 
 def test_nuovo_run_non_eredita_pesi_del_precedente(pipe, tmp_path):
-    a = pipe(_zones(), outdir=tmp_path, **BASE)
+    a = _con_rischio(pipe, tmp_path)
     assert "pesi_rischio" in _strict(tmp_path / "pipeline_manifest.json")
-    b = pipe(_zones(), outdir=tmp_path, compute_risk_flag=False, **BASE)
+    b = pipe(_zones(), outdir=tmp_path, **BASE)
     m = _strict(tmp_path / "pipeline_manifest.json")
     assert m["run_id"] == b["run_id"] != a["run_id"]
     assert "pesi_rischio" not in m and m["risk_status"] == "not_requested"
@@ -106,7 +118,7 @@ def test_run_id_unici():
 
 def test_add_to_manifest_aggiorna_senza_perdere_il_resto(pipe, tmp_path):
     import edh_report_weights as RW
-    out = pipe(_zones(), outdir=tmp_path, **BASE)
+    out = _con_rischio(pipe, tmp_path)
     p = RW.add_to_manifest(tmp_path, out["risk"]["risk"], 500, 0.4)
     m = _strict(p)
     assert m["run_id"] == out["run_id"] and m["pesi_rischio"]["sensibilita"] == {"estrazioni": 500, "scarto": 0.4}

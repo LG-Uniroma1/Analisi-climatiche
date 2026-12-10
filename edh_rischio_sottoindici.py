@@ -1,4 +1,4 @@
-"""Modello di rischio a sotto-indici (modello "multi"), l'unico del notebook (il modello standard "legacy" e stato rimosso dal notebook il 10/12/2026; restano come primitive di libreria edh_risk_norm.compute_risk_abs ed edh_pipeline.run_risk).
+"""Modello di rischio a sotto-indici (modello "multi"), l'unico del notebook (il modello a pericolo unico "legacy" e stato rimosso del tutto il 10/12/2026: compute_risk_abs, run_risk e funzioni collegate non esistono piu).
 
 Struttura (docs/SOTTOINDICI_PROPOSTA.md, risposte del proprietario dell'8/12/2026):
 - 9 sotto-indici: 1 caldo diurno e comfort, 2 caldo notturno e ondate, 3 precipitazioni intense, 4 siccita e aridita, 5 vento, 6 popolazione,
@@ -18,8 +18,8 @@ un valore mancante in una zona esclude l'indicatore per quella zona. Percentili 
 L'indice di aridita (UNEP, P/ET0) usa il valore continuo con range invertito (0,65 = limite umido = 0; 0,05 = limite iperarido = 1): i limiti delle classi UNEP (UNCCD 2024,
 https://www.unccd.int/sites/default/files/2024-12/aridity_report.pdf) sono gli estremi del range, non punteggi per classe.
 
-I range dei nuovi indici (ETCCDI, EHF, Lancet, aridita, R95pTOT, TN90p, WBGT/heat index massimi, Tmr al sole) sono SEGNAPOSTO non validati; quelli che esistono nel modello
-legacy (edh_risk_sun.HAZARD_SUN_CFG, edh_climate.HAZARD_CFG) sono ripresi tali e quali. Anche i pesi sono scelte non validate (impostazione proposta dal
+I range dei nuovi indici (ETCCDI, EHF, Lancet, aridita, R95pTOT, TN90p, WBGT/heat index massimi, Tmr al sole) sono SEGNAPOSTO non validati; quelli che esistevano nel modello
+a pericolo unico (HAZARD_SUN_CFG e HAZARD_CFG, rimossi il 10/12/2026) sono ripresi tali e quali. Anche i pesi sono scelte non validate (impostazione proposta dal
 proprietario, 8/12/2026). Non provato con dati EDH reali.
 
 Funzioni sensibili: funzioni_sensibili = somma dei conteggi per categoria x category_weights (predefiniti ospedale 1,5, struttura_anziani 1,5, scuola 1,0), poi
@@ -65,9 +65,9 @@ CATEGORIE = ("ospedale", "scuola", "struttura_anziani")
 
 # sotto-indice -> {indicatore: (peso, lo, hi)}; i pesi sono relativi (rinormalizzati sugli indicatori presenti)
 INDICATORI_PREDEFINITI = {
-    "caldo_diurno": {   # h_utci/h_wbgt: miscela sole/ombra con ombra_pct (edh_risk_sun.BLEND_PAIRS); range del legacy
+    "caldo_diurno": {   # h_utci/h_wbgt: miscela sole/ombra con ombra_pct (edh_risk_sun.BLEND_PAIRS); range del vecchio modello a pericolo unico (rimosso)
         "h_utci_ge32": (0.25, 0, 900), "h_utci_ge38": (0.15, 0, 300), "h_wbgt_ge28": (0.20, 0, 400), "h_wbgt_ge31": (0.10, 0, 100),
-        "h_heat_index_ge32": (0.10, 0, 600),            # range da edh_climate.HAZARD_CFG
+        "h_heat_index_ge32": (0.10, 0, 600),            # range ripreso dal vecchio HAZARD_CFG (rimosso)
         "h_tmr_sun_ge60": (0.10, 0, 600),               # SEGNAPOSTO: ore/anno con Tmr al sole >= 60 degC
         "heat_index_max": (0.05, 30, 55),               # SEGNAPOSTO: degC
         "wbgt_shade_max": (0.05, 22, 34),               # SEGNAPOSTO: degC
@@ -78,17 +78,17 @@ INDICATORI_PREDEFINITI = {
         "TN90p": (0.15, 10, 60),                                              # SEGNAPOSTO: 10 % = periodo di base
     },
     "precipitazioni": {
-        "rx1day": (0.30, 20, 150), "rx5day": (0.20, 40, 250), "heavy_rain_days": (0.25, 0, 10),   # range da edh_climate.HAZARD_CFG
+        "rx1day": (0.30, 20, 150), "rx5day": (0.20, 40, 250), "heavy_rain_days": (0.25, 0, 10),   # range ripreso dal vecchio HAZARD_CFG (rimosso)
         "R95pTOT": (0.25, 0, 400),                                                                  # SEGNAPOSTO: mm
     },
     "siccita": {
-        "cdd_dry": (0.40, 10, 120),                      # range da edh_climate.HAZARD_CFG
-        "prcptot_etccdi": (0.20, 1200, 300),             # basso = peggio; range di prcptot da edh_climate.HAZARD_CFG
+        "cdd_dry": (0.40, 10, 120),                      # range ripreso dal vecchio HAZARD_CFG (rimosso)
+        "prcptot_etccdi": (0.20, 1200, 300),             # basso = peggio; range di prcptot dal vecchio HAZARD_CFG
         "aridity_index": (0.25, 0.65, 0.05),             # basso = peggio; limiti UNEP umido / iperarido
         "cwb": (0.15, 0, -800),                          # SEGNAPOSTO: basso = peggio (mm)
     },
-    "vento": {"wind_max": (1.0, 8, 30)},                 # range da edh_climate.HAZARD_CFG
-    "energia_raffrescamento": {"CDD": (0.5, 0, 700), "CDD_eurostat": (0.5, 0, 700)},       # SEGNAPOSTO (CDD: range di edh_climate.HAZARD_CFG)
+    "vento": {"wind_max": (1.0, 8, 30)},                 # range ripreso dal vecchio HAZARD_CFG (rimosso)
+    "energia_raffrescamento": {"CDD": (0.5, 0, 700), "CDD_eurostat": (0.5, 0, 700)},       # SEGNAPOSTO (CDD: range del vecchio HAZARD_CFG)
     "energia_riscaldamento": {"HDD": (0.5, 0, 3000), "HDD_eurostat": (0.5, 0, 3000)},       # SEGNAPOSTO
 }
 PESI_H_CALDO = {"caldo_diurno": 0.60, "caldo_notturno": 0.40}
@@ -521,7 +521,7 @@ def _valuta(ctx, cfg=None, method=None, ridotto=False):
 
 
 def _hazard_cfg_piatto(info, cfg, attive):
-    """Pesi effettivi nel pericolo del caldo: {indicatore: (peso_in_H, (lo, hi))}, compatibile con edh_report_weights e edh_risk_norm.sensitivity_abs."""
+    """Pesi effettivi nel pericolo del caldo: {indicatore: (peso_in_H, (lo, hi))}, compatibile con edh_report_weights."""
     tw = sum(attive.values())
     out = {}
     for sub, w in attive.items():

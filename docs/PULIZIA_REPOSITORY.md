@@ -88,5 +88,39 @@ Richiesta del proprietario: rimuovere il modello legacy se non più usato. Usi v
 | `out["risk_legacy"]`, `pesi_rischio_legacy.json`, `edh_rischio_sottoindici.MODELLI` e `MODELLO_PREDEFINITO` | solo la 6d e un test | rimossi |
 | Testi legacy nelle celle 2, 3, 6, 6b, 6c2, 6d, 5d e nei docs attivi | | aggiornati; cronologia SAL, STATO e VERIFICA non toccata |
 
-Restano, perché ancora usati o esercitati: `edh_risk_sun.HAZARD_SUN_CFG` (usato da `edh_contract`, `edh_report_weights`, `edh_weights` e dai range dei sotto-indici), `edh_risk_norm.ev_scores` e `EV_SPEC` (E e V del modello multi), e come primitive di libreria non più chiamate dal notebook `edh_risk_norm.compute_risk_abs`, `sensitivity_abs`, `shade_scenarios_abs`, `edh_pipeline.run_risk` e `edh_weights.build_all` (esercitate da una decina di file di test e dal report per un rischio senza attributi multi). Rimuoverle richiede di riscrivere quei test: proposta separata.
+Il seguito (funzioni legacy residue) è stato eseguito lo stesso giorno: vedi la sezione seguente.
 
+## Rimosso il 10/12/2026 (modulatore LST e funzioni legacy residue)
+
+Decisioni del proprietario: (1) niente modulatore LST nel rischio; LST e SUHI restano descrittivi (mappe, valori, correlazioni diagnostiche); (2) rimuovere le funzioni legacy residue, spostando ciò che serve al modello a sotto-indici. Usi verificati con grep su sorgenti, test, notebook e docs.
+
+### Modulatore LST
+
+| Elemento | Azione |
+|---|---|
+| `edh_sentinel_analisi.modula_H`, `PESO_MODULATORE`, `SCALA_SUHI_K`, `TESTO_MODULATORE`; `parametri_modello` ridotta ai due pesi NDVI | rimossi |
+| `LST_MODULA_PERICOLO`, `LST_PESO_MODULATORE`, `LST_SCALA_SUHI_K` (edh_config, Avanzate 5e), attrs `modulatore_lst`, validazione e blocco in `edh_rischio_sottoindici.valuta` | rimossi |
+| Metodo dei pesi `lst_riferimento` (`edh_pesi_ottimizzazione`, `COLONNE_LST_RIF`) | rimosso: circolare, perché verde e impermeabilizzazione guidano sia V sia la LST, e la LST non è temperatura dell'aria né rischio |
+
+### Funzioni legacy
+
+| Elemento | Uso verificato | Azione |
+|---|---|---|
+| `edh_risk_norm.compute_risk_abs`, `shade_scenarios_abs`, `sensitivity_abs`, `align_legacy_ev_cfg` (e la chiamata all'import), `HAZARD_REASONS` | solo `run_risk`, `run_pipeline`, `edh_weights.recompute_sensitivity` e test | rimossi |
+| `edh_risk_norm.EV_SPEC`, `ev_scores`, `norm_component`, `ev_diagnostics`, `make_windows`, `attach_density`, `QUALITY_OK` | usati dal modello multi, da `edh_socio`, `edh_contract`, `edh_metadata`, `edh_weights`, report | restano; il modulo è ora solo E/V (nessuno spostamento: i 10 moduli che lo importano non cambiano) |
+| `edh_risk_sun.compute_risk_sun`, `shade_scenarios`, `sensitivity_sun`, `HAZARD_SUN_CFG` | solo legacy; `edh_contract` e `edh_report_weights` usavano `HAZARD_SUN_CFG` | rimossi; `edh_contract` controlla solo `COMBINED_KEYS`; `edh_report_weights._default_ranges_differ` confronta con `INDICATORI_PREDEFINITI` (stessi range) |
+| `edh_risk_sun.BLEND_PAIRS`, `needed_indicators`, `_shade_fraction`, `blend_tables`, `compute_sun_indicators`, `merge_sun`, `run_sun_analysis` | usati dal multi e dalla calibrazione | restano |
+| `edh_climate.HAZARD_CFG`, `EV_CFG`, `_hazard_score`, `_group_score`, `_norm_zone`, `_score`, `sensitivity` | solo legacy | rimossi |
+| `edh_climate.risk_index`, `prepare_hazard_tables`, `hazard_to_zones`, `RISK_CLASSES`, `save_risk`, `plot_risk_ranking`, `make_risk_map` | usati dal multi, dal notebook e dall'export | restano |
+| `edh_pipeline.run_risk` e, in `run_pipeline`, gli argomenti `hazard`, `hazard_cfg`, `ev_spec`, `method`, `shade_*`, `with_sensitivity`, `sens_*`, `compute_risk_flag` | il notebook usava già `compute_risk_flag=False` | rimossi: `run_pipeline` è solo clima e salvataggio (`out["risk"]` è `None`); `_check_params` ridotta agli argomenti del clima; la validazione di `sens_seed`/`sens_n`/`sens_spread` è passata a `run_risk_multi` (`_check_sens`) |
+| `edh_weights.build_all`, `build_hazard_cfg`, `HAZARD`, `HAZARD_VARS`, `from_namespace`, `weights_used`, `save_json`, `recompute_sensitivity`; `weights_table` perde il parametro `hazard_cfg` | solo legacy e test | rimossi; restano `build_ev`, `build_ev_spec`, `check_method`, `weights_table(ev_spec)`, `EV_VARS`, `METHODS` |
+| `edh_socio.EV_CFG_FULL`, `ev_cfg_for` | solo un test | rimossi |
+| `edh_metadata.weights_dict`: blocco `hazard_requested`/`effective`/`missing_detail`/`quality`; riga corrispondente di `edh_report_weights` | prodotti solo da `compute_risk_abs` | rimossi |
+| `edh_contract.verify_against_modules`: confronto `E.EV_CFG` / `N.EV_SPEC` | | rimosso |
+| Bench di memoria (`tools/bench_memoria.py`, fase rischio) | | usa `run_risk_multi` |
+
+### Test
+
+Rimossi: `test_ev_align.py` (solo legacy) e `test_pericolo_richiesto.py` (stato richiesto/eseguito/escluso prodotto solo dal vecchio calcolo), sostituiti da `test_legacy_rimosso.py` (le funzioni non esistono più; restano quelle del multi; `run_pipeline` senza argomenti di rischio). Riscritti sul modello multi: `test_pipeline.py`, `test_pipeline_seed.py` (seed, scarto e validazioni di `run_risk_multi`), `test_performance.py` (fasi di `run_pipeline`), `test_metadata.py`, `test_pesi_effettivi.py`, `test_weights.py`, `test_contract.py`, `test_scala_pericolo.py` (`SP.norma_pericolo`). I test del report che prima usavano `run_risk` per un rischio senza attributi multi usano `rischio_senza_modello` (in `test_rischio_sottoindici.py`: un rischio multi privato di attrs e colonne SI_), che prova il comportamento di riserva del report.
+
+Non toccato: i rami del report che gestiscono un rischio senza attributi multi restano (comportamento di riserva, esercitato da `rischio_senza_modello`); cronologia SAL, STATO e VERIFICA, `indicatori/`, `data/` e i documenti storici (`VERIFICHE_E_CANDIDATI.md`, `PIANO_MAPPE_E_INDICI.md`) che citano le funzioni rimosse come evidenza di allora.

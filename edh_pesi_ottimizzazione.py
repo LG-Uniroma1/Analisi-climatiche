@@ -7,7 +7,7 @@ Metodi:
   con x = punteggi 0-1 normalizzati. Un indicatore uguale in tutte le zone ha d = 0 e peso 0: i pesi premiano la dispersione tra le zone, non l'importanza del fenomeno.
 - "critic": CRITIC (Diakoulaki, Mavrotas e Papayannakis, 1995, Computers & Operations Research 22, 763-770, https://doi.org/10.1016/0305-0548(94)00059-H):
   C_j = s_j x somma_k (1 - r_jk), con s_j scarto tipo del punteggio e r_jk correlazione di Pearson; w_j = C_j / somma(C).
-- "monte_carlo": estensione della sensibilita esistente (edh_risk_norm.sensitivity_abs). Perturba tutti i pesi con una lognormale (limitata a +-limite relativo ai preimpostati),
+- "monte_carlo": estensione della sensibilita Monte Carlo del rischio (stesso schema del vecchio sensitivity_abs, rimosso il 10/12/2026). Perturba tutti i pesi con una lognormale (limitata a +-limite relativo ai preimpostati),
   riporta la stabilita del rango di R_futuro (correlazione di Spearman fra graduatorie) e PROPONE i pesi della estrazione con stabilita massima (media delle correlazioni di Spearman
   con le altre estrazioni), a parita la piu discriminante (scarto tipo di R). E una proposta entro limiti, non una taratura: tende alla "graduatoria mediana" e non misura la validita.
 
@@ -192,8 +192,8 @@ def _spearman_medio(RK):
 
 def monte_carlo(ctx, cfg, method=None, n=500, spread=0.4, seed=0, limite=None):
     """Sensibilita Monte Carlo sui pesi di tutto il modello del caldo (sotto-indici, indicatori, E/V, categorie): lognormale di scarto spread, limitata a +-limite se indicato
-    (limite=None: non limitata, come edh_risk_norm.sensitivity_abs).
-    Ritorna dict: 'sens' (DataFrame R_media, R_p5, R_p95, rank_mediano per zona, come edh_risk_norm.sensitivity_abs), 'stabilita' (dict), 'configs' (lista), 'R' (zone x estrazioni),
+    (limite=None: non limitata, come il vecchio sensitivity_abs).
+    Ritorna dict: 'sens' (DataFrame R_media, R_p5, R_p95, rank_mediano per zona, come il vecchio sensitivity_abs), 'stabilita' (dict), 'configs' (lista), 'R' (zone x estrazioni),
     'proposta' (cfg con stabilita massima). Il baseline e la prima colonna."""
     if limite is not None and not 0 < limite < 1:
         raise ValueError("limite: tra 0 e 1 (esclusi)")

@@ -10,8 +10,7 @@ import edh_pipeline as P
 from test_edh_cache import _ds, _bbox
 from test_pipeline import _synthetic_ds, _zones
 
-HZ = {"caldo_sole": {"tropical_nights": (0.5, (0, 60)), "very_hot_days": (0.5, (0, 40))}}
-BASE = dict(hist_window=(2013, 2014), fut_window=(2030, 2031), hazard="caldo_sole", hazard_cfg=HZ, with_sensitivity=True, sens_n=30)
+BASE = dict(hist_window=(2013, 2014), fut_window=(2030, 2031))
 
 
 class Orologio:
@@ -113,7 +112,7 @@ def test_pipeline_scrive_performance_json_con_run_id_del_manifest(clima, tmp_pat
     man = json.loads((tmp_path / "pipeline_manifest.json").read_text(encoding="utf-8"))
     assert perf["run_id"] == man["run_id"] == out["run_id"]
     assert "performance.json" in man["artifacts"]
-    assert list(perf["tempi_per_fase_s"]) == ["zone", "estrazione", "indicatori", "rischio", "sensibilita", "export"]
+    assert list(perf["tempi_per_fase_s"]) == ["zone", "estrazione", "indicatori", "export"]
     assert all(v >= 0 for v in perf["tempi_per_fase_s"].values()) and perf["stato"] == "ok"
     assert [f["fase"] for f in perf["fasi"] if f["livello"] == 0] == list(perf["tempi_per_fase_s"])
 
@@ -143,23 +142,23 @@ def test_token_non_compare_in_performance_ne_manifest(clima, tmp_path):
 def test_errore_in_una_fase_scrive_comunque_performance_json(clima, tmp_path, monkeypatch):
     def rotto(*a, **k):
         raise RuntimeError("fallito https://x.example/api?token=SEGRETO")
-    monkeypatch.setattr(P.N, "compute_risk_abs", rotto)
+    monkeypatch.setattr(P, "prepare_zones", rotto)
     with pytest.raises(RuntimeError):
         P.run_pipeline(_zones(), outdir=tmp_path, **BASE, **clima)
     testo = (tmp_path / "performance.json").read_text(encoding="utf-8")
     perf = json.loads(testo)
     assert perf["stato"] == "errore" and "SEGRETO" not in testo
-    assert [f["fase"] for f in perf["fasi"] if f["stato"] == "errore"] == ["rischio"]
+    assert [f["fase"] for f in perf["fasi"] if f["stato"] == "errore"] == ["zone"]
     assert not (tmp_path / "pipeline_manifest.json").exists()
 
 
 def test_recorder_fornito_dal_chiamante_e_riusato(clima):
     rec = PF.ExecutionRecorder("mio-run")
     out = P.run_pipeline(_zones(), recorder=rec, **BASE, **clima)
-    assert out["run_id"] == "mio-run" and {"zone", "estrazione", "rischio"} <= set(rec.tempi_per_fase())
+    assert out["run_id"] == "mio-run" and {"zone", "estrazione", "indicatori"} <= set(rec.tempi_per_fase())
 
 
 def test_risultati_invariati_con_e_senza_recorder(clima):
-    a = P.run_pipeline(_zones(), **BASE, **clima)["risk"]["risk"]
-    b = P.run_pipeline(_zones(), recorder=PF.ExecutionRecorder(), **BASE, **clima)["risk"]["risk"]
-    assert a.equals(b)
+    a = P.run_pipeline(_zones(), **BASE, **clima)["climate"]
+    b = P.run_pipeline(_zones(), recorder=PF.ExecutionRecorder(), **BASE, **clima)["climate"]
+    assert a["table"].equals(b["table"]) and a["delta"].equals(b["delta"])

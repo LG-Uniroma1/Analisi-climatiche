@@ -8,20 +8,18 @@ Modulo: `edh_risk_sun.py` (nuovo, non modifica `edh_climate.py` ne `edh_radiatio
    (le ore NaN non vengono contate come "sotto soglia").
 2. `merge_sun(res, ind_sun_h, ind_sun_f)`: unisce gli indicatori a `res['ind_h']` / `res['ind_f']` con allineamento esatto; errore su
    griglie/anni diversi o nomi duplicati.
-3. `compute_risk_sun(zones, res, ...)`: rischio = pericolosita x esposizione x vulnerabilita (stessa formula di `edh_climate`), con pericolosita
-   "caldo_sole" (UTCI, WBGT, notti tropicali, giorni di ondata di calore). Ogni zona ha una quota di ombra `ombra_pct` (0-100):
+3. `blend_tables(tables, s, keys)`: ogni zona ha una quota di ombra `ombra_pct` (0-100) con cui si miscelano gli indicatori sole/ombra:
    ore_zona = (1 - s) * ore_sole + s * ore_ombra. E una combinazione lineare, NON un modello di ombreggiamento.
-4. `shade_scenarios`, `sensitivity_sun`: scenari 0/50/100 % di ombra e Monte Carlo sui pesi.
+4. Rimossi il 10/12/2026: `compute_risk_sun`, `shade_scenarios`, `sensitivity_sun`, `HAZARD_SUN_CFG` (rischio a pericolo unico). Il rischio e in `edh_rischio_sottoindici` (`run_risk_multi`).
 5. `run_sun_analysis(gdf, res, token)`: collega tutto a `run_analysis` (estrae la radiazione 'standard' per le finestre di res). NON provata su EDH reale.
 
 ## Uso (dopo `res = E.run_analysis(gdf_area, ...)`)
 ```python
 import edh_risk_sun as S
 res2 = S.run_sun_analysis(gdf_area, res, with_utci=False)      # UTCI: with_utci=True (richiede pythermalcomfort, lento)
-risk = S.compute_risk_sun(zones, res2)                          # zones con zone_id, attributi E/V e ombra_pct
-print(risk.attrs["hazard_used"], risk.attrs["hazard_missing"])  # pesi effettivi e indicatori esclusi
-scen = S.shade_scenarios(zones, res2)
-sens = S.sensitivity_sun(zones, risk)
+import edh_pipeline as P
+out = P.run_risk_multi(zones, res2)                             # zones con zone_id, attributi E/V e ombra_pct
+print(out["risk"].attrs["hazard_used"], out["risk"].attrs["hazard_missing"])  # pesi effettivi e indicatori esclusi
 ```
 
 ## Da dove viene `ombra_pct`: edifici (`edh_shadow.py`, opzionale)
@@ -50,7 +48,7 @@ zones = SH.attach_to_zones(zones, tab)      # aggiunge ombra_pct (0-100), ombra_
 - Altezze stimate (non misurate edificio per edificio): errori anche di piani interi.
 - Solo edifici entro `margin_m` (200 m) dalla zona; i valori dipendono dalla risoluzione (nel test sintetico 35,0% a 5 m contro 38,1% a 3 m).
 - Senza dati sugli edifici `ombra_pct` non esiste: zero edifici nell'area non e un risultato misurato.
-- Con zone senza spazio aperto `ombra_pct` resta NaN e `compute_risk_sun` si ferma con un errore esplicito.
+- Con zone senza spazio aperto `ombra_pct` resta NaN e il calcolo del rischio si ferma con un errore esplicito.
 - La tabella `attrs` con fonte, licenza e limiti resta in `zones.attrs['ombreggiamento']`: NON e propagata automaticamente al risultato del rischio ne al
   report Word.
 
@@ -75,7 +73,7 @@ all'ombra, esclusione degli indicatori mancanti con rinormalizzazione dei pesi, 
   `check_solar_timing`. Le funzioni di basso livello di `edh_radiation` (`solar_geometry`, `split_direct_diffuse`, `add_sun_indices`) hanno -30
   come valore predefinito, ma la pipeline passa sempre l'offset esplicito.
 - `run_sun_analysis` e il caso a punti non provati. Il modulo di rischio richiede estrazione per area.
-- Range e pesi di `HAZARD_SUN_CFG` sono SEGNAPOSTO, da tarare sul sito. Con i range attuali un punteggio non e interpretabile in assoluto.
+- Range e pesi di `INDICATORI_PREDEFINITI` (edh_rischio_sottoindici) sono SEGNAPOSTO, da tarare sul sito. Con i range attuali un punteggio non e interpretabile in assoluto.
 - Radiazione e skt dalla griglia 'standard' (~0.35-0.44 gradi) interpolata sulla griglia fine: la variabilita spaziale dei flussi e quella grossolana.
   Radiazione storica e futura non sono corrette con ERA5 (la funzione `correct_radiation`, mai integrata, e stata rimossa il 09/12/2026: recupero con `git show 28e019d:edh_radiation.py`).
 - Tmr in campo aperto senza ostacoli; "ombra" nei calcoli radiativi = fattore di vista del cielo uniforme (svf=0.5), non alberi/edifici reali.

@@ -106,17 +106,12 @@ def test_run_pipeline_con_radiazione_e_salvataggio(tmp_path):
     ds_f = _synthetic_ds((2030, 2031), temp_offset=2.5)
     std_h = _synthetic_std_rad((2013, 2014))
     std_f = _synthetic_std_rad((2030, 2031))
-    hazard_cfg = {"caldo_sole": {"tropical_nights": (0.5, (0, 60)), "very_hot_days": (0.5, (0, 40))}}
 
     out = P.run_pipeline(
         _zones(),
         hist_window=(2013, 2014),
         fut_window=(2030, 2031),
-        hazard="caldo_sole",
-        hazard_cfg=hazard_cfg,
         with_radiation=True,
-        with_sensitivity=True,
-        sens_n=20,
         outdir=tmp_path / "out",
         cache_dir=tmp_path / "cache",
         ds_hist=ds_h,
@@ -126,29 +121,9 @@ def test_run_pipeline_con_radiazione_e_salvataggio(tmp_path):
     )
     assert "h_wbgt_sun_ge28" in out["climate"]["ind_h"].data_vars
     assert "h_wbgt_sun_ge28" in out["climate"]["ind_f"].data_vars   # gli indicatori con il sole sono uniti a entrambe le finestre
-    assert out["risk"]["risk"]["hazard"].iloc[0] == "caldo_sole"
+    assert out["risk"] is None                                      # il rischio e quello a sotto-indici (run_risk_multi), non della pipeline climatica
     assert (tmp_path / "out" / "pipeline_manifest.json").exists()
-    assert (tmp_path / "out" / "rischio_caldo_sole.gpkg").exists()
-
-
-def test_run_pipeline_sens_spread(tmp_path, monkeypatch):
-    """sens_spread arriva a sensitivity_abs; il predefinito resta 0.4 (stesso risultato di 0.4 esplicito, diverso da 1.0)."""
-    hazard_cfg = {"caldo_sole": {"tropical_nights": (0.5, (0, 60)), "very_hot_days": (0.5, (0, 40))}}
-    base = dict(hist_window=(2013, 2014), fut_window=(2030, 2031), hazard="caldo_sole", hazard_cfg=hazard_cfg,
-                with_sensitivity=True, sens_n=30, cache_dir=tmp_path / "cache", ds_hist=_synthetic_ds((2013, 2014)), ds_fut=_synthetic_ds((2030, 2031), temp_offset=2.5))
-    res = P.run_climate(P.prepare_zones(_zones()), hist_window=(2013, 2014), fut_window=(2030, 2031), cache_dir=tmp_path / "cache",
-                        ds_hist=base["ds_hist"], ds_fut=base["ds_fut"])
-    visti = []
-    orig = P.N.sensitivity_abs
-    monkeypatch.setattr(P, "run_climate", lambda *a, **k: res)
-    monkeypatch.setattr(P.N, "sensitivity_abs", lambda *a, **k: (visti.append(k["spread"]), orig(*a, **k))[1])
-    pochi = {k: v for k, v in base.items() if k in ("hist_window", "fut_window", "hazard", "hazard_cfg", "with_sensitivity", "sens_n")}
-    d = P.run_pipeline(_zones(), **pochi)["risk"]["sensitivity"]
-    e = P.run_pipeline(_zones(), sens_spread=0.4, **pochi)["risk"]["sensitivity"]
-    f = P.run_pipeline(_zones(), sens_spread=1.0, **pochi)["risk"]["sensitivity"]
-    assert visti == [0.4, 0.4, 1.0]
-    pd.testing.assert_frame_equal(d, e)
-    assert not d.equals(f)
+    assert not list((tmp_path / "out").glob("rischio_*"))
 
 
 def test_run_era5_validation(tmp_path):

@@ -15,7 +15,7 @@ import edh_report_sottoindici as RS
 import edh_report_weights as RW
 import edh_rischio_sottoindici as M
 from test_report import _raw
-from test_rischio_sottoindici import sint_res, sint_zone
+from test_rischio_sottoindici import rischio_senza_modello, sint_res, sint_zone
 
 
 @pytest.fixture(scope="module")
@@ -30,7 +30,7 @@ def ctx(tmp_path_factory):
             ih, if_ = E.compute_indicators(rh), E.compute_indicators(rf)
             clim = {"raw_h": rh, "raw_f": rf, "ind_h": ih, "ind_f": if_, "delta": if_.mean("year") - ih.mean("year"), "mask": None, "windows": ((2008, 2013), (2030, 2035))}
             multi = P.run_risk_multi(z, r, n, pesi_metodo="uguali", with_sensitivity=True, sens_n=20)
-            legacy = P.run_risk(z, r, with_sensitivity=False)
+            legacy = rischio_senza_modello(multi)
             d = tmp_path_factory.mktemp("repsi")
             out_m = {"zones": z, "climate": clim, "risk": multi}
             out_l = {"zones": z, "climate": clim, "risk": legacy}

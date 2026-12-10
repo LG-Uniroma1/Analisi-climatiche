@@ -19,7 +19,7 @@ Elenco ricavato dal codice su `main` (`d9bb9c4`): `edh_climate.py`, `edh_risk_su
 | Vento e umidità | `wind_mean`, `wind_max`, `rh_mean` | no |
 | Agroclimatici | `GDD_winkler`, `winkler_class`, `huglin` | no (poco rilevanti per il demanio) |
 
-Nota: esiste una vecchia configurazione di pericolo per precipitazione intensa, siccità e vento (`HAZARD_CFG` in `edh_climate.py`), non usata dal flusso principale.
+Nota: esisteva una vecchia configurazione di pericolo per precipitazione intensa, siccità e vento (`HAZARD_CFG` in `edh_climate.py`), non usata dal flusso principale e rimossa il 10/12/2026; i suoi range sono ripresi in `INDICATORI_PREDEFINITI`.
 
 ## Esposizione (E)
 

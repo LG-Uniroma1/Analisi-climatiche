@@ -12,7 +12,7 @@ import edh_report_layout as RL
 import edh_report_sections as S
 import edh_report_weights as RW
 from test_report import _raw
-from test_rischio_sottoindici import sint_res, sint_zone
+from test_rischio_sottoindici import rischio_senza_modello, sint_res, sint_zone
 
 TITOLO = "Pesi e intervalli del rischio"
 
@@ -29,7 +29,7 @@ def ctx(tmp_path_factory):
             rh, rf = _raw(2008, 2013, 0.0, 1), _raw(2030, 2035, 3.0, 2)
             ih, if_ = E.compute_indicators(rh), E.compute_indicators(rf)
             clim = {"raw_h": rh, "raw_f": rf, "ind_h": ih, "ind_f": if_, "delta": if_.mean("year") - ih.mean("year"), "mask": None, "windows": ((2008, 2013), (2030, 2035))}
-            risk = P.run_risk(z, r, with_sensitivity=True, sens_n=20)
+            risk = P.run_risk_multi(z, r, with_sensitivity=True, sens_n=20)
             d = tmp_path_factory.mktemp("iso")
             yield {"a": {"zones": z, "climate": clim, "risk": risk}, "b": {"zones": z, "climate": clim, "risk": None}, "dir": d}
     finally:

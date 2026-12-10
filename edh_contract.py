@@ -223,7 +223,7 @@ def verify_against_modules(mods):
         if set(S.BLEND_PAIRS) != COMBINED_KEYS:
             add("errore", f"BLEND_PAIRS diverso da COMBINED_KEYS: {sorted(set(S.BLEND_PAIRS) ^ COMBINED_KEYS)}")
         if WR is not None:
-            need = set(S.HAZARD_SUN_CFG["caldo_sole"]) | COMBINED_KEYS
+            need = set(COMBINED_KEYS)
             miss = sorted(k for k in need if k not in WR.RANGE_SPEC)
             if miss:
                 add("avviso", f"RANGE_SPEC senza range per: {miss}")
@@ -235,9 +235,6 @@ def verify_against_modules(mods):
         extra = sorted(k for k in WR.COVERAGE if k not in E.EXPERIMENTS and k != "ERA5")
         if extra:
             add("avviso", f"Esperimenti in edh_windows_ranges ma non in edh_climate.EXPERIMENTS: {extra}")
-    if E is not None and N is not None and set(E.EV_CFG) != set(N.EV_SPEC):
-        add("avviso", f"Colonne E/V diverse: edh_climate.EV_CFG {sorted(set(E.EV_CFG) - set(N.EV_SPEC))} "
-                      f"contro edh_risk_norm.EV_SPEC {sorted(set(N.EV_SPEC) - set(E.EV_CFG))}")
     if N is not None:
         bad = sorted(set(N.EV_SPEC) - set(EV_COLUMNS))
         if bad:

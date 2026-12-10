@@ -240,11 +240,9 @@ def test_weather_frame_un_sito_con_dimensione_site():
 
 def _mods(**over):
     E = NS(PERIODS={"historical": ("1990-01-01", "2014-12-31"), "SSP3-7.0": ("2015-01-01", "2049-12-31")},
-           EXPERIMENTS={"historical": "hist", "SSP3-7.0": "SSP3-7.0"}, RES_DEG={"timeseries": 0.044, "maps": 0.44},
-           EV_CFG={"popolazione": 1, "funzioni_sensibili": 1, "anziani_pct": 1, "impermeabilizzazione_pct": 1, "verde_pct": 1})
+           EXPERIMENTS={"historical": "hist", "SSP3-7.0": "SSP3-7.0"}, RES_DEG={"timeseries": 0.044, "maps": 0.44})
     W = NS(REQUIRED=list(K.WEATHER_COLUMNS))
-    S = NS(BLEND_PAIRS={k: () for k in K.COMBINED_KEYS},
-           HAZARD_SUN_CFG={"caldo_sole": {k: 0 for k in list(K.COMBINED_KEYS) + ["tropical_nights", "heatwave_days"]}})
+    S = NS(BLEND_PAIRS={k: () for k in K.COMBINED_KEYS})
     WR = NS(RANGE_SPEC={k: {} for k in list(K.COMBINED_KEYS) + ["tropical_nights", "heatwave_days"]},
             COVERAGE={"ERA5": (1940, None), "historical": (1990, 2014), "SSP3-7.0": (2015, 2049), "control": (1990, 1999)})
     N = NS(EV_SPEC={"densita_ab_km2": 1, "funzioni_sensibili": 1, "anziani_pct": 1, "impermeabilizzazione_pct": 1, "verde_pct": 1})
@@ -257,7 +255,7 @@ def test_verifica_moduli_valori_letti_nei_file():
     out = K.verify_against_modules(_mods())
     msgs = " | ".join(o["messaggio"] for o in out)
     assert not [o for o in out if o["livello"] == "errore"]
-    assert "control" in msgs and "popolazione" in msgs and "0.44" in msgs
+    assert "control" in msgs and "0.44" in msgs
 
 
 def test_verifica_moduli_colonne_meteo_diverse():
@@ -272,7 +270,7 @@ def test_verifica_moduli_periodi_diversi():
 
 
 def test_verifica_moduli_chiavi_derivate_diverse():
-    m = _mods(S=NS(BLEND_PAIRS={"h_x": ()}, HAZARD_SUN_CFG={"caldo_sole": {}}))
+    m = _mods(S=NS(BLEND_PAIRS={"h_x": ()}))
     assert any(o["livello"] == "errore" and "BLEND_PAIRS" in o["messaggio"] for o in K.verify_against_modules(m))
 
 

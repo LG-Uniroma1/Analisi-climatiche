@@ -9,12 +9,6 @@ import pandas as pd
 import geopandas as gpd
 import shapely
 
-EV_CFG_FULL = {  # stesso schema di edh_climate.EV_CFG: (gruppo, peso, direzione); densita_ab_km2 come in edh_risk_norm.EV_SPEC
-    "densita_ab_km2": ("E", 0.5, +1), "funzioni_sensibili": ("E", 0.5, +1),
-    "anziani_pct": ("V", 0.35, +1), "impermeabilizzazione_pct": ("V", 0.35, +1), "verde_pct": ("V", 0.30, -1),
-}
-
-
 # ---------------------------------------------------------------- zone da punto
 def point_zone(lat, lon, radius_km=1.0, name="punto"):
     """Zona circolare (buffer in UTM) attorno a un punto; raggio predefinito 1 km."""
@@ -199,16 +193,3 @@ def build_zone_table(zones, demography, impervious=None, tree_cover=None, sensit
     out = gpd.GeoDataFrame(t.reset_index(), geometry="geometry", crs=zones.crs)
     out.attrs["fonti"] = fonti
     return out
-
-
-def ev_cfg_for(columns, base=None):
-    """Configurazione E/V limitata alle colonne disponibili. Se manca un'intera componente (E o V) errore. Ritorna (cfg, escluse)."""
-    base = base or EV_CFG_FULL
-    cfg = {k: v for k, v in base.items() if k in columns}
-    dropped = sorted(set(base) - set(cfg))
-    for g in ("E", "V"):
-        if not any(v[0] == g for v in cfg.values()):
-            raise ValueError(f"Nessuna colonna disponibile per la componente {g}")
-    if dropped:
-        warnings.warn(f"Colonne assenti, escluse dalla configurazione E/V (pesi rinormalizzati nel gruppo): {dropped}")
-    return cfg, dropped

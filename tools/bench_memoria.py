@@ -123,7 +123,7 @@ def prepara(args):
 
 def esegui_pipeline(args, zones, hw, fw, ds, recorder=None, radiazione=True, utci=True, risparmia=False):
     import edh_pipeline as P
-    kw = dict(hist_window=hw, fut_window=fw, with_radiation=radiazione, with_utci=utci, compute_risk_flag=False, pad_cells=args.pad_cells,
+    kw = dict(hist_window=hw, fut_window=fw, with_radiation=radiazione, with_utci=utci, pad_cells=args.pad_cells,
               cache_dir=args.cache, ds_hist=ds["hist"], ds_fut=ds["fut"], ds_std_hist=ds["std_h"], ds_std_fut=ds["std_f"], recorder=recorder)
     if risparmia:
         kw["retain_raw"] = False
@@ -315,7 +315,7 @@ def misura_valle(nome, args, zones, hw, fw, ds, clim, risp):
         z = zones.copy()
         for k, v in dict(densita_ab_km2=4000.0, funzioni_sensibili=3.0, anziani_pct=22.0, impermeabilizzazione_pct=60.0, verde_pct=20.0, ombra_pct=20.0).items():
             z[k] = v
-        P.run_risk(z, clim, hazard="caldo", hazard_cfg={"TXx": (0.5, (30, 45)), "tropical_nights": (0.5, (0, 60))}, with_sensitivity=True, sens_n=200)
+        P.run_risk_multi(z, clim, with_sensitivity=True, sens_n=200)
     return {}
 
 

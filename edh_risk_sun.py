@@ -2,14 +2,14 @@
 
 Dipende da edh_climate.py (E) ed edh_radiation.py (R) senza modificarli.
 Flusso: raw fine (E.extract) + radiazione standard (R.extract_standard) -> indicatori orari con il sole
-(Tmr, WBGT, UTCI) -> indicatori annuali -> unione in res['ind_h'/'ind_f'] -> rischio per zona con quota di
-ombreggiamento per zona. Segnala sempre quali indicatori e pesi sono stati effettivamente usati.
+(Tmr, WBGT, UTCI) -> indicatori annuali -> unione in res['ind_h'/'ind_f'] -> indicatori sole/ombra per zona miscelati con la quota di
+ombreggiamento (blend_tables; il rischio e in edh_rischio_sottoindici). Le funzioni del vecchio rischio a pericolo unico (compute_risk_sun, shade_scenarios, sensitivity_sun,
+HAZARD_SUN_CFG) sono state rimosse il 10/12/2026.
 """
 import warnings
 import numpy as np
 import pandas as pd
 import xarray as xr
-import geopandas as gpd
 import edh_climate as E
 import edh_radiation as R
 import edh_raw as RAW
@@ -23,16 +23,6 @@ BLEND_PAIRS = {
     "h_wbgt_ge28": ("h_wbgt_sun_ge28", "h_wbgt_shade_ge28"),
     "h_wbgt_ge31": ("h_wbgt_sun_ge31", "h_wbgt_shade_ge31"),
 }
-
-# RANGE E PESI SEGNAPOSTO: non calibrati su dati reali, da tarare sul sito prima di usare i risultati.
-HAZARD_SUN_CFG = {
-    "caldo_sole": {
-        "h_utci_ge32": (0.25, (0, 900)), "h_utci_ge38": (0.15, (0, 300)),
-        "h_wbgt_ge28": (0.20, (0, 400)), "h_wbgt_ge31": (0.10, (0, 100)),
-        "tropical_nights": (0.15, (0, 60)), "heatwave_days": (0.15, (0, 40)),
-    }
-}
-
 
 def needed_indicators(hazard_cfg):
     """Indicatori grezzi da leggere dai risultati per calcolare le chiavi di una configurazione."""
@@ -135,48 +125,3 @@ def blend_tables(tables, s, keys):
                 used.discard(k)
         out[sc] = t
     return out, used
-
-
-def compute_risk_sun(zones, res, hazard="caldo_sole", hazard_cfg=None, ev_cfg=None, method="geometric", ev_norm="minmax",
-                     shade_col="ombra_pct", shade_default=0.0, shade_override=None):
-    """Rischio caldo con indici al sole/ombra. Interpretazione di ombra_pct (0-100): quota media di tempo/spazio in ombra;
-    la pericolosita di zona e la combinazione lineare delle ore sopra soglia al sole e all'ombra (non un modello di ombreggiamento).
-    Gli indicatori mancanti vengono esclusi con avviso e i pesi rinormalizzati: vedi risk.attrs['hazard_used']."""
-    hazard_cfg = hazard_cfg or HAZARD_SUN_CFG
-    ev_cfg = ev_cfg or E.EV_CFG
-    hz = hazard_cfg[hazard]
-    tables = E.prepare_hazard_tables(zones, res["ind_h"], res["ind_f"], res["windows"], needed_indicators(hz))
-    s = _shade_fraction(zones, shade_col, shade_default, shade_override)
-    tables, used = blend_tables(tables, s, list(hz))
-    present = [k for k in hz if k in used and all(k in t.columns for t in tables.values())]
-    missing = [k for k in hz if k not in present]
-    if not present:
-        raise ValueError(f"Nessun indicatore disponibile per '{hazard}'. Mancanti: {missing}")
-    if missing:
-        warnings.warn(f"Indicatori non disponibili, esclusi e pesi rinormalizzati: {missing}")
-    tw = sum(hz[k][0] for k in present)
-    used_w = {k: round(hz[k][0] / tw, 4) for k in present}
-    sc = E._score(zones.set_index("zone_id"), tables, hz, ev_cfg, method, ev_norm)
-    det = tables["storico"].add_prefix("storico_").join(tables["futuro"].add_prefix("futuro_"))
-    out = zones.set_index("zone_id")[["geometry"]].join(sc).join(det)
-    out["hazard"] = hazard
-    out["ombra_frac"] = s.reindex(out.index).values
-    out = gpd.GeoDataFrame(out.reset_index(), geometry="geometry", crs=zones.crs)
-    out.attrs["tables"] = tables
-    out.attrs["hazard_used"] = used_w
-    out.attrs["hazard_missing"] = missing
-    return out
-
-
-def shade_scenarios(zones, res, fractions=(0.0, 0.5, 1.0), **kw):
-    """R_futuro per zona con ombreggiamento uniforme (0 = sole pieno, 1 = ombra): mostra il campo di variazione dovuto all'ombra."""
-    cols = {}
-    for fr in fractions:
-        r = compute_risk_sun(zones, res, shade_override=fr, **kw)
-        cols[f"R_futuro_ombra{int(round(fr * 100))}"] = r.set_index("zone_id")["R_futuro"]
-    return pd.DataFrame(cols)
-
-
-def sensitivity_sun(zones, risk, hazard="caldo_sole", hazard_cfg=None, **kw):
-    """Monte Carlo sui pesi (E.sensitivity) usando le tabelle gia miscelate in risk.attrs['tables']."""
-    return E.sensitivity(zones, risk, hazard=hazard, hazard_cfg=hazard_cfg or HAZARD_SUN_CFG, **kw)

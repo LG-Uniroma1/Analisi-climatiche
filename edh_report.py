@@ -294,8 +294,8 @@ def build_report(out, path, location="Area di studio", figures=None, title="Anal
                 F.inserisci(doc, p)
                 _caption(doc, state, f"{cap} (immagine riusata dall'elaborazione" + F.testo_valori(p, "; ") + ").")
     else:
-        doc.add_paragraph("Analisi di rischio non inclusa: in questa elaborazione non è stata calcolata (compute_risk_flag=False oppure zone senza le colonne di esposizione e vulnerabilità E/V). "
-                          "Per includerla: arricchire le zone (edh_socio.py, enrich_zones_socio), impostare compute_risk_flag=True in run_pipeline e rigenerare il report. "
+        doc.add_paragraph("Analisi di rischio non inclusa: in questa elaborazione non è stata calcolata (zone senza le colonne di esposizione e vulnerabilità E/V, oppure rischio a sotto-indici non eseguito). "
+                          "Per includerla: arricchire le zone (edh_socio.py, enrich_zones_socio), eseguire il rischio a sotto-indici (sezione 6d, run_risk_multi) e rigenerare il report. "
                           "Gli indicatori di pericolo climatico (sezioni precedenti) sono comunque completi.")
 
     n = S.add_appendices(doc, n, tab, cards, risk, sens, out.get("outdir"), path, images_dir, png_dir, figures, ctx)

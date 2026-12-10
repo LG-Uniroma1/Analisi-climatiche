@@ -12,8 +12,6 @@ import edh_report_weights as RW
 import edh_risk_norm as N
 from test_pipeline import _synthetic_ds, _zones
 
-HZ = {"caldo_sole": {"tropical_nights": (0.5, (0, 60)), "very_hot_days": (0.5, (0, 40))}}
-BASE = dict(hist_window=(2013, 2014), fut_window=(2030, 2031), hazard="caldo_sole", hazard_cfg=HZ)
 
 
 def _attrs(**cols):
@@ -118,11 +116,12 @@ def res(tmp_path_factory):
                          ds_hist=_synthetic_ds((2013, 2014)), ds_fut=_synthetic_ds((2030, 2031), temp_offset=2.5))
 
 
-def test_propagazione_a_manifest_csv_e_report(res, monkeypatch, tmp_path):
-    monkeypatch.setattr(P, "run_climate", lambda *a, **k: res)
+def test_propagazione_a_manifest_csv_e_report(res, tmp_path):
     z = _zones().iloc[[0]]                                   # una zona: funzioni sensibili escluse
-    out = P.run_pipeline(z, outdir=tmp_path, **BASE)
-    r = out["risk"]["risk"]
+    zz = P.prepare_zones(z)
+    risk_out = P.run_risk_multi(zz, res)
+    P.save_all(tmp_path, res, risk_out=risk_out)
+    r = risk_out["risk"]
     # R invariato: coincide con la combinazione di H, E e V gia calcolati e E dipende solo dalla densita
     assert r["E"].iloc[0] == pytest.approx(2500.0 / 10000.0)
     m = json.loads((tmp_path / "pipeline_manifest.json").read_text(encoding="utf-8"))
@@ -140,7 +139,7 @@ def test_propagazione_a_manifest_csv_e_report(res, monkeypatch, tmp_path):
     assert "funzioni_sensibili" in celle and "normalizzazione relativa non calcolabile (meno di 2 zone distinte)" in celle
 
 
-def test_weights_dict_legacy_senza_diagnostica_invariato():
+def test_weights_dict_senza_diagnostica_invariato():
     class R:
         attrs = {"hazard_cfg": {"a": (0.5, (0, 10))}, "hazard_used": {"a": 1.0}, "ev_spec": {"x": dict(group="E", weight=1.0, norm="relative", direction=1)}, "method": "geometric"}
     d = MD.weights_dict(R())
@@ -150,7 +149,7 @@ def test_weights_dict_legacy_senza_diagnostica_invariato():
 def test_R_invariato_dalla_diagnostica(res):
     import edh_climate as E
     z = P.prepare_zones(_zones())
-    r = P.run_risk(z, res, hazard="caldo_sole", hazard_cfg=HZ)["risk"]
+    r = P.run_risk_multi(z, res)["risk"]
     for sc in ("storico", "futuro"):
         atteso = E.risk_index(r[f"H_{sc}"], r["E"], r["V"], "geometric")
         np.testing.assert_allclose(r[f"R_{sc}"].to_numpy(), atteso.to_numpy())

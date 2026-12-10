@@ -45,7 +45,7 @@ def stato():
 
 
 def imposta(oltre=None, cap=None):
-    """Imposta il predefinito del processo (usato da edh_weights.build_all con le variabili del notebook). None = invariato. Ritorna (oltre, cap)."""
+    """Imposta il predefinito del processo (usato da edh_weights.build_ev con le variabili del notebook). None = invariato. Ritorna (oltre, cap)."""
     o, c = valida(_STATO["oltre"] if oltre is None else oltre, _STATO["cap"] if cap is None else cap)
     _STATO["oltre"], _STATO["cap"] = o, c
     return o, c

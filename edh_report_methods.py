@@ -241,7 +241,7 @@ def coverage(doc, tab, cards, risk, cards_extra=None):
             ("Schede per variabile nel report", "non incluse (per_variable=False)" if cards is None else f"{len([c for c in cards if c['kind'] == 'annuale'])} annuali e {len(hours)} orarie"),
             *([("Indici aggiuntivi (edh_indici_nuovi)", f"{len(cards_extra)} schede nella sezione dedicata")] if cards_extra else []),
             ("Indicatori senza scheda", "nessuno" if not missing else ", ".join(missing)),
-            ("Analisi di rischio", f"inclusa ({len(risk)} zone)" if risk is not None and len(risk) else "NON inclusa: richiede compute_risk_flag=True e le colonne di esposizione/vulnerabilità (E/V) nelle zone")]
+            ("Analisi di rischio", f"inclusa ({len(risk)} zone)" if risk is not None and len(risk) else "NON inclusa: richiede il rischio a sotto-indici (sezione 6d) e le colonne di esposizione/vulnerabilità (E/V) nelle zone")]
     R._table(doc, pd.DataFrame(rows, columns=["Voce", "Esito"]), widths=[6, 10], size=9)
 
 

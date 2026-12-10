@@ -14,7 +14,7 @@ import edh_figure as F
 import edh_pipeline as P
 import edh_report_riepilogo as RR
 import edh_scala_pericolo as SP
-from test_rischio_sottoindici import sint_res, sint_zone
+from test_rischio_sottoindici import rischio_senza_modello, sint_res, sint_zone
 
 
 @pytest.fixture(scope="module")
@@ -26,7 +26,7 @@ def ctx():
             r, n = sint_res()
             z = sint_zone()
             multi = P.run_risk_multi(z, r, n, pesi_metodo="uguali", with_sensitivity=False)
-            legacy = P.run_risk(z, r, with_sensitivity=False)
+            legacy = rischio_senza_modello(multi)
     finally:
         matplotlib.rcParams.update(saved)
         plt.close("all")

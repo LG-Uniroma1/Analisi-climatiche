@@ -90,7 +90,7 @@ def _nc(lic):
 def shade_lines(prov):
     o = prov["ombra"]
     if o["stato"] == "assente":
-        return ["Ombreggiamento: nessuna colonna ombra_pct nelle zone; il rischio usa il valore predefinito di run_risk (shade_default, 0% di ombra salvo diversa impostazione): gli indicatori combinati sole/ombra coincidono con quelli al sole."]
+        return ["Ombreggiamento: nessuna colonna ombra_pct nelle zone; il rischio usa il valore predefinito (shade_default, 0% di ombra salvo diversa impostazione): gli indicatori combinati sole/ombra coincidono con quelli al sole."]
     if o["stato"] == "utente":
         return ["Ombreggiamento: ombra_pct è presente nelle zone ma senza metadati di origine (valori forniti dall'utente o origine non registrata): metodo e fonte non sono dichiarabili in questo report."]
     i = o["info"]

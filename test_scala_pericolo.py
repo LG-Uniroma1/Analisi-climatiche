@@ -96,13 +96,12 @@ def test_descrizione_dichiara_regola_e_tetto():
         assert "troncata a 1" in SP.descrizione()
 
 
-# ---------------------------------------------------------------------------------------------------- modello legacy
-def test_legacy_hazard_score_oltre_il_range():
-    t = pd.DataFrame({"x": [0.0, 10.0, 20.0, 40.0, 500.0]})
-    hz = {"x": (1.0, (0.0, 20.0))}
-    assert E._hazard_score(t, hz).tolist() == pytest.approx([0.0, 0.5, 1.0, 2.0, 3.0])
+# ---------------------------------------------------------------------------------------------------- rischio composto
+def test_norma_pericolo_oltre_il_range():
+    s = pd.Series([0.0, 10.0, 20.0, 40.0, 500.0])
+    assert SP.norma_pericolo(s, 0.0, 20.0).tolist() == pytest.approx([0.0, 0.5, 1.0, 2.0, 3.0])
     with SP.usa(False):
-        assert E._hazard_score(t, hz).tolist() == pytest.approx([0.0, 0.5, 1.0, 1.0, 1.0])
+        assert SP.norma_pericolo(s, 0.0, 20.0).tolist() == pytest.approx([0.0, 0.5, 1.0, 1.0, 1.0])
 
 
 def test_rischio_f_H_E_V_con_H_oltre_1():

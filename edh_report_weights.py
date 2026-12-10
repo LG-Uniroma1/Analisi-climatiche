@@ -46,8 +46,8 @@ def _rows(d):
 
 def _default_ranges_differ(risk):
     try:
-        import edh_risk_sun as RS
-        base = RS.HAZARD_SUN_CFG[(getattr(risk, "attrs", None) or {}).get("hazard", "caldo_sole")]
+        import edh_rischio_sottoindici as RM
+        base = {k: (v[0], (v[1], v[2])) for d in RM.INDICATORI_PREDEFINITI.values() for k, v in d.items()}
     except Exception:
         return None
     hz = (getattr(risk, "attrs", None) or {}).get("hazard_cfg") or {}
@@ -114,15 +114,7 @@ def add_weights_section(doc, n, risk, sens_n=None, sens_spread=None):
             c.paragraphs[0].add_run(str(v)).font.size = Pt(8)
     lines = [f"Combinazione di H, E e V: {METHOD_TEXT.get(d['metodo'], str(d['metodo']))}."]
     if d["pericolo_esclusi"]:
-        det = d.get("pericolo_esclusi_dettaglio") or {}
-        parti = [f"{k} (peso inserito {_num(det[k]['peso'])}, intervallo {det[k]['intervallo'][0]:g}-{det[k]['intervallo'][1]:g})" if k in det else k for k in d["pericolo_esclusi"]]
-        lines.append("Indicatori del pericolo richiesti ma esclusi perche assenti dai dati (gli altri sono rinormalizzati; un indicatore mancante non vale zero): " + ", ".join(parti) + ".")
-    for k, q in (d.get("pericolo_qualita") or {}).items():
-        for sc, v in q.items():
-            if v["stato"] == "dominio_non_valido":
-                lines.append(f"Indicatore {k} ({sc}): nessun valore valido in alcuna zona, H non calcolabile (non zero).")
-            else:
-                lines.append(f"Indicatore {k} ({sc}): senza valore in {v['zone_senza_valore']} zone su {v['zone']} (H non calcolabile in quelle zone, non zero).")
+        lines.append("Indicatori del pericolo richiesti ma esclusi perche assenti dai dati (gli altri sono rinormalizzati; un indicatore mancante non vale zero): " + ", ".join(d["pericolo_esclusi"]) + ".")
     for w in (getattr(risk, "attrs", None) or {}).get("avvisi_oltre") or []:     # indicatori oltre il limite alto del range (scala del pericolo oltre la saturazione)
         lines.append("Avviso: " + str(w))
     diff = _default_ranges_differ(risk)

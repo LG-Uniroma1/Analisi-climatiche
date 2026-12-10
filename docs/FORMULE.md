@@ -133,7 +133,7 @@ Modulo: `edh_risk_sun.py` (`blend_tables`).
 x = (1 - s) * x_sole + s * x_ombra,      s = ombra_pct / 100          s unica per zona
 ```
 
-Agisce sulle chiavi `h_utci_ge32`, `h_utci_ge38`, `h_wbgt_ge28`, `h_wbgt_ge31` (`edh_contract.COMBINED_KEYS`). E una miscela lineare di conteggi di ore, non una media fisica. Con `ombra_pct` assente `run_risk` usa `shade_default` (0 salvo diversa impostazione): tutto al sole.
+Agisce sulle chiavi `h_utci_ge32`, `h_utci_ge38`, `h_wbgt_ge28`, `h_wbgt_ge31` (`edh_contract.COMBINED_KEYS`). E una miscela lineare di conteggi di ore, non una media fisica. Con `ombra_pct` assente `run_risk_multi` usa `shade_default` (0 salvo diversa impostazione): tutto al sole.
 
 ## 7. Ombreggiamento da edifici (`edh_shadow.py`)
 
@@ -201,14 +201,14 @@ E e V (ev_scores):   G = Sum_k w_k z_k / Sum_k w_k      sulle componenti k del g
 
 ## 9. Pericolo e rischio
 
-Modulo: `edh_risk_norm.py` (`compute_risk_abs`, `sensitivity_abs`) con funzioni di `edh_climate.py` e `edh_risk_sun.py`.
+Moduli: `edh_rischio_sottoindici.py` (calcolo di H, E, V, R), `edh_risk_norm.py` (`ev_scores`, `EV_SPEC`), `edh_climate.py` (`risk_index`) ed `edh_risk_sun.py` (`blend_tables`). Il vecchio rischio a pericolo unico (`compute_risk_abs`, `sensitivity_abs`, `HAZARD_SUN_CFG`) è stato rimosso il 10/12/2026.
 
 ```
 Indicatore di zona x_i = media degli indicatori delle celle pesata per l'area dell'intersezione con la zona
 Punteggio n_i = min(c, max(0, (x_i - lo_i) / (hi_i - lo_i)))    intervalli fissi [lo_i, hi_i]; c = PERICOLO_CAP = 3,0 se PERICOLO_OLTRE_SATURAZIONE (predefinito), altrimenti c = 1
   (E, V e mobilita restano clip(., 0, 1))
 H = Sum_i w_i n_i / Sum_i w_i          indicatori mancanti esclusi con avviso, pesi rinormalizzati
-  Predefiniti (segnaposto, edh_risk_sun.HAZARD_SUN_CFG): h_utci_ge32 0,25 [0-900 h]; h_utci_ge38 0,15 [0-300];
+  Predefiniti del caldo diurno e notturno (segnaposto, `edh_rischio_sottoindici.INDICATORI_PREDEFINITI`; stessi valori del vecchio `HAZARD_SUN_CFG`): h_utci_ge32 0,25 [0-900 h]; h_utci_ge38 0,15 [0-300];
   h_wbgt_ge28 0,20 [0-400]; h_wbgt_ge31 0,10 [0-100]; tropical_nights 0,15 [0-60]; heatwave_days 0,15 [0-40]
 
 R = [ max(0,02; H) * max(0,02; E) * max(0,02; V) ]^(1/3)           media geometrica con pavimento 0,02
@@ -217,7 +217,7 @@ Classi di R (e dei sotto-indici di pericolo): (0; 0,2] molto basso, (0,2; 0,4] b
   oltre 1: (1; 1,25] alto (oltre il range), (1,25; 1,5] severo, (1,5; 2] estremo, > 2 critico
 Coerenza di R = f(H, E, V) con H > 1 (E, V in [0, 1]): geometrico R <= c^(1/3) = 1,44; prodotto R <= c = 3; somma R <= (c + 2)/3 = 1,67 (max H = c)
 
-Sensibilita (sensitivity_abs): n = 500 estrazioni, i pesi di H e delle componenti E/V sono moltiplicati per
+Sensibilita (`edh_pesi_ottimizzazione.monte_carlo`, stesso schema del vecchio `sensitivity_abs`): n = 500 estrazioni, i pesi di H e delle componenti E/V sono moltiplicati per
   fattori lognormali (media 0, sigma = 0,4); per zona si riportano media, 5 e 95 percentile di R_futuro e rango mediano.
   Non copre intervalli, soglie e dati climatici.
 ```
@@ -265,7 +265,7 @@ I raster (impermeabilizzazione, copertura arborea, consumo di suolo ISPRA) sono 
 
 ## 13. Rischio a sotto-indici (modello `multi`, opt-in)
 
-Moduli `edh_rischio_sottoindici.py`, `edh_pesi_ottimizzazione.py`, `edh_report_sottoindici.py`; modello unico del notebook dal 10/12/2026 (il modello standard della sezione 9 è rimasto solo come primitiva di libreria: `edh_risk_norm.compute_risk_abs`, `edh_pipeline.run_risk`). Pesi, range e metodo sono scelte non validate; i range dei nuovi indici sono segnaposto dichiarati.
+Moduli `edh_rischio_sottoindici.py`, `edh_pesi_ottimizzazione.py`, `edh_report_sottoindici.py`; modello unico del notebook dal 10/12/2026 (il modello standard a pericolo unico è stato rimosso del tutto il 10/12/2026: `compute_risk_abs`, `run_risk` e funzioni collegate non esistono più). Pesi, range e metodo sono scelte non validate; i range dei nuovi indici sono segnaposto dichiarati.
 
 ```
 n_i = min(c, max(0, (x_i - lo_i) / (hi_i - lo_i)))          c come sopra (solo indicatori di pericolo; mobilita e informativi in [0, 1]); lo > hi: "valore basso e peggio" (prcptot_etccdi, aridity_index, cwb)
@@ -308,9 +308,9 @@ Stati di qualita per (zona, componente): `ok`, `colonna_assente`, `valore_mancan
 
 Pericolo richiesto, eseguito, escluso: `hazard_requested` (configurato), `hazard_effective` (indicatori con peso effettivo > 0, dopo la rinormalizzazione), `hazard_missing_detail` con motivo `non_richiesto`, `input_assente` (colonna o indicatore non presente nei risultati; riportati peso e intervallo originali), `dominio_non_valido` (solo segnalato: l'indicatore resta nel calcolo per non cambiare R), `errore` (riservato). Un indicatore mancante non vale zero.
 
-Seed: `run_pipeline(sens_seed=0)` e inoltrato solo a `run_risk` (e al Monte Carlo del modello multi), mai al clima; con la stessa configurazione e lo stesso seed la sensibilita e identica. `sens_n` intero >= 1, `sens_spread` finito > 0, `sens_seed` intero >= 0, controllati prima di ogni download.
+Seed: `run_risk_multi(sens_seed=0)` e inoltrato al Monte Carlo del modello multi, mai al clima (`run_pipeline` non ha più argomenti di rischio); con la stessa configurazione e lo stesso seed la sensibilita e identica. `sens_n` intero >= 1, `sens_spread` finito > 0, `sens_seed` intero >= 0, controllati prima di ogni calcolo (`edh_pipeline._check_sens`).
 
-Prestazioni (`performance.json`, stesso `run_id` del manifest): per ogni fase (`zone`, `estrazione`, `indicatori`, `radiazione`, `rischio`, `sensibilita`, `export`) durata in secondi (`time.perf_counter`), esito, errore con tipo e messaggio ripulito (query degli URL e coppie token=valore oscurate), differenza dei contatori di cache (anni letti da disco = hit, scaricati = miss; variabili statiche; apertura del dataset). Sono misure di una singola esecuzione, non un benchmark; picco di memoria e byte stimati non sono registrati. Il file e scritto anche se una fase fallisce.
+Prestazioni (`performance.json`, stesso `run_id` del manifest): per ogni fase (`zone`, `estrazione`, `indicatori`, `radiazione`, `export` in `run_pipeline`; `rischio` e `sensibilita` in `run_risk_multi`) durata in secondi (`time.perf_counter`), esito, errore con tipo e messaggio ripulito (query degli URL e coppie token=valore oscurate), differenza dei contatori di cache (anni letti da disco = hit, scaricati = miss; variabili statiche; apertura del dataset). Sono misure di una singola esecuzione, non un benchmark; picco di memoria e byte stimati non sono registrati. Il file e scritto anche se una fase fallisce.
 
 ## 15. Qualita, calendari, pesature e validazione (Lotto 2: AC-08, AC-09, AC-10)
 

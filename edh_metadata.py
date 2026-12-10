@@ -156,12 +156,6 @@ def weights_dict(risk, sens_n=None, sens_spread=None):
         tot = sum(float(ev[k]["weight"]) for k in ks) or 1.0
         for k in ks:
             out["esposizione_vulnerabilita"][k] = {"gruppo": g, "peso_inserito": float(ev[k]["weight"]), "peso_usato": float(ev[k]["weight"]) / tot, "normalizzazione": _norm_text(ev[k])}
-    if at.get("hazard_requested") is not None:          # configurazione richiesta, eseguita ed esclusa (con motivo), pesi e range originali conservati senza arrotondamento
-        out["pericolo_richiesto"] = at["hazard_requested"]
-        out["pericolo_effettivo"] = at.get("hazard_effective")
-        out["pericolo_esclusi_dettaglio"] = at.get("hazard_missing_detail") or {}
-        out["pericolo_non_richiesto"] = list(at.get("hazard_not_requested") or [])
-        out["pericolo_qualita"] = at.get("hazard_quality") or {}
     eff = pesi_effettivi_riepilogo(risk)
     if eff is not None:
         out["pesi_effettivi"] = eff
