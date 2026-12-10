@@ -236,6 +236,8 @@ def test_titolo_e_unita_della_legenda_corrispondono_all_indicatore(rep):
     import edh_labels as LB
     import edh_plain as PL
     n = 0
+    titoli = [pp.text for pp in rep["doc"].paragraphs if pp.style.name == "Heading 1"]
+    n_rischio = next(int(t.split(".")[0]) for t in titoli if "Rischio per zona" in t)    # la numerazione dipende dalle sezioni opzionali presenti
     for f in _mappe_continue(rep):
         m = f["meta"]
         if m.get("grandezza") == "differenza" and m.get("indicatore"):
@@ -250,12 +252,12 @@ def test_titolo_e_unita_della_legenda_corrispondono_all_indicatore(rep):
                 assert u == R.ud(X.indicator_unit(v)) or not X.indicator_unit(v), (v, u)
             assert "futuro - storico" in m["titolo"] and "futuro - storico" in m["etichetta_legenda"]
             n += 1
-        elif str(m.get("colonna", "")).startswith(("R_", "dR")) and (f["sezione"] or "").startswith("11."):
+        elif str(m.get("colonna", "")).startswith(("R_", "dR")) and (f["sezione"] or "").startswith(f"{n_rischio}."):
             per = {"R_storico": "storico", "R_futuro": "futuro", "dR": "Variazione"}[m["colonna"]]
             assert per in m["titolo"] and "rischio" in m["etichetta_legenda"].lower(), m
             if per != "Variazione":
                 assert "(0-1, adimensionale)" in m["etichetta_legenda"] and (m["vmin"], m["vmax"]) == (0, 1), m
-        elif (f["sezione"] or "").startswith("12."):                  # sotto-indici: punteggi 0-1
+        elif (f["sezione"] or "").startswith(f"{n_rischio + 1}."):                  # sotto-indici: punteggi 0-1
             assert m["etichetta_legenda"] == f"Punteggio {m['titolo']} (0-1, adimensionale)", m
     assert n >= 60
 
@@ -356,3 +358,22 @@ def test_ogni_categoria_di_punti_ha_mappa_singola_o_riga_di_testo(rep):
         else:
             assert any(t.startswith(f"{nome}: nessun punto disponibile") for t in testi), cat
     assert {"scuola", "ospedale", "struttura_anziani", "tpl_bus", "taxi", "ricarica_osm"} <= set(per_cat)          # i dati sintetici hanno queste categorie
+
+
+def test_erba_acqua_una_mappa_e_un_grafico_per_indicatore_con_legenda_e_didascalia_coerenti(rep):
+    """Sezione «Copertura erbacea e corpi idrici»: per ogni indicatore una mappa su Esri (titolo e unità della legenda = etichetta e unità dell'indicatore) e un grafico a barre
+    per zona; i valori della mappa coincidono con la riga della tabella dei valori d'area."""
+    import edh_erba_acqua as EA
+    nomi = {EA.ETICHETTE[c] for c in EA.COLONNE}
+    fig = [f for f in rep["figure"] if re.sub(r"^[\d.]+\s+", "", f["sezione"] or "") in nomi]
+    mappe = [f for f in fig if f["meta"].get("tipo") != "grafico"]
+    grafici = [f for f in fig if f["meta"].get("tipo") == "grafico"]
+    assert {f["meta"]["indicatore"] for f in mappe} == set(EA.COLONNE) and {f["meta"]["indicatore"] for f in grafici} == set(EA.COLONNE)
+    for f in mappe:
+        m, col = f["meta"], f["meta"]["indicatore"]
+        assert m["titolo"] == EA.ETICHETTE[col] and m["etichetta_legenda"] == f"{EA.ETICHETTE[col]} ({EA.UNITA[col]})", m
+        righe = [r for r in _righe_valori(f["tabelle"]) if r[0].startswith(EA.ETICHETTE[col])]
+        assert righe and _coincide(m, righe[0][2]), (col, righe, m.get("dati_min"))
+        assert f["didascalia"].startswith("Figura") and "su sfondo satellitare Esri World Imagery" in f["didascalia"]
+    for f in grafici:
+        assert f["meta"]["titolo"].startswith(EA.ETICHETTE[f["meta"]["indicatore"]]) and "per zona" in f["meta"]["titolo"]

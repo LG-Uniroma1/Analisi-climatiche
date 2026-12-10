@@ -35,6 +35,7 @@ import edh_report_layout as RL
 import edh_report_sottoindici as RS
 import edh_report_vars as V
 import edh_sentinel_analisi as SN
+import edh_erba_acqua as EA
 from test_mobilita import nodo
 from test_report import _raw
 from test_rischio_sottoindici import sint_res, sint_zone
@@ -67,6 +68,16 @@ def _sentinel(zones):
                                             "quota": {"richieste_esecuzione": 9, "pu_stimate_esecuzione": 12.5, "limiti": {"pu_mese": 10000, "richieste_mese": 10000}}}}
 
 
+def _erba_acqua(zones):
+    """Copertura erbacea e corpi idrici sintetici: tutti gli indicatori tranne la distanza minima (nessuna zona con acqua entro il raggio: n.d. nel report)."""
+    n = len(zones)
+    t = pd.DataFrame({"erba_pct": np.linspace(5, 40, n), "acqua_pct": np.linspace(0, 12, n), "acqua_dist_media_m": np.linspace(480, 120, n),
+                      "acqua_dist_min_m": np.nan, "acqua_entro_raggio_pct": np.linspace(0, 80, n)}, index=pd.Index(zones["zone_id"].astype(str), name="zone_id"))
+    return {"tab": t, "strati": {}, "meta": {"stato": "completo", "avvisi": [], "fonti": [EA.FONTI["erba"], EA.FONTI["acqua"]], "raggio_m": 500.0, "margine_km": 1.0,
+                                             "erba": {"anno": 2024, "origine_anno": "catalogo", "dettaglio_anno": "ultimo anno nel catalogo CDSE"},
+                                             "acqua": {"anno": 2024, "origine_anno": "catalogo", "dettaglio_anno": "ultimo anno nel catalogo CDSE"}}}
+
+
 @pytest.fixture(scope="module")
 def ctx(tmp_path_factory):
     saved = matplotlib.rcParams.copy()
@@ -89,17 +100,18 @@ def ctx(tmp_path_factory):
             multi = P.run_risk_multi(z, r, n, pesi_metodo="uguali", with_sensitivity=True, sens_n=20)
             mob = _mobilita(z)
             sat = _sentinel(z)
+            ea = _erba_acqua(z)
             d = tmp_path_factory.mktemp("copertura")
-            out = {"zones": SN.aggiungi_a_zone(z, sat["tab"]), "climate": clim, "risk": multi}
+            out = {"zones": EA.aggiungi_a_zone(SN.aggiungi_a_zone(z, sat["tab"]), ea["tab"]), "climate": clim, "risk": multi}
             png = d / "png"
             p = RL.build_report(out, d / "report.docx", location="Test", basemap=True, basemap_source=ESRI, png_dir=png, png_dpi=50,
-                                indici_nuovi=res, mobilita=mob, sentinel=sat, sottoindici="auto")
+                                indici_nuovi=res, mobilita=mob, sentinel=sat, erba_acqua=ea, sottoindici="auto")
     finally:
         mp.undo()
         matplotlib.rcParams.update(saved)
         import matplotlib.pyplot as plt
         plt.close("all")
-    return dict(out=out, res=res, multi=multi, mob=mob, sat=sat, doc=Document(p), png=png, chiamate=chiamate, dir=d)
+    return dict(out=out, res=res, multi=multi, mob=mob, sat=sat, ea=ea, doc=Document(p), png=png, chiamate=chiamate, dir=d)
 
 
 # ---------------------------------------------------------------- lettura del documento
@@ -272,11 +284,42 @@ def test_osservazioni_satellitari_con_mappa_esri_e_valori_d_area(ctx):
         assert tok not in testo
 
 
+def test_erba_e_acqua_con_tabella_grafico_mappa_esri_e_didascalie_coerenti(ctx):
+    """Per ogni indicatore: descrizione, tabella Voce/Zone/Min/Mediana/Media/Max, grafico a barre per zona e mappa su Esri (PNG separati); distanza minima senza dati: n.d. senza figure."""
+    import re
+    sez = _sezioni(ctx["doc"])
+    zz = ctx["out"]["zones"]
+    disp = EA.disponibili(zz)
+    assert set(disp) == set(EA.COLONNE) - {"acqua_dist_min_m"}
+    assert any(s["livello"] == 1 and s["titolo"] == "Copertura erbacea e corpi idrici" for s in sez)
+    mancanti = []
+    for col in EA.COLONNE:
+        s = _trova(sez, EA.ETICHETTE[col])
+        base = EA.NOME_FILE[col]
+        if col in disp:
+            if s["img"] < 2:
+                mancanti.append(f"{col}: grafico e mappa")
+            if not any(h[:2] == ["Voce", "Zone"] and {"Min", "Mediana", "Media", "Max"} <= set(h) for h in s["tabelle"]):
+                mancanti.append(f"{col}: valori d'area")
+            assert (ctx["png"] / base).stat().st_size > 1000 and (ctx["png"] / base.replace(".png", "_barre.png")).stat().st_size > 1000, col
+            assert any(t.startswith("Figura") and f". {EA.ETICHETTE[col]} su sfondo satellitare Esri World Imagery" in t for t in s["testo"]), col
+        else:
+            assert s["img"] == 0 and any("n.d." in t for t in s["testo"]), col
+            assert not (ctx["png"] / base).exists()
+    assert not mancanti, mancanti
+    testo = "\n".join(p.text for p in ctx["doc"].paragraphs)
+    assert "Bowler" in testo and "Völker" in testo and "scelta di progetto" in testo and "non entrano nel rischio" in testo.replace("\n", " ")
+    # la didascalia della mappa riporta gli stessi valori (minimo e massimo) della tabella, con due decimali
+    v = pd.to_numeric(zz["erba_pct"], errors="coerce")
+    didascalie = [p.text for p in ctx["doc"].paragraphs if p.text.startswith("Figura") and "Copertura erbacea su sfondo" in p.text]
+    assert didascalie and f"{v.min():.2f}".replace(".", ",") in didascalie[0] and f"{v.max():.2f}".replace(".", ",") in didascalie[0]
+
+
 def test_ogni_mappa_del_report_chiede_lo_sfondo_esri(ctx):
     # tutte le richieste di sfondo fatte durante la generazione del report sono Esri World Imagery; le mappe sono tante (base, indici, classi, rischio, sotto-indici, mobilita)
     assert set(ctx["chiamate"]) == {ESRI}
     base, orari, nuovi, classi = _attesi(ctx)
-    n_attese = len([v for v in base if _definito(ctx["out"]["climate"], v)]) + len(classi) * 2 + len(RS.colonne_mappa(ctx["multi"]["risk"])) + 1 + 3 + len(SN.disponibili(ctx["out"]["zones"]))
+    n_attese = len([v for v in base if _definito(ctx["out"]["climate"], v)]) + len(classi) * 2 + len(RS.colonne_mappa(ctx["multi"]["risk"])) + 1 + 3 + len(SN.disponibili(ctx["out"]["zones"])) + len(EA.disponibili(ctx["out"]["zones"]))
     assert len(ctx["chiamate"]) >= n_attese
 
 
