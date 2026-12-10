@@ -222,6 +222,24 @@ def frame_map(zones, clim, path, wide=False, basemap=True, basemap_source="Esri.
     return Path(path), bool(ok)
 
 
+def _correzione_quota(doc, num, corr):
+    """Sottosezione «Correzione della temperatura per differenza di quota»: stato (attiva, applicata o saltata con il motivo) e, se applicata, tabella per zona
+    con quota della zona, quota della cella del clima, differenza e correzione in K. corr: dizionario di edh_terreno.prepara_correzione."""
+    import edh_report as R
+    import edh_terreno as TR
+    from docx.shared import Pt
+    doc.add_heading(f"{num} Correzione della temperatura per differenza di quota", 2)
+    doc.add_paragraph(corr.get("messaggio") or "Correzione di quota: nessuna informazione.")
+    if corr.get("applicata") and corr.get("tabella") is not None:
+        p = doc.add_paragraph(f"Correzione per zona (K = −{corr['gradiente_k_km']:g} K/km × (quota zona − quota cella in km); valori negativi = zona più alta della cella, più fredda):".replace(".", ","))
+        p.runs[0].font.size = Pt(9)
+        p.paragraph_format.keep_with_next = True
+        R._table(doc, TR.tabella_correzione_report(corr["tabella"]), widths=[3.2, 2.2, 2.2, 2.2, 2.2, 3.4], size=8)
+        doc.add_paragraph("Corretti: " + ", ".join(corr.get("indicatori_corretti", ())) + f". Non corretti: {corr.get('indicatori_non_corretti', 'gli indicatori a soglia')}: "
+                          "per correggerli andrebbero corrette le serie giornaliere della cella prima del calcolo (non fatto). La quota della cella è quella reale del dataset "
+                          "(mai assunta), mediata con gli stessi pesi di area degli indicatori del clima.").runs[0].font.size = Pt(9)
+
+
 # ---------------------------------------------------------------- costruzione del documento
 def _box(doc, R, items):
     t = doc.add_table(rows=1, cols=1); t.style = "Table Grid"; c = t.rows[0].cells[0]; R._shade(c, "EDEDED"); c.text = ""
@@ -368,7 +386,7 @@ def finalizza_tabelle(doc):
 def build_report(out, path, location="Area di studio", figures=None, title="Analisi climatica e rischio da caldo", template=None,
                  map_vars=("tmean", "tropical_nights"), key_indicators=None, author=None, images_dir=None, reuse=True,
                  per_variable=True, variables=None, screens=None, basemap=True, basemap_source="Esri.WorldImagery", png_dir=None, png_dpi=170, frame_png=None, esposizione_png=None, esposizione_strati=None,
-                 indici_nuovi=None, indici_nuovi_kw=None, sottoindici="auto", mobilita=None, sentinel=None, validazione=None, erba_acqua=None, terreno=None):
+                 indici_nuovi=None, indici_nuovi_kw=None, sottoindici="auto", mobilita=None, sentinel=None, validazione=None, erba_acqua=None, terreno=None, correzione_quota=None):
     """Come edh_report.build_report, con inquadramento iniziale e grafici CMCC sotto le variabili inerenti. frame_png: schermata GIS dell'area (facoltativa).
     esposizione_png: PNG (o elenco di PNG) di edh_mappe_esposizione; se indicato aggiunge la sezione «Dati di esposizione e vulnerabilità» prima del rischio (default None: report invariato).
     esposizione_strati: dict di edh_mappe_esposizione.prepara_strati per la tabella dei conteggi (facoltativo).
@@ -526,7 +544,7 @@ def build_report(out, path, location="Area di studio", figures=None, title="Anal
         import edh_report_indicatori as RI
         n += 1
         RI.add_section(doc, state, n, TR, terreno, zones, "Quota, pendenza ed esposizione", TR.INTRO_REPORT, png_dir=png_dir, basemap=basemap, basemap_source=basemap_source,
-                       dpi=min(int(png_dpi), 150))
+                       dpi=min(int(png_dpi), 150), extra=(lambda d, num: _correzione_quota(d, num, correzione_quota)) if correzione_quota else None)
 
     n += 1
     doc.add_heading(f"{n}. Rischio per zona: analisi finale", 1); S.add_assumptions(doc, "rischio", ctx)

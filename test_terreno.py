@@ -345,7 +345,7 @@ def test_correzione_zone_con_quota_di_cella():
     assert float(d.iloc[0]) == pytest.approx(-6.5 * 0.8, abs=1e-6)       # zona 800 m sopra la cella: -5,2 K
 
 
-def test_correzione_nel_rischio_spenta_di_default_e_effetto_sui_soli_indicatori_in_gradi():
+def test_correzione_nel_rischio_senza_correzione_identica_e_effetto_sui_soli_indicatori_in_gradi():
     import edh_rischio_sottoindici as R
     from test_rischio_sottoindici import sint_res, sint_zone
     res, ind = sint_res()
@@ -364,6 +364,84 @@ def test_correzione_nel_rischio_spenta_di_default_e_effetto_sui_soli_indicatori_
                 assert np.allclose(b[c], a[c], equal_nan=True)
     r = R.calcola_rischio_multi(z, res, ind, ctx=con)
     assert r.attrs["correzione_quota"]["delta_k"]
+
+
+# ---------------------------------------------------------------- correzione di quota: solo con la quota REALE della cella
+def _zone_a(quota=900.0):
+    z = gpd.GeoDataFrame({"zone_id": ["A", "B"]}, geometry=[box(12.40, 41.40, 12.45, 41.45), box(12.46, 41.40, 12.49, 41.45)], crs=4326)
+    z["quota_media_m"] = [quota, 20.0]
+    return z
+
+
+def _clima(nome="orog", valore=100.0, fattore=1.0):
+    lat, lon = np.array([41.35, 41.55]), np.array([12.35, 12.55])
+    da = xr.DataArray(np.full((2, 2), valore * fattore), dims=("latitude", "longitude"), coords={"latitude": lat, "longitude": lon})
+    return {nome: da}
+
+
+def test_quota_cella_clima_da_orografia_e_da_geopotenziale_e_mai_assunta():
+    da, orig = T.quota_cella_clima(_clima("orog", 250.0))
+    assert float(da.mean()) == pytest.approx(250.0) and "orog" in orig
+    da, orig = T.quota_cella_clima(_clima("z", 250.0, fattore=T.G_STD))            # geopotenziale in m2 s-2
+    assert float(da.mean()) == pytest.approx(250.0) and "geopotenziale" in orig
+    da, motivo = T.quota_cella_clima({})
+    assert da is None and "non contiene la quota" in motivo
+    da, motivo = T.quota_cella_clima(None)
+    assert da is None
+    da, motivo = T.quota_cella_clima(_clima("orog", np.nan))
+    assert da is None and "mancante" in motivo
+    da, motivo = T.quota_cella_clima(_clima("orog", 2.0e5))                          # geopotenziale scambiato per metri: non plausibile
+    assert da is None and "plausibile" in motivo
+
+
+def test_prepara_correzione_applicata_con_tabella_per_zona():
+    c = T.prepara_correzione(_zone_a(), _clima("orog", 100.0), attiva=True)
+    assert c["applicata"] and c["attiva"] and "APPLICATA" in c["messaggio"]
+    t = c["tabella"]
+    assert list(t.columns) == ["zone_id", "quota_zona_m", "quota_cella_m", "differenza_m", "correzione_k", "stato"]
+    assert t["quota_cella_m"].tolist() == pytest.approx([100.0, 100.0])
+    assert t["differenza_m"].tolist() == pytest.approx([800.0, -80.0]) and t["correzione_k"].tolist() == pytest.approx([-5.2, 0.52])
+    assert c["delta_k"]["A"] == pytest.approx(-5.2) and c["indicatori_corretti"] == list(T.TEMPERATURE_INDICATORI)
+    r = T.tabella_correzione_report(t)
+    assert list(r.columns) == ["Zona", "Quota zona (m)", "Quota cella (m)", "Differenza (m)", "Correzione (K)", "Stato"] and r["Correzione (K)"].tolist() == ["-5,20", "0,52"]
+
+
+def test_prepara_correzione_senza_quota_di_cella_salta_con_messaggio_chiaro():
+    c = T.prepara_correzione(_zone_a(), {}, attiva=True)
+    assert not c["applicata"] and c["delta_k"] is None and c["tabella"] is None
+    assert "NON applicata" in c["messaggio"] and "mai una quota assunta" in c["messaggio"] and "non contiene la quota" in c["messaggio"]
+
+
+def test_prepara_correzione_senza_quota_delle_zone_o_disattivata():
+    z = _zone_a().drop(columns="quota_media_m")
+    c = T.prepara_correzione(z, _clima(), attiva=True)
+    assert not c["applicata"] and "manca la quota delle zone" in c["messaggio"]
+    c = T.prepara_correzione(_zone_a(), _clima(), attiva=False)
+    assert not c["applicata"] and not c["attiva"] and "disattivata" in c["messaggio"]
+    z = _zone_a()
+    z["quota_media_m"] = np.nan
+    assert not T.prepara_correzione(z, _clima(), attiva=True)["applicata"]
+
+
+def test_prepara_correzione_zona_senza_quota_resta_non_corretta():
+    z = _zone_a()
+    z.loc[1, "quota_media_m"] = np.nan
+    c = T.prepara_correzione(z, _clima("orog", 100.0), attiva=True)
+    assert c["applicata"] and c["tabella"]["stato"].tolist()[0] == "applicata" and "non applicata" in c["tabella"]["stato"].tolist()[1]
+    assert "1 zone senza" in c["messaggio"]
+
+
+def test_report_correzione_di_quota_applicata_e_non_applicata():
+    from docx import Document
+    import edh_report_layout as RL
+    d = Document()
+    RL._correzione_quota(d, "9.9", T.prepara_correzione(_zone_a(), _clima("orog", 100.0)))
+    testo = "\n".join(p.text for p in d.paragraphs)
+    assert "Correzione della temperatura per differenza di quota" in testo and "APPLICATA" in testo and "non sono corretti" in testo
+    assert len(d.tables) == 1 and [c.text for c in d.tables[0].rows[0].cells] == ["Zona", "Quota zona (m)", "Quota cella (m)", "Differenza (m)", "Correzione (K)", "Stato"]
+    d = Document()
+    RL._correzione_quota(d, "9.9", T.prepara_correzione(_zone_a(), {}))
+    assert len(d.tables) == 0 and "NON applicata" in "\n".join(p.text for p in d.paragraphs)
 
 
 # ---------------------------------------------------------------- etichette, descrizioni, strati
@@ -403,7 +481,7 @@ def test_strati_quota_e_pendenza_nella_mappa_di_esposizione():
 def test_configurazione_della_sezione_terreno():
     import edh_config as CFG
     assert CFG.predefiniti("5b2") == {"TERRENO_USA": True, "OMBRA_CON_TERRENO": True, "OMBRA_TERRENO_COPERNICUS": False, "SOGLIA_PENDENZA_DEG": 5.0,
-                                      "QUOTA_CORREGGI_T": False, "QUOTA_GRADIENTE_K_KM": 6.5, "SHADE_MARGIN_M": 200.0}      # correzione di quota spenta di default
+                                      "QUOTA_CORREGGI_T": True, "QUOTA_GRADIENTE_K_KM": 6.5, "SHADE_MARGIN_M": 200.0}      # correzione di quota attiva di default (solo con la quota reale della cella)
     assert CFG.predefiniti("5b2")["QUOTA_GRADIENTE_K_KM"] == T.QUOTA_GRADIENTE_K_KM and CFG.predefiniti("5b2")["SOGLIA_PENDENZA_DEG"] == T.SOGLIA_PENDENZA_DEG
     for n, v in (("TERRENO_USA", "si"), ("QUOTA_CORREGGI_T", 1), ("SOGLIA_PENDENZA_DEG", 95), ("QUOTA_GRADIENTE_K_KM", 0)):
         g = dict(CFG.predefiniti("5b2"), **{n: v})

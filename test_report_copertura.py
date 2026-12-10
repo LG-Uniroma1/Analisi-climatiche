@@ -15,6 +15,7 @@ from pathlib import Path
 import geopandas as gpd
 import matplotlib
 import numpy as np
+import xarray as xr
 import pandas as pd
 import pytest
 from docx import Document
@@ -88,6 +89,14 @@ def _terreno(zones):
                                              "terreno": {"sorgente": "ingv", "risoluzione_m": 10.0, "origine": "cache", "fonte": TR.FONTI["ingv"], "fonte_dati": "TINITALY 1.1 (INGV, 10 m)"}}}
 
 
+def _correzione(zones):
+    """Esito sintetico della correzione di quota (quota di cella di prova): applicata, con la tabella per zona."""
+    tt = TR.tabella_correzione(zones, np.linspace(20, 480, len(zones)), xr.DataArray(np.full((2, 2), 150.0), dims=("latitude", "longitude"),
+                               coords={"latitude": [zones.total_bounds[1] - 5, zones.total_bounds[3] + 5], "longitude": [zones.total_bounds[0] - 5, zones.total_bounds[2] + 5]}))
+    return {"attiva": True, "applicata": True, "tabella": tt, "gradiente_k_km": 6.5, "indicatori_corretti": list(TR.TEMPERATURE_INDICATORI),
+            "indicatori_non_corretti": "gli indicatori a soglia", "messaggio": "Correzione di quota APPLICATA (6,5 K/km): prova con quota di cella sintetica."}
+
+
 @pytest.fixture(scope="module")
 def ctx(tmp_path_factory):
     saved = matplotlib.rcParams.copy()
@@ -116,7 +125,7 @@ def ctx(tmp_path_factory):
             out = {"zones": TR.aggiungi_a_zone(EA.aggiungi_a_zone(SN.aggiungi_a_zone(z, sat["tab"]), ea["tab"]), te["tab"]), "climate": clim, "risk": multi}
             png = d / "png"
             p = RL.build_report(out, d / "report.docx", location="Test", basemap=True, basemap_source=ESRI, png_dir=png, png_dpi=50,
-                                indici_nuovi=res, mobilita=mob, sentinel=sat, erba_acqua=ea, terreno=te, sottoindici="auto")
+                                indici_nuovi=res, mobilita=mob, sentinel=sat, erba_acqua=ea, terreno=te, correzione_quota=_correzione(z), sottoindici="auto")
     finally:
         mp.undo()
         matplotlib.rcParams.update(saved)
@@ -314,6 +323,16 @@ def test_terreno_con_tabella_grafico_mappa_esri_e_didascalie_coerenti(ctx):
             assert not (ctx["png"] / base).exists()
     testo = " ".join(p.text for p in ctx["doc"].paragraphs)
     assert "Terreno: TINITALY 1.1" in testo and "Sky View Factor" in testo and "5 gradi" in testo
+
+
+def test_terreno_correzione_di_quota_con_tabella_per_zona_nel_report(ctx):
+    """Sottosezione della correzione di quota: messaggio e tabella per zona con quota zona, quota cella, differenza e correzione in K."""
+    sez = _sezioni(ctx["doc"])
+    s = _trova(sez, "Correzione della temperatura per differenza di quota")
+    assert s["livello"] == 2 and any("APPLICATA" in t for t in s["testo"])
+    h = [t for t in s["tabelle"] if t[:1] == ["Zona"]]
+    assert h and h[0] == ["Zona", "Quota zona (m)", "Quota cella (m)", "Differenza (m)", "Correzione (K)", "Stato"]
+    assert any("Corretti: heat_index_max" in t or "Corretti:" in t for t in s["testo"])
 
 
 def test_erba_e_acqua_con_tabella_grafico_mappa_esri_e_didascalie_coerenti(ctx):
