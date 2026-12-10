@@ -220,3 +220,20 @@ def test_apply_e_restore(monkeypatch, tmp_path):
     assert R.build_report is RL.build_report
     RL.restore()
     assert R.build_report is original
+
+
+def test_tabelle_con_intestazione_ripetuta_e_righe_divisibili(tmp_path, monkeypatch):
+    """Ogni tabella con piu di una riga ripete la prima riga su ogni pagina, le righe si possono dividere e nessuna cella lega la tabella al blocco seguente."""
+    from docx import Document as D
+    from docx.oxml.ns import qn
+    _fake_modules(monkeypatch)
+    path = RL.build_report(_out(tmp_path), tmp_path / "rep" / "r.docx", location="Roma", figures=_figures(tmp_path), images_dir=tmp_path / "i", png_dir=tmp_path / "p")
+    d = D(str(path))
+    multi = [t for t in d.tables if len(t.rows) > 1]
+    assert multi
+    for t in multi:
+        assert t.rows[0]._tr.trPr.find(qn("w:tblHeader")) is not None
+        for i, row in enumerate(t.rows):
+            assert row._tr.trPr is None or row._tr.trPr.find(qn("w:cantSplit")) is None
+            assert i == 0 or row._tr.trPr is None or row._tr.trPr.find(qn("w:tblHeader")) is None
+            assert not any(p.paragraph_format.keep_with_next for c in row.cells for p in c.paragraphs)

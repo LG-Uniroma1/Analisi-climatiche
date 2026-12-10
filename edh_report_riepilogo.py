@@ -411,16 +411,6 @@ def _imbottitura(tabella, alto_basso=50, lati=70):
     pr.append(mar)
 
 
-def _compatta(tabella):
-    """Righe che non si spezzano tra due pagine (la tabella intera non e tenuta unita: LibreOffice la legherebbe al titolo e alla figura che seguono)."""
-    from docx.oxml import OxmlElement
-    from docx.oxml.ns import qn
-    for row in tabella.rows:
-        trpr = row._tr.get_or_add_trPr()
-        if trpr.find(qn("w:cantSplit")) is None:
-            trpr.append(OxmlElement("w:cantSplit"))
-
-
 def _titoletto(doc, testo):
     """Titoletto in grassetto: spazio sopra, unito alla tabella o figura che segue."""
     from docx.shared import Pt
@@ -473,7 +463,6 @@ def add_section(doc, risk, zones=None, png_dir=None, dpi=150, state=None):
         row.cells[0].width = Cm(1.6)
         for j in range(len(cols)):
             row.cells[j + 1].width = Cm(larg)
-    _compatta(t)
     if len(d["ordine"]) > len(ordine):
         _nota(doc, f"Mostrate {len(ordine)} zone su {len(d['ordine'])}, ordinate per R futuro decrescente.", 9)
     for s in legenda_soglie(d["tagli"], cols):
@@ -498,7 +487,6 @@ def add_section(doc, risk, zones=None, png_dir=None, dpi=150, state=None):
         row.cells[0].width = Cm(1.6)
         for j in (1, 2, 3):
             row.cells[j].width = Cm(5.0)
-    _compatta(t2)
     figs = figure_radar(risk, ordine=d["ordine"], dpi=dpi)
     if figs:
         _titoletto(doc, "Sotto-indici per zona: storico e futuro")
