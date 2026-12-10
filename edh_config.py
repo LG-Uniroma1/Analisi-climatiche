@@ -31,7 +31,7 @@ SEZIONI = {
         "per OpenStreetMap. La cache dei dati e sempre attiva: nessun secondo download."), parametri=[
         ("NOMI_IN_CHIARO", True, '{type:"boolean"}', "sigle e codici sostituiti da nomi in italiano in grafici e report (grafici CMCC esclusi)"),
         ("SCALA_COLORI", True, '{type:"boolean"}', "scala dei colori sempre visibile nelle mappe statiche"),
-        ("PARALLELO_DOWNLOAD", 2, '{type:"integer"}', "richieste Earth Data Hub in parallelo (1-4); scende da sola dopo un errore. 1 = sequenziale"),
+        ("PARALLELO_DOWNLOAD", 2, '[1, 2, 3, 4]', "richieste Earth Data Hub in parallelo (1-4); scende da sola dopo un errore. 1 = sequenziale"),
         ("SCADENZE_SERVIZI_GIORNI", None, '{type:"raw"}', 'None = predefiniti; oppure ad es. {"istat": 365, "overture": 90, "overpass": 7, "pun": 14}; None come valore = non scade'),
         ("OSM_MAX_AREA_KM2", 1000, '{type:"integer"}', "rettangolo massimo di una richiesta OpenStreetMap (Overpass), in km²"),
     ]),
@@ -39,7 +39,7 @@ SEZIONI = {
         "Contatto per Nominatim e OpenStreetMap, scelta del candidato dell'indirizzo, sfondo della mappa di disegno e anteprima dell'area."), parametri=[
         ("USER_AGENT", "analisi-climatiche/1.0 (+https://github.com/LG-Uniroma1/Analisi-climatiche)", '{type:"string"}',
          "contatto identificabile richiesto da Nominatim e Overpass (indirizzo web del progetto o e-mail)"),
-        ("ADDRESS_PICK", 0, '{type:"integer"}', "modalita indirizzo: numero del candidato da usare (0 = il primo)"),
+        ("ADDRESS_PICK", 0, '[0, 1, 2, 3, 4]', "modalita indirizzo: numero del candidato da usare (0 = il primo)"),
         ("AOI_BASEMAP", "satellite", '["stradale", "satellite"]', "modalita mappa: sfondo della mappa di disegno"),
         ("ANTEPRIMA_AREA", True, '{type:"boolean"}', "mostra l'anteprima dell'area con sfondo satellitare (4b)"),
     ]),
@@ -50,6 +50,7 @@ SEZIONI = {
         ("TCD_YEAR", "auto", '["auto", "2025", "2024", "2023", "2022", "2021", "2020", "2019", "2018"] {allow-input: true}', "anno HRL Tree Cover Density: auto = ultimo anno con dati nel catalogo Copernicus Data Space sulle zone (se il catalogo non risponde: anno precedente a quello corrente, dichiarato); oppure un anno dal 2018; se l'anno non ha pixel validi si ripiega sull'anno precedente (dichiarato)"),
         ("CLMS_USA", True, '{type:"boolean"}', "scarica l'impermeabilizzazione HRL Imperviousness Density 2024 dall'API CLMS se manca IMPERVIOUS_TIF_PATH (serve il Secret CLMS_SERVICE_KEY)"),
         ("CLMS_RISOLUZIONE", "10m", '["10m", "100m"]', "risoluzione del raster HRL Imperviousness Density scaricato: 10 m (dettaglio, file piu grande) o 100 m"),
+        ("ORDINE_BBOX", "WNES", '["WNES", "NESW"]', "ordine delle coordinate del rettangolo nella richiesta CLMS: WNES = ovest, nord, est, sud (esempio numerico della documentazione); NESW = nord, est, sud, ovest (testo della documentazione). Cambiare solo se il raster scaricato non copre l'area"),
         ("CLMS_TIMEOUT_MIN", 30, '{type:"integer"}', "attesa massima della preparazione del download lato CLMS, in minuti; scaduta, si usa ISPRA e la richiesta si riprende al prossimo avvio"),
         ("CLMS_DATASET_UID", "", '{type:"string"}', "UID del dataset CLMS da usare; vuoto = ricerca automatica per titolo «Imperviousness Density 2024»"),
     ]),
@@ -114,7 +115,7 @@ SEZIONI = {
     "6c": dict(titolo="nuovi indici giornalieri", descrizione="Periodo di base dei percentili, durata minima dell'ondata Lancet e sezione del report.", parametri=[
         ("INDICI_BASE_INIZIO", "", '{type:"string"}', "anno di inizio del periodo di base dei percentili; vuoto = automatico"),
         ("INDICI_BASE_FINE", "", '{type:"string"}', "anno di fine; vuoto = automatico (ultimi 30 anni dello storico, o l'intero storico se piu corto)"),
-        ("INDICI_LANCET_MIN_GIORNI", 2, '{type:"integer"}', "durata minima dell'ondata Lancet: 2 (rapporti 2022-2025) o 3 (rapporto 2026)"),
+        ("INDICI_LANCET_MIN_GIORNI", 2, '[2, 3]', "durata minima dell'ondata Lancet: 2 (rapporti 2022-2025) o 3 (rapporto 2026)"),
         ("INDICI_NEL_REPORT", True, '{type:"boolean"}', "il report Word include la sezione «Indici climatici aggiuntivi»"),
     ]),
     "6d": dict(titolo="rischio a sotto-indici", descrizione=(
@@ -149,7 +150,7 @@ SEZIONI = {
         "Anni validati, lettura a blocchi e thread per la validazione storica (la correzione QDM si attiva con ERA5_COMPLETA nella configurazione)."), parametri=[
         ("ERA5_ANNI_MAX", 10, '{type:"raw"}', "anni validati = ULTIMI N della finestra storica (10 bastano per le distribuzioni); None = tutti. Dichiarato nel rapporto"),
         ("ERA5_BLOCCO_ANNI", None, '{type:"raw"}', "anni letti insieme; None = automatico (allineato ai chunk di ERA5, al piu 5); 1 = un anno alla volta"),
-        ("ERA5_WORKERS", 1, '{type:"integer"}', "thread di lettura dask (1 = sincrono, picco di RAM minimo)"),
+        ("ERA5_WORKERS", 1, '[1, 2]', "thread di lettura dask (1 = sincrono, picco di RAM minimo)"),
     ]),
     "pesi": dict(titolo="pesi del modello", descrizione=(
         "Tutti i pesi del modello di rischio in un solo posto, nella cella di configurazione. Ogni peso e relativo al suo gruppo: la quota normalizzata (peso / somma dei pesi del gruppo, "
@@ -327,8 +328,8 @@ def controlla(ns, sezione):
         ua = str(g("USER_AGENT") or "")
         if "INSERISCI-CONTATTO" in ua and (g("AOI_MODE") == "indirizzo" or g("USE_OSM", True)):
             e.append("USER_AGENT: sostituisci INSERISCI-CONTATTO con un contatto reale (richiesto da Nominatim e Overpass)")
-        if not _intero(g("ADDRESS_PICK")) or g("ADDRESS_PICK") < 0:
-            e.append("ADDRESS_PICK: intero da 0 in su")
+        if not _intero(g("ADDRESS_PICK")) or g("ADDRESS_PICK") not in (0, 1, 2, 3, 4):
+            e.append("ADDRESS_PICK: da 0 a 4 (i candidati proposti sono al piu 5)")
         if g("AOI_BASEMAP") not in ("stradale", "satellite"):
             e.append("AOI_BASEMAP: stradale oppure satellite")
     elif sezione == "5":
@@ -338,6 +339,8 @@ def controlla(ns, sezione):
         ty = g("TCD_YEAR")
         if not (ty == "auto" or (_intero(ty) and 2018 <= ty <= 2100) or (isinstance(ty, str) and ty.strip().isdigit() and 2018 <= int(ty) <= 2100)):
             e.append('TCD_YEAR: "auto" oppure un anno intero dal 2018')
+        if g("ORDINE_BBOX") not in ("WNES", "NESW"):
+            e.append("ORDINE_BBOX: WNES oppure NESW")
         if g("CLMS_RISOLUZIONE") not in ("10m", "100m"):
             e.append("CLMS_RISOLUZIONE: 10m oppure 100m")
         if not _intero(g("CLMS_TIMEOUT_MIN")) or not 1 <= g("CLMS_TIMEOUT_MIN") <= 720:
@@ -414,8 +417,8 @@ def controlla(ns, sezione):
             v = str(g(n) or "").strip()
             if v and not v.isdigit():
                 e.append(f"{n}: anno (es. 1991) oppure vuoto")
-        if not _intero(g("INDICI_LANCET_MIN_GIORNI")) or g("INDICI_LANCET_MIN_GIORNI") < 1:
-            e.append("INDICI_LANCET_MIN_GIORNI: intero da 1 in su (2 o 3)")
+        if not _intero(g("INDICI_LANCET_MIN_GIORNI")) or g("INDICI_LANCET_MIN_GIORNI") not in (2, 3):
+            e.append("INDICI_LANCET_MIN_GIORNI: 2 oppure 3")
     elif sezione == "6d":
         if not isinstance(g("RANGE_INDICATORI"), dict):
             e.append("RANGE_INDICATORI deve essere un dizionario (anche vuoto)")

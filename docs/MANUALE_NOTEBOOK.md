@@ -25,7 +25,7 @@ Dal 10/12/2026 tutti i pesi del modello stanno in un solo blocco «Pesi del mode
 |---|---|---|
 | 2 | moduli di supporto, cache e download | `NOMI_IN_CHIARO`, `SCALA_COLORI`, `PARALLELO_DOWNLOAD`, `SCADENZE_SERVIZI_GIORNI`, `OSM_MAX_AREA_KM2` |
 | 4 | area di studio | `USER_AGENT`, `ADDRESS_PICK`, `AOI_BASEMAP`, `ANTEPRIMA_AREA` |
-| 5 | dati aperti | `MARGINE_RICERCA_KM`, `TCD_YEAR`, `CLMS_USA`, `CLMS_RISOLUZIONE`, `CLMS_TIMEOUT_MIN`, `CLMS_DATASET_UID` |
+| 5 | dati aperti | `MARGINE_RICERCA_KM`, `TCD_YEAR`, `CLMS_USA`, `CLMS_RISOLUZIONE`, `ORDINE_BBOX`, `CLMS_TIMEOUT_MIN`, `CLMS_DATASET_UID` |
 | 5b | funzioni sensibili | `USE_OSM`, `OVERPASS_MIRRORS`, `OFFICIAL_SOURCES` |
 | 5c | ombreggiamento da edifici | `BUILDINGS_PATH`, `HEIGHT_RASTER_PATH`, `HEIGHT_COL`, `HEIGHT_FACTOR`, `SHADE_RES_M`, `SHADE_MARGIN_M`, `GBA_CONTINENT`, `GBA_MAX_GB` |
 | 5d | accessibilità e mobilità | `MOBILITA_PUN_CSV`, `MOBILITA_PUN_COMUNI`, `PUN_TIMEOUT_S`, `PUN_TIMEOUT_RICHIESTA_S`, `MOBILITA_GTFS_ZIP`, `MOBILITA_NEL_RISCHIO`, `RANGE_MOBILITA` |
@@ -69,3 +69,6 @@ Limiti e arresto: 2 richieste al secondo e 3.000 in 10 minuti (con pausa a 429 e
 
 L'anno usato, l'anno richiesto e la sua origine («catalogo», «ripiego», «utente») sono nello stato `AUTO["status"]["verde"]`, nella provenienza (`zones.attrs["copertura_arborea_stato"]`) e nella tabella di provenienza del report. Non provato sul catalogo reale: solo risposte simulate; il formato esatto della risposta del catalogo per le collezioni BYOC va confermato alla prima esecuzione su Colab.
 
+## Checkbox e menu a tendina (10/12/2026)
+
+Nel notebook ogni booleano è una casella (`#@param {type:"boolean"}`) e ogni scelta tra valori discreti è un menu (`#@param [...]`), Avanzate comprese. Menu: `AOI_MODE`, `SHADE_SOURCE`, `BASEMAP_SOURCE`, `PESI_METODO`, `AOI_BASEMAP`, `TCD_YEAR` (con anno digitabile), `CLMS_RISOLUZIONE` (10m, 100m), `ORDINE_BBOX` (WNES, NESW; nuovo nelle Avanzate 5), `RISK_METHOD`, `CAL_MODE`, `SCALA_MAPPE`, `EXCEL_ORARIO`, `SERIE_CMCC`, `PARALLELO_DOWNLOAD` (1-4), `ADDRESS_PICK` (0-4), `INDICI_LANCET_MIN_GIORNI` (2, 3), `ERA5_WORKERS` (1, 2). Le quattro opzioni fisse in codice (`RISPARMIA_RAM`, `RISCARICA`, `RUN_MOBILITA`, `RUN_SENTINEL`, elenco in `edh_config.SEMPRE_ATTIVI`) non sono opzioni del modulo e restano senza casella per scelta precedente. Restano campi liberi i numeri continui (slider o numero), i testi e gli elenchi (`SENTINEL_INDICATORI`, `SENTINEL_ANNI`, `OVERPASS_MIRRORS`): Colab non ha la selezione multipla. Il test `test_config_notebook.py` scansiona il notebook.

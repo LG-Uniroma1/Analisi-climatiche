@@ -283,3 +283,61 @@ def test_pesi_della_cella_di_configurazione_coincidono_con_i_predefiniti_e_sono_
         assert eval(m.group(1)) == v, n
     ns = dict(pred)
     assert CFG.controlla(ns, "pesi") == []
+
+
+# ---------------------------------------------------------------- moduli del notebook: checkbox e menu a tendina
+_RIGA_PARAM = re.compile(r"^([A-Z][A-Z0-9_]*) = (.*?)\s*#@param\s*(.*?)(?:\s{2,}#.*)?$", re.M)
+
+
+def _tutti_i_parametri():
+    """(nome, valore scritto, annotazione) di ogni #@param del notebook, celle di configurazione e Avanzate comprese."""
+    out = []
+    for c in CELLE:
+        if c["cell_type"] == "code":
+            out += [(m.group(1), m.group(2).strip(), m.group(3).strip()) for m in _RIGA_PARAM.finditer("".join(c["source"]))]
+    return out
+
+
+def test_tutti_i_booleani_del_notebook_sono_checkbox():
+    par = _tutti_i_parametri()
+    assert len(par) > 80
+    for n, v, a in par:
+        if v in ("True", "False"):
+            assert a.startswith('{type:"boolean"}'), f"{n}: booleano senza checkbox ({a})"
+        if a.startswith('{type:"boolean"}'):
+            assert v in ("True", "False"), f"{n}: checkbox con valore non booleano ({v})"
+    # nessun booleano assegnato fuori dai #@param, salvo le opzioni fissate in codice (SEMPRE_ATTIVI)
+    for c in CELLE:
+        if c["cell_type"] != "code":
+            continue
+        for m in re.finditer(r"^([A-Z][A-Z0-9_]*) = (True|False)\b(?!.*#@param)", "".join(c["source"]), re.M):
+            assert m.group(1) in CFG.SEMPRE_ATTIVI, f"{m.group(1)}: booleano senza checkbox e non fissato in SEMPRE_ATTIVI"
+
+
+def test_le_scelte_tra_valori_discreti_sono_menu_a_tendina():
+    par = {n: (v, a) for n, v, a in _tutti_i_parametri()}
+    menu = {"AOI_MODE", "SHADE_SOURCE", "BASEMAP_SOURCE", "PESI_METODO", "AOI_BASEMAP", "TCD_YEAR", "CLMS_RISOLUZIONE", "ORDINE_BBOX", "RISK_METHOD",
+            "CAL_MODE", "SCALA_MAPPE", "EXCEL_ORARIO", "SERIE_CMCC", "PARALLELO_DOWNLOAD", "ADDRESS_PICK", "INDICI_LANCET_MIN_GIORNI", "ERA5_WORKERS"}
+    for n in menu:
+        assert n in par, f"{n}: parametro assente"
+        assert par[n][1].startswith("["), f"{n}: scelta discreta senza menu a tendina ({par[n][1]})"
+    for n, (v, a) in par.items():
+        if a.startswith("["):
+            opzioni = a[: a.index("]") + 1]
+            assert str(eval(v)) in [str(x) for x in eval(opzioni)], f"{n}: il valore predefinito non e tra le opzioni"
+    # la sezione dei predefiniti (edh_config) coincide con le annotazioni del notebook
+    for sez in CFG.TUTTE:
+        for riga in CFG.SEZIONI[sez]["parametri"]:
+            if not isinstance(riga, tuple):
+                continue
+            nome, pre, ann = riga[:3]
+            if nome in par:
+                assert par[nome][1] == ann, f"{nome}: annotazione diversa da edh_config"
+
+
+def test_menu_discreti_validati_da_controlla():
+    base = CFG.predefiniti("5")
+    assert base["ORDINE_BBOX"] == "WNES" and CFG.controlla(base, "5") == []
+    assert any("ORDINE_BBOX" in e for e in CFG.controlla(dict(base, ORDINE_BBOX="ESWN"), "5"))
+    assert any("INDICI_LANCET_MIN_GIORNI" in e for e in CFG.controlla(dict(CFG.predefiniti("6c"), INDICI_LANCET_MIN_GIORNI=4), "6c"))
+    assert any("ADDRESS_PICK" in e for e in CFG.controlla(dict(CFG.predefiniti("4"), ADDRESS_PICK=7), "4"))
