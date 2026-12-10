@@ -91,10 +91,13 @@ def _terreno(zones):
 
 def _correzione(zones):
     """Esito sintetico della correzione di quota (quota di cella di prova): applicata, con la tabella per zona."""
-    tt = TR.tabella_correzione(zones, np.linspace(20, 480, len(zones)), xr.DataArray(np.full((2, 2), 150.0), dims=("latitude", "longitude"),
-                               coords={"latitude": [zones.total_bounds[1] - 5, zones.total_bounds[3] + 5], "longitude": [zones.total_bounds[0] - 5, zones.total_bounds[2] + 5]}))
-    return {"attiva": True, "applicata": True, "tabella": tt, "gradiente_k_km": 6.5, "indicatori_corretti": list(TR.TEMPERATURE_INDICATORI),
-            "indicatori_non_corretti": "gli indicatori a soglia", "messaggio": "Correzione di quota APPLICATA (6,5 K/km): prova con quota di cella sintetica."}
+    import edh_quota_serie as QS
+    n = len(zones)
+    qz, qc = np.linspace(20, 480, n), np.full(n, 150.0)
+    tt = pd.DataFrame({"zone_id": zones["zone_id"].astype(str).values, "quota_zona_m": qz, "quota_cella_m": qc, "differenza_m": qz - qc,
+                       "correzione_k": TR.correzione_temperatura_k(qz, qc).values, "n_celle": 4, "stato": "applicata"})
+    return {"attiva": True, "applicata": True, "tabella": tt, "gradiente_k_km": 6.5, "ordine_qdm": QS.ordine_con_qdm(), "limiti": list(QS.LIMITI),
+            "messaggio": "Correzione di quota APPLICATA (6,5 K/km): prova con quota di cella sintetica."}
 
 
 @pytest.fixture(scope="module")
@@ -328,11 +331,13 @@ def test_terreno_con_tabella_grafico_mappa_esri_e_didascalie_coerenti(ctx):
 def test_terreno_correzione_di_quota_con_tabella_per_zona_nel_report(ctx):
     """Sottosezione della correzione di quota: messaggio e tabella per zona con quota zona, quota cella, differenza e correzione in K."""
     sez = _sezioni(ctx["doc"])
-    s = _trova(sez, "Correzione della temperatura per differenza di quota")
+    s = _trova(sez, "Correzione di quota (temperatura e punto di rugiada)")
     assert s["livello"] == 2 and any("APPLICATA" in t for t in s["testo"])
     h = [t for t in s["tabelle"] if t[:1] == ["Zona"]]
-    assert h and h[0] == ["Zona", "Quota zona (m)", "Quota cella (m)", "Differenza (m)", "Correzione (K)", "Stato"]
-    assert any("Corretti: heat_index_max" in t or "Corretti:" in t for t in s["testo"])
+    assert h and h[0] == ["Zona", "Quota zona (m)", "Quota cella (m)", "Differenza (m)", "Correzione (K)", "Celle", "Stato"]
+    testo = " ".join(s["testo"])
+    assert "punto di rugiada" in testo and "dopo la QDM" in testo.replace("DOPO", "dopo") or "QDM" in testo
+    assert "inversioni" in testo
 
 
 def test_erba_e_acqua_con_tabella_grafico_mappa_esri_e_didascalie_coerenti(ctx):

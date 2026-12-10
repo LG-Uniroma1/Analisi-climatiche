@@ -103,6 +103,22 @@ Formato: Autori (anno), Titolo, Fonte. Link. Nel report le voci sono numerate ne
   - Verifica: Crossref (autori, anno, titolo, rivista, pagine); metodo delle differenze finite 3x3 pesate per pendenza ed esposizione.
 - `isa`: Young A.T. (s.d.), The Standard Atmosphere (atmosfera standard ICAO/ISA: gradiente verticale troposferico di 6,5 °C per km, 15 °C al livello del mare), San Diego State University (aty.sdsu.edu). https://aty.sdsu.edu/explain/thermal/std_atm.html
   - Verifica: pagina ufficiale raggiunta (HTTP 200), testo letto (gradiente 6,5 °C/km; il documento ICAO 7488 non è ad accesso libero).
+- `dutra2020`: Dutra E. et al. (2020), Environmental Lapse Rate for High-Resolution Land Surface Downscaling: An Application to ERA5, Earth and Space Science 7(5), e2019EA000984. https://doi.org/10.1029/2019EA000984
+  - Verifica: Crossref (autori, anno, titolo, rivista, pagine); riassunto letto (gradiente osservato di 4,5 K/km nell'ovest degli USA, minore del 6,5 K/km usato di solito; correzione di quota di ERA5 con gradiente costante e con campi di gradiente).
+- `munoz2021`: Muñoz-Sabater J. et al. (2021), ERA5-Land: a state-of-the-art global reanalysis dataset for land applications, Earth System Science Data 13(9), 4349-4383. https://doi.org/10.5194/essd-13-4349-2021
+  - Verifica: Crossref (autori, anno, titolo, rivista, pagine); pagina dell'articolo letta (correzione di quota di ERA5 con gradiente verticale per la temperatura e umidità relativa costante).
+- `cucchi2020`: Cucchi M. et al. (2020), WFDE5: bias-adjusted ERA5 reanalysis data for impact studies, Earth System Science Data 12(3), 2097-2120. https://doi.org/10.5194/essd-12-2097-2020
+  - Verifica: Crossref (autori, anno, titolo, rivista, pagine); testo letto (prima la correzione di quota con gradiente per la temperatura, poi la correzione dei bias; umidità specifica a umidità relativa fissa).
+- `weedon2014`: Weedon G.P. et al. (2014), The WFDEI meteorological forcing data set: WATCH Forcing Data methodology applied to ERA-Interim reanalysis data, Water Resources Research 50(9), 7505-7514. https://doi.org/10.1002/2014WR015638
+  - Verifica: Crossref (autori, anno, titolo, rivista, pagine); citata per la sequenza correzione di quota poi correzione dei bias (lo stesso schema di WFDE5): il contenuto non è stato riletto qui.
+- `kunkel1989`: Kunkel K.E. (1989), Simple Procedures for Extrapolation of Humidity Variables in the Mountainous Western United States, Journal of Climate 2(7), 656-670. https://doi.org/10.1175/1520-0442(1989)002%3C0656:SPFEOH%3E2.0.CO;2
+  - Verifica: Crossref (autori, anno, titolo, rivista, pagine).
+- `feld2013`: Feld S.I., Cristea N.C., Lundquist J.D. (2013), Representing atmospheric moisture content along mountain slopes: Examination using distributed sensors in the Sierra Nevada, California, Water Resources Research 49(7), 4424-4441. https://doi.org/10.1002/wrcr.20318
+  - Verifica: Crossref (autori, anno, titolo, rivista, pagine); riassunto letto (algoritmi empirici di estrapolazione del punto di rugiada con errori fino a 9,9 °C; errore stagionale per il punto di rugiada ricavato dalla temperatura).
+- `rolland2003`: Rolland C. (2003), Spatial and Seasonal Variations of Air Temperature Lapse Rates in Alpine Regions, Journal of Climate 16(7), 1032-1046. https://doi.org/10.1175/1520-0442(2003)016%3C1032:SASVOA%3E2.0.CO;2
+  - Verifica: Crossref (autori, anno, titolo, rivista, pagine).
+- `minder2010`: Minder J.R., Mote P.W., Lundquist J.D. (2010), Surface temperature lapse rates over complex terrain: Lessons from the Cascade Mountains, Journal of Geophysical Research: Atmospheres 115(D14). https://doi.org/10.1029/2009JD013493
+  - Verifica: Crossref (autori, anno, titolo, rivista, pagine); riassunto letto (gradiente medio annuo 3,9-5,2 °C/km sul versante al vento, da 2,5-3,5 a 6,5-7,5 °C/km fra stagioni e ore).
 - `carlson`: Carlson T.N., Ripley D.A. (1997), On the relation between NDVI, fractional vegetation cover, and leaf area index, Remote Sensing of Environment 62(3), 241-252. https://doi.org/10.1016/S0034-4257(97)00104-1
   - Verifica: Crossref (autori, anno, titolo, rivista, pagine).
 - `montandon`: Montandon L.M., Small E.E. (2008), The impact of soil reflectance on the quantification of the green vegetation fraction from NDVI, Remote Sensing of Environment 112(4), 1835-1845. https://doi.org/10.1016/j.rse.2007.09.007

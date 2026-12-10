@@ -76,14 +76,16 @@ def dati():
     zz = TR.aggiungi_a_zone(EA.aggiungi_a_zone(SN.aggiungi_a_zone(z, sat["tab"]), te), tt)
     out = {"zones": zz, "climate": clim, "risk": multi}
     qc = np.linspace(120, 180, n)                      # quota di cella SINTETICA (dati di prova): serve solo a mostrare la tabella della correzione di quota
-    tc = pd.DataFrame({"zone_id": z["zone_id"].astype(str).values, "quota_zona_m": tt["quota_media_m"].values, "quota_cella_m": qc})
+    import edh_quota_serie as QS
+    zid = z["zone_id"].astype(str).values
+    tc = pd.DataFrame({"zone_id": zid, "quota_zona_m": tt["quota_media_m"].values, "quota_cella_m": qc})
     tc["differenza_m"] = tc["quota_zona_m"] - tc["quota_cella_m"]
     tc["correzione_k"] = TR.correzione_temperatura_k(tc["quota_zona_m"].values, tc["quota_cella_m"].values).values
+    tc["n_celle"] = 4
     tc["stato"] = "applicata"
-    corr = {"attiva": True, "applicata": True, "tabella": tc, "gradiente_k_km": 6.5, "indicatori_corretti": list(TR.TEMPERATURE_INDICATORI),
-            "indicatori_non_corretti": "gli indicatori a soglia (giorni e notti sopra una soglia)", "origine_quota_cella": "orografia del dataset (orog, m)",
-            "messaggio": "Correzione di quota APPLICATA (6,5 K/km, quota della cella da: orografia del dataset (orog, m); DATI SINTETICI DI PROVA): somma alla temperatura di cella "
-                         "−6,5 K/km × (quota zona − quota cella) agli indicatori in gradi (heat_index_max, wbgt_shade_max); gli indicatori a soglia non sono corretti."}
+    corr = {"attiva": True, "applicata": True, "tabella": tc, "gradiente_k_km": 6.5, "origine_quota_cella": "orografia del dataset (orog, m)", "ordine_qdm": QS.ordine_con_qdm(), "limiti": list(QS.LIMITI),
+            "messaggio": "Correzione di quota APPLICATA (6,5 K/km, quota della cella da: orografia del dataset (orog, m); DATI SINTETICI DI PROVA), metodo esatto per coppia zona-cella: a ogni coppia si somma "
+                         "−6,5 K/km × (quota zona − quota cella) alle serie orarie di temperatura e di punto di rugiada prima di tutti gli indicatori."}
     return out, {"indici_nuovi": res, "mobilita": mob, "sentinel": sat, "erba_acqua": ea, "terreno": ter, "correzione_quota": corr}
 
 

@@ -223,21 +223,25 @@ def frame_map(zones, clim, path, wide=False, basemap=True, basemap_source="Esri.
 
 
 def _correzione_quota(doc, num, corr):
-    """Sottosezione «Correzione della temperatura per differenza di quota»: stato (attiva, applicata o saltata con il motivo) e, se applicata, tabella per zona
-    con quota della zona, quota della cella del clima, differenza e correzione in K. corr: dizionario di edh_terreno.prepara_correzione."""
+    """Sottosezione «Correzione di quota»: stato (attiva, applicata o saltata con il motivo) e, se applicata, tabella per zona (quota della zona, quota media
+    della cella del clima, differenza, correzione in K, numero di celle, stato), nota di metodo, ordine con la QDM e limiti. corr: dizionario di edh_quota_serie.prepara."""
     import edh_report as R
-    import edh_terreno as TR
+    import edh_quota_serie as QS
     from docx.shared import Pt
-    doc.add_heading(f"{num} Correzione della temperatura per differenza di quota", 2)
+    doc.add_heading(f"{num} Correzione di quota (temperatura e punto di rugiada)", 2)
     doc.add_paragraph(corr.get("messaggio") or "Correzione di quota: nessuna informazione.")
     if corr.get("applicata") and corr.get("tabella") is not None:
-        p = doc.add_paragraph(f"Correzione per zona (K = −{corr['gradiente_k_km']:g} K/km × (quota zona − quota cella in km); valori negativi = zona più alta della cella, più fredda):".replace(".", ","))
+        g = f"{corr['gradiente_k_km']:g}".replace(".", ",")
+        p = doc.add_paragraph(f"Correzione per zona (media pesata per area delle coppie zona-cella; DT = −{g} K/km × (quota zona − quota cella in km); valori negativi = zona più alta della cella, più fredda):")
         p.runs[0].font.size = Pt(9)
         p.paragraph_format.keep_with_next = True
-        R._table(doc, TR.tabella_correzione_report(corr["tabella"]), widths=[3.2, 2.2, 2.2, 2.2, 2.2, 3.4], size=8)
-        doc.add_paragraph("Corretti: " + ", ".join(corr.get("indicatori_corretti", ())) + f". Non corretti: {corr.get('indicatori_non_corretti', 'gli indicatori a soglia')}: "
-                          "per correggerli andrebbero corrette le serie giornaliere della cella prima del calcolo (non fatto). La quota della cella è quella reale del dataset "
-                          "(mai assunta), mediata con gli stessi pesi di area degli indicatori del clima.").runs[0].font.size = Pt(9)
+        R._table(doc, QS.tabella_correzione_report(corr["tabella"]), widths=[2.8, 1.9, 1.9, 1.9, 2.0, 1.3, 3.6], size=8)
+        doc.add_paragraph("Metodo. Per ogni coppia (zona, cella del modello che interseca la zona) si somma DT alle serie orarie di temperatura e di punto di rugiada della cella "
+                          "(umidità relativa circa costante); poi si calcolano, per ogni coppia, tutti gli indicatori (gradi, giorni e ore sopra soglia, UTCI, WBGT, heat index, "
+                          "indici nuovi con soglie percentili ricalcolate sulla serie corretta) e la zona aggrega le coppie con i pesi d'area degli indicatori del clima. "
+                          "La quota della cella è quella reale del dataset (mai assunta). Le mappe e l'Excel per cella restano i valori della cella del modello.").runs[0].font.size = Pt(9)
+        doc.add_paragraph("Ordine con la QDM. " + (corr.get("ordine_qdm") or QS.ordine_con_qdm())).runs[0].font.size = Pt(9)
+        doc.add_paragraph("Limiti. " + " ".join(corr.get("limiti") or QS.LIMITI)).runs[0].font.size = Pt(9)
 
 
 # ---------------------------------------------------------------- costruzione del documento
