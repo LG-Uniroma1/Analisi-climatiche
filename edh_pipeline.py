@@ -152,7 +152,7 @@ def run_climate(zones, hist_window=(1995, 2014), fut_window=(2030, 2049), variab
 
 def run_risk_multi(zones, res, indici_nuovi=None, config=None, pesi_metodo="preimpostati", method=None, shade_col="ombra_pct", shade_default=0.0,
                    shade_override=None, with_sensitivity=False, sens_n=500, sens_spread=0.4, sens_seed=0, n_min_zone=5, limite_mc=0.5, recorder=None,
-                   calibrazione=None, applica_calibrati=False):
+                   calibrazione=None, applica_calibrati=False, correzione_quota_k=None):
     """Rischio del modello multi-sotto-indice (edh_rischio_sottoindici; rischio complessivo = solo caldo, pericoli diversi dal caldo a parte).
     config: configurazione dei pesi (edh_rischio_sottoindici.config_predefinita / da_namespace); pesi_metodo: preimpostati | uguali | entropia | critic | monte_carlo
     (edh_pesi_ottimizzazione). I pesi ottimizzati sono dichiarati in risk.attrs['pesi_metodo'] accanto ai preimpostati e, se il metodo li ha cambiati, il rischio con i soli
@@ -161,6 +161,7 @@ def run_risk_multi(zones, res, indici_nuovi=None, config=None, pesi_metodo="prei
     rischio usa i range preimpostati e quello con i calibrati e solo in 'risk_range_calibrati' (mai applicati in silenzio); con True il rischio usa i calibrati e quello coi
     preimpostati e in 'risk_range_preimpostati'. La sensibilita (Monte Carlo) usa i range in vigore. Un range impostato a mano in config non e sostituito. risk.attrs['calibrazione']
     dichiara tabella, campione, avvisi e se la calibrazione e applicata; senza calibrazione l'output e identico a prima.
+    correzione_quota_k (facoltativa, spenta): Series zone_id -> K da edh_terreno.correzione_zone_k; vedere edh_rischio_sottoindici.prepara_contesto. Senza, l'output e identico a prima.
     Ritorna {'risk', 'sensitivity', 'pesi', 'risk_preimpostati', 'config_preimpostata', 'risk_range_preimpostati', 'risk_range_calibrati'}. Provato solo con dati sintetici."""
     import edh_rischio_sottoindici as RM
     import edh_pesi_ottimizzazione as OP
@@ -178,7 +179,7 @@ def run_risk_multi(zones, res, indici_nuovi=None, config=None, pesi_metodo="prei
         if applica_calibrati:
             cfg_pre = cfg_cal
     with PF.fase(recorder, "rischio", modello="multi", pesi_metodo=pesi_metodo, zone=int(len(zones))):
-        ctx = RM.prepara_contesto(zones, res, indici_nuovi, shade_col, shade_default, shade_override)
+        ctx = RM.prepara_contesto(zones, res, indici_nuovi, shade_col, shade_default, shade_override, correzione_k=correzione_quota_k)
         cfg_usata, rap = OP.ottimizza(ctx, cfg_pre, pesi_metodo, method=method, n_min_zone=n_min_zone, n=sens_n, spread=sens_spread, seed=sens_seed, limite=limite_mc)
         for w in rap["avvisi"]:
             warnings.warn(w)

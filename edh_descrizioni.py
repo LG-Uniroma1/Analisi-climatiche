@@ -241,6 +241,17 @@ _EA = {
 }
 
 
+# ---------------------------------------------------------------------------------------------------- terreno (edh_terreno): (cosa, unita, lettura, perche)
+_TER = {
+    "quota_media_m": ("Quota media del terreno della zona sul livello del mare, dal modello digitale del terreno (TINITALY 10 m in Italia, altrimenti Copernicus DEM)", "m", "Valori più alti = zona più in alto.",
+                      "La temperatura scende di circa 6,5 °C ogni 1000 m, quindi una zona più alta è in media più fresca (informazione descrittiva)."),
+    "pendenza_media_deg": ("Pendenza media del terreno della zona, in gradi (0 = piano, 45 = 100 %)", "gradi", "Valori più alti = terreno più ripido.",
+                           "Un terreno ripido riceve il sole in modo molto diverso dal piano e fa scorrere l'aria (informazione descrittiva)."),
+    "esposizione_sud_pct": ("Quota della zona che guarda a sud o a sud-ovest su un pendio di almeno 5 gradi", "% dell'area", "Valori più alti = più versanti rivolti al sole del pomeriggio.",
+                            "I versanti a sud e sud-ovest ricevono più sole nelle ore calde e si scaldano di più (informazione descrittiva)."),
+}
+
+
 # ---------------------------------------------------------------------------------------------------- mobilita: (cosa, unita, lettura, perche)
 _P = "Aiuta a leggere quanto la zona dipende dall'auto e quanto raggiunge servizi e luoghi freschi."
 _MOB = {
@@ -299,6 +310,8 @@ def _costruisci():
     for k, t in _SAT.items():
         d[k] = _componi(t)
     for k, t in _EA.items():
+        d[k] = _componi(t)
+    for k, t in _TER.items():
         d[k] = _componi(t)
     for k, t in _MOB.items():
         d["mob_" + k] = _componi(t)

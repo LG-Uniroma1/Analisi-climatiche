@@ -9,7 +9,10 @@ Metodo: griglia metrica (UTM) con l'altezza dell'ostacolo per pixel; un pixel e 
 Posizione del sole da declinazione (Spencer) e angolo orario in ORA SOLARE: nessuna dipendenza da fuso orario o equazione del tempo.
 
 IPOTESI E LIMITI (da dichiarare nel report):
-- terreno piano (nessun DTM: le ombre dei rilievi non sono considerate);
+- terreno piano se non si indica `terreno` (DTM, per esempio TINITALY o Copernicus DEM da edh_terreno): con `terreno` l'altezza dell'ostacolo e la quota del terreno piu l'altezza
+  dell'edificio e le ombre dei rilievi sono incluse, ma solo entro max_len_m (300 m predefiniti) e margin_m dalla zona: un monte piu lontano non proietta ombra qui; il DTM e a risoluzione
+  piu grossa della griglia d'ombra (10 m, 30 m o 90 m contro 5 m): viene interpolato linearmente e i dettagli sotto la sua risoluzione mancano; un DTM che include gia gli edifici
+  (DSM) raddoppierebbe le altezze: serve un modello del terreno nudo;
 - solo edifici: alberi e altri ostacoli non sono inclusi (le ombre della vegetazione mancano);
 - edifici come blocchi con tetto piatto all'altezza fornita: con tetti a falda e altezza massima l'ombra e sovrastimata (height_factor lo tara);
 - le altezze stimate da satellite hanno errori anche di piani interi: ombra_pct_lo/hi mostrano l'effetto di una variazione relativa delle altezze (uncertainty),
@@ -72,14 +75,22 @@ def sun_positions(lat, months=(6, 7, 8), solar_hours=tuple(range(10, 19)), day=1
 
 
 # ---------------------------------------------------------------- ombre su una griglia di altezze
-def shadow_mask(h, res, elev_deg, az_deg, max_len_m=300.0, eps=0.01):
+def shadow_mask(h, res, elev_deg, az_deg, max_len_m=300.0, eps=0.01, terreno=None):
     """Maschera booleana (True = in ombra). h: altezze degli ostacoli (m) su griglia nord in alto (le righe crescono verso sud), res: lato del pixel (m).
-    Un pixel e in ombra se un ostacolo a distanza d verso il sole supera h_pixel + d * tan(elevazione). Terreno piano."""
+    Un pixel e in ombra se un ostacolo a distanza d verso il sole supera h_pixel + d * tan(elevazione). Senza `terreno` il terreno e piano.
+    Con `terreno` (quota del suolo in m, stessa forma di h): la superficie e terreno + h; un pixel e in ombra se la superficie a distanza d verso il sole supera
+    la superficie del pixel + d * tan(elevazione), quindi le ombre dei rilievi sono incluse; fuori dalla griglia non ci sono ostacoli."""
     h = np.nan_to_num(np.asarray(h, dtype="float32"), nan=0.0)
+    if terreno is not None:
+        t = np.asarray(terreno, dtype="float64")
+        if t.shape != h.shape:
+            raise ValueError(f"terreno e altezze hanno forme diverse: {t.shape} e {h.shape}")
+        t = np.where(np.isfinite(t), t, np.nanmean(t) if np.isfinite(t).any() else 0.0)
+        h = (h.astype("float64") + t - float(t.min())).astype("float32")      # superficie relativa al punto piu basso: stessa fisica, numeri piccoli
     if elev_deg <= 0:
         return np.ones(h.shape, bool)
     tan_el = float(np.tan(np.deg2rad(elev_deg)))
-    hmax = float(h.max())
+    hmax = float(h.max() - h.min()) if terreno is not None else float(h.max())
     if hmax <= 0:
         return np.zeros(h.shape, bool)
     L = min(hmax / tan_el, max_len_m)
@@ -93,7 +104,7 @@ def shadow_mask(h, res, elev_deg, az_deg, max_len_m=300.0, eps=0.01):
             offsets.append(o)
     H, W = h.shape
     pad = max(max(abs(a), abs(b)) for a, b in offsets) if offsets else 0
-    hp = np.pad(h, pad, constant_values=0.0)
+    hp = np.pad(h, pad, constant_values=(float(h.min()) - 1.0e4) if terreno is not None else 0.0)   # con il terreno fuori griglia non ci sono ostacoli
     out = np.zeros(h.shape, bool)
     for oi, oj in offsets:
         d = res * np.hypot(oi, oj)
@@ -233,11 +244,42 @@ def heights_from_raster(path, grid, res, crs):
 
 
 # ---------------------------------------------------------------- calcolo per zona
-def _shade_for(h, lab, nz, sunpos, res, max_len_m, open_mask):
+def terreno_su_griglia(terreno, grid, res, crs):
+    """Quota del terreno (m) sulla griglia d'ombra (interpolazione bilineare; nodata = NaN). terreno: percorso di un GeoTIFF, coppia (DataArray y,x, crs) di edh_terreno
+    oppure array 2D gia sulla griglia."""
+    x0, y_top, nrow, ncol = grid
+    if isinstance(terreno, np.ndarray):
+        if terreno.shape != (nrow, ncol):
+            raise ValueError(f"terreno: forma {terreno.shape} diversa dalla griglia {(nrow, ncol)}")
+        return terreno.astype("float32")
+    import rasterio
+    from rasterio.transform import from_origin
+    from rasterio.warp import reproject, Resampling
+    dst = np.full((nrow, ncol), np.nan, dtype="float32")
+    dtr = from_origin(x0, y_top, res, res)
+    if isinstance(terreno, (str, Path)):
+        with rasterio.open(terreno) as src:
+            if src.crs is None:
+                raise ValueError("Raster del terreno senza CRS")
+            reproject(source=rasterio.band(src, 1), destination=dst, dst_transform=dtr, dst_crs=crs, resampling=Resampling.bilinear, src_nodata=src.nodata, dst_nodata=np.nan)
+    else:
+        da, dcrs = terreno
+        xs, ys = np.asarray(da["x"].values, float), np.asarray(da["y"].values, float)
+        dx, dy = abs(float(xs[1] - xs[0])), abs(float(ys[0] - ys[1]))
+        a = np.asarray(da.values, dtype="float32")
+        if ys[0] < ys[-1]:
+            a = a[::-1]
+            ys = ys[::-1]
+        reproject(source=a, destination=dst, src_transform=from_origin(float(xs[0]) - dx / 2, float(ys[0]) + dy / 2, dx, dy), src_crs=dcrs, src_nodata=np.nan,
+                  dst_transform=dtr, dst_crs=crs, dst_nodata=np.nan, resampling=Resampling.bilinear)
+    return dst
+
+
+def _shade_for(h, lab, nz, sunpos, res, max_len_m, open_mask, terreno=None):
     tot = np.bincount(lab[open_mask], minlength=nz + 1)[1:].astype(float)
     acc = np.zeros(nz)
     for el, az in zip(sunpos["elevazione"], sunpos["azimut"]):
-        sh = shadow_mask(h, res, el, az, max_len_m)
+        sh = shadow_mask(h, res, el, az, max_len_m, terreno=terreno)
         acc += np.bincount(lab[open_mask & sh], minlength=nz + 1)[1:]
     n = len(sunpos)
     with np.errstate(invalid="ignore", divide="ignore"):
@@ -247,10 +289,12 @@ def _shade_for(h, lab, nz, sunpos, res, max_len_m, open_mask):
 @_CR.cronometrata("ombra")
 def compute_shade(zones, buildings=None, height_raster=None, res=5.0, margin_m=200.0, months=(6, 7, 8), solar_hours=tuple(range(10, 19)),
                   min_elev_deg=10.0, min_height_m=2.5, height_factor=1.0, uncertainty=0.2, max_len_m=300.0, id_col="zone_id",
-                  height_col=None, fonte="altezze fornite dall'utente", licenza="non dichiarata: verificare"):
+                  height_col=None, fonte="altezze fornite dall'utente", licenza="non dichiarata: verificare", terreno=None, fonte_terreno=None):
     """Ombreggiamento per zona. buildings: GeoDataFrame o file (campo altezza), oppure height_raster: GeoTIFF delle altezze (m).
     height_factor: moltiplicatore delle altezze (1.0 = nessuna correzione; tarato, per esempio, sul LiDAR dove disponibile).
     uncertainty: variazione relativa delle altezze per ombra_pct_lo/hi (0 = non calcolare). min_height_m: altezze minori sono rumore e sono ignorate.
+    terreno: None (terreno piano, come prima) oppure il modello del terreno (percorso GeoTIFF, coppia (DataArray, crs) di edh_terreno.esegui()["dem"], array sulla griglia):
+    l'altezza dell'ostacolo diventa quota del terreno + altezza dell'edificio e le ombre dei rilievi entro max_len_m sono incluse. fonte_terreno: testo per attrs (fonte e licenza del DTM).
     Ritorna DataFrame indicizzato per zona con ombra_pct (0-100), ombra_pct_lo, ombra_pct_hi, area_aperta_pct, edificato_pct e attrs con metodo, ipotesi e fonte."""
     if (buildings is None) == (height_raster is None):
         raise ValueError("Indicare esattamente una fra buildings e height_raster")
@@ -276,16 +320,24 @@ def compute_shade(zones, buildings=None, height_raster=None, res=5.0, margin_m=2
     h0 = np.where(h0 >= min_height_m, h0, 0.0).astype("float32")
     if not (h0 > 0).any():
         warnings.warn("Nessun edificio nell'area: ombra_pct = 0 ovunque (non e un risultato misurato ma l'assenza di dati edilizi)")
+    quota = None
+    if terreno is not None:
+        quota = terreno_su_griglia(terreno, grid, res, utm)
+        if not np.isfinite(quota).any():
+            warnings.warn("Il modello del terreno non copre l'area d'ombra: ombre a terreno piano")
+            quota = None
+        elif not np.isfinite(quota).all():
+            warnings.warn(f"Il modello del terreno manca su {100 * (1 - np.isfinite(quota).mean()):.1f} % della griglia d'ombra: i punti senza quota usano la quota media")
     lab = zone_labels(zu, grid, res, id_col)
     nz = len(zu)
     in_zone = lab > 0
     open_mask = in_zone & (h0 == 0)
     cols = {}
-    central, tot = _shade_for(h0 * height_factor, lab, nz, sunpos, res, max_len_m, open_mask)
+    central, tot = _shade_for(h0 * height_factor, lab, nz, sunpos, res, max_len_m, open_mask, quota)
     cols["ombra_pct"] = central
     if uncertainty and uncertainty > 0:
-        cols["ombra_pct_lo"] = _shade_for(h0 * height_factor * (1 - uncertainty), lab, nz, sunpos, res, max_len_m, open_mask)[0]
-        cols["ombra_pct_hi"] = _shade_for(h0 * height_factor * (1 + uncertainty), lab, nz, sunpos, res, max_len_m, open_mask)[0]
+        cols["ombra_pct_lo"] = _shade_for(h0 * height_factor * (1 - uncertainty), lab, nz, sunpos, res, max_len_m, open_mask, quota)[0]
+        cols["ombra_pct_hi"] = _shade_for(h0 * height_factor * (1 + uncertainty), lab, nz, sunpos, res, max_len_m, open_mask, quota)[0]
     zone_px = np.bincount(lab[in_zone], minlength=nz + 1)[1:].astype(float)
     built_px = np.bincount(lab[in_zone & (h0 > 0)], minlength=nz + 1)[1:].astype(float)
     with np.errstate(invalid="ignore", divide="ignore"):
@@ -297,7 +349,8 @@ def compute_shade(zones, buildings=None, height_raster=None, res=5.0, margin_m=2
     if bad:
         warnings.warn(f"Zone senza spazio aperto nella griglia (zona piu piccola di un pixel o tutta edificata): {bad}. Ridurre res o verificare i dati.")
     out.attrs.update(
-        metodo="ombra su spazio aperto da altezze degli edifici, terreno piano, tetti piatti, senza vegetazione",
+        metodo=("ombra su spazio aperto da altezze degli edifici, " + ("terreno da modello digitale (quota del terreno + altezza dell'edificio), " if quota is not None else "terreno piano, ")
+                + "tetti piatti, senza vegetazione"), terreno_usato=bool(quota is not None), fonte_terreno=fonte_terreno if quota is not None else None,
         mesi=list(months), ore_solari=list(solar_hours), giorno=15, n_posizioni_sole=int(len(sunpos)), risoluzione_m=float(res), margine_m=float(margin_m),
         min_elev_deg=float(min_elev_deg), min_height_m=float(min_height_m), height_factor=float(height_factor), uncertainty=float(uncertainty),
         fonte_altezze=fonte, licenza_altezze=licenza, n_edifici=n_edifici, **info)

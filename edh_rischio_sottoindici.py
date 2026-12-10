@@ -363,11 +363,22 @@ def _tabelle_clima(zones, res, indici_nuovi, noti):
     return out
 
 
-def prepara_contesto(zones, res, indici_nuovi=None, shade_col="ombra_pct", shade_default=0.0, shade_override=None):
-    """Parte costosa (sovrapposizione zone-griglia): tabelle zone x indicatore con miscela sole/ombra, ombra, attributi E/V. Non dipende dai pesi.
+def prepara_contesto(zones, res, indici_nuovi=None, shade_col="ombra_pct", shade_default=0.0, shade_override=None, correzione_k=None):
+    """correzione_k: None (default, nessuna correzione) o Series zone_id -> K da edh_terreno.correzione_zone_k (differenza di quota zona-cella con 6,5 K/km): somma la differenza
+    solo agli indicatori in gradi (edh_terreno.TEMPERATURE_INDICATORI); gli indicatori a soglia non sono corretti (dichiarato in ctx['correzione_quota']).
+    Parte costosa (sovrapposizione zone-griglia): tabelle zone x indicatore con miscela sole/ombra, ombra, attributi E/V. Non dipende dai pesi.
     Ritorna un dizionario da passare a valuta(). Se manca l'indicatore al sole di una chiave sole/ombra ma c'e quello all'ombra, usa l'ombra (dichiarato in 'sostituiti')."""
     noti = indicatori_noti()
     tabs = _tabelle_clima(zones, res, indici_nuovi, noti)
+    corr = None
+    if correzione_k is not None:
+        import edh_terreno as TR
+        d = pd.Series(correzione_k)
+        d.index = d.index.astype(str)
+        tabs = {sc: TR.applica_correzione(t.set_axis(t.index.astype(str)), d).set_axis(t.index) for sc, t in tabs.items()}
+        corr = {"gradiente_k_km": TR.QUOTA_GRADIENTE_K_KM, "indicatori_corretti": [c for c in TR.TEMPERATURE_INDICATORI if c in next(iter(tabs.values())).columns],
+                "delta_k": {str(k): (None if not np.isfinite(v) else float(v)) for k, v in d.items()},
+                "nota": "correzione per differenza di quota zona-cella (opzione avanzata): solo gli indicatori in gradi; gli indicatori a soglia non sono corretti"}
     s = S._shade_fraction(zones, shade_col, shade_default, shade_override)
     tabs, _ = S.blend_tables(tabs, s, list(S.BLEND_PAIRS))
     sostituiti = {}
@@ -377,7 +388,7 @@ def prepara_contesto(zones, res, indici_nuovi=None, shade_col="ombra_pct", shade
                 t[k] = t[ombra]
                 sostituiti[k] = f"solo all'ombra ({ombra}): indicatore al sole non disponibile"
     return {"tabelle": tabs, "ombra": s, "attrs": zones.set_index("zone_id"), "crs": zones.crs, "sostituiti": sostituiti,
-            "windows": res["windows"], "indici_nuovi": indici_nuovi is not None}
+            "windows": res["windows"], "indici_nuovi": indici_nuovi is not None, "correzione_quota": corr}
 
 
 def punteggi_mobilita(attrs, cfg, avvisi=None):
@@ -561,7 +572,7 @@ def calcola_rischio_multi(zones, res, indici_nuovi=None, config=None, method=Non
     hz = _hazard_cfg_piatto(v["info"], cfg, v["attive"])
     perdute = [k for s in CALDO for k, m in v["info"][s]["esclusi"].items()]
     gdf.attrs.update(modello="multi", config=cfg, sottoindici=v["info"], hazard_cfg=hz, hazard_used={k: round(x[0], 4) for k, x in hz.items()},
-                     hazard_missing=perdute, ev_spec=v["ev_spec"], ev_provenance=v["ev_prov"], method=v["metodo"], tables=C["tabelle"],
+                     hazard_missing=perdute, ev_spec=v["ev_spec"], ev_provenance=v["ev_prov"], method=v["metodo"], tables=C["tabelle"], correzione_quota=C.get("correzione_quota"),
                      avvisi=v["avvisi"], motivazione=MOTIVAZIONE, pesi_H_caldo_usati=v["attive"], ctx=C, attrs_ev=v["attrs_ev"], ev_diag=v.get("ev_diag"),
                      scala_pericolo=dict(cfg.get("scala_pericolo") or {"oltre": SP.PERICOLO_OLTRE_SATURAZIONE, "cap": SP.PERICOLO_CAP}))
     if v.get("mobilita") is not None:
