@@ -432,6 +432,7 @@ def _scheda_doc(doc, c, state, numero):
             tb[col] = tb[col].map(lambda x: "-" if not np.isfinite(x) else R.fnum(x, 2))
         doc.add_paragraph("Tra gli anni di ciascuna finestra (media d'area):").runs[0].font.size = Pt(9)
         R._table(doc, tb, widths=[4, 2.4, 2.4, 2.4, 2.4, 2.4], size=8)
+        V.nota_variazione(doc)
         ts = _tab_spaziale_scheda(c)
         if ts is not None:
             d = doc.add_paragraph("Tra le celle (media di finestra di ogni cella; mediana e quartili pesati con cos lat). " + STATISTICHE_PER_TIPO[c["tipo"]][1]); d.runs[0].font.size = Pt(9)

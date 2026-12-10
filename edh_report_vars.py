@@ -129,6 +129,18 @@ def _riusabile(p, valori, nome=None):
     return p if all(g is not None and np.isfinite(a) and abs(float(g) - float(a)) <= tol for a, g in zip(rif, got)) else None
 
 
+ETICHETTA_VARIAZIONE = "Variazione delle statistiche (futuro − storico)"
+NOTA_VARIAZIONE = ("La riga «Variazione delle statistiche» è la differenza tra statistiche omologhe (per esempio massimo futuro meno massimo storico, mediana futura meno mediana storica): "
+                   "non descrive una serie di differenze, quindi il suo minimo può risultare maggiore del suo massimo. Per la distribuzione delle differenze tra le celle si veda la riga «Differenza» della tabella tra le celle.")
+
+
+def nota_variazione(doc, pt=8):
+    """Nota esplicativa sotto la tabella delle statistiche temporali (Storico, Futuro, Variazione delle statistiche)."""
+    p = doc.add_paragraph(NOTA_VARIAZIONE)
+    p.runs[0].font.size = Pt(pt)
+    return p
+
+
 def valori_celle(mh, mf):
     """Valori rappresentativi tra le celle: DataFrame (Periodo, Celle, Min, Mediana, Media, Max) per storico, futuro e differenza futuro - storico.
     Mediana e media sono pesate con cos(latitudine) (edh_report_indici_nuovi.statistiche_spaziali). None se manca la griglia."""
@@ -149,7 +161,7 @@ def _card(clim, v, kind, zones, outdir, images_dir, reuse, basemap, basemap_sour
     sh, sf = d["h"]["series"], d["f"]["series"]
     stats = (pd.Series.min, pd.Series.max, pd.Series.median, pd.Series.mean, pd.Series.std)
     rows = [[f"Storico {d['h']['window'][0]}-{d['h']['window'][1]}"] + [s(sh) for s in stats], [f"Futuro {d['f']['window'][0]}-{d['f']['window'][1]}"] + [s(sf) for s in stats]]
-    rows.append(["Differenza"] + [rows[1][i] - rows[0][i] for i in range(1, 5)] + [np.nan])
+    rows.append([ETICHETTA_VARIAZIONE] + [rows[1][i] - rows[0][i] for i in range(1, 5)] + [np.nan])
     c["table"] = pd.DataFrame(rows, columns=["Periodo", "Min", "Max", "Mediana", "Media", "Dev. std."])
     c["valori"] = valori_celle(d["h"]["map"], d["f"]["map"])      # min, mediana, media e massimo tra le celle (None senza griglia)
     dm = float(sf.mean() - sh.mean()); pct = 100 * dm / sh.mean() if unit not in X.NO_PCT_UNITS and abs(sh.mean()) > 1e-12 else np.nan
@@ -213,6 +225,7 @@ def add_cards(doc, cards, state, number):
         for col in tb.columns[1:]:
             tb[col] = tb[col].map(lambda x: "-" if not np.isfinite(x) else R.fnum(x, 2))
         R._table(doc, tb, widths=[4, 2.4, 2.4, 2.4, 2.4, 2.4], size=8)
+        nota_variazione(doc)
         if c.get("valori") is not None and len(c["valori"]):
             doc.add_paragraph("Valori tra le celle dell'area (media di finestra di ogni cella; mediana e media pesate con cos lat):").runs[0].font.size = Pt(9)
             vt = c["valori"].copy()

@@ -65,3 +65,20 @@ def test_report_con_schede_numerazione_e_riuso(out, tmp_path):
     txt = "\n".join(x.text for x in d.paragraphs)
     assert "riusata dall'elaborazione" in txt and "riusato dall'elaborazione" in txt
     assert not list((tmp_path / "png").glob("delta_tmean*"))
+
+
+def test_riga_variazione_delle_statistiche_nota_e_valori_tra_le_celle_orarie(out, tmp_path):
+    """La riga futuro-storico della tabella temporale e una variazione di statistiche (non una serie di differenze) e la nota lo dice; le schede orarie hanno min, mediana, media e max tra le celle."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        cards = V.variable_cards(out["climate"], out["zones"], outdir=tmp_path / "png", dpi=40, variables=["tmean", "t2m_c", "rh"], basemap=False)
+    for c in cards:
+        assert list(c["table"]["Periodo"])[2] == V.ETICHETTA_VARIAZIONE == "Variazione delle statistiche (futuro − storico)"
+        v = c["valori"]
+        assert v is not None and list(v["Periodo"]) == ["Storico", "Futuro", "Differenza"]
+        assert v[["Min", "Mediana", "Media", "Max"]].notna().all().all() and (v["Min"] <= v["Max"] + 1e-9).all()      # la distribuzione delle differenze tra celle e coerente
+    doc = Document()
+    V.add_cards(doc, cards, {"fig": 0}, 5)
+    testi = [p.text for p in doc.paragraphs]
+    assert sum(t.startswith("La riga «Variazione delle statistiche»") for t in testi) == len(cards)
+    assert "il suo minimo può risultare maggiore del suo massimo" in V.NOTA_VARIAZIONE
