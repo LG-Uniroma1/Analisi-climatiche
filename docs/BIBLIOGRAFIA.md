@@ -43,6 +43,16 @@ Formato: Autori (anno), Titolo, Fonte. Link. Nel report le voci sono numerate ne
   - Verifica: citazione bibliografica; il testo originale non e disponibile online: le stesse espressioni (coefficienti) sono riportate dalla pagina NOAA GML [noaa_solar].
 - `erbs`: Erbs D.G., Klein S.A., Duffie J.A. (1982), Estimation of the diffuse radiation fraction for hourly, daily and monthly-average global radiation, Solar Energy 28(4), 293-302. https://doi.org/10.1016/0038-092X(82)90302-4
   - Verifica: Crossref (autori, anno, titolo, rivista, pagine).
+- `schroedter2022`: Schroedter-Homscheidt M. et al. (2022), Surface solar irradiation retrieval from MSG/SEVIRI based on APOLLO Next Generation and HELIOSAT-4 methods, Meteorologische Zeitschrift 31(6), 455-476. https://doi.org/10.1127/metz/2022/1132
+  - Verifica: Crossref (autori, anno, titolo, rivista, pagine).
+- `qu2017`: Qu Z. et al. (2017), Fast radiative transfer parameterisation for assessing the surface solar irradiance: The Heliosat-4 method, Meteorologische Zeitschrift 26(1), 33-57. https://doi.org/10.1127/metz/2016/0781
+  - Verifica: Crossref (autori, anno, titolo, rivista, pagine).
+- `gschwind2019`: Gschwind B. et al. (2019), Improving the McClear model estimating the downwelling solar radiation at ground level in cloud-free conditions - McClear-v3, Meteorologische Zeitschrift 28(2), 147-163. https://doi.org/10.1127/metz/2019/0946
+  - Verifica: Crossref (autori, anno, titolo, rivista, pagine).
+- `lefevre2013`: Lefèvre M. et al. (2013), McClear: a new model estimating downwelling solar radiation at ground level in clear-sky conditions, Atmospheric Measurement Techniques 6(9), 2403-2418. https://doi.org/10.5194/amt-6-2403-2013
+  - Verifica: Crossref (autori, anno, titolo, rivista, pagine).
+- `gueymard2016`: Gueymard C.A., Ruiz-Arias J.A. (2016), Extensive worldwide validation and climate sensitivity analysis of direct irradiance predictions from 1-min global irradiance, Solar Energy 128, 1-30. https://doi.org/10.1016/j.solener.2015.10.010
+  - Verifica: Crossref (autori, anno, titolo, rivista, pagine).
 - `duffie`: Duffie J.A., Beckman W.A. (2013), Solar Engineering of Thermal Processes (4a ed.), Wiley, Hoboken (NJ). https://doi.org/10.1002/9781118671603
   - Verifica: Crossref (autori, anno, titolo, rivista, pagine).
 - `kopp`: Kopp G., Lean J.L. (2011), A new, lower value of total solar irradiance: evidence and climate significance, Geophysical Research Letters 38, L01706. https://doi.org/10.1029/2010GL045777
@@ -191,6 +201,10 @@ Formato: Autori (anno), Titolo, Fonte. Link. Nel report le voci sono numerate ne
   - Verifica: pagina ufficiale raggiunta (HTTP 200).
 - `d_copernicus`: Commissione europea, ESA (s.d.), Legal notice on the use of Copernicus Sentinel data and service information (attribuzione «Contains modified Copernicus Sentinel data [anno]»), Copernicus Sentinel Data. https://sentinels.copernicus.eu/documents/247904/690755/Sentinel_Data_Legal_Notice
   - Verifica: pagina ufficiale raggiunta (HTTP 200).
+- `d_cams`: Copernicus Atmosphere Monitoring Service (ECMWF) (2020), CAMS solar radiation time-series (Atmosphere Data Store, DOI 10.24381/5cab0912; licenza indicata dal catalogo: CC BY 4.0, con le condizioni d'uso Copernicus da accettare; attribuzione «Contains modified Copernicus Atmosphere Monitoring Service information [anno]»), Atmosphere Data Store. https://ads.atmosphere.copernicus.eu/datasets/cams-solar-radiation-timeseries
+  - Verifica: pagina ufficiale raggiunta (HTTP 200), scheda del dataset letta.
+- `d_cams_licenza`: ECMWF per conto della Commissione europea (s.d.), Licence to use Copernicus Products (clausola di attribuzione per le informazioni modificate del servizio CAMS), ECMWF, European Climate Data Store. https://ecds.ecmwf.int/licences/licence-to-use-copernicus-products
+  - Verifica: pagina ufficiale raggiunta (HTTP 200), testo letto.
 - `d_clms`: Agenzia europea dell'ambiente (EEA) (s.d.), CLMS API documentation: authentication and download (servizio di download Copernicus Land Monitoring Service, HRL Imperviousness Density), EEA, Copernicus Land Monitoring Service. https://eea.github.io/clms-api-docs/download.html
   - Verifica: pagina ufficiale raggiunta (HTTP 200), testo letto.
 - `d_clms_policy`: Copernicus Land Monitoring Service (s.d.), Data policy (uso libero anche commerciale con citazione della fonte e indicazione delle modifiche; copertura erbacea HER e High Resolution Water Layer), Copernicus Land Monitoring Service. https://land.copernicus.eu/en/data-policy

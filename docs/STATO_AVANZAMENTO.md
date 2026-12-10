@@ -1,6 +1,6 @@
 # Stato di avanzamento
 
-Aggiornato al 10/12/2026 (sera). `main` e `sviluppo` coincidono (`f7f96ec`). In sandbox la suite completa dà 1314 passati e 3 saltati (Python 3.14, pandas 3.1, dati sintetici, nessuna rete); non provato in Colab né con dati EDH reali. Gli aggiornamenti precedenti sono nella sezione finale «Storico degli aggiornamenti».
+Aggiornato al 10/12/2026 (notte). `main` è a `f7f96ec`; `sviluppo` lo precede con le modifiche CAMS e le pulizie documentali. In sandbox la suite completa dà 1314 passati e 3 saltati (Python 3.14, pandas 3.1, dati sintetici, nessuna rete); non provato in Colab né con dati EDH reali. Gli aggiornamenti precedenti sono nella sezione finale «Storico degli aggiornamenti».
 
 ## Cosa manca
 
@@ -11,7 +11,7 @@ Elenco corto e attuale (10/12/2026); i dettagli sono in «Piano in cinque fasi»
 3. CMIP6 oltre il 2049, con la decisione su come trattare gli indici orari (CMIP6 è giornaliero).
 4. Altri modelli del Climate DT oltre IFS-NEMO.
 5. Ombre: ciclo orario completo, LiDAR e interfaccia per più provider di altezze.
-6. Radiazione CAMS, tabella di albedo ed emissività per classe di superficie.
+6. Radiazione CAMS: implementata ma non provata con dati reali (serve la chiave `ADS_API_KEY`, prova in Colab su un punto e un anno; `docs/CAMS.md`). Tabella di albedo ed emissività per classe di superficie: solo indagine (`docs/INDAGINE_ALBEDO_EMISSIVITA.md`), nessun codice.
 7. Indici non implementati: SPI/SPEI, FWI, indici bioclimatici (BIO1-19), De Martonne, Lang, Emberger, indici mensili, bootstrap di Zhang et al. 2005.
 8. Elenco ufficiale delle strutture per anziani (oggi Overture/OSM, non confrontato con una fonte indipendente).
 9. Scoperta automatica della release Overture (oggi `RELEASE_DEFAULT` a mano).
@@ -233,8 +233,8 @@ Criterio di uscita: vedi Fase 5 (confronto GBA e DSM); parere legale sulla licen
 
 | Voce | Stato |
 |---|---|
-| CAMS per la radiazione diretta storica e la quota diretta/diffusa (non copre il futuro) | Non iniziato |
-| Tabella per classe di superficie per albedo ed emissivita, valori dichiarati come ipotesi | Non iniziato (10/12/2026): l'emissività esiste solo per la LST (Sobrino et al. 2004, `edh_sentinel_analisi.py`), non come tabella per classe di superficie per la radiazione; CAMS non integrato |
+| CAMS per la radiazione diretta storica e la quota diretta/diffusa (non copre il futuro) | Fatto in sandbox (10/12/2026, sezione 5g, `docs/CAMS.md`): curva kd(kt) locale al posto di Erbs per storico e futuro, confronto climatologico della globale con il modello, sezione del report; interruttore attivo se c'è `ADS_API_KEY`. Non provato con dati reali (nessun accesso senza chiave) né in Colab. Per il futuro: stessa curva, nessuna frazione climatologica per mese e ora |
+| Tabella per classe di superficie per albedo ed emissivita, valori dichiarati come ipotesi | Non iniziato (10/12/2026): l'emissività esiste solo per la LST (Sobrino et al. 2004, `edh_sentinel_analisi.py`), non come tabella per classe di superficie per la radiazione; CAMS ora integrato (vedi riga sopra) |
 | Verifica se ERA5 fornisce la radiazione diretta | Non verificato; il dataset standard IFS-NEMO ha `avg_sdswrf` (totale) e non la diretta, in accordo con la rimozione di `avg_sdirswrf` in `0385b99`; ERA5 non controllato |
 
 ### Fase 4: rischio e report
@@ -325,6 +325,10 @@ Nota del 10/12/2026: `main` coincide con `sviluppo` (f7f96ec); le frasi sul vecc
 - Ramo `sviluppo` (10/12/2026, correzioni grafiche): nomi di zona mostrati con spazi, etichette delle zone spostate con linea guida se si sovrappongono (e controllate come ogni testo), scala dei colori con estremi tondi che includono minimo e massimo reali e numeri «belli» (1, 2, 2,5, 5 per 10^k); vedere `docs/SAL_2026-12-10_correzioni_grafiche.md`.
 
 ## Storico degli aggiornamenti
+
+**Aggiornamento del 10/12/2026 (radiazione CAMS).** Nuovi `edh_cams`, `edh_report_cams`, sezione 5g del notebook, ganci `KD_FN` e `kd_personalizzata` in `edh_radiation`, parametro `cams=` in pipeline e report; test `test_cams.py` e `test_report_cams.py`. Dati reali non provati (servono la chiave ADS e Colab). Indagine su albedo ed emissività per classe di superficie in `docs/INDAGINE_ALBEDO_EMISSIVITA.md` (senza codice).
+
+
 
 Testo conservato dalle versioni precedenti di questo documento (non corretto: può contenere «Prossimi passi» poi superati, vedi «Cosa manca»).
 

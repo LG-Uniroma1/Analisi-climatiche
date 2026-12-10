@@ -109,6 +109,11 @@ Frazione diffusa (Erbs), kt = indice di serenita:
   kd = 0,9511 - 0,1604 kt + 4,388 kt^2 - 16,638 kt^3 + 12,336 kt^4     per 0,22 < kt <= 0,80
   kd = 0,165                                                 per kt > 0,80
 
+Frazione diffusa locale da CAMS (edh_cams, sezione 5g; sostituisce Erbs se la chiave ADS c'e e CAMS_SCOMPOSIZIONE e True):
+  kt = GHI/TOA, kd = DHI/GHI sulle ore con TOA >= 100 W/m2 (CAMS, Wh/m2 su 1 h = W/m2)
+  kd*(classe j di kt, larghezza 0,05) = mediana dei kd della classe (almeno 30 ore); kd(kt) = interpolazione lineare tra le classi
+  nel modello: D = kd(kt_modello) GHI, I_h = GHI - D, BNI = I_h / cos z; stessa curva per storico e futuro
+
 Temperatura media radiante (persona in piedi):
   S = a_k [0,5 (D + R) + f_p I] + eps_p 0,5 (Ld + Lu)
   Tmr = (S / (eps_p sigma))^(1/4) - 273,15

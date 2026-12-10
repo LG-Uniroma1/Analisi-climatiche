@@ -38,6 +38,10 @@ Formula sintetica: `bni = dirh / cosz; dif = ghi - dirh`
 
 Declinazione (Spencer): al 21 giugno 23.45 gradi (valore astronomico 23.44). Equazione del tempo di Spencer. Erbs: continua a kt = 0.22 (0.9802 e 0.9799) e a kt = 0.80 (0.1653 e 0.165).
 
+## Nota del 10/12/2026: frazione diffusa locale da CAMS
+
+Con la sezione 5g (`docs/CAMS.md`) la curva di Erbs puo essere sostituita da una curva kd(kt) calibrata su dati orari CAMS (`edh_radiation.KD_FN`, `kd_personalizzata`); senza chiave ADS resta Erbs. Non provato con dati CAMS reali.
+
 ## Limiti dell'approccio
 
 - Precisione della posizione solare di circa 0.5 gradi: sufficiente per medie orarie, non per applicazioni di precisione.

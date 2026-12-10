@@ -31,6 +31,7 @@ Dal 10/12/2026 tutti i pesi del modello stanno in un solo blocco «Pesi del mode
 | 5c | ombreggiamento da edifici | `BUILDINGS_PATH`, `HEIGHT_RASTER_PATH`, `HEIGHT_COL`, `HEIGHT_FACTOR`, `SHADE_RES_M`, `GBA_CONTINENT`, `GBA_MAX_GB` |
 | 5d | accessibilità e mobilità | `MOBILITA_PUN_CSV`, `MOBILITA_PUN_COMUNI`, `PUN_TIMEOUT_S`, `PUN_TIMEOUT_RICHIESTA_S`, `MOBILITA_GTFS_ZIP`, `MOBILITA_NEL_RISCHIO`, `RANGE_MOBILITA` |
 | 5e | osservazioni satellitari | `SENTINEL_ANNI`, `SENTINEL_INDICATORI`, `SENTINEL_PU_MAX`, `SOGLIE_NDVI_DA_ISTOGRAMMA` |
+| 5g | radiazione solare CAMS (frazione diretta e confronto con il modello) | `CAMS_PERIODO`, `CAMS_MAX_PUNTI`, `CAMS_SCOMPOSIZIONE`, `CAMS_TIMEOUT_MIN`; Secret di Colab `ADS_API_KEY` (senza chiave la sezione salta con un messaggio e resta Erbs); vedere `docs/CAMS.md` |
 | 5f | copertura erbacea e corpi idrici | `ERBA_ANNO`, `ACQUA_ANNO`, `RAGGIO_ACQUA_M`, `ACQUA_TEMPORANEA`, `ACQUA_MARE` (peso erba `ERBA_PESO_SUOLO_VERDE` nel blocco «Pesi del modello»; vedere `docs/ERBA_ACQUA.md`) |
 | 6 | pesi e metodo del rischio | `PAD_CELLS`, `RISK_METHOD`, `SENS_N`, `SENS_SPREAD`, `PESI_SEED`, `PERICOLO_OLTRE_SATURAZIONE`, `PERICOLO_CAP` |
 | 6b | campione ampio e calibrazione dei range | `CAL_BUFFER_KM`, `CAL_MODE`, `APPLY_CALIBRATED`, `CAL_SOTTOINDICI`, `CAL_PARZIALI`, `CAL_QUOTA_MAX_M` |
