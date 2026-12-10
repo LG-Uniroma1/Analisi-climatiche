@@ -1,6 +1,6 @@
 # Stato di avanzamento
 
-Aggiornato al 10/12/2026 (notte). `main` è a `f7f96ec`; `sviluppo` lo precede con le modifiche CAMS e le pulizie documentali. In sandbox la suite completa dà 1314 passati e 3 saltati (Python 3.14, pandas 3.1, dati sintetici, nessuna rete); non provato in Colab né con dati EDH reali. Gli aggiornamenti precedenti sono nella sezione finale «Storico degli aggiornamenti».
+Aggiornato al 10/12/2026 (notte). `main` è a `f7f96ec`; `sviluppo` lo precede con le modifiche CAMS e le pulizie documentali. In sandbox la suite completa dà 1349 passati e 3 saltati (Python 3.14, pandas 3.1, dati sintetici, nessuna rete); non provato in Colab né con dati EDH reali. Gli aggiornamenti precedenti sono nella sezione finale «Storico degli aggiornamenti».
 
 ## Cosa manca
 
