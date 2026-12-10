@@ -30,3 +30,19 @@ Formula sintetica: `vedi `proc``
 ## Riferimenti
 
 - (nessun riferimento esterno: definizione interna al progetto)
+
+## Verifica scientifica
+
+**Esito:** Verificata con controllo numerico / coerenza interna.
+
+Conversioni di segno e unita controllate sul codice (flussi netti -> componenti); il controllo Lu/(sigma skt^4) tra 0.7 e 1.3 e un controllo di segno, non una validazione.
+
+## Limiti dell'approccio
+
+- Le unita e l'intervallo di media dei flussi Climate DT non sono verificati sui dati.
+- Risoluzione circa 0.35-0.44 gradi.
+- Nessuna correzione del bias con ERA5 nella pipeline.
+- Cella del modello di circa 5 km (0.044 gradi), media di cella: non rappresenta il microclima del sito (edifici, alberi, superfici); la correzione di quota per coppia zona-cella (temperatura e punto di rugiada, attiva di default solo con la quota reale della cella) non corregge il microclima urbano.
+- Un solo modello (IFS-NEMO, Climate DT) e un solo scenario (SSP3-7.0): la differenza futuro-storico non include l'incertezza tra modelli e scenari.
+- Finestre di 20 anni: la variabilita interna del clima e solo parzialmente campionata; non e calcolata alcuna significativita statistica.
+- Dati del modello non corretti per il bias con osservazioni negli indicatori (la correzione QDM e opzionale e separata, nel confronto con ERA5): i valori assoluti, e soprattutto i conteggi sopra soglia, sono sensibili al bias; le differenze futuro-storico sono piu robuste.
