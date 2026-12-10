@@ -43,13 +43,15 @@ def _check_valid(f, d_t, year, min_frac=0.99):
 
 
 def compute_sun_indicators(raw, rad_raw, thr_hours=None, with_utci=False, offset_min=None, svf_shade=0.5,
-                           kind="climate_dt", min_valid_frac=0.99):
+                           kind="climate_dt", min_valid_frac=0.99, coppie=None, memoria_mb=400.0):
     """Indicatori annuali con il sole, anno per anno (limita la memoria).
 
     raw: estrazione fine (E.extract); rad_raw: estrazione 'standard' (R.extract_standard).
     offset_min: None = automatico per tipo di dato (Climate DT: R.OFFSET_CLIMATE_DT = +30; ERA5: R.OFFSET_ERA5 = -30).
     Ritorna un Dataset (year, latitude, longitude | site). with_utci=False salta UTCI (richiede pythermalcomfort ed e costoso).
     Ore con radiazione mancante NON vengono contate come 'non sopra soglia': se mancano troppi dati, errore.
+    coppie (facoltativo): DataFrame delle coppie zona-cella di edh_quota_serie con delta_k_usata: invece della griglia si calcola per coppia, con t2m e d2m della
+    cella spostati di DT (la radiazione non e corretta per la quota); il risultato ha dimensioni (year, coppia), a lotti di coppie per la memoria.
     """
     if offset_min is None:
         offset_min = R.OFFSET_CLIMATE_DT if kind == "climate_dt" else R.OFFSET_ERA5
@@ -61,10 +63,31 @@ def compute_sun_indicators(raw, rad_raw, thr_hours=None, with_utci=False, offset
         if rs.sizes.get("time", 0) == 0:
             raise ValueError(f"Anno {y}: nessun dato di radiazione nel periodo richiesto.")
         f = R.radiation_fields(R.to_fine_grid(rs, g), kind)
+        if coppie is not None:
+            out.append(_sun_coppie(g, f, coppie, offset_min, with_utci, svf_shade, thr_hours, y, min_valid_frac, memoria_mb))
+            continue
         d = R.add_sun_indices(E.compute_bio(E.derive(g)), f, offset_min, with_utci, svf_shade)
         _check_valid(f, d["tmr_sun"], y, min_valid_frac)
         out.append(R.sun_indicators(d, thr_hours))
-    return xr.concat(out, dim="year")
+    ris = xr.concat(out, dim="year")
+    if coppie is not None:
+        ris = ris.assign_coords(zone_id=("coppia", np.asarray(coppie["zone_id"].astype(str).to_numpy(dtype=object), dtype="U")), latitude=("coppia", coppie["latitude"].values),
+                                longitude=("coppia", coppie["longitude"].values))
+    return ris
+
+
+def _sun_coppie(g, f, coppie, offset_min, with_utci, svf_shade, thr_hours, y, min_valid_frac, memoria_mb):
+    """Indicatori con il sole di un anno per le coppie zona-cella (lotti di coppie): serie di t2m e d2m spostate di DT, radiazione della cella."""
+    import edh_quota_serie as QS
+    lotto = QS._lotto_coppie(int(g.sizes["time"]), memoria_mb)
+    parti = []
+    for a in range(0, len(coppie), lotto):
+        c = coppie.iloc[a:a + lotto]
+        gp, fp = QS.serie_coppie(g, c), QS.seleziona_coppie(f, c)
+        d = R.add_sun_indices(E.compute_bio(E.derive(gp)), fp, offset_min, with_utci, svf_shade)
+        _check_valid(fp, d["tmr_sun"], y, min_valid_frac)
+        parti.append(R.sun_indicators(d, thr_hours).assign_coords(coppia=np.arange(a, a + len(c))))
+    return xr.concat(parti, dim="coppia") if len(parti) > 1 else parti[0]
 
 
 def merge_sun(res, ind_sun_h, ind_sun_f):

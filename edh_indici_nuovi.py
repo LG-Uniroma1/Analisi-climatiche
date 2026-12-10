@@ -870,11 +870,14 @@ def giornalieri_da_raw(raw):
             "rr": rs(d["pr_mm_h"], "sum").rename("rr") if "pr_mm_h" in d else None}
 
 
-def indici_nuovi_da_clim(clim, base=None, base_inizio=None, base_fine=None, **kw):
+def indici_nuovi_da_clim(clim, base=None, base_inizio=None, base_fine=None, coppie="auto", **kw):
     """Calcola i nuovi indici per clim['raw_h'] e clim['raw_f'] (output di run_climate/run_pipeline) con soglie dal periodo di base della serie storica.
     Periodo di base: base=(inizio, fine) esplicito; oppure base_inizio e/o base_fine (None = automatico); senza nulla, regola automatica di risolvi_base
     sugli anni di raw_h (ultimi 30 anni dello storico, o l'intero storico se piu corto, con avviso sotto i 30). kw: lancet_min_giorni (predefinito 2),
-    dmt_modo, famiglie... Ritorna {'ind_h': Dataset, 'ind_f': Dataset, 'base': dict di risolvi_base}. Non modifica clim. Non provato su dati EDH reali."""
+    dmt_modo, famiglie... Ritorna {'ind_h': Dataset, 'ind_f': Dataset, 'base': dict di risolvi_base}. Non modifica clim. Non provato su dati EDH reali.
+    coppie: "auto" (predefinito: le coppie di clim['correzione_quota'] se la correzione di quota e applicata, altrimenti nessuna), None (nessuna) o DataFrame delle coppie zona-cella con delta_k_usata (edh_quota_serie): in piu si calcolano gli indici per coppia sulle serie corrette di
+    DT (tx, tn e tmedia + DT; rr invariata) con le soglie percentili RICALCOLATE sulla serie corretta della coppia (base e riferimento = serie corretta dello storico),
+    in ind_h_coppie e ind_f_coppie (dimensioni year, coppia). Le mappe per cella (ind_h, ind_f) restano i valori della cella del modello."""
     dh, df = giornalieri_da_raw(clim["raw_h"]), giornalieri_da_raw(clim["raw_f"])
     anni = _anni(dh["tx"])
     if base is not None:
@@ -887,4 +890,26 @@ def indici_nuovi_da_clim(clim, base=None, base_inizio=None, base_fine=None, **kw
     res = {"base": info}
     for chiave, d in (("ind_h", dh), ("ind_f", df)):
         res[chiave] = calcola_indici_nuovi(d["tx"], d["tn"], d["rr"], info["base"], rif=rif, tmedia=d["tmedia"], info_base=info, **kw)
+    if isinstance(coppie, str) and coppie == "auto":
+        cq = clim.get("correzione_quota")
+        coppie = cq.get("coppie") if isinstance(cq, dict) and cq.get("applicata") else None
+    if coppie is not None and len(coppie):
+        dhc, dfc = _giornalieri_coppie(dh, coppie), _giornalieri_coppie(df, coppie)
+        rifc = {"tx": dhc["tx"], "tn": dhc["tn"], "rr": dhc["rr"], "tmedia": dhc["tmedia"]}
+        for chiave, d in (("ind_h_coppie", dhc), ("ind_f_coppie", dfc)):
+            res[chiave] = calcola_indici_nuovi(d["tx"], d["tn"], d["rr"], info["base"], rif=rifc, tmedia=d["tmedia"], info_base=info, avvisa=False, **kw)
     return res
+
+
+def _giornalieri_coppie(d, coppie):
+    """Serie giornaliere per coppia (dimensioni time, coppia) da quelle per cella: tx, tn, tmedia + delta_k_usata; rr invariata (la correzione e di sola temperatura)."""
+    import edh_quota_serie as QS
+    dk = coppie["delta_k_usata"].values
+    out = {}
+    for k in ("tx", "tn", "tmedia", "rr"):
+        if d.get(k) is None:
+            out[k] = None
+            continue
+        x = QS.seleziona_coppie(d[k], coppie)
+        out[k] = QS.sposta_serie(x.to_dataset(name=k), dk, (k,))[k] if k != "rr" else x
+    return out

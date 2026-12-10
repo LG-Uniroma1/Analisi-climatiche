@@ -94,12 +94,14 @@ def calibrate_hazard(table, ahp_matrix=None, names=None, weights=None, lo_q=0.05
 
 
 def _attach_radiation(res, bbox, windows, token=None, cache_dir="/content/edh_cache", land_only=False,
-                      with_utci=False, offset_min=None, svf_shade=0.5, ds_std_hist=None, ds_std_fut=None, recorder=None):
+                      with_utci=False, offset_min=None, svf_shade=0.5, ds_std_hist=None, ds_std_fut=None, recorder=None, correzione=None, memoria_quota_mb=400.0):
     """Estrae i campi radiativi dal dataset standard, calcola gli indicatori con il sole ANNO PER ANNO
     (edh_risk_sun.compute_sun_indicators: errore se i dati di radiazione validi sono meno del 99%, nessun NaN contato
     come 'sotto soglia') e li fonde in ind_h/ind_f con allineamento esatto (edh_risk_sun.merge_sun).
     Con with_utci=True l'UTCI e calcolato con la Tmr da radiazione (h_utci_sun_*, h_utci_shade_tmr_*).
-    offset_min=None: +30 min per il Climate DT (edh_radiation.OFFSET_CLIMATE_DT)."""
+    offset_min=None: +30 min per il Climate DT (edh_radiation.OFFSET_CLIMATE_DT).
+    correzione (facoltativa): dizionario della correzione di quota per coppia (edh_quota_serie.calcola_clima_coppie, applicata): si calcolano anche gli indicatori
+    con il sole per coppia, con t2m e d2m spostati di DT, uniti a correzione['ind_h'] e ['ind_f']."""
     import edh_radiation as R
     with PF.fase(recorder, "radiazione", with_utci=with_utci):
         (h0, h1), (f0, f1) = windows
@@ -111,6 +113,11 @@ def _attach_radiation(res, bbox, windows, token=None, cache_dir="/content/edh_ca
         sun_h = S.compute_sun_indicators(res["raw_h"], rs_h, **kw)
         sun_f = S.compute_sun_indicators(res["raw_f"], rs_f, **kw)
         res = S.merge_sun(res, sun_h, sun_f)
+        if correzione is not None and correzione.get("applicata"):
+            import edh_quota_serie as QS
+            cp = correzione["coppie"]
+            correzione["ind_h"] = QS.unisci_coppie(correzione["ind_h"], S.compute_sun_indicators(res["raw_h"], rs_h, coppie=cp, memoria_mb=memoria_quota_mb, **kw))
+            correzione["ind_f"] = QS.unisci_coppie(correzione["ind_f"], S.compute_sun_indicators(res["raw_f"], rs_f, coppie=cp, memoria_mb=memoria_quota_mb, **kw))
         res["delta"] = E.window_mean(res["ind_f"], f0, f1) - E.window_mean(res["ind_h"], h0, h1)
         res["table"] = E.summary_table(res["ind_h"], res["ind_f"], res["mask"], (h0, h1), (f0, f1))
         return res
@@ -119,14 +126,21 @@ def _attach_radiation(res, bbox, windows, token=None, cache_dir="/content/edh_ca
 def run_climate(zones, hist_window=(1995, 2014), fut_window=(2030, 2049), variables=None, mode="auto",
                 token=None, cache_dir="/content/edh_cache", with_utci=False, with_radiation=False,
                 offset_min=None, svf_shade=0.5, thr=E.THR, land_only=False, max_gb=3.0, pad_cells=1,
-                ds_hist=None, ds_fut=None, ds_std_hist=None, ds_std_fut=None, today=None, recorder=None, retain_raw=True):
+                ds_hist=None, ds_fut=None, ds_std_hist=None, ds_std_fut=None, today=None, recorder=None, retain_raw=True,
+                correzione_quota=False, quota_gradiente_k_km=None, memoria_quota_mb=400.0):
     """Valida le finestre, estrae su bbox di copertura (AREA), calcola indicatori (e opzionalmente radiazione) e verifica il contratto.
     retain_raw=True (predefinito, contratto legacy): res['raw_h'] e res['raw_f'] sono Dataset in RAM. retain_raw=False (basso consumo, AC-11): sono edh_raw.RawAnnuale,
     riferimenti ai file annuali della cache letti un anno alla volta; gli indicatori sono identici e i consumatori (CMCC, Excel, report, mappe) leggono dal disco.
 
     with_utci=True: senza radiazione edh_climate calcola l'UTCI all'ombra (Tmr = T: h_utci_shade_ge*, utci_h_*); con
     with_radiation=True l'UTCI e calcolato solo con la Tmr da radiazione (h_utci_sun_*, h_utci_shade_tmr_*), per non
-    calcolarlo due volte (e un calcolo costoso). offset_min=None: +30 min per i flussi del Climate DT."""
+    calcolarlo due volte (e un calcolo costoso). offset_min=None: +30 min per i flussi del Climate DT.
+
+    correzione_quota=True (predefinito False qui, True nel notebook con QUOTA_CORREGGI_T): correzione di quota con il metodo esatto per coppia (zona, cella)
+    (edh_quota_serie): DT = -gradiente x (quota zona - quota cella) somma a t2m e d2m orari prima di ogni indicatore; il risultato e in res['correzione_quota']
+    (con 'applicata', 'messaggio', 'tabella' per zona e gli indicatori per coppia 'ind_h' e 'ind_f'). Richiede la colonna quota_media_m delle zone e la quota reale della
+    cella (orog o geopotenziale del dataset): altrimenti NON si applica e il messaggio lo dichiara. quota_gradiente_k_km: None = 6,5 K/km. memoria_quota_mb: budget per i lotti
+    di coppie. Le cache dei risultati per coppia stanno in cache_dir/quota_serie. Gli indicatori per cella (mappe, Excel) non cambiano."""
     C.check_zones(zones)
     windows, win_info = N.make_windows(hist_window, fut_window, today=today)
     res_deg = E.RES_DEG.get(mode, E.RES_DEG["timeseries"]) if mode in E.RES_DEG else E.RES_DEG["timeseries"]
@@ -137,12 +151,24 @@ def run_climate(zones, hist_window=(1995, 2014), fut_window=(2030, 2049), variab
         max_gb=max_gb, ds_hist=ds_hist, ds_fut=ds_fut, **({"recorder": recorder} if recorder is not None else {}),
         **({} if retain_raw else {"retain_raw": False}),
     )
+    corr = None
+    if correzione_quota:
+        import edh_quota_serie as QS
+        with PF.fase(recorder, "correzione_quota", with_utci=with_utci):
+            corr = QS.prepara(zones, res, True, QS.GRADIENTE_K_KM if quota_gradiente_k_km is None else quota_gradiente_k_km)
+            if corr["applicata"]:
+                corr = QS.calcola_clima_coppie(res, corr, thr, with_utci and not with_radiation, None, cache_dir=cache_dir, memoria_mb=memoria_quota_mb)
+            if not corr["applicata"]:
+                warnings.warn(corr["messaggio"])
     if with_radiation:
         res = _attach_radiation(
             res, bbox, windows, token=token, cache_dir=cache_dir, land_only=land_only,
             with_utci=with_utci, offset_min=offset_min, svf_shade=svf_shade,
-            ds_std_hist=ds_std_hist, ds_std_fut=ds_std_fut, **({"recorder": recorder} if recorder is not None else {}),
+            ds_std_hist=ds_std_hist, ds_std_fut=ds_std_fut, correzione=corr, memoria_quota_mb=memoria_quota_mb,
+            **({"recorder": recorder} if recorder is not None else {}),
         )
+    if corr is not None:
+        res["correzione_quota"] = corr
     C.check_res(res)
     C.check_extraction(zones, res["ind_h"])
     res["windows_info"] = win_info
@@ -152,7 +178,7 @@ def run_climate(zones, hist_window=(1995, 2014), fut_window=(2030, 2049), variab
 
 def run_risk_multi(zones, res, indici_nuovi=None, config=None, pesi_metodo="preimpostati", method=None, shade_col="ombra_pct", shade_default=0.0,
                    shade_override=None, with_sensitivity=False, sens_n=500, sens_spread=0.4, sens_seed=0, n_min_zone=5, limite_mc=0.5, recorder=None,
-                   calibrazione=None, applica_calibrati=False, correzione_quota_k=None):
+                   calibrazione=None, applica_calibrati=False):
     """Rischio del modello multi-sotto-indice (edh_rischio_sottoindici; rischio complessivo = solo caldo, pericoli diversi dal caldo a parte).
     config: configurazione dei pesi (edh_rischio_sottoindici.config_predefinita / da_namespace); pesi_metodo: preimpostati | uguali | entropia | critic | monte_carlo
     (edh_pesi_ottimizzazione). I pesi ottimizzati sono dichiarati in risk.attrs['pesi_metodo'] accanto ai preimpostati e, se il metodo li ha cambiati, il rischio con i soli
@@ -161,7 +187,7 @@ def run_risk_multi(zones, res, indici_nuovi=None, config=None, pesi_metodo="prei
     rischio usa i range preimpostati e quello con i calibrati e solo in 'risk_range_calibrati' (mai applicati in silenzio); con True il rischio usa i calibrati e quello coi
     preimpostati e in 'risk_range_preimpostati'. La sensibilita (Monte Carlo) usa i range in vigore. Un range impostato a mano in config non e sostituito. risk.attrs['calibrazione']
     dichiara tabella, campione, avvisi e se la calibrazione e applicata; senza calibrazione l'output e identico a prima.
-    correzione_quota_k (facoltativa, spenta): Series zone_id -> K da edh_terreno.correzione_zone_k; vedere edh_rischio_sottoindici.prepara_contesto. Senza, l'output e identico a prima.
+    La correzione di quota (res['correzione_quota'], run_climate con correzione_quota=True) e usata automaticamente se applicata: vedere edh_rischio_sottoindici.prepara_contesto.
     Ritorna {'risk', 'sensitivity', 'pesi', 'risk_preimpostati', 'config_preimpostata', 'risk_range_preimpostati', 'risk_range_calibrati'}. Provato solo con dati sintetici."""
     import edh_rischio_sottoindici as RM
     import edh_pesi_ottimizzazione as OP
@@ -179,7 +205,7 @@ def run_risk_multi(zones, res, indici_nuovi=None, config=None, pesi_metodo="prei
         if applica_calibrati:
             cfg_pre = cfg_cal
     with PF.fase(recorder, "rischio", modello="multi", pesi_metodo=pesi_metodo, zone=int(len(zones))):
-        ctx = RM.prepara_contesto(zones, res, indici_nuovi, shade_col, shade_default, shade_override, correzione_k=correzione_quota_k)
+        ctx = RM.prepara_contesto(zones, res, indici_nuovi, shade_col, shade_default, shade_override)
         cfg_usata, rap = OP.ottimizza(ctx, cfg_pre, pesi_metodo, method=method, n_min_zone=n_min_zone, n=sens_n, spread=sens_spread, seed=sens_seed, limite=limite_mc)
         for w in rap["avvisi"]:
             warnings.warn(w)

@@ -342,17 +342,42 @@ def valore_funzioni(attrs, category_weights, avvisi=None):
 
 
 # ---------------------------------------------------------------------------------------------------- contesto (parte spaziale, costosa)
+def _coppie_quota(res):
+    """Dizionario della correzione di quota per coppia di res (res['correzione_quota']) se APPLICATA e con gli indicatori per coppia, altrimenti None."""
+    c = res.get("correzione_quota") if isinstance(res, dict) else None
+    if isinstance(c, dict) and c.get("applicata") and c.get("coppie") is not None and c.get("ind_h") is not None and c.get("ind_f") is not None:
+        return c
+    return None
+
+
 def _tabelle_clima(zones, res, indici_nuovi, noti):
-    """Tabelle zone x indicatore (storico, futuro) da res e dagli indici nuovi, con una sola sovrapposizione per sorgente."""
+    """Tabelle zone x indicatore (storico, futuro) da res e dagli indici nuovi, con una sola sovrapposizione per sorgente.
+    Con la correzione di quota per coppia (res['correzione_quota'] applicata, edh_quota_serie) gli indicatori disponibili per coppia (clima e, se calcolati,
+    indici nuovi: ind_h_coppie e ind_f_coppie) sono i valori per zona della media pesata per area delle coppie zona-cella con serie corrette; gli altri restano
+    quelli della cella del modello (sovrapposizione zone-griglia)."""
+    import edh_quota_serie as QS
     parti = {"storico": [], "futuro": []}
     need_res = list(dict.fromkeys(S.needed_indicators({k: 1 for k in noti})))
+    cq = _coppie_quota(res)
     for src in (res, indici_nuovi):
         if src is None:
             continue
         have = [k for k in need_res if k in src["ind_h"].data_vars and k in src["ind_f"].data_vars]
         if not have:
             continue
-        t = E.prepare_hazard_tables(zones, src["ind_h"], src["ind_f"], res["windows"], have)
+        ph = pf = None
+        if cq is not None:
+            ph, pf = (cq["ind_h"], cq["ind_f"]) if src is res else (src.get("ind_h_coppie"), src.get("ind_f_coppie"))
+        in_c = [k for k in have if ph is not None and pf is not None and k in ph.data_vars and k in pf.data_vars]
+        resto = [k for k in have if k not in in_c]
+        t = {sc: None for sc in parti}
+        if resto:
+            t = E.prepare_hazard_tables(zones, src["ind_h"], src["ind_f"], res["windows"], resto)
+        if in_c:
+            hw, fw = res["windows"]
+            tc = {"storico": QS.tabella_zone(ph, cq["coppie"], zones["zone_id"].tolist(), hw, in_c), "futuro": QS.tabella_zone(pf, cq["coppie"], zones["zone_id"].tolist(), fw, in_c)}
+            t = {sc: (tc[sc] if t[sc] is None else pd.concat([t[sc], tc[sc]], axis=1)) for sc in parti}
+            t = {sc: x[have] for sc, x in t.items()}
         for sc in parti:
             parti[sc].append(t[sc])
     out = {}
@@ -363,22 +388,20 @@ def _tabelle_clima(zones, res, indici_nuovi, noti):
     return out
 
 
-def prepara_contesto(zones, res, indici_nuovi=None, shade_col="ombra_pct", shade_default=0.0, shade_override=None, correzione_k=None):
-    """correzione_k: None (default, nessuna correzione) o Series zone_id -> K da edh_terreno.correzione_zone_k (differenza di quota zona-cella con 6,5 K/km): somma la differenza
-    solo agli indicatori in gradi (edh_terreno.TEMPERATURE_INDICATORI); gli indicatori a soglia non sono corretti (dichiarato in ctx['correzione_quota']).
-    Parte costosa (sovrapposizione zone-griglia): tabelle zone x indicatore con miscela sole/ombra, ombra, attributi E/V. Non dipende dai pesi.
+def prepara_contesto(zones, res, indici_nuovi=None, shade_col="ombra_pct", shade_default=0.0, shade_override=None):
+    """Parte costosa (sovrapposizione zone-griglia): tabelle zone x indicatore con miscela sole/ombra, ombra, attributi E/V. Non dipende dai pesi.
+    Se res['correzione_quota'] e applicata (edh_quota_serie, metodo esatto per coppia zona-cella) i valori per zona sono quelli delle serie corrette per quota; il
+    dettaglio e in ctx['correzione_quota'].
     Ritorna un dizionario da passare a valuta(). Se manca l'indicatore al sole di una chiave sole/ombra ma c'e quello all'ombra, usa l'ombra (dichiarato in 'sostituiti')."""
     noti = indicatori_noti()
     tabs = _tabelle_clima(zones, res, indici_nuovi, noti)
     corr = None
-    if correzione_k is not None:
-        import edh_terreno as TR
-        d = pd.Series(correzione_k)
-        d.index = d.index.astype(str)
-        tabs = {sc: TR.applica_correzione(t.set_axis(t.index.astype(str)), d).set_axis(t.index) for sc, t in tabs.items()}
-        corr = {"gradiente_k_km": TR.QUOTA_GRADIENTE_K_KM, "indicatori_corretti": [c for c in TR.TEMPERATURE_INDICATORI if c in next(iter(tabs.values())).columns],
-                "delta_k": {str(k): (None if not np.isfinite(v) else float(v)) for k, v in d.items()},
-                "nota": "correzione per differenza di quota zona-cella (opzione avanzata): solo gli indicatori in gradi; gli indicatori a soglia non sono corretti"}
+    cq = _coppie_quota(res)
+    if cq is not None:
+        corr = {"gradiente_k_km": cq["gradiente_k_km"], "metodo": cq["metodo"], "ordine_qdm": cq["ordine_qdm"], "origine_quota_cella": cq["origine_quota_cella"],
+                "delta_k": {str(r.zone_id): (None if not np.isfinite(r.correzione_k) else float(r.correzione_k)) for r in cq["tabella"].itertuples()},
+                "indici_nuovi_per_coppia": bool(indici_nuovi is not None and indici_nuovi.get("ind_h_coppie") is not None),
+                "nota": "correzione di quota esatta per coppia zona-cella sulle serie orarie (t2m e d2m + DT) prima di tutti gli indicatori; soglie percentili ricalcolate"}
     s = S._shade_fraction(zones, shade_col, shade_default, shade_override)
     tabs, _ = S.blend_tables(tabs, s, list(S.BLEND_PAIRS))
     sostituiti = {}

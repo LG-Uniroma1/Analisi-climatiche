@@ -11,8 +11,9 @@ esistenti; se l'istanza COPERNICUS_30 non e accessibile (richiede la registrazio
 
 Indicatori per zona (COLONNE): quota media (m s.l.m.), pendenza media (gradi, metodo di Horn), quota di superficie esposta a sud e sud-ovest (azimut 157,5-247,5
 gradi con pendenza almeno SOGLIA_PENDENZA_DEG: sotto la soglia l'esposizione non e definita). Sono descrittivi: non entrano nel rischio.
-Usi: (1) edh_shadow.compute_shade(terreno=...) con altezza dell'ostacolo = quota del terreno + altezza dell'edificio; (2) correzione (attiva di default, solo con la quota reale della cella del clima) della
-temperatura di cella per la differenza di quota zona-cella con gradiente QUOTA_GRADIENTE_K_KM (ICAO/ISA, 6,5 K/km): vedere correzione_temperatura_k.
+Usi: (1) edh_shadow.compute_shade(terreno=...) con altezza dell'ostacolo = quota del terreno + altezza dell'edificio; (2) correzione (attiva di default, solo con la quota reale della cella del clima) delle
+serie orarie di temperatura e punto di rugiada per la differenza di quota zona-cella con gradiente QUOTA_GRADIENTE_K_KM (ICAO/ISA, 6,5 K/km), metodo esatto per coppia
+(zona, cella) prima di tutti gli indicatori: vedere edh_quota_serie (qui restano correzione_temperatura_k e quota_cella_clima).
 
 Sky View Factor TINITALY: NON usato. Le versioni pubblicate dal servizio (TINItaly_SVF_2d5, TINItaly_SVF_EA) sono immagini con contrasto modificato (taglio a 2,5 sigma
 o equalizzazione), non valori fisici di SVF, e descrivono solo il terreno, senza gli edifici.
@@ -51,7 +52,6 @@ CDSE_RES = {"COPERNICUS_30": 30.0, "COPERNICUS_90": 90.0}
 SOGLIA_PENDENZA_DEG = 5.0    # sotto questa pendenza l'esposizione non e definita (scelta di progetto)
 AZIMUT_SUD_SUDOVEST = (157.5, 247.5)   # S (157,5-202,5) e SO (202,5-247,5), in gradi da nord in senso orario
 QUOTA_GRADIENTE_K_KM = 6.5   # gradiente verticale standard (ICAO/ISA), come edh_calibra_sottoindici
-TEMPERATURE_INDICATORI = ("heat_index_max", "wbgt_shade_max")   # indicatori di zona in gradi: gli unici che si possono spostare con una differenza di quota
 SERVIZIO_INGV = "ingv"
 CS.SCADENZE_GIORNI.setdefault(SERVIZIO_INGV, 365)
 
@@ -72,7 +72,7 @@ FONTI = {
 }
 INTRO_REPORT = ("Quota, pendenza ed esposizione dei versanti per zona, dal modello digitale del terreno TINITALY 1.1 dell'INGV (10 m, solo Italia) o, fuori dall'Italia o se il servizio non risponde, "
                 "da Copernicus DEM GLO-30 (30 m; 90 m se l'istanza a 30 m non è accessibile). Sono indicatori descrittivi e non entrano nel rischio. Lo stesso terreno è usato per le ombre "
-                "(altezza dell'ostacolo = quota del terreno + altezza dell'edificio, quindi anche le ombre dei rilievi) quando c'è il dato. La correzione della temperatura per differenza di quota è attiva di default e si applica solo se il dataset del clima ha la quota reale della cella (mai una quota assunta); il suo esito è nella sottosezione dedicata.")
+                "(altezza dell'ostacolo = quota del terreno + altezza dell'edificio, quindi anche le ombre dei rilievi) quando c'è il dato. La correzione per differenza di quota (temperatura e punto di rugiada, metodo esatto per coppia zona-cella sulle serie orarie, prima di tutti gli indicatori) è attiva di default e si applica solo se il dataset del clima ha la quota reale della cella (mai una quota assunta); il suo esito è nella sottosezione dedicata.")
 LIMITI = (
     "La quota è quella del terreno nudo (modello del terreno): edifici e alberi non sono inclusi; la pendenza e l'esposizione cambiano con la risoluzione del modello (10 m con TINITALY, 30 o 90 m con Copernicus DEM).",
     "L'esposizione è calcolata solo sui pendii di almeno 5 gradi (scelta di progetto): sotto questa soglia l'esposizione non è definita e la superficie non è contata come esposta. Sud e sud-ovest sono gli azimut 157,5-247,5 gradi.",
@@ -150,21 +150,6 @@ def correzione_temperatura_k(quota_zona_m, quota_cella_m, gradiente_k_km=QUOTA_G
     return -float(gradiente_k_km) * (zona - cella) / 1000.0
 
 
-def quota_cella_zone(zones, orog):
-    """Quota media (m) della cella del clima per ogni zona (media pesata per area delle celle che intersecano la zona). orog: DataArray 2D latitude/longitude in m
-    (variabile statica `orog` di ERA5/CMIP6). Ritorna Series indicizzata per zone_id."""
-    import edh_climate as E
-    ds = orog.to_dataset(name="orog") if isinstance(orog, xr.DataArray) else orog
-    return E.hazard_to_zones(zones, ds[["orog"]])["orog"]
-
-
-def correzione_zone_k(zones, quota_zona_m, orog, gradiente_k_km=QUOTA_GRADIENTE_K_KM):
-    """Series (zone_id -> K) della correzione di temperatura per differenza di quota zona-cella. Non modifica nulla: va passata a applica_correzione."""
-    qc = quota_cella_zone(zones, orog)
-    qz = pd.Series(pd.to_numeric(quota_zona_m, errors="coerce").values, index=zones["zone_id"].values)
-    return correzione_temperatura_k(qz, qc.reindex(qz.index), gradiente_k_km).rename("correzione_quota_k")
-
-
 G_STD = 9.80665                                   # m s-2, accelerazione standard di gravita (geopotenziale -> quota)
 QUOTA_CELLA_MIN_M, QUOTA_CELLA_MAX_M = -500.0, 9000.0   # intervallo fisicamente plausibile della quota di una cella (m)
 
@@ -189,77 +174,6 @@ def quota_cella_clima(climate):
     if np.nanmin(v) < QUOTA_CELLA_MIN_M or np.nanmax(v) > QUOTA_CELLA_MAX_M:
         return None, f"la quota delle celle del dataset non è plausibile (da {np.nanmin(v):.0f} a {np.nanmax(v):.0f} m): unità non riconosciute"
     return da, orig
-
-
-def tabella_correzione(zones, quota_zona_m, orog, gradiente_k_km=QUOTA_GRADIENTE_K_KM):
-    """DataFrame per zona: zone_id, quota_zona_m, quota_cella_m (media pesata per area delle celle che intersecano la zona, come gli indicatori del clima),
-    differenza_m (zona - cella), correzione_k (-gradiente x differenza / 1000) e stato («applicata» oppure il motivo per cui la zona non e corretta)."""
-    zid = zones["zone_id"].astype(str).values
-    qz = pd.Series(pd.to_numeric(pd.Series(np.asarray(quota_zona_m, dtype=float)), errors="coerce").values, index=zid)
-    qc = quota_cella_zone(zones, orog)
-    qc = pd.Series(pd.to_numeric(qc, errors="coerce").values, index=qc.index.astype(str)).reindex(zid)
-    dif = qz - qc
-    k = correzione_temperatura_k(qz, qc, gradiente_k_km)
-    k.index = zid
-    stato = ["applicata" if np.isfinite(x) else ("non applicata: manca la quota della zona" if not np.isfinite(a) else "non applicata: manca la quota della cella")
-             for x, a in zip(k.values, qz.values)]
-    return pd.DataFrame({"zone_id": zid, "quota_zona_m": qz.values, "quota_cella_m": qc.values, "differenza_m": dif.values, "correzione_k": k.values, "stato": stato})
-
-
-def prepara_correzione(zones, climate, attiva=True, gradiente_k_km=QUOTA_GRADIENTE_K_KM):
-    """Decide e prepara la correzione della temperatura per quota. Si applica SOLO se la quota reale della cella del clima e disponibile (quota_cella_clima) e
-    c'e la quota delle zone (colonna quota_media_m): altrimenti NON si applica, con un messaggio chiaro (mai una quota assunta). Ritorna un dizionario:
-    attiva (richiesta dall'utente), applicata (bool), delta_k (Series zone_id -> K, solo se applicata), tabella (tabella_correzione, solo se applicata),
-    origine_quota_cella, messaggio (testo per l'utente e per il report), gradiente_k_km, indicatori_corretti, indicatori_non_corretti."""
-    out = dict(attiva=bool(attiva), applicata=False, delta_k=None, tabella=None, origine_quota_cella=None, gradiente_k_km=float(gradiente_k_km),
-               indicatori_corretti=list(TEMPERATURE_INDICATORI), indicatori_non_corretti="gli indicatori a soglia (giorni e notti sopra una soglia)", messaggio="")
-    if not attiva:
-        out["messaggio"] = "La correzione della temperatura per differenza di quota è disattivata (QUOTA_CORREGGI_T = False): i valori sono quelli delle celle del clima."
-        return out
-    if zones is None or "quota_media_m" not in getattr(zones, "columns", ()) or not pd.to_numeric(zones["quota_media_m"], errors="coerce").notna().any():
-        out["messaggio"] = ("Correzione di quota NON applicata: manca la quota delle zone (terreno non disponibile, sezione 5b2). "
-                            "I valori sono quelli delle celle del clima.")
-        return out
-    orog, orig = quota_cella_clima(climate)
-    if orog is None:
-        out["messaggio"] = (f"Correzione di quota NON applicata: {orig}. La correzione richiede la quota reale della cella del modello climatico "
-                            "e non usa mai una quota assunta; i valori sono quelli delle celle del clima.")
-        return out
-    tab = tabella_correzione(zones, zones["quota_media_m"].values, orog, gradiente_k_km)
-    if not np.isfinite(tab["correzione_k"].values).any():
-        out["messaggio"] = ("Correzione di quota NON applicata: nessuna zona ha insieme la quota della zona e quella della cella del clima. "
-                            "I valori sono quelli delle celle del clima.")
-        out["tabella"] = tab
-        return out
-    out.update(applicata=True, delta_k=pd.Series(tab["correzione_k"].values, index=tab["zone_id"].values, name="correzione_quota_k"), tabella=tab, origine_quota_cella=orig)
-    n_no = int((~np.isfinite(tab["correzione_k"].values)).sum())
-    g_it = f"{gradiente_k_km:g}".replace(".", ",")
-    out["messaggio"] = (f"Correzione di quota APPLICATA ({g_it} K/km, quota della cella da: {orig}): somma alla temperatura di cella "
-                        f"−{g_it} K/km × (quota zona − quota cella) agli indicatori in gradi ({', '.join(TEMPERATURE_INDICATORI)}); "
-                        f"gli indicatori a soglia non sono corretti." + (f" {n_no} zone senza una delle due quote restano non corrette." if n_no else ""))
-    return out
-
-
-def tabella_correzione_report(tab):
-    """Tabella per il report (DataFrame di testo, virgola decimale): Zona, Quota zona (m), Quota cella (m), Differenza (m), Correzione (K), Stato."""
-    import edh_figure as F
-
-    def f(x, nd):
-        return "n.d." if pd.isna(x) else F.fmt(float(x), nd)
-    return pd.DataFrame({"Zona": [F.nome_zona(z) for z in tab["zone_id"]], "Quota zona (m)": [f(x, 1) for x in tab["quota_zona_m"]],
-                         "Quota cella (m)": [f(x, 1) for x in tab["quota_cella_m"]], "Differenza (m)": [f(x, 1) for x in tab["differenza_m"]],
-                         "Correzione (K)": [f(x, 2) for x in tab["correzione_k"]], "Stato": tab["stato"].values})
-
-
-def applica_correzione(tabella, delta_k, colonne=TEMPERATURE_INDICATORI):
-    """Copia della tabella zone x indicatore con delta_k sommato alle colonne in gradi presenti in `colonne`. Gli indicatori a soglia (giorni sopra una soglia)
-    NON sono corretti: per quelli la correzione va applicata alle serie giornaliere della cella, prima del calcolo."""
-    t = tabella.copy()
-    d = pd.Series(delta_k).reindex(t.index)
-    for c in colonne:
-        if c in t.columns:
-            t[c] = t[c] + d.fillna(0.0)
-    return t
 
 
 # ---------------------------------------------------------------- dati: lettura e scrittura della cache (GeoTIFF)
