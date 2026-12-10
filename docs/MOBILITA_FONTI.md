@@ -26,3 +26,12 @@ Non risulta un dato statistico nazionale pubblico, georeferenziato, sui posti di
 - GTFS solo da file fornito dall'utente (frequenza); il NAP non e interrogato automaticamente.
 - Cache locale per tessera OSM e per comune PUN (30 giorni), `RISCARICA = False` di default, pause tra le richieste e User-Agent senza e-mail.
 - Le fonti non usate (ISTAT, ACI, ISPRA, dataset comunali) sono documentate come contesto: non georeferenziate o non nazionali.
+
+## PUN: timeout, limiti di frequenza e stato dichiarato (10/12/2026)
+
+- `MOBILITA_PUN_COMUNI = True` di base. Codici ISTAT da `pro_com`, altrimenti dal layer Comuni ISTAT (riquadro per zona; un solo riquadro complessivo oltre 60 zone); se non determinabili la PUN è saltata con messaggio.
+- Frequenza: massimo 2 richieste al secondo e 3.000 in 10 minuti; su 429 si attende `Retry-After` (altrimenti 1, 2, 4 s), su 5xx e timeout si ripete fino a 3 tentativi.
+- `PUN_TIMEOUT_S` (120 s) è il tempo complessivo, `PUN_TIMEOUT_RICHIESTA_S` (20 s) l'attesa per singola richiesta. Allo scadere, o dopo 3 comuni consecutivi non raggiungibili, la raccolta si ferma senza errore: si usano i comuni già scaricati e la cache valida, più OSM per la ricarica delle zone con comuni mancanti (colonne PUN a n.d., non zero).
+- Dichiarazione in report (sezione mobilità e tabella di provenienza) e in `zones.attrs["mobilita_pun"]`: «PUN completo: M comuni», «PUN parziale: N comuni su M», «PUN non disponibile».
+- Non provato: servizio reale (solo risposte simulate lente, 429, 502, 404 con orologio simulato).
+

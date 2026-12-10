@@ -80,6 +80,7 @@ def provenance(zones):
     imp = at.get("impermeabilizzazione_stato")
     return {"ombra": {"stato": stato, "info": dict(sh) if stato == "edifici" else {}, "range": rng},
             "imperm": dict(imp) if isinstance(imp, dict) and imp.get("stato") else None,
+            "pun": dict(at["mobilita_pun"]) if isinstance(at.get("mobilita_pun"), dict) and at["mobilita_pun"].get("testo") else None,
             "sens": {"presente": "funzioni_sensibili" in zones.columns, "report": at.get("sensitive_report"), "stato": at.get("funzioni_sensibili_stato")}}
 
 
@@ -197,6 +198,19 @@ def _imperm_status(prov):
     return "stato ispra (ripiego): consumo di suolo permanente 2024 SNPA/ISPRA come proxy, non HRL Imperviousness" + (f"; motivo: {d}" if d else "")
 
 
+def _pun_status(prov):
+    """Stato della raccolta PUN (zones.attrs['mobilita_pun'], da edh_mobilita.registra_stato): «PUN parziale: N comuni su M», «PUN non disponibile» o completo. None se non registrato."""
+    p = (prov or {}).get("pun")
+    if not p:
+        return None
+    t = str(p["testo"])
+    if p.get("interrotto"):
+        t += f"; raccolta interrotta: {p['interrotto']}"
+    if p.get("stato") in ("parziale", "non disponibile"):
+        t += "; per le zone senza tutti i comuni la ricarica usa OpenStreetMap"
+    return t
+
+
 def _sens_status(prov):
     s = prov["sens"]
     if not s["presente"]:
@@ -218,7 +232,8 @@ def add_provenance_coverage(doc, ctx):
     import edh_report as R
     doc.add_paragraph("Provenienza dei dati opzionali del rischio:").runs[0].font.size = Pt(9)
     R._table(doc, pd.DataFrame([("Ombreggiamento (ombra_pct)", _shade_status(prov)), ("Funzioni sensibili", _sens_status(prov))]
-                                + ([("Impermeabilizzazione", _imperm_status(prov))] if _imperm_status(prov) else []), columns=["Voce", "Esito"]), widths=[6, 10], size=9)
+                                + ([("Impermeabilizzazione", _imperm_status(prov))] if _imperm_status(prov) else [])
+                                + ([("Punti di ricarica (PUN)", _pun_status(prov))] if _pun_status(prov) else []), columns=["Voce", "Esito"]), widths=[6, 10], size=9)
 
 
 IMPERM_LIMITS_COPERNICUS = [

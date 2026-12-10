@@ -363,3 +363,207 @@ def test_sezione_report_word(tmp_path, zone2):
     assert "7. Accessibilita e mobilita" in testo and "non la domanda" in testo and "incompleta" in testo and "Fonti:" in testo
     celle = [c.text for t in d.tables for row in t.rows for c in row.cells]
     assert "A" in celle and "PUN" in celle
+
+
+# ---------------------------------------------------------------- PUN: timeout complessivo, 429/5xx, limiti di frequenza (risposte simulate, orologio simulato)
+class _Orologio:
+    """Orologio e sleep simulati: nessuna attesa reale."""
+
+    def __init__(self):
+        self.t = 1000.0
+        self.pause = []
+
+    def clock(self):
+        return self.t
+
+    def sleep(self, s):
+        self.pause.append(s)
+        self.t += s
+
+
+class _Risp:
+    def __init__(self, status=200, corpo=None, headers=None):
+        self.status_code, self._c, self.headers = status, corpo, headers or {}
+
+    def json(self):
+        return self._c
+
+
+class _Sessione:
+    """Sessione simulata: per ogni URL una lista di risposte (o eccezioni); `durata` secondi di orologio consumati da ogni richiesta (risposta lenta)."""
+
+    def __init__(self, orologio, copioni, durata=0.0):
+        self.o, self.copioni, self.durata, self.url, self.timeouts = orologio, copioni, durata, [], []
+
+    def get(self, url, headers=None, timeout=None):
+        self.url.append(url)
+        self.timeouts.append(timeout)
+        self.o.t += self.durata
+        cod = url.rsplit("/", 1)[1][:-5]
+        lista = self.copioni[cod]
+        r = lista.pop(0) if len(lista) > 1 else lista[0]
+        if isinstance(r, Exception):
+            raise r
+        return r
+
+
+PUN_OK = {"_snapshot_date": "2026-12-08", "punti": [{"lat": 41.9, "lon": 12.5, "potenza_w": 22000, "stato": "Attivo"}]}
+
+
+def _pun(o, copioni, codici, **kw):
+    s = _Sessione(o, copioni, durata=kw.pop("durata", 0.0))
+    g, i = M.scarica_pun(codici, session=s, clock=o.clock, sleep=o.sleep, stampa=False, **kw)
+    return g, i, s
+
+
+def test_pun_429_rispetta_retry_after_e_poi_riesce(tmp_path):
+    o = _Orologio()
+    g, i, s = _pun(o, {"000001": [_Risp(429, headers={"Retry-After": "7"}), _Risp(200, PUN_OK)]}, ["000001"], cache_dir=tmp_path)
+    assert i["stato"] == "completo" and i["ottenuti"] == 1 and i["richieste"] == 2 and len(g) == 1 and 7.0 in o.pause
+    assert i["testo"] == "PUN completo: 1 comuni" and not i["parziale"] and i["interrotto"] is None
+
+
+def test_pun_502_e_timeout_di_richiesta_con_backoff_poi_riesce(tmp_path):
+    import requests
+    o = _Orologio()
+    g, i, s = _pun(o, {"000001": [_Risp(502), requests.Timeout("lento"), _Risp(200, PUN_OK)]}, ["000001"], cache_dir=tmp_path)
+    assert i["ottenuti"] == 1 and i["richieste"] == 3 and o.pause.count(1.0) >= 1 and 2.0 in o.pause     # backoff 1 s, 2 s
+    assert all(t is not None and t <= M.PUN_TIMEOUT_RICHIESTA_S for t in s.timeouts)
+
+
+def test_pun_intervallo_minimo_tra_richieste_due_al_secondo(tmp_path):
+    o = _Orologio()
+    g, i, s = _pun(o, {c: [_Risp(200, PUN_OK)] for c in ("000001", "000002", "000003")}, ["000001", "000002", "000003"], cache_dir=tmp_path)
+    assert i["ottenuti"] == 3 and i["richieste"] == 3
+    assert o.t - 1000.0 >= 2 * 0.5 - 1e-9 and all(p >= 0.5 for p in o.pause)
+
+
+def test_pun_limite_3000_in_10_minuti_il_limitatore_attende_oltre_la_finestra():
+    o = _Orologio()
+    lim = M.LimitatoreRichieste(pausa=0.0, clock=o.clock)
+    for _ in range(3000):
+        lim.registra()
+        o.t += 0.1                                  # 3000 richieste in 300 s: il limite dei 2 al secondo e rispettato, quello dei 10 minuti no
+    a = lim.attesa()
+    assert a == pytest.approx(600.0 - 300.0 + 0.1 - 0.1, abs=0.2) and a > 250
+    o.t += a + 0.01
+    assert lim.attesa() < 0.5 + 1e-9
+    assert M.PUN_MAX_AL_SECONDO == 2 and M.PUN_MAX_IN_10_MIN == 3000
+
+
+def test_pun_il_limite_dei_10_minuti_oltre_il_tempo_complessivo_ferma_senza_errore(tmp_path):
+    o = _Orologio()
+    s = _Sessione(o, {"000001": [_Risp(200, PUN_OK)], "000002": [_Risp(200, PUN_OK)]})
+    lim_orig = M.LimitatoreRichieste
+    try:
+        class Pieno(lim_orig):
+            def attesa(self):
+                return 500.0 if self.richieste >= 1 else 0.0
+        M.LimitatoreRichieste = Pieno
+        g, i = M.scarica_pun(["000001", "000002"], session=s, clock=o.clock, sleep=o.sleep, stampa=False, cache_dir=tmp_path, timeout_s=120)
+    finally:
+        M.LimitatoreRichieste = lim_orig
+    assert i["ottenuti"] == 1 and i["mancanti"] == ["000002"] and "limite di frequenza" in i["interrotto"] and i["testo"] == "PUN parziale: 1 comuni su 2"
+
+
+def test_pun_timeout_complessivo_ferma_senza_errore_e_usa_cache_dei_comuni_successivi(tmp_path):
+    o = _Orologio()
+    # il comune 000005 e gia in cache: va letto anche dopo la scadenza (nessuna rete)
+    M.scarica_pun(["000005"], cache_dir=tmp_path, fetch=lambda u: PUN_OK, stampa=False)
+    copioni = {c: [_Risp(200, PUN_OK)] for c in ("000001", "000002", "000003", "000004", "000005")}
+    g, i, s = _pun(o, copioni, ["000001", "000002", "000003", "000004", "000005"], cache_dir=tmp_path, timeout_s=120, durata=70.0)
+    assert i["comuni"] == 5 and i["scaricati"] == 2 and i["da_cache"] == 1 and i["ottenuti"] == 3
+    assert i["mancanti"] == ["000003", "000004"] and "tempo complessivo" in i["interrotto"]
+    assert i["testo"] == "PUN parziale: 3 comuni su 5" and i["stato"] == "parziale" and i["parziale"] and not i["complete"] and i["errori"] == []
+    assert len(s.url) == 2 and len(g) == 3                                         # nessuna richiesta dopo la scadenza
+
+
+def test_pun_servizio_non_raggiungibile_si_ferma_dopo_tre_comuni_consecutivi(tmp_path):
+    o = _Orologio()
+    cod = [f"00000{k}" for k in range(1, 8)]
+    g, i, s = _pun(o, {c: [_Risp(503)] for c in cod}, cod, cache_dir=tmp_path, tentativi=2)
+    assert i["ottenuti"] == 0 and i["testo"] == "PUN non disponibile" and i["stato"] == "non disponibile" and len(g) == 0
+    assert "non raggiungibile" in i["interrotto"] and len(i["errori"]) == 3 and len(s.url) == 3 * 2           # 3 comuni x 2 tentativi, poi stop
+    assert i["mancanti"] == cod
+
+
+def test_pun_un_404_non_ferma_la_raccolta_e_non_vale_zero(tmp_path):
+    o = _Orologio()
+    g, i, s = _pun(o, {"000001": [_Risp(404)], "000002": [_Risp(200, PUN_OK)]}, ["000001", "000002"], cache_dir=tmp_path)
+    assert i["ottenuti"] == 1 and i["mancanti"] == ["000001"] and "HTTP 404" in i["errori"][0] and i["interrotto"] is None and len(s.url) == 2
+
+
+def test_comuni_zone_da_colonna_e_da_istat_con_riquadro(zone2):
+    assert M.comuni_zone(zone2.assign(pro_com=[58091, 1272]))["codici"] == ["001272", "058091"]
+    visti = []
+
+    def q(w, s_, e, n):
+        visti.append((w, s_, e, n))
+        return [58091, "001272"] if w < LON0 + DLON else [58091]
+    cz = M.comuni_zone(zone2, query=q)
+    assert cz["codici"] == ["001272", "058091"] and cz["per_zona"] == [{"001272", "058091"}, {"058091"}] and len(visti) == 2 and "ISTAT" in cz["origine"]
+    cz1 = M.comuni_zone(zone2, query=q, max_zone_query=1)                       # troppe zone: un solo riquadro complessivo, tutte le zone con gli stessi comuni
+    assert len(visti) == 3 and cz1["per_zona"][0] == cz1["per_zona"][1]
+    with pytest.raises(RuntimeError):
+        M.comuni_zone(zone2, query=lambda *a: (_ for _ in ()).throw(RuntimeError("rete")))
+
+
+def _esegui_pun(zone2, tmp_path, copioni, **kw):
+    o = _Orologio()
+    s = _Sessione(o, copioni, durata=kw.pop("durata", 0.0))
+    el = [nodo(1, {"amenity": "charging_station", "capacity": "2"}, centro(j=1))]
+    q = lambda w, s_, e, n: [1272] if w < LON0 + DLON else [58091]
+    r = M.esegui(zone2, pun_comuni=True, cache_dir=tmp_path, post=lambda x: {"elements": [] if "out tags geom" in x else el}, session=s, comuni_query=q,
+                 clock=o.clock, sleep=o.sleep, stampa=False, **kw)
+    return r, s
+
+
+def test_esegui_pun_parziale_le_zone_senza_comune_usano_osm_e_lo_dichiarano(tmp_path, zone2):
+    punto = {"punti": [{"lat": 41.9045, "lon": 12.506, "potenza_w": 22000, "stato": "Attivo"}]}
+    r, s = _esegui_pun(zone2, tmp_path, {"001272": [_Risp(200, punto)], "058091": [_Risp(503)]}, pun_timeout_s=120)
+    m = r["meta"]["pun"]
+    assert m["testo"] == "PUN parziale: 1 comuni su 2" and m["stato"] == "parziale" and m["mancanti"] == ["058091"]
+    t = r["tab"]
+    assert t.loc["A", "ricarica_fonte"] == "PUN" and t.loc["A", "ricarica_pun_punti"] == 1
+    assert t.loc["B", "ricarica_fonte"] == "OpenStreetMap" and np.isnan(t.loc["B", "ricarica_pun_punti"]) and t.loc["B", "ricarica_n"] == 1     # B: ricarica OSM, non zero PUN
+    assert any("PUN parziale: 1 comuni su 2" in a for a in r["meta"]["avvisi"]) and any("PUN" in f for f in r["meta"]["fonti"])
+    assert any("PUN parziale" in f for f in M.testo_limiti(r["meta"]))
+    z = M.registra_stato(zone2.copy(), r)
+    assert z.attrs["mobilita_pun"]["testo"] == "PUN parziale: 1 comuni su 2"
+
+
+def test_esegui_pun_non_disponibile_usa_solo_osm(tmp_path, zone2):
+    r, s = _esegui_pun(zone2, tmp_path, {"001272": [_Risp(502)], "058091": [_Risp(429)]}, pun_timeout_s=30)
+    assert r["meta"]["pun"]["testo"] == "PUN non disponibile" and r["pun"] is None
+    assert set(r["tab"]["ricarica_fonte"]) == {"OpenStreetMap"} and r["tab"]["ricarica_pun_punti"].isna().all() and not any("PUN" in f for f in r["meta"]["fonti"])
+    assert any("PUN non disponibile" in a for a in r["meta"]["avvisi"] + M.testo_limiti(r["meta"]))
+
+
+def test_esegui_pun_codici_non_determinati_non_blocca(tmp_path, zone2):
+    def q(*a):
+        raise RuntimeError("ISTAT irraggiungibile")
+    r = M.esegui(zone2, usa_osm=False, pun_comuni=True, cache_dir=tmp_path, comuni_query=q, stampa=False)
+    assert r["meta"]["pun"]["testo"] == "PUN non disponibile" and "codici dei comuni non determinati" in r["meta"]["pun"]["motivo"]
+    assert any("PUN non disponibile" in a for a in r["meta"]["avvisi"])
+
+
+def test_provenienza_del_report_riporta_lo_stato_del_pun(zone2):
+    import edh_report_sections as S
+    z = zone2.copy()
+    assert S.provenance(z)["pun"] is None and S._pun_status(S.provenance(z)) is None
+    z.attrs["mobilita_pun"] = {"testo": "PUN parziale: 1 comuni su 2", "stato": "parziale", "interrotto": "tempo complessivo esaurito", "comuni": 2, "ottenuti": 1}
+    t = S._pun_status(S.provenance(z))
+    assert t.startswith("PUN parziale: 1 comuni su 2") and "tempo complessivo esaurito" in t and "OpenStreetMap" in t
+    from docx import Document
+    d = Document()
+    S.add_provenance_coverage(d, {"prov": S.provenance(z)})
+    celle = [c.text for tb in d.tables for r in tb.rows for c in r.cells]
+    assert "Punti di ricarica (PUN)" in celle and any(c.startswith("PUN parziale: 1 comuni su 2") for c in celle)
+
+
+def test_pun_di_base_attivo_nel_notebook_con_timeout_configurabili():
+    import edh_config as CFG
+    p = CFG.predefiniti("5d")
+    assert p["MOBILITA_PUN_COMUNI"] is True and p["PUN_TIMEOUT_S"] == 120 and p["PUN_TIMEOUT_RICHIESTA_S"] == 20
+    ns = dict(p, PUN_TIMEOUT_S=0)
+    assert any("PUN_TIMEOUT_S" in e for e in CFG.controlla(ns, "5d"))

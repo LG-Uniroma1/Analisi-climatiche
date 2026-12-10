@@ -22,7 +22,7 @@ Revisione del 09/12/2026 (ramo `sviluppo_notebook`). Il notebook si apre in Cola
 | 5 | dati aperti | `TCD_YEAR` |
 | 5b | funzioni sensibili | `USE_OSM`, `MARGINE_FUNZIONI_KM`, `OVERPASS_MIRRORS`, `OFFICIAL_SOURCES` |
 | 5c | ombreggiamento da edifici | `BUILDINGS_PATH`, `HEIGHT_RASTER_PATH`, `HEIGHT_COL`, `HEIGHT_FACTOR`, `SHADE_RES_M`, `SHADE_MARGIN_M`, `GBA_CONTINENT`, `GBA_MAX_GB` |
-| 5d | accessibilità e mobilità | `MOBILITA_PUN_CSV`, `MOBILITA_PUN_COMUNI`, `MOBILITA_GTFS_ZIP`, `MOBILITA_NEL_RISCHIO`, `MOBILITA_PESO_E`, `MOBILITA_PESO_V`, `PESI_MOBILITA`, `RANGE_MOBILITA` |
+| 5d | accessibilità e mobilità | `MOBILITA_PUN_CSV`, `MOBILITA_PUN_COMUNI`, `PUN_TIMEOUT_S`, `PUN_TIMEOUT_RICHIESTA_S`, `MOBILITA_GTFS_ZIP`, `MOBILITA_NEL_RISCHIO`, `MOBILITA_PESO_E`, `MOBILITA_PESO_V`, `PESI_MOBILITA`, `RANGE_MOBILITA` |
 | 5e | osservazioni satellitari | `SENTINEL_ANNI`, `SENTINEL_INDICATORI`, `SENTINEL_PU_MAX`, `SOGLIE_NDVI_DA_ISTOGRAMMA`, `NDVI_PESO_SUOLO_VERDE`, `NDVI_PESO_IN_V` |
 | 6 | pesi e metodo del rischio | `PAD_CELLS`, `PESO_E_DENSITA`, `PESO_E_FUNZIONI_SENSIBILI`, `PESO_V_ANZIANI`, `PESO_V_IMPERMEABILIZZAZIONE`, `PESO_V_VERDE`, `RISK_METHOD`, `SENS_N`, `SENS_SPREAD`, `PESI_SEED`, `PERICOLO_OLTRE_SATURAZIONE`, `PERICOLO_CAP` |
 | 6b | campione ampio e calibrazione dei range | `CAL_BUFFER_KM`, `CAL_MODE`, `APPLY_CALIBRATED`, `CAL_SOTTOINDICI`, `CAL_PARZIALI`, `CAL_QUOTA_MAX_M` |
@@ -50,3 +50,9 @@ La generazione del file EPW per un singolo sito usa `edh_pipeline.run_epw(raw_si
 ## Celle rimosse
 
 Inventario e motivi: `docs/PULIZIA_REPOSITORY.md`, sezione «Notebook (09/12/2026)».
+
+## Punti di ricarica PUN (sezione 5d)
+
+`MOBILITA_PUN_COMUNI` è `True` di base: la sezione scarica dal Cruscotto Italia (AgID) i file PUN dei comuni delle zone. Il codice ISTAT del comune viene dalla colonna `pro_com` (o simili); se manca, dal layer Comuni ISTAT interrogato sul riquadro di ogni zona; se anche questo non risponde, la PUN è saltata con un messaggio e la ricarica viene da OpenStreetMap.
+
+Limiti e arresto: 2 richieste al secondo e 3.000 in 10 minuti (con pausa a 429 e Retry-After), 3 tentativi per richiesta su 429, 5xx e timeout, timeout per richiesta `PUN_TIMEOUT_RICHIESTA_S` (20 s) e tempo complessivo `PUN_TIMEOUT_S` (120 s, Avanzate 5d). Allo scadere, o dopo 3 comuni consecutivi irraggiungibili, la raccolta si ferma senza errore: restano i comuni già scaricati e quelli in cache (30 giorni; la cache scaduta non è usata come ripiego), le zone con comuni mancanti usano la ricarica OSM (colonne PUN a n.d., mai zero) e report e provenienza dichiarano «PUN completo: M comuni», «PUN parziale: N comuni su M» o «PUN non disponibile». Provato solo con risposte simulate (lente, 429, 502, 404): il servizio reale non è stato interrogato.

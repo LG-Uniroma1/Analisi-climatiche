@@ -329,45 +329,194 @@ def codici_istat_zone(zones):
     return []
 
 
-def scarica_pun(codici, cache_dir=None, riscarica=None, fetch=None, pausa=0.6, user_agent=USER_AGENT_PREDEFINITO, session=None, stampa=True):
+PUN_TIMEOUT_S = 120.0                  # tempo complessivo massimo della raccolta PUN (secondi); allo scadere si usano i comuni gia ottenuti (e la cache) piu OSM
+PUN_TIMEOUT_RICHIESTA_S = 20.0         # attesa massima per una singola richiesta
+PUN_TENTATIVI = 3                      # tentativi per comune su 429, 5xx, timeout ed errori di connessione
+PUN_MAX_AL_SECONDO = 2                 # limite dichiarato dal servizio: 2 richieste al secondo
+PUN_MAX_IN_10_MIN = 3000               # limite dichiarato dal servizio: 3.000 richieste in 10 minuti per IP
+PUN_ERRORI_CONSECUTIVI_MAX = 3         # comuni consecutivi con errore transitorio dopo i quali la raccolta si interrompe (servizio non raggiungibile)
+
+
+class _PunEsaurito(Exception):
+    """Tempo complessivo o limite di frequenza esauriti: la raccolta PUN si interrompe senza errore."""
+
+
+class _PunTransitorio(RuntimeError):
+    """429, 5xx, timeout o errore di connessione ripetuti per un comune."""
+
+
+class LimitatoreRichieste:
+    """Rispetta i limiti di frequenza: intervallo minimo tra richieste (max_al_s) e al massimo `max_finestra` richieste in `finestra_s` secondi.
+    attesa() ritorna i secondi da attendere prima della prossima richiesta, registra() annota una richiesta fatta. clock e un ingresso per i test."""
+
+    def __init__(self, max_al_s=PUN_MAX_AL_SECONDO, max_finestra=PUN_MAX_IN_10_MIN, finestra_s=600.0, pausa=0.6, clock=time.monotonic):
+        self.intervallo = max(float(pausa), 1.0 / float(max_al_s))
+        self.max_finestra, self.finestra_s, self.clock = int(max_finestra), float(finestra_s), clock
+        self.tempi = []
+        self.richieste = 0
+
+    def attesa(self):
+        ora = self.clock()
+        self.tempi = [t for t in self.tempi if ora - t < self.finestra_s]
+        a = max(0.0, self.tempi[-1] + self.intervallo - ora) if self.tempi else 0.0
+        if len(self.tempi) >= self.max_finestra:
+            a = max(a, self.tempi[-(self.max_finestra)] + self.finestra_s - ora)
+        return a
+
+    def registra(self):
+        self.tempi.append(self.clock())
+        self.richieste += 1
+
+
+def _attesa_http(r, tentativo):
+    """Secondi prima di riprovare: intestazione Retry-After (numero di secondi) se presente, altrimenti 1, 2, 4 ... (limite 30)."""
+    try:
+        v = float((getattr(r, "headers", None) or {}).get("Retry-After"))
+        if v >= 0:
+            return min(v, 3600.0)
+    except (TypeError, ValueError):
+        pass
+    return float(min(2 ** tentativo, 30))
+
+
+def _json_pun(url, session, user_agent, limitatore, scadenza, clock, sleep, timeout_richiesta=PUN_TIMEOUT_RICHIESTA_S, tentativi=PUN_TENTATIVI):
+    """GET del file JSON di un comune con timeout per richiesta, tentativi su 429/5xx/timeout (rispetta Retry-After) e limiti di frequenza.
+    Solleva _PunEsaurito se il tempo complessivo (`scadenza`, istante di clock) o il limite di frequenza non permettono la richiesta, _PunTransitorio se i tentativi finiscono,
+    RuntimeError per un errore definitivo (es. 404)."""
+    import requests
+    ultimo = None
+    for t in range(int(tentativi)):
+        resto = scadenza - clock()
+        if resto <= 0:
+            raise _PunEsaurito("tempo complessivo esaurito")
+        att = limitatore.attesa()
+        if att >= resto:
+            raise _PunEsaurito("limite di frequenza del servizio: attesa oltre il tempo complessivo")
+        if att > 0:
+            sleep(att)
+        limitatore.registra()
+        try:
+            r = (session or requests).get(url, headers={"User-Agent": user_agent, "Accept": "application/json"}, timeout=max(1.0, min(float(timeout_richiesta), scadenza - clock())))
+        except Exception as ex:                                           # timeout, connessione
+            ultimo = f"{type(ex).__name__}"
+            r = None
+        else:
+            if r.status_code == 200:
+                return r.json()
+            ultimo = f"HTTP {r.status_code}"
+            if r.status_code != 429 and r.status_code < 500:
+                raise RuntimeError(ultimo)
+        if t + 1 < int(tentativi):
+            w = _attesa_http(r, t) if r is not None else float(min(2 ** t, 30))
+            if w >= scadenza - clock():
+                raise _PunEsaurito(f"tempo complessivo esaurito (ultimo errore: {ultimo})")
+            sleep(w)
+    raise _PunTransitorio(f"{ultimo} dopo {int(tentativi)} tentativi")
+
+
+def testo_stato_pun(n, m):
+    """Frase di stato della raccolta PUN: «PUN completo: M comuni», «PUN parziale: N comuni su M» o «PUN non disponibile»."""
+    if m and n >= m:
+        return f"PUN completo: {m} comuni"
+    return f"PUN parziale: {n} comuni su {m}" if n else "PUN non disponibile"
+
+
+def scarica_pun(codici, cache_dir=None, riscarica=None, fetch=None, pausa=0.6, user_agent=USER_AGENT_PREDEFINITO, session=None, stampa=True,
+                timeout_s=PUN_TIMEOUT_S, timeout_richiesta_s=PUN_TIMEOUT_RICHIESTA_S, tentativi=PUN_TENTATIVI, clock=time.monotonic, sleep=time.sleep):
     """Punti PUN per i comuni (file JSON di Cruscotto Italia, uno per codice ISTAT) con cache a 30 giorni. Ritorna (GeoDataFrame, info).
-    Limiti del servizio: 2 richieste al secondo per file, 3.000 in 10 minuti per IP (qui al massimo una ogni `pausa` secondi). fetch(url) -> dict e un ingresso per i test.
-    Un comune che fallisce NON vale zero punti: finisce in info['errori'] e la fonte risulta incompleta."""
+    Limiti del servizio rispettati: 2 richieste al secondo e 3.000 in 10 minuti per IP (LimitatoreRichieste). Per richiesta: timeout `timeout_richiesta_s`, `tentativi`
+    tentativi su 429, 5xx, timeout e connessione (con Retry-After). Tempo complessivo `timeout_s`: allo scadere (o dopo PUN_ERRORI_CONSECUTIVI_MAX comuni consecutivi non scaricabili)
+    la raccolta si ferma SENZA errore: i comuni gia ottenuti e quelli in cache restano, gli altri vanno in info['mancanti'] (la cache si legge anche dopo lo stop, senza rete).
+    fetch(url) -> dict e un ingresso per i test (senza tentativi). Un comune che fallisce NON vale zero punti: finisce in info['errori'] / info['mancanti'] e la fonte risulta parziale.
+    info: comuni (M), ottenuti (N), da_cache, scaricati, errori, mancanti, interrotto (motivo o None), richieste, complete, parziale, stato, testo, snapshot."""
     import edh_cache_servizi as CS
     import geopandas as gpd
-    info = {"comuni": len(codici), "da_cache": 0, "scaricati": 0, "errori": [], "snapshot": None, "complete": True}
+    codici = list(codici)
+    info = {"comuni": len(codici), "ottenuti": 0, "da_cache": 0, "scaricati": 0, "errori": [], "mancanti": [], "interrotto": None, "richieste": 0, "snapshot": None, "complete": True}
     parti = []
-    for k, cod in enumerate(codici):
+    lim = LimitatoreRichieste(pausa=pausa, clock=clock)
+    scadenza = clock() + float(timeout_s)
+    stop = {"motivo": None}
+    consecutivi = 0
+    for cod in codici:
         stato = {"s": False}
 
         def scarica(cod=cod):
-            stato["s"] = True
-            if info["scaricati"]:
-                time.sleep(pausa)
+            if stop["motivo"]:
+                raise _PunEsaurito(stop["motivo"])
             url = CRUSCOTTO_URL.format(istat=cod)
             if fetch is not None:
+                if clock() >= scadenza:
+                    raise _PunEsaurito("tempo complessivo esaurito")
+                stato["s"] = True
                 return fetch(url)
-            import requests
-            r = (session or requests).get(url, headers={"User-Agent": user_agent, "Accept": "application/json"}, timeout=60)
-            if r.status_code != 200:
-                raise RuntimeError(f"HTTP {r.status_code}")
-            return r.json()
+            stato["s"] = True
+            return _json_pun(url, session, user_agent, lim, scadenza, clock, sleep, timeout_richiesta=timeout_richiesta_s, tentativi=tentativi)
         try:
             d = CS.ottieni_json("pun", f"cruscotto_{cod}", scarica, cache_dir=cache_dir, riscarica=riscarica, stampa=False)
-        except Exception as ex:
-            info["complete"] = False
-            info["errori"].append(f"{cod}: {type(ex).__name__}: {ex}")
+        except _PunEsaurito as ex:
+            stop["motivo"] = stop["motivo"] or str(ex)
+            info["mancanti"].append(cod)
             continue
+        except Exception as ex:
+            info["errori"].append(f"{cod}: {type(ex).__name__}: {ex}")
+            info["mancanti"].append(cod)
+            consecutivi = consecutivi + 1 if isinstance(ex, _PunTransitorio) else 0
+            if consecutivi >= PUN_ERRORI_CONSECUTIVI_MAX:
+                stop["motivo"] = f"servizio non raggiungibile ({consecutivi} comuni consecutivi non scaricabili)"
+            continue
+        consecutivi = 0
         info["scaricati" if stato["s"] else "da_cache"] += 1
         if isinstance(d, dict):
             info["snapshot"] = max([x for x in (info["snapshot"], d.get("_snapshot_date")) if x], default=None)
         parti.append(normalizza_pun(d))
+    info["interrotto"] = stop["motivo"]
+    info["richieste"] = lim.richieste
+    info["ottenuti"] = info["da_cache"] + info["scaricati"]
+    info["complete"] = info["ottenuti"] == info["comuni"]
+    info["parziale"] = 0 < info["ottenuti"] < info["comuni"]
+    info["testo"] = testo_stato_pun(info["ottenuti"], info["comuni"])
+    info["stato"] = "completo" if info["complete"] else ("parziale" if info["parziale"] else "non disponibile")
     if stampa:
-        print(f"PUN: {info['comuni']} comuni, da cache: {info['da_cache']}, scaricati: {info['scaricati']}, errori: {len(info['errori'])}")
+        print(f"{info['testo']} (da cache: {info['da_cache']}, scaricati: {info['scaricati']}, errori: {len(info['errori'])}, richieste: {info['richieste']})"
+              + (f"; raccolta interrotta: {info['interrotto']}" if info["interrotto"] else ""))
     if not parti:
         return normalizza_pun([]), info
     g = gpd.GeoDataFrame(pd.concat(parti, ignore_index=True), geometry="geometry", crs=4326)
     return g, info
+
+
+def _cod6(x):
+    c = re.sub(r"\D", "", str(x))
+    return c.zfill(6)[-6:] if c else None
+
+
+def comuni_zone(zones, session=None, query=None, max_zone_query=60):
+    """Codici ISTAT (6 cifre) dei comuni di ogni zona. Ritorna dict(per_zona=[set di codici], codici=[ordinati], origine).
+    Se le zone hanno una colonna comune (pro_com, pro_com_t, istat, ...) la usa; altrimenti interroga il layer Comuni ISTAT (confini 2021) con il riquadro di ogni zona
+    (un solo riquadro complessivo se le zone sono piu di `max_zone_query`): un comune che tocca solo il riquadro, non la zona, e incluso (scelta prudente: la zona risulta
+    coperta dal PUN solo se ha tutti questi comuni). query(west, south, east, north) -> elenco di PRO_COM e un ingresso per i test. Solleva se la rete fallisce."""
+    for c in ("pro_com_t", "pro_com", "istat", "cod_istat", "comune_istat", "codice_istat"):
+        if c in zones.columns:
+            per = [({_cod6(v)} - {None}) if pd.notna(v) else set() for v in zones[c]]
+            return {"per_zona": per, "codici": sorted(set().union(*per)) if per else [], "origine": f"colonna {c}"}
+    if query is None:
+        import edh_istat as IS
+
+        def query(w, s, e, n):
+            return [r.get("PRO_COM") for r in IS.rest_query(IS.LAYER_COMUNI, IS._env_params(w, s, e, n, "PRO_COM"), session)]
+    g = zones.to_crs(4326)
+    if len(g) > max_zone_query:
+        w, s, e, n = g.total_bounds
+        cod = {_cod6(x) for x in query(w, s, e, n)} - {None}
+        return {"per_zona": [set(cod) for _ in range(len(g))], "codici": sorted(cod), "origine": "ISTAT, riquadro complessivo delle zone"}
+    cache, per = {}, []
+    for geom in g.geometry:
+        k = tuple(round(v, 6) for v in geom.bounds)
+        if k not in cache:
+            cache[k] = {_cod6(x) for x in query(*k)} - {None}
+        per.append(set(cache[k]))
+    return {"per_zona": per, "codici": sorted(set().union(*per)) if per else [], "origine": "ISTAT, comuni toccati dal riquadro di ogni zona"}
 
 
 # ---------------------------------------------------------------- GTFS facoltativo
@@ -480,9 +629,10 @@ def _kmq(z):
     return z.geometry.area / 1e6
 
 
-def indicatori_zone(zones, punti=None, strade=None, pun=None, gtfs=None, buffer_m=(300, 500), osm_ok=True):
+def indicatori_zone(zones, punti=None, strade=None, pun=None, gtfs=None, buffer_m=(300, 500), osm_ok=True, pun_ok=None):
     """Indicatori di OFFERTA per zona (DataFrame indicizzato per zone_id, colonne in COLONNE).
     punti: GeoDataFrame di parse_punti (None = non interrogato: tutto NaN); strade: parse_strade (None = non interrogato); pun: punti PUN (None = non disponibile);
+    pun_ok: None (PUN valido per tutte le zone) o elenco di bool per zona: False = i comuni della zona non sono (tutti) nel PUN ottenuto (raccolta parziale): colonne PUN NaN e ricarica da OSM;
     gtfs: gtfs_partenze (None = frequenza NaN); osm_ok=False se qualche tessera e mancata (gli zeri non sono affidabili: NaN al loro posto per i conteggi 0).
     Dato mancante != zero: con punti=None le colonne di punti sono NaN; con punti vuoto (richiesta riuscita) i conteggi sono 0 e i posti sono 0 solo se non ci sono parcheggi.
     Posti: `sosta_stalli_noti` = somma delle capacity note dei parcheggi non privati; i parcheggi senza capacity sono contati a parte e se ci sono parcheggi ma nessuna capacity nota il valore e NaN.
@@ -624,6 +774,13 @@ def indicatori_zone(zones, punti=None, strade=None, pun=None, gtfs=None, buffer_
             T.iloc[k, T.columns.get_loc("ricarica_pun_fuori_servizio")] = float((sub["fuori_servizio"] == True).sum())   # noqa: E712
         T["ricarica_n"] = T["ricarica_pun_stazioni"]
         T["ricarica_fonte"] = "PUN"
+        if pun_ok is not None:                       # PUN parziale: le zone con comuni mancanti non hanno zeri falsi, la ricarica viene da OSM
+            nok = ~np.asarray(list(pun_ok), dtype=bool)
+            if nok.any():
+                for c in ("ricarica_pun_punti", "ricarica_pun_stazioni", "ricarica_pun_potenza_kw", "ricarica_pun_fuori_servizio"):
+                    T.loc[nok, c] = np.nan
+                T.loc[nok, "ricarica_n"] = T.loc[nok, "ricarica_osm_n"] if punti is not None else np.nan
+                T.loc[nok, "ricarica_fonte"] = "OpenStreetMap" if punti is not None else None
     elif punti is not None:
         T["ricarica_n"] = T["ricarica_osm_n"]
         T["ricarica_fonte"] = "OpenStreetMap"
@@ -659,6 +816,15 @@ def strati_mappa(punti=None, pun=None, zones=None, tetto=TETTO_PUNTI_MAPPA):
     return g.reset_index(drop=True)
 
 
+def registra_stato(zones, mob):
+    """Registra nelle zone (zones.attrs['mobilita_pun']) lo stato della raccolta PUN, per la provenienza del report: testo («PUN parziale: N comuni su M», «PUN non disponibile»,
+    «PUN completo: M comuni»), stato, comuni, ottenuti, mancanti, interrotto. Ritorna zones. Senza PUN richiesto non registra nulla."""
+    p = ((mob or {}).get("meta") or {}).get("pun")
+    if isinstance(p, dict) and p.get("testo"):
+        zones.attrs["mobilita_pun"] = {k: p.get(k) for k in ("testo", "stato", "origine", "comuni", "ottenuti", "mancanti", "interrotto", "richieste", "snapshot", "motivo") if k in p}
+    return zones
+
+
 def aggiungi_a_zone(zones, tab, prefisso="mob_"):
     """Copia degli indicatori nelle zone con il prefisso (mob_*), per il sotto-indice di rischio «accessibilita e mobilita». Non tocca le colonne esistenti ne il rischio."""
     z = zones.copy()
@@ -670,13 +836,17 @@ def aggiungi_a_zone(zones, tab, prefisso="mob_"):
 
 
 def esegui(zones, usa_osm=True, pun_csv=None, pun_comuni=False, gtfs_zip=None, cache_dir=None, riscarica=None, user_agent=USER_AGENT_PREDEFINITO,
-           session=None, post=None, fetch_pun=None, margine_m=600.0, con_strade=True, stampa=True):
+           session=None, post=None, fetch_pun=None, margine_m=600.0, con_strade=True, stampa=True,
+           pun_timeout_s=PUN_TIMEOUT_S, pun_timeout_richiesta_s=PUN_TIMEOUT_RICHIESTA_S, comuni_query=None, clock=time.monotonic, sleep=time.sleep):
     """Orchestrazione: estrae (con cache), calcola gli indicatori e prepara gli strati della mappa. Ritorna dict:
     tab (indicatori per zona), strati (punti per la mappa), meta (fonti, avvisi, stato di cache), strade/punti/pun (dati grezzi).
-    pun_csv: CSV utente; pun_comuni=True: Cruscotto Italia per i codici ISTAT delle zone (se ci sono); i due sono alternativi (il CSV ha precedenza).
+    pun_csv: CSV utente; pun_comuni=True (predefinito del notebook, MOBILITA_PUN_COMUNI): Cruscotto Italia per i comuni delle zone (da colonna pro_com o dal layer Comuni ISTAT); i due sono alternativi (il CSV ha precedenza).
+    PUN con tempo massimo `pun_timeout_s`: allo scadere (o se il servizio non risponde) la raccolta si ferma senza errore; le zone i cui comuni non sono tutti nel PUN ottenuto
+    usano OSM per la ricarica; meta['pun']['testo'] dichiara «PUN parziale: N comuni su M» o «PUN non disponibile».
     Un errore di rete NON interrompe: l'avviso e nel meta e gli indicatori di quella fonte restano NaN."""
     meta = {"avvisi": [], "fonti": [], "osm": None, "pun": None, "gtfs": None, "offerta_non_domanda": True}
     punti = strade = pun = gtfs = None
+    pun_ok = None
     osm_ok = True
     if usa_osm:
         try:
@@ -697,25 +867,41 @@ def esegui(zones, usa_osm=True, pun_csv=None, pun_comuni=False, gtfs_zip=None, c
     if pun_csv:
         try:
             pun = carica_pun_csv(pun_csv)
-            meta["pun"] = {"origine": "CSV utente", "righe": int(len(pun)), "scartati": pun.attrs.get("scartati", 0)}
+            meta["pun"] = {"origine": "CSV utente", "righe": int(len(pun)), "scartati": pun.attrs.get("scartati", 0), "stato": "completo", "testo": "PUN da CSV dell'utente"}
             meta["fonti"].append("CSV utente dei punti di ricarica (verificare licenza e data)")
         except Exception as ex:
             meta["avvisi"].append(f"CSV dei punti di ricarica non letto ({type(ex).__name__}: {ex}).")
     elif pun_comuni:
-        cod = codici_istat_zone(zones)
-        if not cod:
-            meta["avvisi"].append("PUN: le zone non hanno il codice ISTAT del comune (colonna pro_com o simili): usa MOBILITA_PUN_CSV; ricarica solo da OSM.")
-        else:
+        nd = {"origine": "Cruscotto Italia", "stato": "non disponibile", "testo": "PUN non disponibile", "comuni": 0, "ottenuti": 0, "mancanti": [], "errori": [], "interrotto": None}
+        try:
+            cz = comuni_zone(zones, session=session, query=comuni_query)
+        except Exception as ex:
+            cz = None
+            meta["pun"] = dict(nd, motivo=f"codici dei comuni non determinati ({type(ex).__name__}: {ex})")
+            meta["avvisi"].append(f"PUN non disponibile: codici ISTAT dei comuni non determinati ({type(ex).__name__}: {ex}); ricarica solo da OSM. In alternativa usa MOBILITA_PUN_CSV.")
+        if cz is not None and not cz["codici"]:
+            meta["pun"] = dict(nd, motivo="nessun comune trovato per le zone")
+            meta["avvisi"].append("PUN non disponibile: nessun comune ISTAT trovato per le zone; ricarica solo da OSM. In alternativa usa MOBILITA_PUN_CSV.")
+        elif cz is not None:
             try:
-                pun, ip = scarica_pun(cod, cache_dir=cache_dir, riscarica=riscarica, fetch=fetch_pun, user_agent=user_agent, session=session, stampa=stampa)
-                meta["pun"] = dict(ip, origine="Cruscotto Italia")
+                pun, ip = scarica_pun(cz["codici"], cache_dir=cache_dir, riscarica=riscarica, fetch=fetch_pun, user_agent=user_agent, session=session, stampa=stampa,
+                                      timeout_s=pun_timeout_s, timeout_richiesta_s=pun_timeout_richiesta_s, clock=clock, sleep=sleep)
+                meta["pun"] = dict(ip, origine="Cruscotto Italia", origine_comuni=cz["origine"])
                 if ip["errori"]:
-                    meta["avvisi"].append("PUN: " + "; ".join(ip["errori"][:3]))
-                if not ip["complete"] or (ip["da_cache"] + ip["scaricati"]) == 0:
-                    pun = None if (ip["da_cache"] + ip["scaricati"]) == 0 else pun
-                meta["fonti"].append(FONTE_PUN)
+                    meta["avvisi"].append("PUN: " + "; ".join(ip["errori"][:3]) + (" ..." if len(ip["errori"]) > 3 else ""))
+                if ip["interrotto"]:
+                    meta["avvisi"].append(f"PUN: raccolta interrotta ({ip['interrotto']}); usati i comuni gia ottenuti e la cache, ricarica da OSM per il resto.")
+                if not ip["complete"]:
+                    meta["avvisi"].append(ip["testo"] + f" (mancanti: {', '.join(ip['mancanti'][:8])}{' ...' if len(ip['mancanti']) > 8 else ''}): le zone con comuni mancanti usano OSM per la ricarica.")
+                if ip["ottenuti"] == 0:
+                    pun = None
+                else:
+                    ottenuti = set(cz["codici"]) - set(ip["mancanti"])
+                    pun_ok = [bool(c) and c <= ottenuti for c in cz["per_zona"]]
+                    meta["fonti"].append(FONTE_PUN)
             except Exception as ex:
-                meta["avvisi"].append(f"PUN non ottenuto ({type(ex).__name__}: {ex}).")
+                meta["pun"] = dict(nd, motivo=f"{type(ex).__name__}: {ex}")
+                meta["avvisi"].append(f"PUN non disponibile ({type(ex).__name__}: {ex}).")
     if gtfs_zip:
         try:
             gtfs = gtfs_partenze(gtfs_zip)
@@ -725,7 +911,7 @@ def esegui(zones, usa_osm=True, pun_csv=None, pun_comuni=False, gtfs_zip=None, c
             meta["avvisi"].append(f"GTFS non letto ({type(ex).__name__}: {ex}): frequenza non disponibile.")
     if punti is None and strade is None and pun is None:
         meta["avvisi"].append("Nessuna fonte di mobilita disponibile: indicatori tutti mancanti (non zero).")
-    tab = indicatori_zone(zones, punti=punti, strade=strade, pun=pun, gtfs=gtfs, osm_ok=osm_ok)
+    tab = indicatori_zone(zones, punti=punti, strade=strade, pun=pun, gtfs=gtfs, osm_ok=osm_ok, pun_ok=pun_ok)
     meta["avvisi"].append(AVVISO_OSM)
     return {"tab": tab, "strati": strati_mappa(punti, pun, zones), "meta": meta, "punti": punti, "strade": strade, "pun": pun}
 
@@ -880,6 +1066,9 @@ def add_section(doc, state, n, mob, zones=None, png_dir=None, basemap=True, base
     fonti = list(dict.fromkeys(meta.get("fonti", [])))
     if fonti:
         doc.add_paragraph("Fonti: " + "; ".join(fonti) + ".").runs[0].font.size = Pt(9)
+    pn = meta.get("pun") or {}
+    if pn.get("testo"):
+        doc.add_paragraph("Punti di ricarica: " + str(pn["testo"]) + (f" (raccolta interrotta: {pn['interrotto']})" if pn.get("interrotto") else "") + ".").runs[0].font.size = Pt(9)
     for frase in testo_limiti(meta):
         doc.add_paragraph(frase).runs[0].font.size = Pt(9)
     if mob.get("strati") is not None and len(mob["strati"]):

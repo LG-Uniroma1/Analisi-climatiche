@@ -74,7 +74,9 @@ SEZIONI = {
         "Fonti facoltative (PUN, GTFS) e pesi del sotto-indice «accessibilità e mobilità» nel rischio. Pesi rivisti il 09/12/2026 con motivazione in docs/MOBILITA.md: "
         "l'impermeabilizzazione resta solo in V (niente doppio conteggio)."), parametri=[
         ("MOBILITA_PUN_CSV", None, '{type:"raw"}', "percorso di un CSV dei punti di ricarica PUN (colonne lat, lon, potenza, ...); ha la precedenza sul Cruscotto Italia"),
-        ("MOBILITA_PUN_COMUNI", False, '{type:"boolean"}', "punti PUN dal Cruscotto Italia (AgID) per i comuni delle zone (serve la colonna pro_com); cache 30 giorni"),
+        ("MOBILITA_PUN_COMUNI", True, '{type:"boolean"}', "punti PUN dal Cruscotto Italia (AgID) per i comuni delle zone (codice ISTAT dalla colonna pro_com o, se manca, dal layer Comuni ISTAT); cache 30 giorni; se il servizio non risponde in tempo si usano i comuni gia ottenuti e OSM, dichiarandolo"),
+        ("PUN_TIMEOUT_S", 120, '{type:"number"}', "tempo complessivo massimo della raccolta PUN in secondi; allo scadere la raccolta si ferma senza errore («PUN parziale: N comuni su M» o «PUN non disponibile»)"),
+        ("PUN_TIMEOUT_RICHIESTA_S", 20, '{type:"number"}', "attesa massima per una singola richiesta PUN in secondi (su 429, 5xx e timeout: 3 tentativi, rispettando Retry-After; limiti del servizio 2 richieste al secondo e 3.000 in 10 minuti)"),
         ("MOBILITA_GTFS_ZIP", None, '{type:"raw"}', "percorso di un GTFS (zip) per la frequenza del trasporto pubblico (facoltativo)"),
         ("MOBILITA_NEL_RISCHIO", True, '{type:"boolean"}', "il sotto-indice (sezione 6d) entra in E e in V con i pesi qui sotto"),
         ("MOBILITA_PESO_E", 0.05, '{type:"number"}', "peso del gruppo esposizione (strade, sosta) in E: densita e funzioni sensibili pesano 0,5 ciascuna, quindi circa il 5 % (scelta di progetto, docs/MOBILITA.md)"),
@@ -332,6 +334,11 @@ def controlla(ns, sezione):
                 e.append(f"{n}: dizionario (anche vuoto)")
         if not isinstance(g("MOBILITA_NEL_RISCHIO"), bool):
             e.append("MOBILITA_NEL_RISCHIO: True o False")
+        if not isinstance(g("MOBILITA_PUN_COMUNI"), bool):
+            e.append("MOBILITA_PUN_COMUNI: True o False")
+        for n in ("PUN_TIMEOUT_S", "PUN_TIMEOUT_RICHIESTA_S"):
+            if not _numero(g(n)) or g(n) <= 0:
+                e.append(f"{n}: numero di secondi maggiore di zero")
         if not e:
             try:
                 import edh_rischio_sottoindici as RM
