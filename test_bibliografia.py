@@ -146,8 +146,8 @@ def test_formule_di_progetto_dichiarate():
 
 def test_gruppi_opzionali_solo_con_il_contesto():
     nomi = {g["name"]: g["ctx_key"] for g in M.GROUPS if g.get("ctx_key")}
-    assert set(nomi.values()) == {"sentinel", "erba_acqua", "terreno", "mobilita", "qdm"}
-    assert len(nomi) == 5
+    assert set(nomi.values()) == {"sentinel", "erba_acqua", "terreno", "mobilita", "qdm", "cams"}
+    assert len(nomi) == 6
 
 
 def test_iso7726_e_la_terza_edizione_2025_con_nota_sul_testo_non_consultato():

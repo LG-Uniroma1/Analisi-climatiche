@@ -390,7 +390,7 @@ def finalizza_tabelle(doc):
 def build_report(out, path, location="Area di studio", figures=None, title="Analisi climatica e rischio da caldo", template=None,
                  map_vars=("tmean", "tropical_nights"), key_indicators=None, author=None, images_dir=None, reuse=True,
                  per_variable=True, variables=None, screens=None, basemap=True, basemap_source="Esri.WorldImagery", png_dir=None, png_dpi=170, frame_png=None, esposizione_png=None, esposizione_strati=None,
-                 indici_nuovi=None, indici_nuovi_kw=None, sottoindici="auto", mobilita=None, sentinel=None, validazione=None, erba_acqua=None, terreno=None, correzione_quota=None):
+                 indici_nuovi=None, indici_nuovi_kw=None, sottoindici="auto", mobilita=None, sentinel=None, validazione=None, erba_acqua=None, terreno=None, correzione_quota=None, cams=None):
     """Come edh_report.build_report, con inquadramento iniziale e grafici CMCC sotto le variabili inerenti. frame_png: schermata GIS dell'area (facoltativa).
     esposizione_png: PNG (o elenco di PNG) di edh_mappe_esposizione; se indicato aggiunge la sezione «Dati di esposizione e vulnerabilità» prima del rischio (default None: report invariato).
     esposizione_strati: dict di edh_mappe_esposizione.prepara_strati per la tabella dei conteggi (facoltativo).
@@ -400,6 +400,7 @@ def build_report(out, path, location="Area di studio", figures=None, title="Anal
     erba_acqua: None (default: report invariato) o il risultato di edh_erba_acqua.esegui: aggiunge la sezione «Copertura erbacea e corpi idrici» (quote, distanze dall'acqua, grafici e mappe per zona)
     terreno: None (default: report invariato) o il risultato di edh_terreno.esegui: aggiunge la sezione «Quota, pendenza ed esposizione» (descrittiva, quota media, pendenza media e quota esposta a sud e sud-ovest per zona, grafici e mappe).
     sentinel: None (default: report invariato) o il risultato di edh_sentinel.esegui: aggiunge la sezione «Osservazioni satellitari» (NDVI, LST, anomalie per zona, mappe su Esri e valori d'area) prima del rischio; le colonne sat_* delle zone hanno la precedenza.
+    cams: None (default: report invariato) o il risultato di edh_cams.esegui come lo restituisce la pipeline (res['cams']): aggiunge la sezione «Radiazione solare CAMS» (fonte, curva kd(kt) contro Erbs, confronto climatologico con la radiazione del modello, effetto sulla Tmr, limiti e attribuzione) prima del rischio; con stato diverso da 'ok' la sezione e un paragrafo che dichiara il motivo.
     indici_nuovi: None (default: report invariato), dict di edh_indici_nuovi.indici_nuovi_da_clim oppure True/'auto' (calcolato qui con indici_nuovi_kw); aggiunge la sezione
     «Indici climatici aggiuntivi» dopo gli indici composti, con schede, statistiche tra celle e metodo in appendice. out['climate'] e gli indicatori esistenti non cambiano."""
     import edh_report as R
@@ -413,7 +414,7 @@ def build_report(out, path, location="Area di studio", figures=None, title="Anal
     tab = R.indicator_table(clim)
     has_risk = risk is not None and len(risk) > 0
     ctx = dict(h0=h0, h1=h1, f0=f0, f1=f1, risk=has_risk, prov=S.provenance(zones),
-               sentinel=sentinel is not None and sentinel is not False, erba_acqua=erba_acqua is not None and erba_acqua is not False, terreno=terreno is not None and terreno is not False, mobilita=mobilita is not None and mobilita is not False, qdm=bool(out.get("qdm")))   # gruppi di formule opzionali
+               sentinel=sentinel is not None and sentinel is not False, erba_acqua=erba_acqua is not None and erba_acqua is not False, terreno=terreno is not None and terreno is not False, mobilita=mobilita is not None and mobilita is not False, qdm=bool(out.get("qdm")), cams=bool(cams) and cams.get("stato") == "ok")   # gruppi di formule opzionali
     doc = Document(template) if template else Document()
     st = doc.styles["Normal"]; st.font.name = "Calibri"; st.font.size = Pt(10.5)
     sec = doc.sections[0]
@@ -535,6 +536,11 @@ def build_report(out, path, location="Area di studio", figures=None, title="Anal
         import edh_report_sentinel as RSE
         n += 1
         RSE.add_section(doc, state, n, sentinel, zones, png_dir=png_dir, basemap=basemap, basemap_source=basemap_source, dpi=min(int(png_dpi), 150), risk=risk if has_risk else None)
+
+    if cams is not None and cams is not False:
+        import edh_report_cams as RCA
+        n += 1
+        RCA.add_section(doc, state, n, cams, png_dir=png_dir, dpi=min(int(png_dpi), 150))
 
     if erba_acqua is not None and erba_acqua is not False:
         import edh_erba_acqua as EA

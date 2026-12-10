@@ -8,7 +8,7 @@ Usato da test_figure_report.py (controlli di legende, proporzioni e sovrapposizi
     python tools/report_sintetico.py /tmp/rep --no-rete  # sfondo simulato (immagine grigia con attribuzione)
 
 Sezioni incluse: inquadramento, mappe di sintesi, schede per variabile (orarie e annuali, mappe e serie), indici aggiuntivi (classi UNEP e Winkler),
-esposizione e vulnerabilita, accessibilita e mobilita, osservazioni satellitari, rischio (modello a sotto-indici) e sotto-indici.
+esposizione e vulnerabilita, accessibilita e mobilita, osservazioni satellitari, radiazione CAMS (curva kd(kt), confronto con il modello), rischio (modello a sotto-indici) e sotto-indici.
 Prima del report si producono le immagini dell'elaborazione (edh_export.export_images), riusate dal report come nel notebook (sezioni 9 e 11).
 """
 import sys
@@ -86,7 +86,8 @@ def dati():
     corr = {"attiva": True, "applicata": True, "tabella": tc, "gradiente_k_km": 6.5, "origine_quota_cella": "orografia del dataset (orog, m)", "ordine_qdm": QS.ordine_con_qdm(), "limiti": list(QS.LIMITI),
             "messaggio": "Correzione di quota APPLICATA (6,5 K/km, quota della cella da: orografia del dataset (orog, m); DATI SINTETICI DI PROVA), metodo esatto per coppia zona-cella: a ogni coppia si somma "
                          "−6,5 K/km × (quota zona − quota cella) alle serie orarie di temperatura e di punto di rugiada prima di tutti gli indicatori."}
-    return out, {"indici_nuovi": res, "mobilita": mob, "sentinel": sat, "erba_acqua": ea, "terreno": ter, "correzione_quota": corr}
+    from test_report_cams import cams_sintetico
+    return out, {"cams": cams_sintetico(), "indici_nuovi": res, "mobilita": mob, "sentinel": sat, "erba_acqua": ea, "terreno": ter, "correzione_quota": corr}
 
 
 def _esposizione(zones, outdir, basemap=True, dpi=150):
@@ -126,7 +127,7 @@ def genera(outdir, dpi=150, basemap=True, esporta=True, **kw):
         png, st = _esposizione(out["zones"], outdir / "esposizione", basemap=basemap, dpi=dpi)
         p = RL.build_report(out, outdir / "report.docx", location="Area di prova (dati sintetici)", images_dir=outdir / "immagini",
                             basemap=basemap, png_dir=outdir / "report_png", png_dpi=dpi, esposizione_png=png, esposizione_strati=st,
-                            indici_nuovi=extra["indici_nuovi"], mobilita=extra["mobilita"], sentinel=extra["sentinel"], erba_acqua=extra["erba_acqua"], terreno=extra["terreno"], correzione_quota=extra["correzione_quota"], sottoindici="auto", **kw)
+                            indici_nuovi=extra["indici_nuovi"], mobilita=extra["mobilita"], sentinel=extra["sentinel"], cams=extra.get("cams"), erba_acqua=extra["erba_acqua"], terreno=extra["terreno"], correzione_quota=extra["correzione_quota"], sottoindici="auto", **kw)
     return p, out, extra
 
 
