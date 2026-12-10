@@ -142,29 +142,6 @@ def modula_H(H, suhi, peso=PESO_MODULATORE, scala_k=SCALA_SUHI_K):
     return (h * f.fillna(1.0)).clip(0.0, cap if oltre else 1.0)
 
 
-def modula_rischio_legacy(risk, zones, peso=PESO_MODULATORE, scala_k=SCALA_SUHI_K, method="geometric", colonna="sat_suhi_giorno_k"):
-    """Applica il modulatore al risultato del modello legacy (colonne H_storico, H_futuro, E, V): ricalcola R, classi e dR. Ritorna (copia, dichiarazione).
-    Se le zone non hanno SUHI diurna, ritorna il rischio invariato e la dichiarazione dice che non e stato applicato."""
-    import edh_climate as E
-    if colonna not in zones.columns or zones[colonna].notna().sum() == 0:
-        return risk, {"applicato": False, "motivo": f"{colonna} non disponibile"}
-    r = risk.copy()
-    suhi = pd.Series(zones[colonna].values, index=zones["zone_id"].astype(str).values)
-    k = r["zone_id"].astype(str).values
-    s = pd.Series(suhi.reindex(k).values, index=r.index)
-    prima = {sc: r[f"H_{sc}"].copy() for sc in ("storico", "futuro")}
-    for sc in ("storico", "futuro"):
-        r[f"H_{sc}"] = modula_H(r[f"H_{sc}"], s, peso, scala_k)
-        r[f"R_{sc}"] = E.risk_index(r[f"H_{sc}"], r["E"], r["V"], method)
-        r[f"classe_{sc}"] = SP.classifica(r[f"R_{sc}"])
-    r["dR"] = r["R_futuro"] - r["R_storico"]
-    r.attrs.update(risk.attrs)
-    dich = {"applicato": True, "peso": float(peso), "scala_k": float(scala_k), "colonna": colonna,
-            "H_storico_media_prima": float(prima["storico"].mean()), "H_storico_media_dopo": float(r["H_storico"].mean())}
-    r.attrs["modulatore_lst"] = dich
-    return r, dich
-
-
 TESTO_MODULATORE = ("Modulatore del pericolo da temperatura superficiale (opt-in): H' = H x (1 + peso x SUHI/scala), con SUHI limitata a +-scala; ordina meglio le zone nella stessa cella "
                     "del modello climatico. I valori di peso e scala sono ipotesi non calibrate; la LST non e la temperatura dell'aria.")
 

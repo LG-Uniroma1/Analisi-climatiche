@@ -39,7 +39,7 @@ Nota: esiste una vecchia configurazione di pericolo per precipitazione intensa, 
 
 ## Modello implementato (8/12/2026)
 
-Questa sezione sostituisce la proposta iniziale: il modello e stato implementato come opt-in (`MODELLO_RISCHIO = "multi"`; predefinito `"legacy"`, risultati invariati) e approvato dal proprietario con le risposte del 8/12/2026. Formule: `docs/FORMULE.md` sezione 13. Pesi e range sono scelte non validate.
+[Nota 10/12/2026: il modello `legacy` e l'opzione `MODELLO_RISCHIO` sono stati rimossi; `multi` è l'unico modello del notebook.] Questa sezione sostituisce la proposta iniziale: il modello e stato implementato come opt-in (`MODELLO_RISCHIO = "multi"`; predefinito `"legacy"`, risultati invariati) e approvato dal proprietario con le risposte del 8/12/2026. Formule: `docs/FORMULE.md` sezione 13. Pesi e range sono scelte non validate.
 
 | N. | Sotto-indice | Ruolo | Indicatori e pesi preimpostati |
 |---|---|---|---|

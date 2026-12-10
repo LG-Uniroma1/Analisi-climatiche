@@ -4,7 +4,7 @@ Aggiornato il 28/11/2026. Elenco delle formule di calcolo del repository `LG-Uni
 
 **Come leggerlo.** Le sezioni 1, 7, 8 e 9 sono state riscontrate sul codice letto in questa sessione (`edh_shadow.py`, `edh_risk_norm.py`, `edh_socio.py`, `edh_pipeline.py`, `edh_contract.py`, `edh_facilities.py`) e sui testi fissi di `edh_report_methods.py`. Le sezioni 2-6 riportano le formule dei testi fissi di `edh_report_methods.py` (che dichiara di averle verificate sul codice il 28/11/2026): in questa sessione non sono state rilette direttamente in `edh_climate.py` ed `edh_radiation.py`. Nessuna formula e stata validata con dati Earth Data Hub reali. I valori di soglie, pesi e intervalli sono scelte del progetto o segnaposto, non norme.
 
-**Non incluse** (moduli non riletti in questa sessione): calibrazione con quantili e AHP (`edh_risk_calibration.py`), confronto con ERA5 e correzione QDM (`era5_compare.py`), anni tipo ed EPW (`edh_weather_years.py`, `edh_tmy_sandia.py`), calcolo dei range in `edh_windows_ranges.py` e `edh_calibrate_range.py`.
+**Non incluse** (moduli non riletti in questa sessione): calibrazione con quantili e AHP (`edh_risk_calibration.py`), confronto con ERA5 e correzione QDM (`era5_compare.py`), anni tipo ed EPW (`edh_weather_years.py`, `edh_tmy_sandia.py`), calcolo dei range in `edh_windows_ranges.py` (`edh_calibrate_range.py` rimosso il 10/12/2026).
 
 Notazione: T = temperatura a 2 m, Td = temperatura di rugiada, RH = umidita relativa, v10 = vento a 10 m, h = ora, d = giorno (UTC), N = numero di valori.
 
@@ -265,7 +265,7 @@ I raster (impermeabilizzazione, copertura arborea, consumo di suolo ISPRA) sono 
 
 ## 13. Rischio a sotto-indici (modello `multi`, opt-in)
 
-Moduli `edh_rischio_sottoindici.py`, `edh_pesi_ottimizzazione.py`, `edh_report_sottoindici.py`; selezione con `MODELLO_RISCHIO = "multi"` (predefinito `"legacy"`, modello della sezione 9 invariato). Pesi, range e metodo sono scelte non validate; i range dei nuovi indici sono segnaposto dichiarati.
+Moduli `edh_rischio_sottoindici.py`, `edh_pesi_ottimizzazione.py`, `edh_report_sottoindici.py`; modello unico del notebook dal 10/12/2026 (il modello standard della sezione 9 è rimasto solo come primitiva di libreria: `edh_risk_norm.compute_risk_abs`, `edh_pipeline.run_risk`). Pesi, range e metodo sono scelte non validate; i range dei nuovi indici sono segnaposto dichiarati.
 
 ```
 n_i = min(c, max(0, (x_i - lo_i) / (hi_i - lo_i)))          c come sopra (solo indicatori di pericolo; mobilita e informativi in [0, 1]); lo > hi: "valore basso e peggio" (prcptot_etccdi, aridity_index, cwb)

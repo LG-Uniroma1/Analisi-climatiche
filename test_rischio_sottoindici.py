@@ -118,7 +118,7 @@ def test_valore_funzioni_senza_conteggi_usa_il_totale_con_avviso():
 # ---------------------------------------------------------------------------------------------------- configurazione
 def test_default_e_pesi_proposti():
     c = M.config_predefinita()
-    assert M.MODELLO_PREDEFINITO == "legacy"
+    assert not hasattr(M, "MODELLO_PREDEFINITO") and not hasattr(M, "MODELLI")   # il modello legacy non esiste piu
     assert c["pesi_H_caldo"] == {"caldo_diurno": 0.6, "caldo_notturno": 0.4}
     assert {k: v["peso"] for k, v in c["indicatori"]["caldo_notturno"].items()} == {"tropical_nights": 0.30, "heatwave_days": 0.25, "EHF_giorni": 0.15, "lancet_giorni": 0.15, "TN90p": 0.15}
     for s in ("caldo_diurno", "caldo_notturno", "precipitazioni", "siccita"):

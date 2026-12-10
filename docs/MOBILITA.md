@@ -17,7 +17,7 @@ Analisi (cella 5d, sempre attiva nel notebook dal 09/12/2026) dell'**offerta** d
 - Un errore di rete non interrompe la pipeline: avviso e indicatori mancanti.
 
 ## Sotto-indice «accessibilita e mobilita» (attivo nel notebook dal 09/12/2026)
-Nel notebook la cella 5d gira sempre (`RUN_MOBILITA = True` fisso) e `MOBILITA_NEL_RISCHIO = True` e il predefinito della sezione «Avanzate – sezione 5d»; vale solo con `MODELLO_RISCHIO = "multi"` (predefinito) e non entra nel rischio legacy. Nella libreria (`config_predefinita()`) `attiva` resta False, cosi chi usa i moduli fuori dal notebook ottiene R come prima.
+Nel notebook la cella 5d gira sempre (`RUN_MOBILITA = True` fisso) e `MOBILITA_NEL_RISCHIO = True` e il predefinito della sezione «Avanzate – sezione 5d»; il modello a sotto-indici è l'unico del notebook (il modello `legacy` è stato rimosso il 10/12/2026). Nella libreria (`config_predefinita()`) `attiva` resta False, cosi chi usa i moduli fuori dal notebook ottiene R come prima.
 
 Direzione: piu fermate, ricarica e taxi = minore vulnerabilita (capacita di adattamento, range invertito); rete stradale e sosta densa = maggiore esposizione al calore urbano. I due gruppi sono sotto-indici distinti: «esposizione» entra in E con `MOBILITA_PESO_E`, «capacita» entra in V con `MOBILITA_PESO_V`.
 

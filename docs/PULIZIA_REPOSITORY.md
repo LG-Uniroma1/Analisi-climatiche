@@ -6,7 +6,7 @@ Ramo `sviluppo`, 09/12/2026. Base: `800fb00`. Richiesta: rimuovere file non util
 
 Per ogni candidato si e cercata la parola intera (grep) in sorgenti `edh_*.py` e `era5_compare.py`, nei 5 notebook (`pipeline_unica_edh`, `anni_climatici_epw_edh`, `era5_confronto_edh`, `mappe_climatiche_edh`, `radiazione_tmr_edh`), nei `test_*.py`, nei docs e nelle schede. Strumenti: vulture 2.16 a confidenza 60 sui soli sorgenti (184 segnalazioni, revisione manuale: molte sono falsi positivi, per esempio attributi di python-docx, protocollo file-like di `edh_gba`, `*exc` di `__exit__`) e pyflakes 4.1 su sorgenti, test e tools. Classi: usato dai notebook (82, API pubblica, tenuto), usato solo da altri sorgenti (43), solo dai test (25), solo dai docs (9), nessun riferimento (25).
 
-Regole applicate: si rimuove solo cio che e privo di riferimenti oppure sostituito, non documentato come API e non usato dai notebook. Il modello di rischio `legacy` e i parametri legacy (`retain_raw` legacy) non sono deprecati e restano. Cronologia SAL, STATO, VERIFICA, `data/`, `indicatori/` e docs di riferimento non sono toccati. Nessuna funzione e marcata deprecata nel codice (nessuna occorrenza di DeprecationWarning, deprecat, obsolet), quindi non sono stati aggiunti avvisi. Git conserva la storia: per recuperare un elemento rimosso usare `git show <commit prima>:<file>`.
+Regole applicate: si rimuove solo cio che e privo di riferimenti oppure sostituito, non documentato come API e non usato dai notebook. I parametri legacy di memoria (`retain_raw` legacy) non sono deprecati e restano. Il modello di rischio `legacy` non era deprecato il 09/12/2026 ma è stato rimosso il 10/12/2026 su richiesta del proprietario (sezione «Rimosso il 10/12/2026»). I `legacy` di `edh_cache_indice` (origine delle cache) e di memoria (`RAW_LEGACY`) sono altra cosa e restano. Cronologia SAL, STATO, VERIFICA, `data/`, `indicatori/` e docs di riferimento non sono toccati. Nessuna funzione e marcata deprecata nel codice (nessuna occorrenza di DeprecationWarning, deprecat, obsolet), quindi non sono stati aggiunti avvisi. Git conserva la storia: per recuperare un elemento rimosso usare `git show <commit prima>:<file>`.
 
 ## Rimosso
 
@@ -73,3 +73,20 @@ Spostati (non rimossi): i parametri complessi della configurazione sono nelle 18
 ## Esito
 
 Da `800fb00`: 63 file toccati, 292 righe tolte e 42 aggiunte (netto 250 righe in meno), circa 12 KB in meno nei file tracciati. Vulture a confidenza 60: da 184 a 168 segnalazioni, tutte classificate sopra. Suite completa e controlli notebook: vedere il rapporto del commit finale.
+
+## Rimosso il 10/12/2026 (modello di rischio legacy)
+
+Richiesta del proprietario: rimuovere il modello legacy se non più usato. Usi verificati con grep su sorgenti, test, notebook e docs.
+
+| Elemento | Uso verificato | Azione |
+|---|---|---|
+| Opzione `MODELLO_RISCHIO` (`multi` / `legacy`) in `edh_config.py`, notebook (Avanzate 6), controlli | solo il notebook e `test_config_notebook.py` | rimossa; il modello a sotto-indici è l'unico |
+| Pesi del pericolo standard `PESO_H_UTCI_GE32`, `PESO_H_UTCI_GE38`, `PESO_H_WBGT_GE28`, `PESO_H_WBGT_GE31`, `PESO_TROPICAL_NIGHTS`, `PESO_HEATWAVE_DAYS` | letti solo da `WT.build_all` nella cella 6 per il rischio legacy; il modello multi ha i pesi dei sotto-indici (6d) | rimossi dal notebook; `edh_weights.build_ev` per E, V e scala del pericolo |
+| Cella 6 (rischio e sensibilità standard, `pesi_rischio.json` standard, blocco modulatore LST legacy) | calcolava `out["risk"]` poi sostituito dalla 6d | la cella calcola solo clima e indicatori (`compute_risk_flag=False`) |
+| `edh_calibrate_range.py` (`calibrate_from_climate`, `climate_samples`, `save_calibration`) e `test_calibrate_range.py` | solo la cella 6b-2 | rimossi con la cella 6b-2 (`c6b000003`) e la voce in TEST_FILES |
+| `edh_sentinel_analisi.modula_rischio_legacy` e il suo test | solo la cella 6 | rimossi |
+| `out["risk_legacy"]`, `pesi_rischio_legacy.json`, `edh_rischio_sottoindici.MODELLI` e `MODELLO_PREDEFINITO` | solo la 6d e un test | rimossi |
+| Testi legacy nelle celle 2, 3, 6, 6b, 6c2, 6d, 5d e nei docs attivi | | aggiornati; cronologia SAL, STATO e VERIFICA non toccata |
+
+Restano, perché ancora usati o esercitati: `edh_risk_sun.HAZARD_SUN_CFG` (usato da `edh_contract`, `edh_report_weights`, `edh_weights` e dai range dei sotto-indici), `edh_risk_norm.ev_scores` e `EV_SPEC` (E e V del modello multi), e come primitive di libreria non più chiamate dal notebook `edh_risk_norm.compute_risk_abs`, `sensitivity_abs`, `shade_scenarios_abs`, `edh_pipeline.run_risk` e `edh_weights.build_all` (esercitate da una decina di file di test e dal report per un rischio senza attributi multi). Rimuoverle richiede di riscrivere quei test: proposta separata.
+

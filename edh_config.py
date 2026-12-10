@@ -76,7 +76,7 @@ SEZIONI = {
         ("MOBILITA_PUN_CSV", None, '{type:"raw"}', "percorso di un CSV dei punti di ricarica PUN (colonne lat, lon, potenza, ...); ha la precedenza sul Cruscotto Italia"),
         ("MOBILITA_PUN_COMUNI", False, '{type:"boolean"}', "punti PUN dal Cruscotto Italia (AgID) per i comuni delle zone (serve la colonna pro_com); cache 30 giorni"),
         ("MOBILITA_GTFS_ZIP", None, '{type:"raw"}', "percorso di un GTFS (zip) per la frequenza del trasporto pubblico (facoltativo)"),
-        ("MOBILITA_NEL_RISCHIO", True, '{type:"boolean"}', "con il modello multi (sezione 6d) il sotto-indice entra in E e in V con i pesi qui sotto; non entra nel rischio legacy"),
+        ("MOBILITA_NEL_RISCHIO", True, '{type:"boolean"}', "il sotto-indice (sezione 6d) entra in E e in V con i pesi qui sotto"),
         ("MOBILITA_PESO_E", 0.10, '{type:"number"}', "peso del gruppo esposizione (strade, sosta) in E: densita e funzioni sensibili pesano 0,5 ciascuna, quindi circa il 9 %"),
         ("MOBILITA_PESO_V", 0.10, '{type:"number"}', "peso del gruppo capacita (trasporto pubblico, ricarica, taxi) in V: circa il 9 %"),
         ("PESI_MOBILITA", {}, '{type:"raw"}', 'pesi per indicatore, es. {"mob_strade_km_km2": 0.5}; vuoto = preimpostati (docs/MOBILITA.md)'),
@@ -94,19 +94,11 @@ SEZIONI = {
         ("NDVI_PESO_SUOLO_VERDE", 0.30, '{type:"number"}', "peso del verde da NDVI nel sotto-indice descrittivo «suolo e verde»"),
         ("NDVI_PESO_IN_V", 0.0, '{type:"number"}', "peso del verde da NDVI nella vulnerabilita V (0 = solo descrittivo)"),
     ]),
-    "6": dict(titolo="modello e pesi del rischio", descrizione=(
-        "Modello di rischio (multi = sotto-indici, predefinito; legacy = rischio standard), celle di margine, pesi relativi di pericolo, esposizione e vulnerabilita, "
+    "6": dict(titolo="pesi e metodo del rischio", descrizione=(
+        "Celle di margine, pesi relativi di esposizione e vulnerabilita (il pericolo ha i pesi dei sotto-indici, sezione 6d), "
         "metodo di combinazione e analisi di sensibilita. I pesi sono scelte del valutatore, non validate: se la somma di un gruppo non e 1 vengono normalizzati; peso 0 = componente esclusa."),
         parametri=[
-        ("MODELLO_RISCHIO", "multi", '["multi", "legacy"]', "multi = rischio a sotto-indici della 6d (solo caldo nel complessivo); legacy = rischio standard della sezione 6"),
         ("PAD_CELLS", 1, '{type:"slider", min:0, max:3, step:1}', "celle di margine per lato attorno alle zone (usato anche dalla 13)"),
-        _M + "**Pericolo (H)** (ore o giorni all'anno sopra soglia)",
-        ("PESO_H_UTCI_GE32", 0.25, '{type:"number"}', ""),
-        ("PESO_H_UTCI_GE38", 0.15, '{type:"number"}', ""),
-        ("PESO_H_WBGT_GE28", 0.20, '{type:"number"}', ""),
-        ("PESO_H_WBGT_GE31", 0.10, '{type:"number"}', ""),
-        ("PESO_TROPICAL_NIGHTS", 0.15, '{type:"number"}', ""),
-        ("PESO_HEATWAVE_DAYS", 0.15, '{type:"number"}', ""),
         _M + "**Esposizione (E)**",
         ("PESO_E_DENSITA", 0.5, '{type:"number"}', ""),
         ("PESO_E_FUNZIONI_SENSIBILI", 0.5, '{type:"number"}', ""),
@@ -123,11 +115,11 @@ SEZIONI = {
         ("PERICOLO_OLTRE_SATURAZIONE", True, '{type:"boolean"}', ""),
         ("PERICOLO_CAP", 3.0, '{type:"number"}', ""),
     ]),
-    "6b": dict(titolo="calibrazione del pericolo", descrizione=(
-        "Raggio e modalita del campione ampio, applicazione dei range calibrati (opt-in) e calibrazione dei range dei sotto-indici (6c2)."), parametri=[
+    "6b": dict(titolo="campione ampio e calibrazione dei range", descrizione=(
+        "Raggio e modalita del campione ampio, applicazione dei range calibrati dei sotto-indici (opt-in) e calibrazione dei range dei sotto-indici (6c2)."), parametri=[
         ("CAL_BUFFER_KM", 10, '{type:"slider", min:5, max:40, step:1}', "raggio del campione ampio (km): e la parte piu pesante del flusso"),
         ("CAL_MODE", "timeseries", '["timeseries", "maps", "auto"]', "variante del dataset per il campione"),
-        ("APPLY_CALIBRATED", False, '{type:"boolean"}', "applica i range calibrati al rischio (altrimenti restano solo dichiarati)"),
+        ("APPLY_CALIBRATED", False, '{type:"boolean"}', "applica al rischio i range calibrati dei sotto-indici (altrimenti restano solo dichiarati)"),
         ("CAL_SOTTOINDICI", False, '{type:"boolean"}', "calibra anche i range degli indicatori dei sotto-indici (cella 6c2)"),
         ("CAL_PARZIALI", True, '{type:"boolean"}', "6c2: accetta calibrazioni parziali (indicatori senza campione esclusi, con avviso)"),
         ("CAL_QUOTA_MAX_M", 500, '{type:"integer"}', "6c2: quota massima delle celle del campione (m)"),
@@ -367,12 +359,9 @@ def controlla(ns, sezione):
                 g("SENTINEL_PU_MAX") <= 0 or g("LST_SCALA_SUHI_K") <= 0 or min(g("LST_PESO_MODULATORE"), g("NDVI_PESO_SUOLO_VERDE"), g("NDVI_PESO_IN_V")) < 0:
             e.append("SENTINEL_PU_MAX e LST_SCALA_SUHI_K maggiori di zero; LST_PESO_MODULATORE, NDVI_PESO_SUOLO_VERDE e NDVI_PESO_IN_V non negativi")
     elif sezione == "6":
-        if g("MODELLO_RISCHIO") not in ("multi", "legacy"):
-            e.append("MODELLO_RISCHIO: multi oppure legacy")
         if not _intero(g("PAD_CELLS")) or not 0 <= g("PAD_CELLS") <= 3:
             e.append("PAD_CELLS: intero da 0 a 3")
-        _pesi(ns, {"pericolo (H)": ("PESO_H_UTCI_GE32", "PESO_H_UTCI_GE38", "PESO_H_WBGT_GE28", "PESO_H_WBGT_GE31", "PESO_TROPICAL_NIGHTS", "PESO_HEATWAVE_DAYS"),
-                   "esposizione (E)": ("PESO_E_DENSITA", "PESO_E_FUNZIONI_SENSIBILI"), "vulnerabilità (V)": ("PESO_V_ANZIANI", "PESO_V_IMPERMEABILIZZAZIONE", "PESO_V_VERDE")}, e)
+        _pesi(ns, {"esposizione (E)": ("PESO_E_DENSITA", "PESO_E_FUNZIONI_SENSIBILI"), "vulnerabilità (V)": ("PESO_V_ANZIANI", "PESO_V_IMPERMEABILIZZAZIONE", "PESO_V_VERDE")}, e)
         if g("RISK_METHOD") not in ("geometric", "product", "sum"):
             e.append("RISK_METHOD: geometric, product oppure sum")
         if not _intero(g("SENS_N")) or g("SENS_N") < 10:
