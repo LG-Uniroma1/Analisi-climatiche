@@ -1033,7 +1033,7 @@ def add_section(doc, state, n, mob, zones=None, png_dir=None, basemap=True, base
                       "e non sono un dato sanitario. Con il modello di rischio a sotto-indici (predefinito del notebook) e il sotto-indice «accessibilita e mobilita» attivo, rete stradale e sosta "
                       "entrano nell'esposizione E e l'accesso a trasporto pubblico, ricarica e taxi nella vulnerabilita V come capacita inversa (pesi predefiniti 0,10 e 0,10, modificabili); "
                       "l'impermeabilizzazione resta solo in V. I pesi effettivi sono nella tabella dei pesi del rischio.")
-    R._table(doc, tabella_report(tab), size=7)
+    R._table(doc, tabella_report(tab), widths=[1.4, 2.2, 1.6, 1.9, 1.9, 1.4, 1.7, 1.6, 2.9], size=7)
     import edh_descrizioni as DD
     DD.aggiungi_elenco(doc, ["mob_" + k for k in ETICHETTE if k != "ricarica_fonte" or "ricarica_fonte" in tab.columns], "Che cosa misura ogni colonna e come leggerla:", dimensione=8)
     sv = sintesi_valori(tab)

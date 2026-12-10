@@ -29,3 +29,15 @@ def test_classi_utci_variabili_orarie_e_chiavi_sconosciute():
 
 def test_unita_leggibili():
     assert LB.unit_label("degC") == "°C" and LB.unit_label("m s-1") == "m/s" and LB.unit_label("ore/anno") == "ore/anno" and LB.unit_label("boh") == "boh"
+
+
+def test_nomi_italiani_delle_colonne_di_rischio():
+    import edh_labels as LB
+    assert LB.nome_colonna_rischio("SI_caldo_diurno_storico") == "Sotto-indice caldo diurno e comfort termico, storico"
+    assert LB.nome_colonna_rischio("R_vento_futuro") == "Rischio vento, futuro"
+    assert LB.nome_colonna_rischio("Z_densita_ab_km2") == "Punteggio: densità di popolazione"
+    assert LB.nome_colonna_rischio("H_futuro") == "Pericolo H, futuro"
+    assert LB.nome_colonna_rischio("caldo_notturno") == "Caldo notturno e ondate di calore"
+    assert LB.nome_colonna_rischio("colonna_sconosciuta") == "colonna_sconosciuta"
+    assert LB.indicator_label("SI_servizi") == "Sotto-indice servizi sensibili"
+    assert "_" not in LB.indicator_label("SI_energia_riscaldamento_storico")

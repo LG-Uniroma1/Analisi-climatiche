@@ -101,7 +101,48 @@ def indicator_label(key):
             return _IN.NOMI_BREVI[key]
     except ImportError:
         pass
+    if key.startswith(("SI_", "R_", "Z_")):
+        return nome_colonna_rischio(key)
     return key
+
+
+_SOTTO = {"caldo_diurno": "caldo diurno e comfort termico", "caldo_notturno": "caldo notturno e ondate di calore", "precipitazioni": "precipitazioni intense",
+          "siccita": "siccità e aridità", "vento": "vento", "energia_raffrescamento": "fabbisogno di raffrescamento", "energia_riscaldamento": "fabbisogno di riscaldamento",
+          "popolazione": "popolazione", "servizi": "servizi sensibili", "suolo_verde": "suolo e verde", "multi": "multi-pericolo"}
+_RISCHIO_COL = {"H_storico": "Pericolo H, storico", "H_futuro": "Pericolo H, futuro", "E": "Esposizione E", "V": "Vulnerabilità V", "E_n": "Componenti di E con dato",
+                "V_n": "Componenti di V con dato", "R_storico": "Rischio, storico", "R_futuro": "Rischio, futuro", "R_p5": "Rischio, 5° percentile della sensibilità",
+                "R_p95": "Rischio, 95° percentile della sensibilità", "n_ospedale": "Ospedali (n)", "n_scuola": "Scuole (n)", "n_struttura_anziani": "Strutture per anziani (n)",
+                "ombra_frac": "Spazio aperto in ombra (frazione)", "caldo_multi": "Caldo, multi-pericolo", "funzioni_sensibili_pesate": "Funzioni sensibili (pesate)",
+                "hazard": "Pericolo", "ospedale": "Ospedali", "scuola": "Scuole", "struttura_anziani": "Strutture per anziani"}
+
+
+def nome_colonna_rischio(key):
+    """Nome italiano di una colonna della tabella del rischio per zona (SI_*, R_*, Z_*, H, E, V, conteggi) o di una voce dei pesi; la chiave se non riconosciuta.
+    Le colonne SI_/R_ con suffisso _storico o _futuro diventano «Sotto-indice caldo diurno e comfort termico, storico»."""
+    k = str(key)
+    if k in _RISCHIO_COL:
+        return _RISCHIO_COL[k]
+    if k in _SOTTO:
+        return _SOTTO[k][0].upper() + _SOTTO[k][1:]
+    for pre, lab in (("SI_", "Sotto-indice "), ("R_", "Rischio ")):
+        if k.startswith(pre):
+            body, per = k[len(pre):], ""
+            for suf, txt in (("_storico", ", storico"), ("_futuro", ", futuro")):
+                if body.endswith(suf):
+                    body, per = body[:-len(suf)], txt
+            if body in _SOTTO:
+                return lab + _SOTTO[body] + per
+    if k.startswith("Z_") and k[2:] in _ZONA:
+        return "Punteggio: " + _ZONA[k[2:]][0].lower() + _ZONA[k[2:]][1:]
+    if k in _ZONA:
+        return _ZONA[k]
+    if k.startswith("indicatori ") and k[11:] in _SOTTO:
+        return "Indicatori: " + _SOTTO[k[11:]]
+    if k.startswith("componenti "):
+        return "Componenti di " + k[11:]
+    if k.startswith("categorie "):
+        return "Categorie di funzioni sensibili"
+    return k
 
 
 def indicator_tech(key):

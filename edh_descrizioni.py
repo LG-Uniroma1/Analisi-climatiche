@@ -389,6 +389,9 @@ def etichetta_rischio(chiave):
         for dic in (M.SOTTOINDICI, M.DESCRITTIVI, M.INFO):
             if nome in dic:
                 return dic[nome][0] if isinstance(dic[nome], tuple) else dic[nome]
+    if chiave.startswith("mob_"):
+        import edh_mobilita as MB
+        return MB.nome_colonna(chiave) or chiave
     return chiave
 
 

@@ -10,6 +10,7 @@ Risultati non validati con dati Earth Data Hub reali; scenario unico, nessuna st
 """
 from datetime import datetime
 from pathlib import Path
+import re
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
@@ -125,6 +126,9 @@ def _field(par, code):
             el = OxmlElement("w:t"); el.text = txt; run._r.append(el)
 
 
+_NUMERICO = re.compile(r"^\s*[-+−]?\s*\d|^\s*(n\.d\.|non disponibile|-)\s*$")
+
+
 def _table(doc, df, widths=None, size=8, header_fill="DDEBF7"):
     t = doc.add_table(rows=1, cols=len(df.columns)); t.style = "Table Grid"
     for j, c in enumerate(df.columns):
@@ -133,11 +137,14 @@ def _table(doc, df, widths=None, size=8, header_fill="DDEBF7"):
         cells = t.add_row().cells
         for j, v in enumerate(row):
             cells[j].text = ""; r = cells[j].paragraphs[0].add_run(str(v)); r.font.size = Pt(size)
-            if j > 0:
+            if j > 0 and _NUMERICO.match(str(v)):   # allineamento a destra solo per i valori numerici; i testi restano a sinistra
                 cells[j].paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.RIGHT
     if widths:
+        t.autofit = False                      # larghezze rispettate anche da LibreOffice (griglia di colonne) e non ridistribuite in parti uguali
+        for j, w in enumerate(widths[:len(t.columns)]):
+            t.columns[j].width = Cm(w)
         for row in t.rows:
-            for j, w in enumerate(widths):
+            for j, w in enumerate(widths[:len(row.cells)]):
                 row.cells[j].width = Cm(w)
     return t
 

@@ -18,6 +18,7 @@ import numpy as np
 import pandas as pd
 
 import edh_rischio_sottoindici as M
+import edh_labels as LB
 
 NOTA_NON_VALIDATI = ("Pesi e range sono scelte del valutatore, non validate con dati reali: l'impostazione di partenza e quella proposta dal proprietario (8/12/2026); "
                      "i range dei nuovi indici sono segnaposto. I punteggi servono a confrontare le zone, non sono probabilita di danno ne misure assolute.")
@@ -202,7 +203,9 @@ def add_section(doc, state, n, risk, files=None, sens=None):
         import edh_pesi_modello as PW
         doc.add_paragraph("Pesi impostati e quota normalizzata (peso / somma dei pesi del gruppo; stessa tabella della sezione «Pesi» del notebook). I pesi sono scelte non validate; "
                           "il nome del parametro permette di modificarli nel notebook.").runs[0].font.size = Pt(9)
-        R._table(doc, PW.tabella_testo(PW.tabella_pesi_modello(cfg_pesi, pm.get("metodo", "preimpostati"))), widths=[3.0, 4.0, 3.3, 1.2, 3.0, 2.5], size=7)
+        tp = PW.tabella_testo(PW.tabella_pesi_modello(cfg_pesi, pm.get("metodo", "preimpostati")))
+        tp["Parametro"] = tp["Parametro"].astype(str).str.replace(r'\[".*"\]', '[voce]', regex=True)   # il nome della voce e gia nella colonna Voce
+        R._table(doc, tp, widths=[2.4, 3.4, 3.9, 1.0, 2.6, 3.3], size=7)
         doc.add_paragraph("Pesi usati nel calcolo (un indicatore senza dati è escluso e i pesi del gruppo sono rinormalizzati):").runs[0].font.size = Pt(9)
     t = M.tabella_pesi(risk)
     t = t[~t["Gruppo"].isin(["energia_raffrescamento", "energia_riscaldamento"])].copy()
@@ -214,7 +217,7 @@ def add_section(doc, state, n, risk, files=None, sens=None):
         conf = pd.DataFrame(conf)
         if pm.get("metodo") not in (None, "preimpostati"):
             doc.add_paragraph("Pesi del metodo scelto accanto ai preimpostati (normalizzati dentro il gruppo):").runs[0].font.size = Pt(9)
-            R._table(doc, pd.DataFrame({"Gruppo": conf["Gruppo"], "Voce": conf["Voce"], "Preimpostato": conf.iloc[:, 2].map(lambda x: _f(x, 3)),
+            R._table(doc, pd.DataFrame({"Gruppo": conf["Gruppo"].map(LB.nome_colonna_rischio), "Voce": conf["Voce"].map(LB.nome_colonna_rischio), "Preimpostato": conf.iloc[:, 2].map(lambda x: _f(x, 3)),
                                         "Metodo": conf.iloc[:, 3].map(lambda x: _f(x, 3)), "Differenza": conf["Differenza"].map(lambda x: f"{x:+.3f}".replace(".", ","))}),
                      widths=[4.5, 4.5, 2.5, 2.5, 2.5], size=7)
     cal = d.get("calibrazione")

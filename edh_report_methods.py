@@ -378,7 +378,16 @@ def add_data_outputs(doc, dirs, tab, risk, sens):
             if pd.api.types.is_float_dtype(df[c]):
                 df[c] = df[c].map(lambda x: R.fnum(x, 2))
         cols = list(df.columns)
-        for i in range(1, max(len(cols), 2), 7):
-            R._table(doc, df[[cols[0]] + cols[i:i + 7]].head(60), size=7)
+        import edh_labels as LB
+        for i in range(1, max(len(cols), 2), 5):
+            blocco = df[[cols[0]] + cols[i:i + 5]].head(60).rename(columns={c: LB.nome_colonna_rischio(c) for c in cols[1:]})
+            if cols[0] == "zone_id":
+                blocco = blocco.rename(columns={"zone_id": "Zona"})
+            for c in blocco.columns:
+                if c == "Pericolo":
+                    blocco[c] = blocco[c].map(LB.nome_colonna_rischio)
+            if i > 1:
+                doc.add_paragraph().paragraph_format.space_after = Pt(2)   # senza paragrafo tra due tabelle Word le unisce in una sola
+            R._table(doc, blocco, widths=[1.6] + [15.0 / max(blocco.shape[1] - 1, 1)] * (blocco.shape[1] - 1), size=7)
         if len(df) > 60:
             doc.add_paragraph(f"Prime 60 zone su {len(df)}; elenco completo nel file Excel.").runs[0].font.size = Pt(9)
