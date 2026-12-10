@@ -80,6 +80,7 @@ def provenance(zones):
     imp = at.get("impermeabilizzazione_stato")
     return {"ombra": {"stato": stato, "info": dict(sh) if stato == "edifici" else {}, "range": rng},
             "imperm": dict(imp) if isinstance(imp, dict) and imp.get("stato") else None,
+            "verde": dict(at["copertura_arborea_stato"]) if isinstance(at.get("copertura_arborea_stato"), dict) and at["copertura_arborea_stato"].get("stato") else None,
             "pun": dict(at["mobilita_pun"]) if isinstance(at.get("mobilita_pun"), dict) and at["mobilita_pun"].get("testo") else None,
             "sens": {"presente": "funzioni_sensibili" in zones.columns, "report": at.get("sensitive_report"), "stato": at.get("funzioni_sensibili_stato")}}
 
@@ -198,6 +199,21 @@ def _imperm_status(prov):
     return "stato ispra (ripiego): consumo di suolo permanente 2024 SNPA/ISPRA come proxy, non HRL Imperviousness" + (f"; motivo: {d}" if d else "")
 
 
+def _verde_status(prov):
+    """Stato della copertura arborea (zones.attrs['copertura_arborea_stato'], da edh_autodata.registra_stato_verde): anno usato e come e stato scelto. None se non registrato."""
+    v = (prov or {}).get("verde")
+    if not v:
+        return None
+    if v.get("stato") != "ok":
+        return "non disponibile" + (f" ({v['dettaglio']})" if v.get("dettaglio") else "")
+    orig = {"catalogo": "ultimo anno disponibile nel catalogo Copernicus Data Space", "utente": "anno indicato dall'utente",
+            "ripiego": "catalogo non raggiungibile: ripiego all'anno precedente a quello corrente"}.get(v.get("anno_origine"), "origine dell'anno non registrata")
+    t = f"Copernicus HRL Tree Cover Density 10 m, anno {v.get('anno', 'n.d.')} ({orig})"
+    if v.get("anno_richiesto") not in (None, v.get("anno")):
+        t += f"; anno {v['anno_richiesto']} senza pixel validi, usato il {v.get('anno')}"
+    return t
+
+
 def _pun_status(prov):
     """Stato della raccolta PUN (zones.attrs['mobilita_pun'], da edh_mobilita.registra_stato): «PUN parziale: N comuni su M», «PUN non disponibile» o completo. None se non registrato."""
     p = (prov or {}).get("pun")
@@ -233,6 +249,7 @@ def add_provenance_coverage(doc, ctx):
     doc.add_paragraph("Provenienza dei dati opzionali del rischio:").runs[0].font.size = Pt(9)
     R._table(doc, pd.DataFrame([("Ombreggiamento (ombra_pct)", _shade_status(prov)), ("Funzioni sensibili", _sens_status(prov))]
                                 + ([("Impermeabilizzazione", _imperm_status(prov))] if _imperm_status(prov) else [])
+                                + ([("Copertura arborea (TCD)", _verde_status(prov))] if _verde_status(prov) else [])
                                 + ([("Punti di ricarica (PUN)", _pun_status(prov))] if _pun_status(prov) else []), columns=["Voce", "Esito"]), widths=[6, 10], size=9)
 
 

@@ -46,7 +46,7 @@ SEZIONI = {
     "5": dict(titolo="dati aperti", descrizione=(
         "Anno della copertura arborea Copernicus HRL Tree Cover Density e download automatico dell'impermeabilizzazione Copernicus HRL Imperviousness Density 2024 "
         "con l'API CLMS (Secret CLMS_SERVICE_KEY; senza Secret o con un errore si usa il consumo di suolo ISPRA, dichiarato nel report)."), parametri=[
-        ("TCD_YEAR", 2024, '{type:"integer"}', "anno HRL Tree Cover Density; se non ancora pubblicato si ripiega sull'anno precedente (dichiarato)"),
+        ("TCD_YEAR", "auto", '["auto", "2025", "2024", "2023", "2022", "2021", "2020", "2019", "2018"] {allow-input: true}', "anno HRL Tree Cover Density: auto = ultimo anno con dati nel catalogo Copernicus Data Space sulle zone (se il catalogo non risponde: anno precedente a quello corrente, dichiarato); oppure un anno dal 2018; se l'anno non ha pixel validi si ripiega sull'anno precedente (dichiarato)"),
         ("CLMS_USA", True, '{type:"boolean"}', "scarica l'impermeabilizzazione HRL Imperviousness Density 2024 dall'API CLMS se manca IMPERVIOUS_TIF_PATH (serve il Secret CLMS_SERVICE_KEY)"),
         ("CLMS_RISOLUZIONE", "10m", '["10m", "100m"]', "risoluzione del raster HRL Imperviousness Density scaricato: 10 m (dettaglio, file piu grande) o 100 m"),
         ("CLMS_TIMEOUT_MIN", 30, '{type:"integer"}', "attesa massima della preparazione del download lato CLMS, in minuti; scaduta, si usa ISPRA e la richiesta si riprende al prossimo avvio"),
@@ -247,6 +247,8 @@ def deriva(ns, sezione=None):
         ns["GBA_CONTINENT"] = _testo_o_none(ns.get("GBA_CONTINENT"))
     if s in (None, "5"):
         ns["CLMS_UID"] = _testo_o_none(ns.get("CLMS_DATASET_UID"))
+        ty = ns.get("TCD_YEAR")
+        ns["TCD_YEAR"] = "auto" if (isinstance(ty, str) and ty.strip().lower() == "auto") else int(str(ty).strip())   # menu con testo libero: "auto" oppure l'anno come intero
     if s in (None, "7b"):
         ns["SCALA_MAPPE_MODE"] = {"storico e futuro (stessa statistica)": "periodi", "storico, futuro e quattro statistiche": "periodi_e_statistiche",
                                   "una scala per ogni mappa (come prima)": "singola"}[ns["SCALA_MAPPE"]]
@@ -300,8 +302,9 @@ def controlla(ns, sezione):
         if g("AOI_BASEMAP") not in ("stradale", "satellite"):
             e.append("AOI_BASEMAP: stradale oppure satellite")
     elif sezione == "5":
-        if not _intero(g("TCD_YEAR")) or not 2012 <= g("TCD_YEAR") <= 2100:
-            e.append("TCD_YEAR: anno intero (dal 2012)")
+        ty = g("TCD_YEAR")
+        if not (ty == "auto" or (_intero(ty) and 2018 <= ty <= 2100) or (isinstance(ty, str) and ty.strip().isdigit() and 2018 <= int(ty) <= 2100)):
+            e.append('TCD_YEAR: "auto" oppure un anno intero dal 2018')
         if g("CLMS_RISOLUZIONE") not in ("10m", "100m"):
             e.append("CLMS_RISOLUZIONE: 10m oppure 100m")
         if not _intero(g("CLMS_TIMEOUT_MIN")) or not 1 <= g("CLMS_TIMEOUT_MIN") <= 720:

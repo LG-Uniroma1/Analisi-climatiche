@@ -29,6 +29,7 @@ CDSE_TOKEN_URL = "https://identity.dataspace.copernicus.eu/auth/realms/CDSE/prot
 CDSE_PROCESS_URL = "https://sh.dataspace.copernicus.eu/api/v1/process"
 TCD_COLLECTION = "3751d55a-7370-4071-9543-493ec3341d16"   # CLMS HRL Tree Cover Density 10 m yearly (documentazione CDSE)
 TCD_BAND = "TCD"
+CDSE_CATALOG_URL = "https://sh.dataspace.copernicus.eu/api/v1/catalog/1.0.0/search"   # Catalog API (STAT) di Sentinel Hub su CDSE; collezioni BYOC come "byoc-<id>"
 TCD_ANNO_MIN = 2018                                        # la serie annuale a 10 m parte dal 2018 (documentazione CDSE)
 NODATA = 255
 MAX_TILE_PX = 2000                                         # lato massimo per richiesta (prudenziale)
@@ -267,11 +268,50 @@ def verify_census(g, comune_total=None, tol=0.05):
     return res
 
 
+def ultimo_anno_collezione(zones, collection=TCD_COLLECTION, token=None, session=None, margin_m=100.0, anno_min=TCD_ANNO_MIN, oggi=None, sleep=time.sleep):
+    """Ultimo anno con dati nella collezione BYOC sulle zone, interrogando il catalogo Sentinel Hub/STAC di Copernicus Data Space (POST /catalog/1.0.0/search,
+    collections=["byoc-<id>"], bbox WGS84 delle zone piu margine_m, un anno alla volta dall'anno corrente a ritroso fino a anno_min, limit=1).
+    Ritorna dict(anno, origine, dettaglio): origine "catalogo" se il catalogo ha risposto (anno = ultimo con almeno un elemento sulle zone); origine "ripiego" se il catalogo non e
+    raggiungibile, risponde con errore o non ha elementi per nessun anno: anno = anno precedente a quello corrente (dichiarato), mai sotto anno_min. Non solleva eccezioni di rete.
+    Fonte: https://documentation.dataspace.copernicus.eu/APIs/SentinelHub/Catalog.html . Non verificato sul servizio reale (test con risposte simulate)."""
+    from datetime import date
+    oggi = oggi or date.today()
+    ripiego = max(int(anno_min), oggi.year - 1)
+    try:
+        import requests
+        z4 = zones.to_crs(4326)
+        w, s_, e, n = (float(v) for v in z4.total_bounds)
+        dlat = margin_m / 111_320.0
+        dlon = margin_m / (111_320.0 * max(math.cos(math.radians((s_ + n) / 2.0)), 0.01))
+        bbox = [w - dlon, s_ - dlat, e + dlon, n + dlat]
+        sess = session or requests
+        headers = {"Authorization": f"Bearer {token}", "Accept": "application/json"}
+        for anno in range(oggi.year, int(anno_min) - 1, -1):
+            payload = {"collections": [f"byoc-{collection}"], "bbox": bbox, "limit": 1,
+                       "datetime": f"{anno}-01-01T00:00:00Z/{anno}-12-31T23:59:59Z"}
+            r = _post_con_ripetizioni(sess, CDSE_CATALOG_URL, headers, payload, max_retry=1, sleep=sleep, timeout=60)
+            feats = (r.json() or {}).get("features")
+            if feats:
+                return {"anno": anno, "origine": "catalogo", "dettaglio": f"ultimo anno con dati nel catalogo CDSE sulle zone: {anno}"}
+        motivo = f"nessun elemento nel catalogo CDSE sulle zone dal {anno_min} al {oggi.year}"
+    except Exception as ex:
+        motivo = f"catalogo CDSE non interrogabile ({type(ex).__name__}: {str(ex)[:150]})"
+    return {"anno": ripiego, "origine": "ripiego", "dettaglio": f"{motivo}: ripiego all'anno precedente a quello corrente ({ripiego})"}
+
+
+def registra_stato_verde(zones, st):
+    """Registra nelle zone (zones.attrs['copertura_arborea_stato']) lo stato della copertura arborea (anno usato, origine dell'anno), per la provenienza del report. Ritorna zones."""
+    if isinstance(st, dict) and st.get("stato"):
+        zones.attrs["copertura_arborea_stato"] = dict(st)
+    return zones
+
+
 # ---------------------------------------------------------------- orchestrazione
 def fetch_all(point=None, zones=None, buffer_km=1.0, region=None, census_sources=None, census_cols=None,
-              cache_dir="/content/dati_aperti", use_osm=True, use_cdse=True, tcd_year=2024, tcd_collection=TCD_COLLECTION,
+              cache_dir="/content/dati_aperti", use_osm=True, use_cdse=True, tcd_year="auto", tcd_collection=TCD_COLLECTION,
               impervious=None, impervious_cdse=None, comune_total=None, token=None, session=None, margin_m=100.0, tcd_anni_ripiego=2, quota=None):
     """Recupera tutti gli strati possibili per un punto (lat, lon) o per zone gia definite.
+    tcd_year: "auto" (predefinito) = ultimo anno disponibile della collezione TCD sulle zone (catalogo CDSE; ripiego dichiarato all'anno precedente), oppure un anno intero (>= 2018).
     impervious: percorso di un GeoTIFF (opzionale); impervious_cdse: (collezione, banda, anno) BYOC se noto.
     Ritorna dict(zones, location, census, enrich_kwargs, status): passare a edh_open_data.enrich_zones_open(zones, census, **enrich_kwargs)."""
     status, kw = {}, {"use_osm": bool(use_osm)}
@@ -315,8 +355,14 @@ def fetch_all(point=None, zones=None, buffer_km=1.0, region=None, census_sources
         return tok
 
     if use_cdse:
-        anno_usato = tcd_year
+        anno_usato = anno_rich = origine = dett_anno = None
         try:
+            if isinstance(tcd_year, str) and tcd_year.strip().lower() == "auto":
+                ua = ultimo_anno_collezione(zones, tcd_collection, _token(), session=session, margin_m=margin_m)
+                anno_rich, origine, dett_anno = ua["anno"], ua["origine"], ua["dettaglio"]
+            else:
+                anno_rich, origine = int(tcd_year), "utente"
+            anno_usato = anno_rich
             while True:
                 try:
                     da, crs = fetch_cdse_raster(zones, tcd_collection, TCD_BAND, anno_usato, _token(), margin_m=margin_m,
@@ -324,16 +370,23 @@ def fetch_all(point=None, zones=None, buffer_km=1.0, region=None, census_sources
                     break
                 except RuntimeError as ex:
                     # anno non ancora pubblicato o senza pixel validi: ripiego dichiarato sull'anno precedente (al massimo tcd_anni_ripiego anni indietro)
-                    if "Nessun pixel valido" in str(ex) and anno_usato - 1 >= TCD_ANNO_MIN and tcd_year - (anno_usato - 1) <= tcd_anni_ripiego:
+                    if "Nessun pixel valido" in str(ex) and anno_usato - 1 >= TCD_ANNO_MIN and anno_rich - (anno_usato - 1) <= tcd_anni_ripiego:
                         anno_usato -= 1
                         continue
                     raise
             kw.update(tree_cover=da, raster_crs=crs)
-            status["verde"] = {"stato": "ok", "fonte": da.attrs.get("fonte"), "anno": anno_usato}
-            if anno_usato != tcd_year:
-                status["verde"]["dettaglio"] = f"anno {tcd_year} senza pixel validi: usato il {anno_usato}"
+            status["verde"] = {"stato": "ok", "fonte": da.attrs.get("fonte"), "anno": anno_usato, "anno_richiesto": anno_rich, "anno_origine": origine}
+            det = []
+            if dett_anno:
+                det.append(dett_anno)
+            if anno_usato != anno_rich:
+                det.append(f"anno {anno_rich} senza pixel validi: usato il {anno_usato}")
+            if det:
+                status["verde"]["dettaglio"] = "; ".join(det)
         except Exception as ex:
             status["verde"] = {"stato": "errore", "dettaglio": f"{type(ex).__name__}: {ex}"}
+            if anno_rich is not None:
+                status["verde"].update(anno_richiesto=anno_rich, anno_origine=origine)
     else:
         status["verde"] = {"stato": "non richiesto"}
 

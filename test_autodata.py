@@ -199,3 +199,109 @@ def test_fetch_all_nessun_ripiego_oltre_il_limite(monkeypatch, tmp_path):
     out = AD.fetch_all(zones=_zones(), use_osm=False, tcd_year=2024, token="tok", session=_Session(_Resp(200, {}, b"x")), tcd_anni_ripiego=0, cache_dir=tmp_path)
     assert out["status"]["verde"]["stato"] == "errore" and "Nessun pixel valido" in out["status"]["verde"]["dettaglio"]
     assert "tree_cover" not in out["enrich_kwargs"]
+
+
+# ---------------------------------------------------------------- TCD_YEAR "auto": ultimo anno dal catalogo CDSE (risposte simulate)
+from datetime import date
+
+
+def _catalogo(ultimo, richieste):
+    def risposta(url, kw):
+        richieste.append((url, kw))
+        assert url == AD.CDSE_CATALOG_URL
+        anno = int(kw["json"]["datetime"][:4])
+        return _Resp(200, {"features": [{"id": "x"}] if anno <= ultimo else []})
+    return risposta
+
+
+def test_ultimo_anno_collezione_dal_catalogo():
+    ric = []
+    out = AD.ultimo_anno_collezione(_zones(), token="tok", session=_Session(_catalogo(2024, ric)), oggi=date(2026, 12, 10))
+    assert out["anno"] == 2024 and out["origine"] == "catalogo" and "2024" in out["dettaglio"]
+    assert [int(k["json"]["datetime"][:4]) for _, k in ric] == [2026, 2025, 2024]                   # dall'anno corrente a ritroso, si ferma al primo con dati
+    j = ric[0][1]["json"]
+    assert j["collections"] == [f"byoc-{AD.TCD_COLLECTION}"] and j["limit"] == 1 and j["datetime"] == "2026-01-01T00:00:00Z/2026-12-31T23:59:59Z"
+    w, s, e, n = j["bbox"]
+    assert w < 12.40 < 12.41 < e and s < 41.80 < 41.81 < n and (12.40 - w) * 111320 * 0.745 == pytest.approx(100, rel=0.02)    # margine 100 m attorno alle zone
+    assert ric[0][1]["headers"]["Authorization"] == "Bearer tok"
+
+
+@pytest.mark.parametrize("risposta,parola", [
+    (lambda u, k: _Resp(503, {}), "503"),
+    (lambda u, k: _Resp(401, {}), "401"),
+    (lambda u, k: (_ for _ in ()).throw(ConnectionError("rete")), "ConnectionError"),
+    (lambda u, k: _Resp(200, {"features": []}), "nessun elemento"),
+])
+def test_ultimo_anno_collezione_ripiego_dichiarato_senza_eccezioni(risposta, parola):
+    out = AD.ultimo_anno_collezione(_zones(), token="tok", session=_Session(risposta), oggi=date(2026, 12, 10), sleep=lambda s: None)
+    assert out["anno"] == 2025 and out["origine"] == "ripiego" and "ripiego" in out["dettaglio"] and parola in out["dettaglio"]
+    assert AD.ultimo_anno_collezione(_zones(), token="t", session=_Session(risposta), oggi=date(2018, 3, 1), sleep=lambda s: None)["anno"] == 2018      # mai sotto il 2018
+
+
+def _sessione_auto(monkeypatch, ultimo, anni_vuoti=()):
+    ric = []
+    monkeypatch.setattr(AD, "_read_tiff", lambda c: _arr_tcd(_zones(), AD.NODATA if c == b"vuoto" else None) if c == b"vuoto" else _arr_tcd(_zones()))
+
+    def risposta(url, kw):
+        if url == AD.CDSE_CATALOG_URL:
+            return _catalogo(ultimo, ric)(url, kw)
+        anno = int(kw["json"]["input"]["data"][0]["dataFilter"]["timeRange"]["from"][:4])
+        ric.append(("process", anno))
+        return _Resp(200, {}, b"vuoto" if anno in anni_vuoti else b"tiff")
+    return _Session(risposta), ric
+
+
+def test_fetch_all_tcd_year_auto_e_il_predefinito(monkeypatch, tmp_path):
+    import inspect
+    assert inspect.signature(AD.fetch_all).parameters["tcd_year"].default == "auto"
+    sess, ric = _sessione_auto(monkeypatch, 2024)
+    out = AD.fetch_all(zones=_zones(), use_osm=False, token="tok", session=sess, cache_dir=tmp_path)
+    v = out["status"]["verde"]
+    assert v["stato"] == "ok" and v["anno"] == 2024 and v["anno_richiesto"] == 2024 and v["anno_origine"] == "catalogo" and "catalogo CDSE" in v["dettaglio"]
+    assert ("process", 2024) in ric and ("process", 2025) not in ric and "tree_cover" in out["enrich_kwargs"]
+
+
+def test_fetch_all_tcd_year_auto_con_catalogo_irraggiungibile_usa_anno_precedente(monkeypatch, tmp_path):
+    monkeypatch.setattr(AD, "_read_tiff", lambda c: _arr_tcd(_zones()))
+    monkeypatch.setattr(AD.time, "sleep", lambda s: None)
+
+    def risposta(url, kw):
+        if url == AD.CDSE_CATALOG_URL:
+            return _Resp(500, {})
+        return _Resp(200, {}, b"tiff")
+    out = AD.fetch_all(zones=_zones(), use_osm=False, tcd_year="auto", token="tok", session=_Session(risposta), cache_dir=tmp_path)
+    v = out["status"]["verde"]
+    assert v["stato"] == "ok" and v["anno_origine"] == "ripiego" and v["anno"] == date.today().year - 1 and "ripiego" in v["dettaglio"]
+
+
+def test_fetch_all_tcd_year_numerico_non_interroga_il_catalogo(monkeypatch, tmp_path):
+    sess, ric = _sessione_auto(monkeypatch, 2024)
+    out = AD.fetch_all(zones=_zones(), use_osm=False, tcd_year=2023, token="tok", session=sess, cache_dir=tmp_path)
+    v = out["status"]["verde"]
+    assert v["anno"] == 2023 and v["anno_origine"] == "utente" and all(u[0] == "process" for u in ric if isinstance(u, tuple))
+    assert not any(u[0] == AD.CDSE_CATALOG_URL for u in sess.calls)
+
+
+def test_fetch_all_auto_mantiene_il_ripiego_se_l_anno_del_catalogo_non_ha_pixel(monkeypatch, tmp_path):
+    sess, ric = _sessione_auto(monkeypatch, 2025)
+    out = AD.fetch_all(zones=_zones(), use_osm=False, token="tok", session=sess, cache_dir=tmp_path, tcd_year="auto")
+    assert out["status"]["verde"]["anno"] == 2025
+    sess, ric = _sessione_auto(monkeypatch, 2025, anni_vuoti={2025})
+    out = AD.fetch_all(zones=_zones(), use_osm=False, token="tok", session=sess, cache_dir=tmp_path / "b", tcd_year="auto")
+    v = out["status"]["verde"]
+    assert v["anno"] == 2024 and v["anno_richiesto"] == 2025 and "usato il 2024" in v["dettaglio"]
+
+
+def test_registra_stato_verde_e_provenienza_del_report():
+    import edh_report_sections as S
+    z = _zones()
+    assert S.provenance(z)["verde"] is None
+    AD.registra_stato_verde(z, {"stato": "ok", "anno": 2024, "anno_richiesto": 2024, "anno_origine": "catalogo", "dettaglio": "ultimo anno con dati nel catalogo CDSE sulle zone: 2024"})
+    t = S._verde_status(S.provenance(z))
+    assert "Tree Cover Density" in t and "2024" in t and "catalogo" in t
+    z.attrs["copertura_arborea_stato"] = {"stato": "ok", "anno": 2025, "anno_richiesto": 2025, "anno_origine": "ripiego", "dettaglio": "catalogo CDSE non interrogabile: ripiego"}
+    assert "ripiego" in S._verde_status(S.provenance(z))
+    z.attrs["copertura_arborea_stato"] = {"stato": "ok", "anno": 2023, "anno_richiesto": 2023, "anno_origine": "utente"}
+    assert "indicato dall'utente" in S._verde_status(S.provenance(z))
+    z.attrs["copertura_arborea_stato"] = {"stato": "errore", "dettaglio": "RuntimeError: x"}
+    assert "non disponibile" in S._verde_status(S.provenance(z))

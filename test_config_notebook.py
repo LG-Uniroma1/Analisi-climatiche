@@ -251,3 +251,20 @@ def test_run_era5_validation_completa_valorizza_qdm(tmp_path):
     ds_e = ds_h.drop_vars("avg_tprate").assign(tp=ds_h["avg_tprate"] * 3.6)
     res = P.run_era5_validation(z, hist_window=(2013, 2014), fut_window=(2030, 2031), cache_dir=tmp_path / "c", ds_hist=ds_h, ds_fut=ds_f, ds_era5=ds_e)
     assert res["correction_effect"] is not None and res["qdm"] is True
+
+
+def test_tcd_year_auto_predefinito_e_anno_numerico_valido():
+    p = CFG.predefiniti("5")
+    assert p["TCD_YEAR"] == "auto"
+    assert CFG.controlla(dict(p), "5") == []
+    assert CFG.controlla(dict(p, TCD_YEAR="2023"), "5") == [] and CFG.controlla(dict(p, TCD_YEAR=2024), "5") == []
+    for x in ("2017", 2012, "domani", None):
+        assert any("TCD_YEAR" in e for e in CFG.controlla(dict(p, TCD_YEAR=x), "5")), x
+    ns = dict(p, TCD_YEAR="2023")
+    CFG.deriva(ns, "5")
+    assert ns["TCD_YEAR"] == 2023
+    ns = dict(p)
+    CFG.deriva(ns, "5")
+    assert ns["TCD_YEAR"] == "auto"
+    riga = [r for r in CFG.cella("5").splitlines() if r.startswith("TCD_YEAR")][0]
+    assert '#@param ["auto", "2025"' in riga and "allow-input: true" in riga
