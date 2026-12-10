@@ -42,6 +42,7 @@ Revisione del 09/12/2026 (ramo `sviluppo_notebook`). Il notebook si apre in Cola
 - Ordine delle ultime sezioni: 10 (grafici CMCC), **13a e 13 (diagnostica e validazione ERA5)**, 11 (report Word), 12 (ZIP), 14 (test). La validazione sta prima del report perche il report integra `validazione_era5/validazione.json` (o il rapporto indicato con `VALIDAZIONE_PERCORSO`, «Avanzate – sezione 11»); con `ERA5_COMPLETA = True` la 13 imposta `out["qdm"]` (`edh_pipeline.stato_qdm`), letto dal report nei «Limiti dell'approccio».
 - Report Word (11), Excel (8), PNG (9), grafici CMCC (10), ZIP (12).
 - Scala grafica: ogni mappa statica (PNG e report) ha in un angolo libero la barra di scala in m o km (circa 1/5 della larghezza, numero tondo 1-2-5) e il nord, su un riquadro chiaro; le mappe interattive (7b, 7c, mobilita, rischio, AoiPicker) hanno la scala metrica di Leaflet in basso a sinistra (`edh_scala_grafica`).
+- Mappe per categoria di punti: per scuole, ospedali, strutture per anziani e ogni categoria di mobilita c'e una mappa singola (`poi_<categoria>.png`, nella cartella dei PNG del report e, per le funzioni sensibili, in `OUTDIR/esposizione`). La legenda riporta il conteggio per zona e il totale, il piede la fonte e la nota «un conteggio zero non prova l'assenza». Una categoria senza punti ha nel report una riga di testo invece della mappa. Le mappe combinate restano come panoramica.
 
 ## EPW
 

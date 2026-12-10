@@ -218,7 +218,8 @@ def test_rischio_e_sottoindici_con_mappe_e_valori_d_area(ctx):
 def test_mobilita_mappa_poi_e_valori_di_sintesi(ctx):
     sez = _sezioni(ctx["doc"])
     m = next(s for s in sez if s["livello"] == 1 and "Accessibilita e mobilita" in s["titolo"])
-    assert m["img"] == 1
+    n_cat = int(ctx["mob"]["strati"]["categoria"].nunique())
+    assert m["img"] == 1 + n_cat                                  # panoramica combinata + una mappa per categoria con punti
     assert any(h[:2] == ["Indicatore", "Zone con dato"] and "Mediana" in h and "Max" in h for h in m["tabelle"])       # conteggi, distanze, coperture
     assert any(h[:2] == ["Categoria", "Punti"] for h in m["tabelle"])                                                       # conteggi per categoria
     celle = " ".join(c.text for t in ctx["doc"].tables for row in t.rows for c in row.cells)
@@ -226,6 +227,20 @@ def test_mobilita_mappa_poi_e_valori_di_sintesi(ctx):
     assert (ctx["png"] / "mobilita_poi.png").stat().st_size > 1000
     testo = "\n".join(p.text for p in ctx["doc"].paragraphs)
     assert "Punti di mobilita per categoria su sfondo satellitare Esri World Imagery" in testo
+
+
+def test_ogni_categoria_di_mobilita_ha_mappa_o_riga_di_testo(ctx):
+    # ogni categoria di edh_mobilita.CATEGORIE: con punti una mappa singola (poi_<categoria>.png, didascalia), senza punti una riga di testo
+    sez = _sezioni(ctx["doc"])
+    m = next(s for s in sez if s["livello"] == 1 and "Accessibilita e mobilita" in s["titolo"])
+    presenti = set(ctx["mob"]["strati"]["categoria"])
+    for cat, (nome, _c) in MOB.CATEGORIE.items():
+        if cat in presenti:
+            assert (ctx["png"] / f"poi_{cat}.png").stat().st_size > 1000, cat
+            assert any(t.startswith("Figura") and f". {nome}: " in t for t in m["testo"]), cat
+        else:
+            assert not (ctx["png"] / f"poi_{cat}.png").exists(), cat
+            assert any(t.startswith(f"{nome}: nessun punto disponibile") and "non prova l'assenza" in t for t in m["testo"]), cat
 
 
 def test_osservazioni_satellitari_con_mappa_esri_e_valori_d_area(ctx):

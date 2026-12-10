@@ -721,14 +721,24 @@ def png_temi(strati, outdir, nome="esposizione", dpi=150, basemap=True, basemap_
     return out
 
 
+def png_categorie(strati, outdir, prefisso="poi", dpi=150, basemap=True, basemap_source="Esri.WorldImagery"):
+    """Una mappa singola per categoria di funzione sensibile (scuole, ospedali, strutture per anziani): outdir/<prefisso>_<categoria>.png (edh_mappe_punti).
+    Ritorna [dict(categoria, nome, n, png, testo)] nell'ordine di CATEGORIE: senza punti png e None e testo e la riga che sostituisce la mappa.
+    La mappa combinata (tema funzioni_sensibili) resta come panoramica."""
+    import edh_mappe_punti as MP
+    return MP.mappe_categorie((strati or {}).get("funzioni"), (strati or {}).get("zone"), CATEGORIE, outdir, prefisso=prefisso, gruppo="funzioni_sensibili",
+                              dpi=dpi, basemap=basemap, basemap_source=basemap_source)
+
+
 def salva_mappe(strati, outdir, nome="esposizione", dpi=150, screenshot=True, basemap=True, basemap_source="Esri.WorldImagery", panoramica=False):
     """Scrive outdir/<nome>.html (pagina Leaflet autonoma di edh_mappa_web, da mostrare con edh_mappa_web.mostra_html) e una mappa singola per tema,
     outdir/<nome>_<tema>.png (densita, anziani, funzioni_sensibili, impermeabilizzazione, verde, consumo_suolo; i temi senza dato sono saltati con una nota).
     panoramica=True scrive anche outdir/<nome>.png con i sei pannelli insieme (panoramica opzionale, non va nel report).
-    Ritorna dict(html, png_temi, temi, png, note, mappa, errori): `png` e la panoramica (None se non chiesta), `mappa` e sempre None.
+    Scrive anche una mappa per categoria di funzione sensibile, outdir/poi_<categoria>.png (png_categorie; le categorie senza punti sono in `poi` con la riga di testo).
+    Ritorna dict(html, png_temi, temi, png, png_poi, poi, note, mappa, errori): `png` e la panoramica (None se non chiesta), `mappa` e sempre None.
     Un file che non si riesce a scrivere non blocca gli altri. screenshot=False toglie il pulsante PNG dalla pagina."""
     import edh_mappa_web as W
-    out = {"html": None, "png": None, "png_temi": [], "temi": [], "note": [], "mappa": None, "errori": list(strati.get("errori", []))}
+    out = {"html": None, "png": None, "png_temi": [], "temi": [], "png_poi": [], "poi": [], "note": [], "mappa": None, "errori": list(strati.get("errori", []))}
     od = Path(outdir)
     od.mkdir(parents=True, exist_ok=True)
     try:
@@ -740,6 +750,11 @@ def salva_mappe(strati, outdir, nome="esposizione", dpi=150, screenshot=True, ba
         out.update(png_temi=t["png"], temi=t["temi"], note=t["note"])
     except Exception as ex:
         out["errori"].append(f"PNG per tema: {type(ex).__name__}: {ex}")
+    try:
+        out["poi"] = png_categorie(strati, od, dpi=dpi, basemap=basemap, basemap_source=basemap_source)
+        out["png_poi"] = [r["png"] for r in out["poi"] if r["png"] is not None]
+    except Exception as ex:
+        out["errori"].append(f"PNG per categoria: {type(ex).__name__}: {ex}")
     if panoramica:
         try:
             out["png"] = png_esposizione(strati, od / f"{nome}.png", dpi=dpi, basemap=basemap, basemap_source=basemap_source)
@@ -782,9 +797,11 @@ def didascalia_png(path):
     return "Dati di esposizione e vulnerabilità: sezioni ISTAT, funzioni sensibili, impermeabilizzazione, copertura arborea e consumo di suolo (bordo blu: zone di analisi)."
 
 
-def add_section(doc, state, number, zones, png_paths, strati=None, max_rows=20):
+def add_section(doc, state, number, zones, png_paths, strati=None, max_rows=20, png_dir=None, basemap=True, basemap_source="Esri.WorldImagery", dpi=150):
     """Aggiunge al documento la sezione «Dati di esposizione e vulnerabilita» (titolo, fonti, tabella, PNG, limiti). png_paths: elenco di PNG (anche vuoto).
-    strati: dict di prepara_strati per la tabella dei conteggi (facoltativo). Ritorna il numero della sezione."""
+    strati: dict di prepara_strati per la tabella dei conteggi (facoltativo); con strati, dopo le mappe per tema (la combinata delle funzioni sensibili
+    resta come panoramica) una mappa per categoria di funzione sensibile, poi_<categoria>.png in png_dir (o nella cartella del primo PNG), oppure una riga
+    di testo se la categoria non ha punti. Ritorna il numero della sezione."""
     import edh_report as R
     import edh_report_layout as RL
     import edh_report_sections as S
@@ -820,6 +837,14 @@ def add_section(doc, state, number, zones, png_paths, strati=None, max_rows=20):
         R._caption(doc, state, didascalia_png(p))
     if not png:
         doc.add_paragraph("Mappe non incluse: nessun PNG di esposizione disponibile in questa elaborazione.")
+    if strati is not None:
+        import edh_mappe_punti as MP
+        cartella = Path(png_dir) if png_dir is not None else (png[0].parent if png else Path("."))
+        try:
+            esiti = png_categorie(strati, cartella, dpi=dpi, basemap=basemap, basemap_source=basemap_source)
+            MP.aggiungi_al_report(doc, state, esiti, introduzione="Mappe per categoria di funzione sensibile (una mappa per categoria; conteggi per zona nella legenda):")
+        except Exception as ex:
+            doc.add_paragraph(f"Mappe per categoria non prodotte ({type(ex).__name__}: {ex}).").runs[0].font.size = Pt(9)
     for ln in LIMITI:
         doc.add_paragraph(ln, style="List Bullet")
     chiusa = ("Il consumo di suolo (SNPA/ISPRA) è mostrato a parte e non entra nel calcolo dell'impermeabilizzazione" if stato["stato"] == "raster"

@@ -248,7 +248,8 @@ def test_add_section_scrive_titolo_tabella_figura_e_limiti(tmp_path):
     doc.save(f)
     d, testi = _docx_testi(f)
     assert "7. Dati di esposizione e vulnerabilità" in testi
-    assert state["fig"] == 1 and any(t.startswith("Figura 1. Dati di esposizione") for t in testi)
+    n_poi = int(st["funzioni"]["categoria"].isin(list(ME.CATEGORIE)).groupby(st["funzioni"]["categoria"]).any().sum())    # una mappa per categoria con punti
+    assert state["fig"] == 1 + n_poi and any(t.startswith("Figura 1. Dati di esposizione") for t in testi)
     celle = [c.text for t in d.tables for r in t.rows for c in r.cells]
     assert "Zona" in celle and "22,0" in celle and "Ospedali" in celle and "OpenStreetMap" in celle
     assert any("non prova l'assenza" in t or "conteggio zero non prova" in t for t in testi)

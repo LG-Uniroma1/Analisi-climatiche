@@ -824,6 +824,17 @@ def mappa_png(mob, zones, path, dpi=150, basemap=True, basemap_source="Esri.Worl
     return Path(path)
 
 
+def png_categorie(mob, zones, outdir, prefisso="poi", dpi=150, basemap=True, basemap_source="Esri.WorldImagery"):
+    """Una mappa singola per categoria di CATEGORIE (fermate per modo, taxi, parcheggi, stalli, ricarica OSM e PUN): outdir/<prefisso>_<categoria>.png
+    (edh_mappe_punti). Ritorna [dict(categoria, nome, n, png, testo)]: senza punti png e None e testo e la riga che sostituisce la mappa vuota.
+    I punti sono quelli della mappa (mob['strati'], al massimo `tetto` per categoria, dichiarato nel piede)."""
+    import edh_mappe_punti as MP
+    st = mob.get("strati")
+    tetto = st.attrs.get("tetto", TETTO_PUNTI_MAPPA) if st is not None else TETTO_PUNTI_MAPPA
+    return MP.mappe_categorie(st, zones, CATEGORIE, outdir, prefisso=prefisso, gruppo="mobilita", nota=f"Al massimo {tetto} punti per categoria.",
+                              dpi=dpi, basemap=basemap, basemap_source=basemap_source)
+
+
 def add_section(doc, state, n, mob, zones=None, png_dir=None, basemap=True, basemap_source="Esri.WorldImagery", dpi=150):
     """Sezione «Accessibilita e mobilita» del report Word (richiamata da edh_report_layout.build_report con mobilita=...). mob: risultato di esegui()."""
     import edh_report as R
@@ -860,6 +871,12 @@ def add_section(doc, state, n, mob, zones=None, png_dir=None, basemap=True, base
             import edh_figure as F
             F.inserisci(doc, pm)
             R._caption(doc, state, "Punti di mobilita per categoria su sfondo satellitare Esri World Imagery; contorni blu: zone.")
+        try:
+            esiti = png_categorie(mob, zones, png_dir or ".", dpi=dpi, basemap=basemap, basemap_source=basemap_source)
+            import edh_mappe_punti as MP
+            MP.aggiungi_al_report(doc, state, esiti, introduzione="Mappe per categoria (la mappa sopra resta la panoramica; conteggi per zona nella legenda):")
+        except Exception as ex:
+            doc.add_paragraph(f"Mappe per categoria non prodotte ({type(ex).__name__}: {ex}).").runs[0].font.size = Pt(9)
     fonti = list(dict.fromkeys(meta.get("fonti", [])))
     if fonti:
         doc.add_paragraph("Fonti: " + "; ".join(fonti) + ".").runs[0].font.size = Pt(9)

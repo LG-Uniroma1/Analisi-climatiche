@@ -469,7 +469,8 @@ def build_report(out, path, location="Area di studio", figures=None, title="Anal
     if esposizione_png:
         import edh_mappe_esposizione as ME
         n += 1
-        ME.add_section(doc, state, n, zones, [esposizione_png] if isinstance(esposizione_png, (str, Path)) else list(esposizione_png), strati=esposizione_strati)
+        ME.add_section(doc, state, n, zones, [esposizione_png] if isinstance(esposizione_png, (str, Path)) else list(esposizione_png), strati=esposizione_strati,
+                       png_dir=png_dir, basemap=basemap, basemap_source=basemap_source, dpi=min(int(png_dpi), 150))
 
     if mobilita is not None and mobilita is not False:
         import edh_mobilita as MOB

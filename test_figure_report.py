@@ -335,3 +335,22 @@ def test_lunghezza_della_barra_uguale_alla_distanza_geodetica(rep):
             assert a[0] - 0.5 <= r[0] < r[2] <= a[2] + 0.5 and a[1] - 0.5 <= r[1] < r[3] <= a[3] + 0.5, (f["sezione"], r, a)
             n += 1
     assert n >= 100
+
+
+def test_ogni_categoria_di_punti_ha_mappa_singola_o_riga_di_testo(rep):
+    # funzioni sensibili (scuole, ospedali, strutture per anziani) e categorie di mobilita: con punti una mappa singola a larghezza utile
+    # (tipo mappa_punti_categoria, sfondo, barra di scala, conteggi per zona e totale in legenda, fonte e nota sullo zero nel piede), senza punti una riga di testo
+    import edh_mappe_esposizione as ME
+    import edh_mobilita as MOB
+    testi = [p.text for p in rep["doc"].paragraphs]
+    per_cat = {f["meta"].get("categoria"): f for f in rep["figure"] if f["meta"] and f["meta"].get("tipo") == "mappa_punti_categoria"}
+    attese = list(ME.CATEGORIE.items()) + list(MOB.CATEGORIE.items())
+    for cat, (nome, _c) in attese:
+        if cat in per_cat:
+            m = per_cat[cat]["meta"]
+            assert m["punti_totale"] >= 1 and m["etichetta_legenda"].startswith("Totale: ") and m["sfondo_ok"] and m["scala_grafica"], cat
+            assert "non prova l'assenza" in m["fonte"] and ("ODbL" in m["fonte"] or "elenchi ufficiali" in m["fonte"]), cat
+            assert per_cat[cat]["didascalia"].split(". ", 1)[1].startswith(nome + ": "), cat
+        else:
+            assert any(t.startswith(f"{nome}: nessun punto disponibile") for t in testi), cat
+    assert {"scuola", "ospedale", "struttura_anziani", "tpl_bus", "taxi", "ricarica_osm"} <= set(per_cat)          # i dati sintetici hanno queste categorie
