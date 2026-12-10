@@ -93,16 +93,34 @@ def calibrate_hazard(table, ahp_matrix=None, names=None, weights=None, lo_q=0.05
     return {"cfg": cfg, "cr": cr, "saturation": sat, "redundancy": red}
 
 
+def _riassunto_cams(cams, rs_h, rs_f, offset_min):
+    """Parte di edh_cams.esegui da tenere in res['cams'] (senza le serie orarie) con il confronto climatologico e l'effetto sulla Tmr per punto (non solleva)."""
+    import edh_cams as CA
+    r = {k: v for k, v in cams.items() if k != "serie"}
+    r["confronto"], r["avvisi_confronto"] = {}, []
+    if cams.get("stato") == "ok":
+        try:
+            r["confronto"], r["avvisi_confronto"] = CA.confronta_con_modello(cams, rs_h, rs_f, offset_min=30 if offset_min is None else offset_min)
+        except Exception as ex:
+            r["avvisi_confronto"] = [f"Confronto con il modello non riuscito ({type(ex).__name__}: {ex})"]
+    return r
+
+
 def _attach_radiation(res, bbox, windows, token=None, cache_dir="/content/edh_cache", land_only=False,
-                      with_utci=False, offset_min=None, svf_shade=0.5, ds_std_hist=None, ds_std_fut=None, recorder=None, correzione=None, memoria_quota_mb=400.0):
+                      with_utci=False, offset_min=None, svf_shade=0.5, ds_std_hist=None, ds_std_fut=None, recorder=None, correzione=None, memoria_quota_mb=400.0, cams=None):
     """Estrae i campi radiativi dal dataset standard, calcola gli indicatori con il sole ANNO PER ANNO
     (edh_risk_sun.compute_sun_indicators: errore se i dati di radiazione validi sono meno del 99%, nessun NaN contato
     come 'sotto soglia') e li fonde in ind_h/ind_f con allineamento esatto (edh_risk_sun.merge_sun).
     Con with_utci=True l'UTCI e calcolato con la Tmr da radiazione (h_utci_sun_*, h_utci_shade_tmr_*).
     offset_min=None: +30 min per il Climate DT (edh_radiation.OFFSET_CLIMATE_DT).
     correzione (facoltativa): dizionario della correzione di quota per coppia (edh_quota_serie.calcola_clima_coppie, applicata): si calcolano anche gli indicatori
-    con il sole per coppia, con t2m e d2m spostati di DT, uniti a correzione['ind_h'] e ['ind_f']."""
+    con il sole per coppia, con t2m e d2m spostati di DT, uniti a correzione['ind_h'] e ['ind_f'].
+    cams (facoltativo): risultato di edh_cams.esegui con stato 'ok' (e usa_curva True): la scomposizione diretta/diffusa usa la curva kd(kt) locale CAMS al posto di Erbs, con la STESSA curva per
+    storico e futuro (R.kd_personalizzata, ripristinata sempre); il confronto climatologico con la GHI del modello e l'effetto sulla Tmr sono in res['cams']. Con stato diverso da 'ok'
+    nulla cambia (Erbs) e res['cams'] porta solo lo stato e il messaggio."""
     import edh_radiation as R
+    import edh_cams as CA
+    kd_fn = CA.funzione_kd(cams["curva"]) if cams and cams.get("stato") == "ok" and cams.get("curva") and cams.get("usa_curva", True) else None
     with PF.fase(recorder, "radiazione", with_utci=with_utci):
         (h0, h1), (f0, f1) = windows
         rs_h, _ = R.extract_standard("historical", bbox, f"{h0}-01-01", f"{h1}-12-31", token=token,
@@ -110,14 +128,18 @@ def _attach_radiation(res, bbox, windows, token=None, cache_dir="/content/edh_ca
         rs_f, _ = R.extract_standard("SSP3-7.0", bbox, f"{f0}-01-01", f"{f1}-12-31", token=token,
                                      cache_dir=cache_dir, ds=ds_std_fut, land_only=land_only)
         kw = dict(with_utci=with_utci, offset_min=offset_min, svf_shade=svf_shade)
-        sun_h = S.compute_sun_indicators(res["raw_h"], rs_h, **kw)
-        sun_f = S.compute_sun_indicators(res["raw_f"], rs_f, **kw)
+        with R.kd_personalizzata(kd_fn):
+            sun_h = S.compute_sun_indicators(res["raw_h"], rs_h, **kw)
+            sun_f = S.compute_sun_indicators(res["raw_f"], rs_f, **kw)
         res = S.merge_sun(res, sun_h, sun_f)
         if correzione is not None and correzione.get("applicata"):
             import edh_quota_serie as QS
             cp = correzione["coppie"]
-            correzione["ind_h"] = QS.unisci_coppie(correzione["ind_h"], S.compute_sun_indicators(res["raw_h"], rs_h, coppie=cp, memoria_mb=memoria_quota_mb, **kw))
-            correzione["ind_f"] = QS.unisci_coppie(correzione["ind_f"], S.compute_sun_indicators(res["raw_f"], rs_f, coppie=cp, memoria_mb=memoria_quota_mb, **kw))
+            with R.kd_personalizzata(kd_fn):
+                correzione["ind_h"] = QS.unisci_coppie(correzione["ind_h"], S.compute_sun_indicators(res["raw_h"], rs_h, coppie=cp, memoria_mb=memoria_quota_mb, **kw))
+                correzione["ind_f"] = QS.unisci_coppie(correzione["ind_f"], S.compute_sun_indicators(res["raw_f"], rs_f, coppie=cp, memoria_mb=memoria_quota_mb, **kw))
+        if cams is not None:
+            res["cams"] = _riassunto_cams(cams, rs_h, rs_f, offset_min)
         res["delta"] = E.window_mean(res["ind_f"], f0, f1) - E.window_mean(res["ind_h"], h0, h1)
         res["table"] = E.summary_table(res["ind_h"], res["ind_f"], res["mask"], (h0, h1), (f0, f1))
         return res
@@ -127,7 +149,7 @@ def run_climate(zones, hist_window=(1995, 2014), fut_window=(2030, 2049), variab
                 token=None, cache_dir="/content/edh_cache", with_utci=False, with_radiation=False,
                 offset_min=None, svf_shade=0.5, thr=E.THR, land_only=False, max_gb=3.0, pad_cells=1,
                 ds_hist=None, ds_fut=None, ds_std_hist=None, ds_std_fut=None, today=None, recorder=None, retain_raw=True,
-                correzione_quota=False, quota_gradiente_k_km=None, memoria_quota_mb=400.0):
+                correzione_quota=False, quota_gradiente_k_km=None, memoria_quota_mb=400.0, cams=None):
     """Valida le finestre, estrae su bbox di copertura (AREA), calcola indicatori (e opzionalmente radiazione) e verifica il contratto.
     retain_raw=True (predefinito, contratto legacy): res['raw_h'] e res['raw_f'] sono Dataset in RAM. retain_raw=False (basso consumo, AC-11): sono edh_raw.RawAnnuale,
     riferimenti ai file annuali della cache letti un anno alla volta; gli indicatori sono identici e i consumatori (CMCC, Excel, report, mappe) leggono dal disco.
@@ -140,7 +162,10 @@ def run_climate(zones, hist_window=(1995, 2014), fut_window=(2030, 2049), variab
     (edh_quota_serie): DT = -gradiente x (quota zona - quota cella) somma a t2m e d2m orari prima di ogni indicatore; il risultato e in res['correzione_quota']
     (con 'applicata', 'messaggio', 'tabella' per zona e gli indicatori per coppia 'ind_h' e 'ind_f'). Richiede la colonna quota_media_m delle zone e la quota reale della
     cella (orog o geopotenziale del dataset): altrimenti NON si applica e il messaggio lo dichiara. quota_gradiente_k_km: None = 6,5 K/km. memoria_quota_mb: budget per i lotti
-    di coppie. Le cache dei risultati per coppia stanno in cache_dir/quota_serie. Gli indicatori per cella (mappe, Excel) non cambiano."""
+    di coppie. Le cache dei risultati per coppia stanno in cache_dir/quota_serie. Gli indicatori per cella (mappe, Excel) non cambiano.
+
+    cams: None (predefinito: Erbs, risultati invariati) o il risultato di edh_cams.esegui; con stato 'ok' e with_radiation=True la scomposizione diretta/diffusa usa la curva
+    kd(kt) locale CAMS (stessa curva per storico e futuro) e res['cams'] ha confronto climatologico ed effetto; senza with_radiation e ignorato con un avviso."""
     C.check_zones(zones)
     windows, win_info = N.make_windows(hist_window, fut_window, today=today)
     res_deg = E.RES_DEG.get(mode, E.RES_DEG["timeseries"]) if mode in E.RES_DEG else E.RES_DEG["timeseries"]
@@ -164,9 +189,12 @@ def run_climate(zones, hist_window=(1995, 2014), fut_window=(2030, 2049), variab
         res = _attach_radiation(
             res, bbox, windows, token=token, cache_dir=cache_dir, land_only=land_only,
             with_utci=with_utci, offset_min=offset_min, svf_shade=svf_shade,
-            ds_std_hist=ds_std_hist, ds_std_fut=ds_std_fut, correzione=corr, memoria_quota_mb=memoria_quota_mb,
+            ds_std_hist=ds_std_hist, ds_std_fut=ds_std_fut, correzione=corr, memoria_quota_mb=memoria_quota_mb, cams=cams,
             **({"recorder": recorder} if recorder is not None else {}),
         )
+    if cams is not None and not with_radiation:
+        warnings.warn("cams ignorato: serve with_radiation=True (la scomposizione diretta/diffusa esiste solo con la radiazione).")
+        res["cams"] = {"stato": "non_applicato", "messaggio": "CAMS non applicata: radiazione disattivata (with_radiation=False)."}
     if corr is not None:
         res["correzione_quota"] = corr
     C.check_res(res)

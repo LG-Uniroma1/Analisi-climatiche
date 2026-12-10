@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: EUPL-1.2
 """Correzioni a edh_climate.py + integrazione di radiazione e temperatura superficiale (Climate DT standard / ERA5).
 Uso:  import edh_climate as E; import era5_compare as C; import edh_radiation as R   (R applica le correzioni all'import)"""
-import os, warnings
+import contextlib, os, warnings
 import numpy as np
 import pandas as pd
 import xarray as xr
@@ -241,9 +241,24 @@ def erbs_diffuse_fraction(kt):
     return xr.where(kt <= 0.22, 1 - 0.09 * kt, xr.where(kt <= 0.80, mid, 0.165))
 
 
+KD_FN = None   # frazione diffusa kd(kt) alternativa a Erbs (curva locale da CAMS, edh_cams.funzione_kd); None = Erbs (comportamento storico)
+
+
+@contextlib.contextmanager
+def kd_personalizzata(fn):
+    """Imposta temporaneamente KD_FN (come funzione di kt, DataArray -> DataArray) e la ripristina sempre; fn=None lascia Erbs."""
+    global KD_FN
+    prec = KD_FN
+    KD_FN = fn
+    try:
+        yield
+    finally:
+        KD_FN = prec
+
+
 def split_direct_diffuse(f, offset_min=-30):
     """Da ghi (e toa se presente) a: cosz, elev, dir_h (diretta orizzontale), dif (diffusa), bni (normale al fascio).
-    Se f contiene 'dirh' (diretta misurata/modellata) la usa, altrimenti separa con Erbs."""
+    Se f contiene 'dirh' (diretta misurata/modellata) la usa, altrimenti separa con la curva kd(kt) di KD_FN (locale, da CAMS) se impostata, o con Erbs."""
     cz = cos_zenith(f["ghi"], offset_min)
     elev = np.degrees(np.arcsin(cz.clip(-1, 1)))
     day = cz > 0.05
@@ -258,7 +273,7 @@ def split_direct_diffuse(f, offset_min=-30):
         dirh = xr.where(day, f["dirh"], 0.0)
         dif = (f["ghi"] - dirh).clip(min=0)
     else:
-        kd = erbs_diffuse_fraction(kt)
+        kd = erbs_diffuse_fraction(kt) if KD_FN is None else KD_FN(kt).clip(0, 1)
         dif = xr.where(day, kd * f["ghi"], f["ghi"])
         dirh = (f["ghi"] - dif).clip(min=0)
     bni = xr.where(day, dirh / cz.where(day), 0.0).clip(max=1.2 * S0)
