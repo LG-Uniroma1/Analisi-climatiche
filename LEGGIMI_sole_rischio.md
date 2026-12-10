@@ -53,8 +53,8 @@ zones = SH.attach_to_zones(zones, tab)      # aggiunge ombra_pct (0-100), ombra_
   report Word.
 
 ### Verifiche eseguite e non eseguite (edh_shadow)
-- Verificato in un ambiente senza i moduli EDH (`test_shadow.py`, 13 test passati, 2 saltati): posizione del sole (a Roma 71,56 gradi a mezzogiorno solare
-  del solstizio d'estate), geometria dell'ombra su blocchi sintetici, tabella per zona, CRS, errori e dati mancanti.
+- Verificato in un ambiente senza i moduli EDH (`test_shadow.py`, 13 test passati, 2 saltati): posizione del sole (a Roma, latitudine 41,89, 71,56 gradi a mezzogiorno solare
+  del solstizio d'estate, giorno 172; il codice usa il 15 giugno, giorno 166, e a mezzogiorno dà 71,40 gradi: tabella in `docs/FORMULE.md` sezione 7), geometria dell'ombra su blocchi sintetici, tabella per zona, CRS, errori e dati mancanti.
 - NON eseguiti: il test di compatibilita con `edh_risk_sun._shade_fraction` e quello con GeoTIFF (moduli mancanti nell'ambiente di verifica).
 - NON provato con edifici reali, ne confrontato con LiDAR, immagini o SOLWEIG.
 

@@ -1,5 +1,7 @@
 # Verifica di compatibilita dei moduli con il flusso (aggiornata)
 
+> Nota del 10/12/2026: documento storico. Le funzioni del rischio a pericolo unico citate qui (`compute_risk`, `sensitivity`, `compute_risk_abs`, `sensitivity_abs`, `shade_scenarios_abs`, `compute_risk_sun`, `sensitivity_sun`, `HAZARD_SUN_CFG`, `hazard_cfg`, `run_risk`) sono state rimosse il 10/12/2026 (`docs/PULIZIA_REPOSITORY.md`); il rischio è `edh_rischio_sottoindici` (`run_risk_multi`) e i range si calibrano con `edh_calibra_sottoindici`.
+
 Data: 28/11/2026. Letti dal branch `main`: tutti i moduli `edh_*.py` e `era5_compare.py`. Non letti: `test_*.py`, notebook diversi da `pipeline_unica_edh.ipynb`.
 
 ## Rettifica

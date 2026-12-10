@@ -1,6 +1,6 @@
 # Manuale del notebook `pipeline_unica_edh.ipynb`
 
-Revisione del 09/12/2026 (ramo `sviluppo_notebook`). Il notebook si apre in Colab dal link in testa; si eseguono le celle in ordine.
+Revisione del 09/12/2026 (ramo `sviluppo_notebook`, poi fuso in `sviluppo`; aggiornato il 10/12/2026, ora allineato a `main`). Il notebook si apre in Colab dal link in testa; si eseguono le celle in ordine.
 
 ## Struttura
 

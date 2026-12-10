@@ -1,5 +1,7 @@
 # Verifiche completate e funzioni candidate alla rimozione
 
+> Nota del 10/12/2026: documento storico. Le funzioni del rischio a pericolo unico citate qui (`compute_risk`, `sensitivity`, `compute_risk_abs`, `sensitivity_abs`, `shade_scenarios_abs`, `compute_risk_sun`, `sensitivity_sun`, `HAZARD_SUN_CFG`, `hazard_cfg`, `run_risk`) sono state rimosse il 10/12/2026 (`docs/PULIZIA_REPOSITORY.md`); il rischio è `edh_rischio_sottoindici` (`run_risk_multi`) e i range si calibrano con `edh_calibra_sottoindici`.
+
 Data: 28/11/2026. Codice di riferimento: branch `main`, commit `6022693`. Esito della lettura del codice e di ricerche sul web; nessuna esecuzione su dati Earth Data Hub reali e nessun `pytest` lanciato con i moduli veri (da fare in Colab).
 
 ## 1. Verifiche completate

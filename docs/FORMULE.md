@@ -58,6 +58,7 @@ Ondata di calore = sequenza di almeno 3 giorni consecutivi con Tmax,d > 35 degC
 RR,d = Sum_h pr_mm_h(h)       prcptot = Sum_d RR,d        rx1day = max_d RR,d
 prcptot_etccdi = Sum_{d: RR,d >= 1 mm} RR,d          (PRCPTOT ETCCDI)
 rx5day = max_d Sum_{i=0..4} RR,d-i        heavy_rain_days = #{d : RR,d >= 20 mm}
+wet_days = #{d : RR,d >= 1 mm}      (rx5day: finestra di 5 giorni dentro l'anno, i primi 4 giorni non hanno valore)
 cdd_dry = lunghezza massima di sequenze con RR,d < 1 mm
 ```
 
@@ -173,7 +174,7 @@ Esempio calcolato con questo codice (latitudine 41,89, 15 giugno, giorno dell'an
 | 15 | 48,37 | 257,9 | 17,8 m |
 | 18 | 15,30 | 287,8 | 73,1 m |
 
-L'ombra al suolo e `altezza / tan(elevazione)`. Il valore `71,56` nel `LEGGIMI_sole_rischio.md` e un calcolo a mano per il solstizio (declinazione 23,44 gradi), non il risultato di questo codice al 15 giugno.
+L'ombra al suolo e `altezza / tan(elevazione)`. Il valore `71,56` nel `LEGGIMI_sole_rischio.md` e la stessa funzione `sun_position` al solstizio (giorno 172, declinazione 23,45 gradi, latitudine 41,89; il test usa 23,44 con tolleranza), non il risultato al 15 giugno (71,40), giorno usato da `compute_shade`. Verificato il 10/12/2026 con `edh_shadow.sun_position`.
 
 ## 8. Esposizione, vulnerabilita e funzioni sensibili
 
