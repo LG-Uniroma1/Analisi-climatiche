@@ -85,7 +85,7 @@ def tabella_margini(km=None):
              significato="definizione degli indicatori di copertura del trasporto pubblico (area entro 300 m e 500 m da una fermata)",
              nota="e una definizione dell'indicatore, non un'area di ricerca; il margine di ricerca e almeno il doppio per non perdere le fermate vicine al bordo"),
         dict(nome="SHADE_MARGIN_M", valore=200.0, unita="m", gruppo="separato",
-             significato="edifici attorno alle zone che proiettano ombra sulle zone (piu 50 m per la ricerca degli edifici GBA)",
+             significato="edifici e rilievi attorno alle zone che proiettano ombra sulle zone (piu 50 m per la ricerca degli edifici GBA; il ritaglio del terreno usa il maggiore tra questo margine e MARGINE_RICERCA_KM)",
              nota="significato fisico: lunghezza massima dell'ombra, dipende dall'altezza degli edifici e dall'elevazione del sole"),
         dict(nome="CAL_BUFFER_KM", valore=10.0, unita="km", gruppo="separato",
              significato="raggio del campione ampio per la calibrazione dei range degli indicatori",

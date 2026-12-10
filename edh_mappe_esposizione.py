@@ -125,6 +125,18 @@ def overlay_da(da, crs, nome, unita="%", vmin=0.0, vmax=100.0, cmap="viridis", m
     return {"nome": nome, "valori": v, "bounds": b, "unita": unita, "vmin": vmin, "vmax": vmax, "cmap": cmap}
 
 
+def _con_scala(ov, lo, hi):
+    """Imposta vmin e vmax di un overlay: i valori non indicati (None) sono i percentili 2 e 98 dei valori mostrati (almeno un intervallo minimo)."""
+    v = ov["valori"][np.isfinite(ov["valori"])]
+    if lo is None:
+        ov["vmin"] = float(np.percentile(v, 2)) if v.size else 0.0
+    if hi is None:
+        ov["vmax"] = float(np.percentile(v, 98)) if v.size else 1.0
+    if ov["vmax"] <= ov["vmin"]:
+        ov["vmax"] = ov["vmin"] + 1.0
+    return ov
+
+
 def overlay_suolo(soil, max_px=700):
     """Overlay del consumo di suolo da edh_soil.fetch_soil(...)['soil'] (dict codes, x0, y_top, res, crs). Solo le classi 1, 2, 3 (consumo); le altre sono trasparenti."""
     codes = np.asarray(soil["codes"])
@@ -205,7 +217,11 @@ def stato_impermeabilizzazione(zones, strati=None):
 
 
 # ---------------------------------------------------------------- raccolta strati
-STRATI_EXTRA = (("erba", "Copertura erbacea (Copernicus HER)", "YlGn"), ("acqua", "Corpi idrici (Copernicus HRWL)", "Blues"))   # (chiave in `strati`, nome in mappa, tavolozza)
+STRATI_EXTRA = (("erba", "Copertura erbacea (Copernicus HER)", "YlGn"), ("acqua", "Corpi idrici (Copernicus HRWL)", "Blues"),
+                ("quota", "Quota del terreno (m, TINITALY o Copernicus DEM)", "terrain"), ("pendenza", "Pendenza del terreno (gradi)", "YlOrBr"))   # (chiave in `strati`, nome in mappa, tavolozza)
+# scala degli strati extra: (unita, vmin, vmax, intervallo valido); vmin/vmax None = percentili 2 e 98 dei valori mostrati
+STRATI_EXTRA_SCALA = {"erba": ("%", 0.0, 100.0, (0, 100)), "acqua": ("%", 0.0, 100.0, (0, 100)),
+                      "quota": ("m", None, None, (-500.0, 9000.0)), "pendenza": ("gradi", 0.0, None, (0.0, 90.0))}
 
 
 def prepara_strati(zones, strati=None, suolo=None, max_px=700, impermeabilizzazione_tif=None, crs_impermeabilizzazione=None):
@@ -247,7 +263,8 @@ def prepara_strati(zones, strati=None, suolo=None, max_px=700, impermeabilizzazi
     for chiave, nome, cmap in STRATI_EXTRA:   # copertura erbacea e corpi idrici (sezione 5f, edh_erba_acqua): strati raster facoltativi
         s = strati.get(chiave)
         if s is not None:
-            prova(chiave, lambda s=s, nome=nome, cmap=cmap: overlay_da(s[0], s[1], nome, "%", 0.0, 100.0, cmap, max_px, valid_range=(0, 100)))
+            un, lo, hi, vr = STRATI_EXTRA_SCALA.get(chiave, ("%", 0.0, 100.0, (0, 100)))
+            prova(chiave, lambda s=s, nome=nome, cmap=cmap, un=un, lo=lo, hi=hi, vr=vr: _con_scala(overlay_da(s[0], s[1], nome, un, 0.0 if lo is None else lo, 100.0 if hi is None else hi, cmap, max_px, valid_range=vr), lo, hi))
     prova("suolo", (lambda: overlay_suolo(suolo, max_px)) if suolo is not None else (lambda: None))
     if out.get("suolo") is not None and stato["stato"] in ("proxy", "proxy_con_raster_visualizzato"):
         out["suolo"]["nome"] += " - usato come ripiego dell'impermeabilizzazione"
@@ -338,7 +355,7 @@ def mappa_interattiva(strati, titolo="Esposizione e vulnerabilita", opacita=0.65
                 folium.CircleMarker([geom.y, geom.x], radius=5, color="#222222", weight=1, fill=True, fill_color=col, fill_opacity=0.9, tooltip=testo).add_to(fg)
             fg.add_to(m)
     if zone is not None and len(zone):
-        cols = [c for c in ("zone_id", "popolazione", "densita_ab_km2", "anziani_pct", "impermeabilizzazione_pct", "verde_pct", "erba_pct", "acqua_pct", "funzioni_sensibili") if c in zone.columns]
+        cols = [c for c in ("zone_id", "popolazione", "densita_ab_km2", "anziani_pct", "impermeabilizzazione_pct", "verde_pct", "erba_pct", "acqua_pct", "quota_media_m", "pendenza_media_deg", "esposizione_sud_pct", "funzioni_sensibili") if c in zone.columns]
         z = zone[cols + ["geometry"]].copy()
         for c in cols[1:]:
             z[c] = pd.to_numeric(z[c], errors="coerce").round(1)

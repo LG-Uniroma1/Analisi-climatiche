@@ -62,14 +62,24 @@ SEZIONI = {
         ("OVERPASS_MIRRORS", ("https://overpass.private.coffee/api/interpreter", "https://overpass-api.de/api/interpreter"), '{type:"raw"}', "server Overpass, in ordine"),
         ("OFFICIAL_SOURCES", [], '{type:"raw"}', "elenchi ufficiali aggiuntivi (vedi la descrizione della sezione 5b)"),
     ]),
+    "5b2": dict(titolo="terreno: quota, pendenza ed esposizione", descrizione=(
+        "Terreno da TINITALY 1.1 (INGV, 10 m, solo Italia; ritaglio dell'area con il margine di ricerca, senza riscaricare) o, fuori dall'Italia o se l'INGV non risponde, da Copernicus DEM su CDSE (dichiarato). "
+        "Serve per le ombre dei rilievi (sezione 5c), per gli indicatori descrittivi quota, pendenza ed esposizione a sud e, solo se lo attivi, per correggere la temperatura per la differenza di quota. Fonti e limiti: docs/TERRENO.md."), parametri=[
+        ("TERRENO_USA", True, '{type:"boolean"}', "ottiene il terreno e calcola quota, pendenza ed esposizione per zona (False = niente terreno: ombre su terreno piano, indicatori n.d.)"),
+        ("OMBRA_CON_TERRENO", True, '{type:"boolean"}', "le ombre (5c) usano il terreno: altezza dell'ostacolo = quota del terreno + altezza dell'edificio, quindi anche le ombre dei rilievi"),
+        ("OMBRA_TERRENO_COPERNICUS", False, '{type:"boolean"}', "usa per le ombre anche Copernicus DEM (modello della superficie, con edifici e alberi: gli edifici sarebbero contati due volte); predefinito: solo il terreno nudo TINITALY"),
+        ("SOGLIA_PENDENZA_DEG", 5.0, '{type:"number"}', "pendenza minima (gradi) perché un pixel conti come esposto a sud o sud-ovest (scelta di progetto)"),
+        ("QUOTA_CORREGGI_T", False, '{type:"boolean"}', "opzione avanzata, spenta di default: corregge heat index massimo e WBGT massimo all'ombra per la differenza di quota tra zona e cella del clima"),
+        ("SHADE_MARGIN_M", 200.0, '{type:"number"}', "margine attorno alle zone per gli edifici e il terreno che fanno ombra (m); il ritaglio del terreno usa il maggiore tra questo e MARGINE_RICERCA_KM"),
+        ("QUOTA_GRADIENTE_K_KM", 6.5, '{type:"number"}', "gradiente verticale della correzione di quota (K per km; atmosfera standard ICAO/ISA 6,5)"),
+    ]),
     "5c": dict(titolo="ombreggiamento da edifici", descrizione=(
-        "File degli edifici o raster delle altezze (con SHADE_SOURCE = file), risoluzione e margine del calcolo, area GBA da scaricare."), parametri=[
+        "File degli edifici o raster delle altezze (con SHADE_SOURCE = file), risoluzione del calcolo, area GBA da scaricare. Il margine delle ombre (SHADE_MARGIN_M) è nella sezione 5b2, insieme al terreno."), parametri=[
         ("BUILDINGS_PATH", "", '{type:"string"}', "edifici propri (GeoPackage, GeoJSON) con SHADE_SOURCE = file"),
         ("HEIGHT_RASTER_PATH", "", '{type:"string"}', "raster delle altezze (GeoTIFF) con SHADE_SOURCE = file"),
         ("HEIGHT_COL", "", '{type:"string"}', "colonna dell'altezza negli edifici propri; vuoto = automatica"),
         ("HEIGHT_FACTOR", 1.0, '{type:"number"}', "fattore moltiplicativo delle altezze"),
         ("SHADE_RES_M", 5.0, '{type:"number"}', "passo della griglia d'ombra (m)"),
-        ("SHADE_MARGIN_M", 200.0, '{type:"number"}', "margine attorno alle zone per gli edifici che fanno ombra (m)"),
         ("GBA_CONTINENT", "", '{type:"string"}', "continente GBA; vuoto = automatico"),
         ("GBA_MAX_GB", 3.0, '{type:"number"}', "dimensione massima dei file GBA da scaricare (GB)"),
     ]),
@@ -372,8 +382,6 @@ def controlla(ns, sezione):
         for n in ("HEIGHT_FACTOR", "SHADE_RES_M", "GBA_MAX_GB"):
             if not _numero(g(n)) or g(n) <= 0:
                 e.append(f"{n}: maggiore di zero")
-        if not _numero(g("SHADE_MARGIN_M")) or g("SHADE_MARGIN_M") < 0:
-            e.append("SHADE_MARGIN_M: zero o piu")
     elif sezione == "5d":
         if not isinstance(g("RANGE_MOBILITA"), dict):
             e.append("RANGE_MOBILITA: dizionario (anche vuoto)")
@@ -401,6 +409,16 @@ def controlla(ns, sezione):
             e.append("SOGLIE_NDVI_DA_ISTOGRAMMA: True o False")
         if not _numero(g("SENTINEL_PU_MAX")) or g("SENTINEL_PU_MAX") <= 0:
             e.append("SENTINEL_PU_MAX: maggiore di zero")
+    elif sezione == "5b2":
+        if not _numero(g("SHADE_MARGIN_M")) or g("SHADE_MARGIN_M") < 0:
+            e.append("SHADE_MARGIN_M: zero o piu")
+        for n in ("TERRENO_USA", "OMBRA_CON_TERRENO", "OMBRA_TERRENO_COPERNICUS", "QUOTA_CORREGGI_T"):
+            if not isinstance(g(n), bool):
+                e.append(f"{n}: True o False")
+        if not _numero(g("SOGLIA_PENDENZA_DEG")) or not 0 <= g("SOGLIA_PENDENZA_DEG") < 90:
+            e.append("SOGLIA_PENDENZA_DEG: gradi da 0 a meno di 90")
+        if not _numero(g("QUOTA_GRADIENTE_K_KM")) or not 0 < g("QUOTA_GRADIENTE_K_KM") <= 15:
+            e.append("QUOTA_GRADIENTE_K_KM: K/km maggiore di zero e al massimo 15")
     elif sezione == "5f":
         for n in ("ERBA_ANNO", "ACQUA_ANNO"):
             v = g(n)
