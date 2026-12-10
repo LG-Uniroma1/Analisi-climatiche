@@ -27,7 +27,8 @@ Dal 10/12/2026 tutti i pesi del modello stanno in un solo blocco «Pesi del mode
 | 4 | area di studio | `USER_AGENT`, `ADDRESS_PICK`, `AOI_BASEMAP`, `ANTEPRIMA_AREA` |
 | 5 | dati aperti | `MARGINE_RICERCA_KM`, `TCD_YEAR`, `CLMS_USA`, `CLMS_RISOLUZIONE`, `ORDINE_BBOX`, `CLMS_TIMEOUT_MIN`, `CLMS_DATASET_UID` |
 | 5b | funzioni sensibili | `USE_OSM`, `OVERPASS_MIRRORS`, `OFFICIAL_SOURCES` |
-| 5c | ombreggiamento da edifici | `BUILDINGS_PATH`, `HEIGHT_RASTER_PATH`, `HEIGHT_COL`, `HEIGHT_FACTOR`, `SHADE_RES_M`, `SHADE_MARGIN_M`, `GBA_CONTINENT`, `GBA_MAX_GB` |
+| 5b2 | terreno: quota, pendenza ed esposizione | `TERRENO_USA`, `OMBRA_CON_TERRENO`, `OMBRA_TERRENO_COPERNICUS`, `SOGLIA_PENDENZA_DEG`, `QUOTA_CORREGGI_T`, `QUOTA_GRADIENTE_K_KM`, `SHADE_MARGIN_M` (vedere `docs/TERRENO.md`) |
+| 5c | ombreggiamento da edifici | `BUILDINGS_PATH`, `HEIGHT_RASTER_PATH`, `HEIGHT_COL`, `HEIGHT_FACTOR`, `SHADE_RES_M`, `GBA_CONTINENT`, `GBA_MAX_GB` |
 | 5d | accessibilità e mobilità | `MOBILITA_PUN_CSV`, `MOBILITA_PUN_COMUNI`, `PUN_TIMEOUT_S`, `PUN_TIMEOUT_RICHIESTA_S`, `MOBILITA_GTFS_ZIP`, `MOBILITA_NEL_RISCHIO`, `RANGE_MOBILITA` |
 | 5e | osservazioni satellitari | `SENTINEL_ANNI`, `SENTINEL_INDICATORI`, `SENTINEL_PU_MAX`, `SOGLIE_NDVI_DA_ISTOGRAMMA` |
 | 5f | copertura erbacea e corpi idrici | `ERBA_ANNO`, `ACQUA_ANNO`, `RAGGIO_ACQUA_M`, `ACQUA_TEMPORANEA`, `ACQUA_MARE` (peso erba `ERBA_PESO_SUOLO_VERDE` nel blocco «Pesi del modello»; vedere `docs/ERBA_ACQUA.md`) |
