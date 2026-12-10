@@ -62,6 +62,13 @@ def test_sezione_ok_ha_metodo_confronto_effetto_limiti_e_attribuzione(tmp_path):
     assert "Ore CAMS" in t and "Bias" in t
 
 
+def test_frase_della_curva_mantiene_la_virgola_decimale(tmp_path):
+    import re
+    doc, state, n = _doc(cams_sintetico(), tmp_path)
+    frase = [p.text for p in doc.paragraphs if p.text.startswith("Differenza media pesata")][0]
+    assert re.search(r"kd medio osservato \d,\d{3}, kt medio \d,\d{3} su [\d ]+ ore\.", frase), frase
+
+
 def test_sezione_con_solo_confronto_dichiara_che_il_calcolo_resta_erbs(tmp_path):
     doc, _, _ = _doc(cams_sintetico(usa_curva=False), tmp_path)
     assert "uso è disattivato" in _testo(doc)

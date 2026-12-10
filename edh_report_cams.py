@@ -20,8 +20,12 @@ def _f(x, nd=1):
 
 
 def _fs(x, nd=1):
-    """Numero con segno esplicito (differenze)."""
-    return "n.d." if x is None or not np.isfinite(float(x)) else f"{float(x):+.{nd}f}".replace(".", ",")
+    """Numero con segno esplicito (differenze); un valore che arrotonda a zero si scrive senza segno."""
+    if x is None or not np.isfinite(float(x)):
+        return "n.d."
+    if round(float(x), nd) == 0:
+        return f"{0:.{nd}f}".replace(".", ",")
+    return f"{float(x):+.{nd}f}".replace(".", ",")
 
 
 def figura_curva(curva, path, dpi=150):
@@ -149,8 +153,9 @@ def add_section(doc, state, n, cams, png_dir=None, dpi=150):
         t[c] = t[c].astype(str)
     R._table(doc, t, size=8)
     doc.add_heading(f"{n}.2 Frazione diffusa: CAMS e Erbs", 2)
+    n_ore = f"{int(curva['n_totale']):,}".replace(",", " ")
     doc.add_paragraph(f"Differenza media pesata kd(CAMS) − kd(Erbs): {_fs(curva['scarto_medio_vs_erbs'], 3)}; kd medio osservato {_f(curva['kd_medio'], 3)}, kt medio {_f(curva['kt_medio'], 3)} "
-                      f"su {curva['n_totale']:,} ore.".replace(",", " "))
+                      f"su {n_ore} ore.")
     try:
         p = figura_curva(curva, png / "cams_curva_kd_kt.png", dpi=dpi)
         F.inserisci(doc, p)
