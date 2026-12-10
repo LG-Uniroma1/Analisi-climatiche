@@ -360,6 +360,45 @@ def section_cards(doc, state, cards, number, section, placement, windows, V):
         _add_extras(doc, state, a, placement.pop(a), windows)
 
 
+def finalizza_impaginazione(doc):
+    """Impaginazione di figure e tabelle: l'immagine resta legata alla didascalia (keep with next sull'immagine, didascalia non divisa), spazio prima\
+    dell'immagine e dopo la didascalia, spazio sopra il paragrafo che segue una tabella, e il breve paragrafo che introduce una tabella resta\
+    con la tabella. Agisce solo su paragrafi del corpo del documento (non su quelli dentro le celle). Ritorna (figure, tabelle) toccate."""
+    import re
+    from docx.shared import Pt
+    from docx.text.paragraph import Paragraph
+    from docx.oxml.ns import qn
+    corpo = list(doc.element.body.iterchildren())
+    n_fig = n_tab = 0
+    for i, el in enumerate(corpo):
+        if el.tag == qn("w:p"):
+            par = Paragraph(el, doc)
+            pf = par.paragraph_format
+            testo = par.text.strip()
+            prec = corpo[i - 1] if i else None
+            succ = corpo[i + 1] if i + 1 < len(corpo) else None
+            if el.findall(".//" + qn("w:drawing")):
+                pf.keep_with_next = True
+                if pf.space_before is None or pf.space_before < Pt(8):
+                    pf.space_before = Pt(8)
+                n_fig += 1
+            elif re.match(r"Figura \d+\.", testo):
+                pf.keep_together = True
+                if pf.space_after is None or pf.space_after < Pt(8):
+                    pf.space_after = Pt(8)
+            elif prec is not None and prec.tag == qn("w:tbl") and testo:
+                if pf.space_before is None or pf.space_before < Pt(6):
+                    pf.space_before = Pt(6)
+            if succ is not None and succ.tag == qn("w:tbl") and testo and len(testo) < 300 and not el.findall(".//" + qn("w:drawing")):
+                pf.keep_with_next = True
+        elif el.tag == qn("w:tbl"):
+            n_tab += 1
+            succ = corpo[i + 1] if i + 1 < len(corpo) else None
+            if succ is not None and succ.tag == qn("w:p") and succ.findall(".//" + qn("w:drawing")):
+                pass   # lo spazio sopra l'immagine e gia impostato
+    return n_fig, n_tab
+
+
 def finalizza_tabelle(doc):
     """Tabelle lunghe su piu pagine: prima riga ripetuta come intestazione (w:tblHeader), righe divisibili tra pagine (nessun w:cantSplit) e nessun keep-with-next nelle celle
     (che legherebbe l'intera tabella al blocco seguente e la sposterebbe tutta a pagina nuova). Si applica a tutte le tabelle con piu di una riga; ritorna il numero di tabelle."""
@@ -384,6 +423,7 @@ def finalizza_tabelle(doc):
                         p.paragraph_format.keep_with_next = None
                     if p.paragraph_format.keep_together:
                         p.paragraph_format.keep_together = None
+    finalizza_impaginazione(doc)
     return n
 
 

@@ -239,3 +239,35 @@ def test_tabelle_con_intestazione_ripetuta_e_righe_divisibili(tmp_path, monkeypa
             assert row._tr.trPr is None or row._tr.trPr.find(qn("w:cantSplit")) is None
             assert i == 0 or row._tr.trPr is None or row._tr.trPr.find(qn("w:tblHeader")) is None
             assert not any(p.paragraph_format.keep_with_next for c in row.cells for p in c.paragraphs)
+
+
+def test_impaginazione_immagine_legata_alla_didascalia_e_spazi(tmp_path):
+    import matplotlib.pyplot as _plt
+    from docx.shared import Cm, Pt
+    png = tmp_path / "f.png"
+    fig, ax = _plt.subplots(figsize=(2, 1)); ax.plot([0, 1]); fig.savefig(png); _plt.close(fig)
+    doc = Document()
+    doc.add_paragraph("Introduzione alla tabella:")
+    t = doc.add_table(rows=2, cols=2)
+    doc.add_paragraph("Testo subito dopo la tabella.")
+    doc.add_picture(str(png), width=Cm(4))
+    cap = doc.add_paragraph("Figura 7. Didascalia di prova.")
+    n_fig, n_tab = RL.finalizza_impaginazione(doc)
+    assert (n_fig, n_tab) == (1, 1)
+    par = doc.paragraphs
+    assert par[0].paragraph_format.keep_with_next is True            # introduzione legata alla tabella
+    assert par[1].paragraph_format.space_before >= Pt(6)             # spazio dopo la tabella
+    assert par[2].paragraph_format.keep_with_next is True            # immagine legata alla didascalia
+    assert par[2].paragraph_format.space_before >= Pt(8)
+    assert cap.paragraph_format.keep_together is True and cap.paragraph_format.space_after >= Pt(8)
+
+
+def test_tabella_allinea_a_destra_solo_i_numeri_e_rispetta_le_larghezze():
+    import edh_report as R
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    doc = Document()
+    df = pd.DataFrame({"Voce": ["Densità di popolazione"], "Testo": ["storico"], "Valore": ["−1,25"], "Mancante": ["n.d."]})
+    t = R._table(doc, df, widths=[4.0, 3.0, 2.0, 2.0], size=8)
+    al = [c.paragraphs[0].alignment for c in t.rows[1].cells]
+    assert al[1] != WD_ALIGN_PARAGRAPH.RIGHT and al[2] == WD_ALIGN_PARAGRAPH.RIGHT and al[3] == WD_ALIGN_PARAGRAPH.RIGHT
+    assert [round(c.width.cm, 1) for c in t.columns] == [4.0, 3.0, 2.0, 2.0]
