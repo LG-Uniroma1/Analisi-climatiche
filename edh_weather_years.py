@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Hourly climate -> typical/extreme years -> EPW. Inputs use local standard interval starts."""
 from dataclasses import dataclass
 from pathlib import Path

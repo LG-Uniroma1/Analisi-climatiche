@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Accessibilita e mobilita per zona: rete stradale, trasporto pubblico, taxi, sosta, ricarica elettrica (OpenStreetMap, PUN, GTFS facoltativo).
 
 Che cosa fa: estrae da OpenStreetMap (Overpass) per tessere di 0,05 gradi, cache indipendente per tessera e quindi riusabile quando cambiano area o finestra

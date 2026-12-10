@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Test di edh_figure (impaginazione A4 delle figure del report): area utile letta dal docx, inserimento a larghezza utile senza deformare,
 estensione delle mappe con il rapporto della pagina, scala dei colori sui valori reali, controllo automatico dei testi sovrapposti o fuori figura,
 didascalie con i valori della mappa. Dati sintetici, nessuna rete. I test che toccano matplotlib ripristinano rcParams nel finally."""

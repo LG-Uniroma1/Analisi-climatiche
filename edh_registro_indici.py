@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Registro unico degli indici di edh_indici_nuovi (AC-08): per ciascun indice id, versione della definizione, input e unita, frequenza minima,
 calendari supportati, uso del periodo di base, finestra e metodo dei percentili, regola delle sequenze, tipo (per le regole di completezza), soglia di completezza,
 margini per il calcolo a blocchi e fonti. Solo metadati: nessuna formula e nessun risultato dipendono da questo file.

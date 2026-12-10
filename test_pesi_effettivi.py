@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Pesi effettivi di E e V per zona (AC-02): tracciabilita senza cambiare i valori di E, V e R."""
 import json
 

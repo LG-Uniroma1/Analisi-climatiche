@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Test di edh_scala_pericolo: scala del pericolo oltre la saturazione (prolungamento lineare, tetto tecnico, classi oltre 1) e coerenza con rischio = f(H, E, V).
 Valori attesi calcolati a mano su dati sintetici; nessun dato EDH reale."""
 import warnings

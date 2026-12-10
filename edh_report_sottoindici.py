@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Mappe, tabelle e sezione del report Word per il modello multi-sotto-indice (edh_rischio_sottoindici).
 
 Funzioni:

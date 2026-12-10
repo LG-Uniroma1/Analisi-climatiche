@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Test del sotto-indice «accessibilita e mobilita» (edh_rischio_sottoindici; attivo per default nel notebook, spento per default nella libreria):
 valori a mano su zone sintetiche di test_rischio_sottoindici, pesi rivisti il 09/12/2026 (docs/MOBILITA.md)."""
 import copy

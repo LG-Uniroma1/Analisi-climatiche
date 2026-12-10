@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """edh_gba: nomi dei riquadri, ZIP remoto a intervalli e selezione dei GeoTIFF con un server simulato (nessuna rete, nessun dato TUM)."""
 import io
 import zipfile

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Cella di configurazione essenziale e celle «⚙️ Avanzate – sezione X» del notebook (edh_config.py).
 
 Controlla: predefiniti delle celle Avanzate = edh_config.SEZIONI; ogni cella Avanzate sta subito prima della cella che esegue la sezione;

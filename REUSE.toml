@@ -1,0 +1,24 @@
+version = 1
+SPDX-PackageName = "Analisi-climatiche"
+SPDX-PackageSupplier = "Luca Gugliermetti"
+SPDX-PackageDownloadLocation = "https://github.com/LG-Uniroma1/Analisi-climatiche"
+
+# I file .py portano l'intestazione SPDX (EUPL-1.2). Qui sono dichiarati tutti gli altri file.
+
+# Codice: notebook (JSON, senza commenti)
+[[annotations]]
+path = "**/*.ipynb"
+SPDX-FileCopyrightText = "2026 Luca Gugliermetti"
+SPDX-License-Identifier = "EUPL-1.2"
+
+# Contenuti: documentazione, schede degli indicatori, README, note, cataloghi e risultati dei test prodotti dal progetto, configurazione del repository
+[[annotations]]
+path = ["README.md", "LEGGIMI_*.md", "docs/**", "indicatori/**", "data/salute/README.md", "CITATION.cff", "test_results_*.csv", ".gitignore"]
+SPDX-FileCopyrightText = "2026 Luca Gugliermetti"
+SPDX-License-Identifier = "CC-BY-4.0"
+
+# Dato di terze parti: elenco delle strutture di ricovero, Ministero della Salute (il portale indica la licenza IODL 2.0; da riverificare a ogni aggiornamento)
+[[annotations]]
+path = "data/salute/*.xlsx"
+SPDX-FileCopyrightText = "Ministero della Salute"
+SPDX-License-Identifier = "LicenseRef-IODL-2.0"

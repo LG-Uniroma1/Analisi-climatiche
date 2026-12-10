@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Barra di scala grafica (in metri o chilometri, etichetta in italiano) e indicatore del nord per le mappe statiche, controllo della scala nelle mappe interattive.
 
 Mappe statiche (matplotlib, PNG del report):

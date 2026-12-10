@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Normalizzazione assoluta di esposizione e vulnerabilita (E/V) per zona o punto.
 
 Ogni componente E/V ha la propria normalizzazione: 'absolute' (lo, hi fissi, indipendente dalle altre zone) oppure 'relative'

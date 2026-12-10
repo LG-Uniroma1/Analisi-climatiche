@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """edh_scale: scala dei colori sempre visibile nelle mappe statiche. Sfondo satellitare simulato con un'immagine scura: nessuna rete."""
 import io
 

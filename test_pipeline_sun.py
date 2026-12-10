@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Test della pipeline per l'UTCI con Tmr da radiazione (dati sintetici; nessuna rete, nessun dato EDH)."""
 import numpy as np
 import pandas as pd

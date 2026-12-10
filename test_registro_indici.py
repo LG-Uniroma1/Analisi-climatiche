@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Test del registro unico degli indici (AC-08): coerenza con edh_indici_nuovi, edh_qualita_dati e documento generato."""
 import os
 

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """AC-11 (cella 9, immagini): sfondo cartografico richiesto UNA volta per area e sorgente, nessuna figura trattenuta, solo percorsi restituiti."""
 import sys
 import types

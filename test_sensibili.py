@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Test di edh_sensibili con Overture sintetico e un elenco del Ministero simulato (monkeypatch): nessuna rete."""
 import datetime as dt
 

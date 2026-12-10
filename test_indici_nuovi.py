@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Test di edh_indici_nuovi con valori calcolati a mano (sintetici). Nessuna rete, nessun dato EDH reale."""
 import math
 

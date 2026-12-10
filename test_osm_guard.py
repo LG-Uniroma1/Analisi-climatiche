@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """edh_osm_guard: area massima, margine ridotto e cache delle richieste a Overpass. Funzione finta al posto di edh_open_data.osm_fetch: nessuna rete."""
 import json
 import sys

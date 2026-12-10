@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """edh_cache: ogni anno si scarica una sola volta anche con date diverse; stessi risultati di edh_climate.extract; serie dei grafici identiche e piu rapide. Dati sintetici."""
 import numpy as np
 import pandas as pd

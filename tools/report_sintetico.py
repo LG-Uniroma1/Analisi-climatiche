@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Report Word completo su dati sintetici (nessun dato EDH reale): tutte le sezioni con mappe e grafici.
 
 Usato da test_figure_report.py (controlli di legende, proporzioni e sovrapposizioni) e a mano per produrre il PDF di prova:

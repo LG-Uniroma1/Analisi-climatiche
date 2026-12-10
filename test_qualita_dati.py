@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """AC-08 (parte 2): completezza e giorni validi, quality flag per tipo di indice, anni vuoti, unita sbagliate, soglie dal solo storico, coerenza orario/giornaliero.
 Dati sintetici; valori calcolati a mano. Nessuna rete."""
 import warnings

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """edh_report_riepilogo: valutazione riassuntiva (testo, semaforo, parametri critici, radar). Dati sintetici: nessuna rete, nessun dato EDH reale."""
 import re
 import warnings

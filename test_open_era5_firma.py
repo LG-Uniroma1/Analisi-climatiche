@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Regressione: apply_fixes sostituisce era5_compare.open_era5; la sostituta deve accettare gdf e ritagliare all'area (TypeError in Colab, 09/12)."""
 import inspect
 import numpy as np

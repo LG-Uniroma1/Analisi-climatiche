@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """edh_report_sottoindici: mappe, tabelle, pesi_rischio.json e sezione del report Word per il modello multi. Dati sintetici: nessuna rete, nessun dato EDH reale."""
 import json
 import warnings

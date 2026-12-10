@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Misura e controllo dell'uso di RAM (AC-11).
 
 Solo lettura di /proc e /sys (nessuna dipendenza): `psutil` non serve. Funzioni:

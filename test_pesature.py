@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """AC-09: pesature (area, popolazione, celle contate), area di intersezione cella-zona, regole di selezione e di aggregazione separate,
 zona molto piu piccola della cella, alias tree_canopy_pct, dichiarazione della risoluzione della radiazione. Geometrie e dati sintetici: nessuna rete."""
 import numpy as np

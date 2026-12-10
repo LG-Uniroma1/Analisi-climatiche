@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Sezioni di metodo del report Word: copertura, formule, riferimenti, limiti dell'approccio, output grafici e output in forma di dati.
 Le formule e i limiti sono testi fissi (non generati da un modello linguistico) coerenti con indicatori/VERIFICA_E_LIMITI.md e docs/VERIFICA_SCIENTIFICA.md;
 compaiono solo i gruppi relativi agli indicatori presenti nel report. I riferimenti sono quelli citati nelle schede; ISO 7243 e il polinomio UTCI non sono stati riletti sul testo originale

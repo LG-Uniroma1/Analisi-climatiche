@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Nessun secondo download: con la cache sempre attiva (RISCARICA = False fisso nel notebook) le stesse annate e variabili non si scaricano due volte.
 
 I «download» sono contati sostituendo edh_climate.carica_anno (come in test_cache_indice.py): ogni chiamata e una lettura dal dataset remoto

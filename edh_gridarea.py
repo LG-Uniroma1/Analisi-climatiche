@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Mappa per cella (edh_gridmap, sezione 7b): colora tutte le celle che intersecano l'area di studio, anche se il centro cella e fuori.
 
 edh_gridmap.cell_stats azzera (NaN, quindi trasparente nella mappa) le celle fuori dalla maschera dell'estrazione, che tiene solo le celle il cui CENTRO cade dentro la geometria

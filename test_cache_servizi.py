@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Test della cache dei servizi esterni: scadenza, RISCARICA, file corrotto, registro senza segreti; cablaggio in Overture, ISTAT e osm_guard."""
 import json
 import os

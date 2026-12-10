@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Test di edh_mobilita con dati sintetici e valori calcolati a mano (nessuna rete)."""
 import math
 import re

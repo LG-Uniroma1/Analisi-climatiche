@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Struttura del report: inquadramento iniziale, schede in ordine logico, grafici CMCC sotto la variabile a cui si riferiscono e dati inerenti subito dopo.
 
 Il build_report originale (edh_report) accodava i grafici CMCC in blocco a fine sezione, nell'ordine della lista ricevuta, lontani dalle schede; le schede seguivano l'ordine del dizionario e il report
@@ -414,6 +416,7 @@ def build_report(out, path, location="Area di studio", figures=None, title="Anal
     box = doc.add_table(rows=1, cols=1); box.style = "Table Grid"; c = box.rows[0].cells[0]; R._shade(c, "FFF2CC")
     c.text = "Stato di validazione: risultati calcolati su un solo modello e scenario, non ancora validati con dati Earth Data Hub reali; unità e convenzioni temporali da verificare. Usare per confronto e screening, non come previsione puntuale."
     c.paragraphs[0].runs[0].font.size = Pt(9)
+    import edh_licenza as LI; LI.applica(doc)   # colophon, piede di pagina e autore del file: © titolare, CC BY 4.0 per testo e figure, EUPL-1.2 per il software
     doc.add_paragraph(); R._field(doc.add_paragraph(), " ".join(["TOC", R.BS + "o", '"1-2"', R.BS + "h", R.BS + "z", R.BS + "u"])); doc.add_page_break()
     import edh_report_normativa as RN; RN.add_premessa(doc)   # premessa normativa non numerata (rimandi [N#] e [D#] alla bibliografia)
     import edh_report_riepilogo as RP; RP.aggiungi(doc, risk if has_risk else None, zones, png_dir=png_dir, dpi=min(int(png_dpi), 150), state=state)   # valutazione riassuntiva dopo la premessa

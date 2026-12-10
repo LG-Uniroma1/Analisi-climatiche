@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """edh_gba_lod1: lettura di edifici da file GeoParquet locali creati per la prova (stessa struttura della copia su Source Cooperative); nessuna rete."""
 import geopandas as gpd
 import pytest

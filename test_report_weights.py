@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """edh_report_weights: pesi del rischio nel report e nel manifest. Documenti Word veri (python-docx), dati finti, nessuna rete."""
 import json
 

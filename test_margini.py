@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """edh_margini: margine unico delle ricerche di dati (MARGINE_RICERCA_KM), tabella dei margini, riuso della cache per contenimento. Nessuna rete."""
 import ast
 import json

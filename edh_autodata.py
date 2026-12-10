@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Recupero automatico dei dati aperti per le zone di analisi, a partire da un punto (lat, lon) o da zone gia definite.
 
 Strati e fonti (ognuno e opzionale: se manca o fallisce, gli altri proseguono e lo stato e riportato in 'status'):

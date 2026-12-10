@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Nomi completi in italiano per gli indicatori annuali e le variabili orarie (mappa 7b, tabelle per cella): 'Temperatura media' al posto di 'tmean'.
 
 I nomi e le soglie seguono edh_climate.THR (giorni estivi > 25 degC, caldi > 30, molto caldi > 35, notti tropicali Tmin > 20, gelo Tmin < 0, ondata di calore: almeno 3 giorni con Tmax > 35,

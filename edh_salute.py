@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Ospedali e case di cura dall'elenco UFFICIALE del Ministero della Salute, confrontati con Overture Maps Places.
 
 Cosa fa: legge "Strutture di ricovero pubbliche e private attive al 01-10-2026" (data/salute/, scaricato a mano: il sito blocca i download automatici),

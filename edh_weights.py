@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Pesi di esposizione (E) e vulnerabilita (V) configurabili dalla cella di configurazione del notebook.
 
 Il rischio e R = f(H, E, V): H si compone dai sotto-indici (edh_rischio_sottoindici), E/V dalle colonne delle zone (edh_risk_norm.EV_SPEC: colonna -> gruppo, peso,

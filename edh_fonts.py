@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Font dei grafici CMCC: verifica che 'Liberation Sans Narrow' (quello dell'originale) sia disponibile e, se manca, lo procura o ripiega su un font simile.
 
 Perche: edh_cmcc usa 'Liberation Sans Narrow'. Questo font NON e nel pacchetto fonts-liberation delle versioni 2.x (da 2.00.0 upstream lo ha tolto per problemi di licenza): sta in fonts-liberation 1.x

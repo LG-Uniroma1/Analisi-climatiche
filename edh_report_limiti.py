@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Sezione «Limiti dell'approccio» del report: limiti generali del metodo (screening, risoluzione, bias del modello, LST, OSM, proxy ISPRA, pesi, scala oltre la saturazione),
 con i numeri del rapporto di validazione modello-ERA5 (edh_validazione) se presente nelle cartelle di output, altrimenti con i valori di riferimento dichiarati come tali.
 

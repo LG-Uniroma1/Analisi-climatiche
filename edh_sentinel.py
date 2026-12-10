@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Osservazioni satellitari da Copernicus Data Space (Sentinel Hub): NDVI estivo Sentinel-2 e temperatura superficiale (LST) Landsat 8-9 e Sentinel-3.
 
 Usa la Statistical API (una richiesta per zona e anno, media zonale giornaliera) per contenere le Processing Unit (PU): la Batch API non e disponibile

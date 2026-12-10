@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """edh_mappa_web e mappa HTML di esposizione: struttura della pagina (senza browser) e, se Chromium e la rete verso unpkg.com sono disponibili, prova in un browser reale
 (rendering, filtri, legenda come livello, selettore sfondo, download del PNG). I tile sono sostituiti da un'immagine fissa: nessun servizio cartografico e raggiunto."""
 import base64

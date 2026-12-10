@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Mappa 7b con nomi completi e download (PNG con il plugin, GeoJSON e CSV della selezione): HTML e JavaScript provati con node, dati sintetici, nessun browser."""
 import json
 import re

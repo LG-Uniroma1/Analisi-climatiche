@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """edh_report_indici_nuovi: sezione del report per gli indici aggiuntivi. Dati sintetici: nessuna rete, nessun dato EDH reale."""
 import warnings
 

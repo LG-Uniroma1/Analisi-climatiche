@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Nomi in italiano al posto di sigle e codici nei grafici e nel report (Word): 'Temperatura media' al posto di 'tmean', 'temperatura a bulbo umido e globo' al posto di 'WBGT'.
 
 Come funziona: apply() installa tre ganci, senza modificare gli altri moduli.

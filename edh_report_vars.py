@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Schede per variabile del report: per ogni indicatore annuale e variabile oraria dell'area produce tabella (min, max, mediana, media, dev. std.),
 mappa e grafico di andamento. Riusa senza rigenerarli i PNG gia prodotti da edh_export.export_images (delta_<var>.png, serie_<var>.png in images_dir)
 e accetta screenshot GIS forniti dall'utente (screens={var: percorso}). Cio che manca viene generato con le stesse funzioni dell'elaborazione

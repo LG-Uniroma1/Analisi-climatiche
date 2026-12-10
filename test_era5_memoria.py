@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Test del Blocco 1: validazione ERA5 a basso consumo di RAM (edh_era5_memoria, extract a blocchi, carica_anno sincrono, run_era5_validazione).
 Dataset sintetici su zarr con chunk lunghi nel tempo (10 anni); nessuna rete."""
 import threading

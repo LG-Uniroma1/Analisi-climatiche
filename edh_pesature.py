@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Pesature delle statistiche tra celle (AC-09): tre pesature distinte, area di intersezione cella-zona, regole di selezione e di aggregazione dichiarate.
 
 Tre pesature, mai confuse tra loro (ciascuna risponde a una domanda diversa):

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Margine unico delle ricerche di dati attorno alle zone (MARGINE_RICERCA_KM) e tabella di tutti i margini del progetto.
 
 MARGINE_RICERCA_KM vale per ogni ricerca di dati attorno alle zone: funzioni sensibili (Overture, elenchi ufficiali, ospedali), mobilita e punti di interesse

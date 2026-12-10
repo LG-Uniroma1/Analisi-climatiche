@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Funzioni sensibili (scuole, ospedali, strutture per anziani) da elenchi UFFICIALI scaricati dall'utente, da passare a enrich_zones_open(sensitive_official=...).
 
 Cosa fa: legge CSV/XLSX/ODS, trova (o riceve) le colonne delle coordinate, controlla le coordinate (decimali con la virgola, valori fuori Italia, latitudine e

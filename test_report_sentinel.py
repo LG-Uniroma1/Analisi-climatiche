@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Test di edh_report_sentinel: mappe per zona su sfondo Esri (spia sul fondo), n.d. senza dati, tabelle d'area, sezione Word. Dati sintetici."""
 import warnings
 

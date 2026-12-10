@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """edh_fonts: verifica del font dei grafici CMCC e ripiego su un font simile. Nessuna rete: apt e download sostituiti da funzioni finte o da un archivio locale."""
 import io
 import sys

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """edh_fonts._apply_family con le funzioni di edh_cmcc avvolte (come fa edh_plain.apply): il font deve cambiare anche se edh_plain e stato attivato prima di edh_fonts."""
 import functools
 import sys

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Indice della cache EDH per (esperimento, griglia, anno, variabili) con copertura spaziale (Blocco 2).
 
 Problema: la cartella di cache attuale dipende da esperimento, modalita, ELENCO ORDINATO delle variabili e rettangolo (bbox arrotondato): cambiare BUFFER_KM,

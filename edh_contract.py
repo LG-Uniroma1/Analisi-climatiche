@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Contratto dei dati del flusso EDH: nomi, unita, dimensioni, convenzioni temporali e controlli tra i moduli.
 
 Fonte unica per le interfacce tra edh_climate, edh_radiation, edh_risk_sun, edh_risk_norm, edh_socio, edh_windows_ranges,

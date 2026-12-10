@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Sfondi Esri del selettore d'area (nessun tile OpenStreetMap). Senza ipyleaflet i test sulla mappa sono saltati."""
 import pytest
 

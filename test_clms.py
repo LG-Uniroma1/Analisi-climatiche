@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Test di edh_clms con risposte simulate: token, ricerca, richiesta, attesa, scadenza del token, errore con ripiego ISPRA, cache senza riscarico.
 Nessuna rete e nessuna credenziale reale: la chiave RSA e generata qui e serve solo ai test."""
 import base64

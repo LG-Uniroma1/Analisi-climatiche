@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Nomi italiani leggibili per ogni indicatore (decisione del proprietario del 9/12/2026): niente identificativi tecnici (heatwave_events, h_utci_*, rh_mean...) nelle
 etichette, nei titoli delle figure, nel report e nei fogli Excel; l'identificativo compare solo come nota secondaria (schede di metodo, foglio Codici_indicatori).
 Dati sintetici: nessuna rete."""

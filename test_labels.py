@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """edh_labels: nomi completi in italiano per le variabili della mappa 7b."""
 import edh_labels as LB
 

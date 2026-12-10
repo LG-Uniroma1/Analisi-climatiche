@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Mappa interattiva della griglia climatica con selettore di variabile, periodo (storico, futuro, differenza) e statistica per cella
 (minimo, massimo, mediana, media).
 

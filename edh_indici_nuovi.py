@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Nuovi indici climatici giornalieri su xarray (Fase C): ETCCDI mancanti, EHF, ondata di calore Lancet Countdown,
 evapotraspirazione di Hargreaves-Samani e aridita UNEP, GDD/Huglin/Winkler.
 

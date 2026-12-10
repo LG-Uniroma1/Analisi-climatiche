@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """sens_seed esplicito nel rischio a sotto-indici (AC-05): arriva al Monte Carlo, e nel manifest; validazioni prima del calcolo e prima dei download del clima."""
 import json
 import warnings

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Edifici con altezza da GlobalBuildingAtlas LoD1 (TUM) nella copia GeoParquet di Source Cooperative, per edh_shadow.compute_shade(buildings=...).
 
 Cosa fa: la copia GeoParquet (Taylor Geospatial, https://source.coop/tge-labs/globalbuildingatlas-lod1) ha un file per riquadro 5x5 gradi ('e010_n45_e015_n40.parquet'),

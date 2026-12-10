@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Test di edh_sentinel_analisi: anomalia pesata per area, tabella per zona, modulatore opzionale del pericolo (spento di default), uso nel modello a sotto-indici
 (NDVI nel verde descrittivo, opt-in in V), correlazioni, etichette e strati della mappa. Dati sintetici: nessuna chiamata a Copernicus Data Space."""
 import warnings

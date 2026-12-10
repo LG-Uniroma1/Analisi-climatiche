@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """edh_cmcc_windows: grafici CMCC dai dati gia scaricati (nessun download) e gestione degli anni mancanti tra le due finestre. Dati sintetici, nessuna rete."""
 import warnings
 from pathlib import Path

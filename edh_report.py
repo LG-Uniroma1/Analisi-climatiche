@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Report integrato in formato Word (.docx). Ordine dei contenuti: sintesi, area e metodo, dati di base (variabili orarie), indicatori derivati,
 indici composti di comfort e stress termico e, per ultima, l'analisi del rischio; seguono le appendici (copertura, formule, riferimenti, limiti,
 output grafici e dati, edh_report_sections.py). Ogni sezione dichiara le proprie assunzioni.
@@ -214,6 +216,7 @@ def build_report(out, path, location="Area di studio", figures=None, title="Anal
     box = doc.add_table(rows=1, cols=1); box.style = "Table Grid"; c = box.rows[0].cells[0]; _shade(c, "FFF2CC")
     c.text = "Stato di validazione: risultati calcolati su un solo modello e scenario, non ancora validati con dati Earth Data Hub reali; unità e convenzioni temporali da verificare. Usare per confronto e screening, non come previsione puntuale."
     c.paragraphs[0].runs[0].font.size = Pt(9)
+    import edh_licenza as LI; LI.applica(doc)   # colophon, piede di pagina e autore del file: © titolare, CC BY 4.0 per testo e figure, EUPL-1.2 per il software
     doc.add_paragraph(); _field(doc.add_paragraph(), " ".join(["TOC", BS + "o", '"1-2"', BS + "h", BS + "z", BS + "u"])); doc.add_page_break()
     import edh_report_normativa as RN; RN.add_premessa(doc)   # premessa normativa non numerata (rimandi [N#] e [D#] alla bibliografia)
     import edh_report_riepilogo as RP; RP.aggiungi(doc, risk if has_risk else None, zones, png_dir=tmp, dpi=min(int(png_dpi), 150), state=state)   # valutazione riassuntiva dopo la premessa

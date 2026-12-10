@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """AC-08 (parte 1): anni senza dati, calendari CF (standard, noleap, 360_day), sequenze a cavallo d'anno con regola di attribuzione esplicita.
 Dati sintetici, valori calcolati a mano. Nessuna rete."""
 import warnings

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """edh_gridscale: scala dei colori comune a storico e futuro nella mappa per cella. Dati finti, nessuna rete; la parte JavaScript richiede node."""
 import json
 import re

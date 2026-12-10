@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Validazione ERA5 a basso consumo di RAM (Blocco 1): finestra ridotta (ERA5_ANNI_MAX), sottoselezione spaziale PRIMA di ogni lettura,
 controllo preventivo con i chunk reali (ds.chunks) e scelta del blocco di anni. Nessuna lettura di dati: solo metadati."""
 import math

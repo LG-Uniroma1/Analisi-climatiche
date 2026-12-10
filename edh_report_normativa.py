@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Premessa del report Word: quadro normativo e finalita del documento (circa mezza pagina-una pagina), prima della sezione 1.
 
 Il testo e fisso (nessun modello linguistico) e rimanda alla parte «Normativa europea e nazionale» della sezione Riferimenti con etichette [N1...] e [D1...]

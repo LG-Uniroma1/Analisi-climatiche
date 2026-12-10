@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """edh_weights: pesi del rischio configurabili dal notebook. Dati finti, nessuna rete."""
 import json
 import re

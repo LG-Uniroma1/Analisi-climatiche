@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Lo stato per fonte delle funzioni sensibili ufficiali arriva negli attrs delle zone. Dati sintetici."""
 import geopandas as gpd
 import pandas as pd

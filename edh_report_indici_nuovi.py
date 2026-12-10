@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Sezione del report Word per gli indici aggiuntivi di edh_indici_nuovi (ETCCDI, EHF, Lancet, evapotraspirazione e aridità, accumulo termico stagionale).
 
 Non cambia gli indicatori esistenti: il report senza `indici_nuovi` resta identico. Gli indici si collegano al flusso del report in due modi:

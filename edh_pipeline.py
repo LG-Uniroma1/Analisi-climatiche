@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Orchestratore unico della pipeline EDH (clima -> radiazione -> socio -> taratura -> rischio -> ERA5 -> EPW -> export).
 
 Collega edh_contract, edh_climate, edh_radiation, edh_socio, edh_risk_calibration, edh_risk_norm, edh_risk_sun,

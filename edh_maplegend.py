@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Scala di colore (legenda) in alto a sinistra su riquadro bianco semitrasparente, per mappe matplotlib e folium, e basemap senza OSM.
 
 - matplotlib: add_inset_colorbar(ax, scalar_mappable(cmap, vmin, vmax), label) disegna nel riquadro la barra di colore con minimo, valore centrale e massimo.

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Struttura del report: ordine dai dati di base agli indici composti e infine al rischio, assunzioni dichiarate per ogni sezione,
 inventario dei grafici e appendici (copertura, formule, riferimenti, limiti, output grafici e dati). Testi fissi, nessun modello linguistico.
 Le assunzioni descrivono come lavorano i moduli del repository (edh_climate, edh_cmcc, edh_export, edh_radiation, edh_risk_*); non sono validate con dati Earth Data Hub reali.

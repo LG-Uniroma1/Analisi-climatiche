@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Pulsante "scarica PNG" per le mappe folium (screenshot eseguito dal browser con leaflet-simple-map-screenshoter).
 
 Uso:  import edh_map_button as B;  m = B.add_screenshot_button(m, filename="rischio_futuro");  display(m)

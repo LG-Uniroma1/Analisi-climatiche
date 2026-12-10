@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Esposizione e vulnerabilita per zona e per punto da dati ISTAT, Copernicus e ISPRA gia scaricati.
 
 Nessuna funzione scarica dati e nessuna assume nomi di colonna o codici 'nodata' non verificati: i mapping sono espliciti.

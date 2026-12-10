@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Test di edh_report_limiti: sezione «Limiti dell'approccio» con i numeri del rapporto di validazione (sintetico, bias imposto di +0,8 °C) o con il riferimento dichiarato."""
 import json
 

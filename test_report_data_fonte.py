@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Test della data di aggiornamento delle fonti ufficiali nel testo del report (edh_report_sections). Dati sintetici."""
 import datetime as dt
 import pandas as pd

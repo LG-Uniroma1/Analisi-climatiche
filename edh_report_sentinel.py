@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Sezione «Osservazioni satellitari» del report e mappe per zona su sfondo satellitare Esri (indicatori di edh_sentinel_analisi).
 
 Ogni indicatore disponibile ha una mappa per zona (sfondo Esri World Imagery con attribuzione, o la nota se lo sfondo manca) e i valori d'area tra le zone

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Configurazione comune dei test: nessuna richiesta di rete per lo sfondo cartografico.
 
 Le mappe statiche hanno lo sfondo Esri satellite attivo per predefinito. Nei test non si scaricano tessere: contextily.bounds2img

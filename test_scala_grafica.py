@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Barra di scala grafica (edh_scala_grafica) nelle mappe statiche e controllo di scala metrico nelle mappe Leaflet.
 
 Statiche: lunghezza tonda 1-2-5 x 10^n vicina a 1/5 della larghezza, etichetta in italiano, estremi della barra a una distanza geodetica (pyproj.Geod,

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Esportazione in Excel (.xlsx) dei dati estratti e calcolati: statistiche (minimo, massimo, mediana, media) per periodo di riferimento.
 
 Fogli: LEGGIMI, Zone, Stat_indicatori (per periodo e zona/area/sito), Delta_indicatori (futuro - storico), Indicatori_annuali,

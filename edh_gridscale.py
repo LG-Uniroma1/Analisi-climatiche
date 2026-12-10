@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Scala dei colori comune a storico e futuro nella mappa interattiva per cella (edh_gridmap, sezione 7b).
 
 Senza questo modulo la mappa calcola minimo e massimo della scala solo sulla combinazione variabile/periodo/statistica mostrata, quindi storico e futuro hanno scale diverse

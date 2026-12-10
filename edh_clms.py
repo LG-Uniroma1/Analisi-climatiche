@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Impermeabilizzazione Copernicus HRL Imperviousness Density 2024 tramite l'API di download CLMS (Copernicus Land Monitoring Service).
 
 Flusso (documentazione ufficiale, sezioni «Authentication» e «Download» di https://eea.github.io/clms-api-docs/ e guida M2M

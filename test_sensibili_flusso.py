@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Test di comuni_istat e enrich_zones_complete: servizi, Ministero e enrich_zones_open sostituiti da copie sintetiche (nessuna rete)."""
 import datetime as dt
 

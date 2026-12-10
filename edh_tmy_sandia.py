@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Anno tipo con persistenza e raccordo dei mesi (stile Sandia) sopra edh_weather_years.
 
 INTERPRETAZIONE documentata del metodo Sandia/TMY2-TMY3 e ISO 15927-4, NON una reimplementazione validata:

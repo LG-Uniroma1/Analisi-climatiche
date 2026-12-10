@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Registro unico dei riferimenti del report: letteratura e documenti tecnici ([n]), «Normativa europea e nazionale» ([N1...]), fonti dati e licenze ([D1...]).
 
 Ogni voce ha: tipo, autori (o ente/atto), anno, titolo, fonte (rivista/ente/gazzetta con volume, numero, pagine), doi o url, metodo di verifica e data.

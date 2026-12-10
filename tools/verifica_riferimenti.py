@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Verifica in rete dei riferimenti del registro (edh_bibliografia.REG): DOI con Crossref e URL con stato HTTP.
 
 Uso (richiede rete; non e eseguito dai test):

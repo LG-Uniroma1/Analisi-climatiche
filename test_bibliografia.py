@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Coerenza formule-riferimenti-bibliografia del report Word (registro edh_bibliografia, tag in edh_report_methods.TAGS).
 
 Falliscono: formula senza tag o con tag non valido, chiave non nel registro, voce duplicata (DOI, URL, titolo), formato non uniforme, link non https,

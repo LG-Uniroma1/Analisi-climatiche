@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Controllo delle richieste a OpenStreetMap (Overpass) del flusso delle funzioni sensibili: area massima, margine ridotto e cache su disco.
 
 Problema: senza controlli, osm_fetch scaricava il rettangolo delle zone piu un margine, senza limite sulla dimensione e senza cache: con zone sparse il rettangolo puo

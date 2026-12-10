@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Aggiunge a ogni scheda indicatore (<nome>.md) le sezioni "Verifica scientifica" e "Limiti dell'approccio".
 
 Uso:  python tools/aggiungi_verifica_schede.py indicatori

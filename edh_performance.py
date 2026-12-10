@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Profilazione della pipeline: ExecutionRecorder registra durata, stato e cache hit/miss per fase e scrive performance.json associato al run_id.
 
 Non e un gancio permanente: si passa un recorder (o lo crea run_pipeline) e le funzioni lo usano solo se presente. Le fasi sono nidificabili e ogni fase conserva

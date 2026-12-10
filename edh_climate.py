@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 import os, json, hashlib, warnings
 from pathlib import Path
 import edh_cronometri as _CR

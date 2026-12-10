@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Altezze degli edifici da GlobalBuildingAtlas (GBA.Height, TUM) per edh_shadow, scaricando solo i riquadri che servono.
 
 Cosa fa: GBA.Height e pubblicato su mediaTUM (doi:10.14459/2025mp1782307) come raster GeoTIFF a 3 m dentro file ZIP di 5x5 gradi, per esempio Height/europe/e010_n45_e015_n40.zip;

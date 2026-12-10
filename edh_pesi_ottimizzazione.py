@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Metodi per scegliere o calibrare i pesi del modello multi-sotto-indice (edh_rischio_sottoindici), selezionabili dal notebook con PESI_METODO.
 
 Metodi:

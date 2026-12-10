@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Valori di riferimento calcolati a mano per HDD_eurostat, CDD_eurostat e prcptot_etccdi (edh_climate), confrontati con HDD, CDD e prcptot del progetto.
 
 Definizioni (fonti ufficiali, lette il 07/12/2026):

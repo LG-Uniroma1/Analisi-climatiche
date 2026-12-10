@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Modello di rischio a sotto-indici (modello "multi"), l'unico del notebook (il modello a pericolo unico "legacy" e stato rimosso del tutto il 10/12/2026: compute_risk_abs, run_risk e funzioni collegate non esistono piu).
 
 Struttura (docs/SOTTOINDICI_PROPOSTA.md, risposte del proprietario dell'8/12/2026):

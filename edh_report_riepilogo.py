@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Valutazione riassuntiva all'inizio del report (dopo la premessa normativa): tabella semaforo zona x sotto-indice, testo generato dai dati e radar storico-futuro per zona.
 
 Tutto e calcolato dai dati del rischio (GeoDataFrame con H, E, V, R, sotto-indici e attrs): nessuna frase e fissa tranne le definizioni; ogni numero del testo e riprodotto

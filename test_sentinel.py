@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Test di edh_sentinel: evalscript, formule LST/NDVI, stima e registro delle PU, limitatore di richieste, client (401, 429, 403), lettura delle statistiche,
 cache indipendente e ripiego senza credenziali. Solo risposte simulate: nessuna chiamata reale a Copernicus Data Space (credenziali assenti in sandbox)."""
 import json

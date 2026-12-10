@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Pesi del rischio nel report e nel manifest: appendice con pesi e intervalli usati, assunzioni del rischio coerenti con i pesi scelti, voce nel manifest.
 
 Il report (edh_report_sections, edh_report_layout) descrive il rischio con testi fissi: pesi e intervalli 'predefiniti', 'Monte Carlo (500 estrazioni, sigma 0,4)'. Con i pesi configurabili (edh_weights)

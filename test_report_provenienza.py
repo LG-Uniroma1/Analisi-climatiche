@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Il report Word dichiara la provenienza di ombra_pct e delle funzioni sensibili lette da out['zones'].attrs. Dati sintetici, nessun dato EDH reale."""
 from docx import Document
 

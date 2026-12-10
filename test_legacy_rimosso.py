@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Le funzioni del rischio a pericolo unico (legacy) sono state rimosse il 10/12/2026: restano solo le primitive usate dal modello a sotto-indici."""
 import edh_climate as E
 import edh_pipeline as P

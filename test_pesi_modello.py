@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """edh_pesi_modello: tabella unica dei pesi del modello con quote normalizzate. La stessa tabella e nella configurazione del notebook e nel report. Dati finti, nessuna rete."""
 import copy
 

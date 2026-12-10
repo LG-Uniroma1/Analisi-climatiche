@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Mappa per cella 7b con gli indici aggiuntivi (ETCCDI, EHF, Lancet, aridita, Winkler, Huglin) e i gradi-giorno Eurostat raggruppati per famiglia.
 Dati sintetici; la prova nel browser reale (Chromium headless, tile sostituiti da un'immagine fissa) richiede playwright e la rete verso unpkg.com."""
 import re

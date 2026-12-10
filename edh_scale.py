@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Scala dei colori sempre visibile nelle mappe statiche (PNG): su riquadro bianco semitrasparente, in alto a sinistra, collegata ai dati mostrati.
 
 edh_export.static_map aggiunge gia la scala con edh_maplegend.add_inset_colorbar (zorder 20-22). Due cause possibili di scala assente nei PNG con sfondo satellitare: (1) il modulo caricato in Colab e una versione

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Metadati condivisi dei risultati: manifest unico e completo, serializzazione sicura dei pesi, scrittura atomica.
 
 Il manifest (pipeline_manifest.json) e costruito da build_manifest a partire da cio che la pipeline ha davvero calcolato, senza dipendere dal report

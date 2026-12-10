@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Test sintetici di edh_report_methods: sezioni aggiunte con e senza rischio. Nessun dato EDH reale."""
 import tempfile
 from pathlib import Path

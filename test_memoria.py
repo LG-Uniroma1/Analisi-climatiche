@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """AC-11: misura e controllo della RAM (edh_memoria), lettura per anno di dataset dask con chunk lunghi nel tempo, limite effettivo del volume,
 e sola validazione ERA5 (run_era5_validazione) senza futuro. Dati sintetici; non provato in Colab ne su zarr reali."""
 import os

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Test di edh_report.delta_map_png: scala di colore in una fascia sotto la mappa (edh_figure), non una barra a destra né un riquadro sui dati;
 scala sequenziale sui valori reali se le variazioni sono tutte positive. Dati sintetici."""
 import inspect

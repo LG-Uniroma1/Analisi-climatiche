@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Dati censuari ISTAT 2021 automatici da un punto o da zone: servizi REST del Geoportale ISTAT + zip regionale delle basi territoriali.
 
 Fonti e verifiche (eseguite dall'utente su servizi reali, 28/11/2026; questo modulo e i test sono invece verificati solo con sessioni finte):

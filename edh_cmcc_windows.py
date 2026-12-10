@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Grafici CMCC coerenti con i dati del notebook: le serie si costruiscono dai dati gia scaricati dalla pipeline (finestre storico e futuro), senza nuovi download.
 
 Problema: la sezione 10 estraeva 1990-2014 e 2015-2049 (60 anni) mentre la pipeline usa due finestre (per esempio 1995-2014 e 2030-2049). Gli anni in piu, da scaricare,

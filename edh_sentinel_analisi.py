@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Indicatori per zona da osservazioni satellitari (edh_sentinel), usi nel modello e diagnostica.
 
 Colonne delle zone (prefisso sat_), tutte descrittive e osservate nel presente (non sono proiezioni):

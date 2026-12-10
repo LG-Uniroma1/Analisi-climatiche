@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Acquisizione e preparazione di dati aperti per i campi socio-economici di edh_socio / edh_pipeline.
 
 Fonti gestite:

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Pagina HTML autonoma per le mappe interattive (Leaflet puro, nessuna dipendenza da folium nel browser).
 
 Perche esiste: la mappa folium della cella 7c in Colab compariva come riquadro bianco. In un browser reale (Chromium headless) la pagina folium produceva

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Coerenza del notebook pipeline_unica_edh.ipynb con il codice del repository (nessuna rete, nessun dato)."""
 import ast
 import importlib

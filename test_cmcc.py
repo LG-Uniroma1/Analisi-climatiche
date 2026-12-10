@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 import numpy as np, pandas as pd, xarray as xr
 import matplotlib; matplotlib.use("Agg")
 import pytest

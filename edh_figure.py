@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Impaginazione delle figure del report su A4 verticale: dimensioni, legende fuori dalla mappa, sfondo Esri con attribuzione, metadati e controllo dei testi.
 
 Regole (richiesta del 09/12/2026):

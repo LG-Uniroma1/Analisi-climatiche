@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """
 climindex.py - implementazioni di riferimento (NumPy) di indici climatici, di comfort, salute,
 agro-climatici e di bias adjustment, calcolabili da variabili CMIP6 / NEX-GDDP / ERA5.

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Qualita dei dati prima dell'aggregazione (AC-08): ore attese e disponibili, duplicati, lacune, giorni validi, copertura annua, quality flag per indice.
 
 Principi (rapporto di revisione, sezione 6):

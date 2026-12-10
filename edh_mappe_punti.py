@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Una mappa singola a larghezza utile per ciascuna categoria di punti: funzioni sensibili (scuole, ospedali, strutture per anziani) e mobilita
 (fermate del trasporto pubblico, taxi, colonnine e stalli di ricarica, parcheggi e stalli, punti PUN: edh_mobilita.CATEGORIE).
 

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Test di edh_pesi_ottimizzazione: casi sintetici con valori attesi calcolati a mano (entropia, CRITIC, pesi uguali), fallback sotto il minimo di zone distinte,
 Monte Carlo riproducibile e limitato, pesi mai cambiati in silenzio (preimpostati sempre accanto). Nessun dato EDH reale."""
 import copy

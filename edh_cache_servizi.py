@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Cache su disco per i servizi esterni (ISTAT, Overture, Overpass, ISPRA, Copernicus, PUN, NAP, GBA, ...) con scadenza configurabile e flag RISCARICA.
 
 Requisito del proprietario: non riscaricare se non e necessario. Ogni servizio ha una scadenza in giorni (SCADENZE_GIORNI, modificabile con

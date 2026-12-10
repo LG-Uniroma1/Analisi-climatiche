@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Test di edh_calibra_sottoindici (calibrazione dei range del modello multi) su dati sintetici con valori calcolati a mano. Nessuna rete, nessun dato EDH reale."""
 import json
 import warnings

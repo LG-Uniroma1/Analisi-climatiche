@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """AC-11 (cella 8, Excel): scrittura un foglio alla volta, modalita streaming riga per riga e opzione include_hourly='auto'. Contenuto dei fogli invariato."""
 import warnings
 

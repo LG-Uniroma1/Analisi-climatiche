@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Funzioni sensibili (scuole, ospedali, strutture per anziani) da Overture Maps Places, ripiego DOPO gli elenchi ufficiali e PRIMA di OSM.
 
 Cosa fa: costruisce la query per il rettangolo delle zone (colonna bbox, senza scaricare il pianeta), la esegue con DuckDB su S3 (o con un lettore fornito, per i test),

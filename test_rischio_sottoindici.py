@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Test di edh_rischio_sottoindici (modello multi): valori attesi calcolati a mano su dati sintetici (griglia 2 x 3 celle, una zona per cella).
 Le funzioni sintetiche (res, zones) sono usate anche da test_pesi_ottimizzazione e test_report_sottoindici. Nessun dato EDH reale."""
 import warnings

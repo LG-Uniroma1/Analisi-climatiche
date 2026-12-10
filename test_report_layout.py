@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """edh_report_layout: inquadramento, ordine delle schede e grafici CMCC sotto le variabili inerenti. Moduli del report sostituiti da versioni minime: nessuna rete, nessun dato EDH."""
 import sys
 import types

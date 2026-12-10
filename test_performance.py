@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """AC-06: ExecutionRecorder e performance.json associato al run_id (tempi per fase, cache hit/miss, errori, nessun token). Dati sintetici; nessun benchmark."""
 import json
 

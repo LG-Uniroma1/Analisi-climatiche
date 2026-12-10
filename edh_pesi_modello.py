@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Tabella unica dei pesi del modello di rischio: la stessa tabella nel notebook (sezione «Pesi» della cella di configurazione) e nel report.
 
 Ogni voce riporta il peso impostato, il nome del parametro del notebook, il totale del gruppo e la quota normalizzata (peso / somma dei pesi del gruppo; per esempio

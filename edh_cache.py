@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Cache condivisa dei dati Earth Data Hub: ogni anno di ogni dataset, area e insieme di variabili si scarica UNA sola volta e lo usano tutte le sezioni.
 
 Problema risolto: edh_climate.extract salva un file per anno ma la cartella della cache dipende anche da 'start' e 'end'. La sezione 6 (1995-2014 e 2030-2049),

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Ombreggiamento da edifici per zona (ombra_pct) da altezze degli edifici, per il rischio caldo con sole e ombra (edh_risk_sun).
 
 Cosa calcola: per ogni zona la quota media di SPAZIO APERTO (pixel non occupati da edifici) in ombra degli edifici, mediata su posizioni del sole rappresentative

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Correzioni a edh_climate.py + integrazione di radiazione e temperatura superficiale (Climate DT standard / ERA5).
 Uso:  import edh_climate as E; import era5_compare as C; import edh_radiation as R   (R applica le correzioni all'import)"""
 import os, warnings

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Test del dizionario unico delle descrizioni (edh_descrizioni): copertura, lunghezza, coerenza con etichette e formule, uso nel report e nella 7b."""
 import re
 import warnings

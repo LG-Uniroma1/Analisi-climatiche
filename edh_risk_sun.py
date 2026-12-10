@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Integrazione degli indici con il sole nel modulo di rischio EDH.
 
 Dipende da edh_climate.py (E) ed edh_radiation.py (R) senza modificarli.

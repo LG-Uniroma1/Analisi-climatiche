@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Parametri del notebook pipeline_unica_edh.ipynb: opzioni sempre attive e parametri «Avanzate» per sezione.
 
 La cella di configurazione in testa al notebook contiene solo i parametri essenziali (area, periodi, sezioni da eseguire, report, cartelle).

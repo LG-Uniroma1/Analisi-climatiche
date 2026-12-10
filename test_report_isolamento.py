@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Isolamento dei report (AC-04): report A con rischio e pesi, poi report B senza rischio nello stesso processo: nessun dato di A in B."""
 import warnings
 

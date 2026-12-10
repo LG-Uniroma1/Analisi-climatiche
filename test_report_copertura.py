@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Copertura del report: ogni indicatore ha una scheda con mappa su sfondo satellitare Esri e valori rappresentativi (min, mediana, media, max).
 
 Il test confronta l'elenco degli indicatori calcolati (clima base e orari, Eurostat/ETCCDI, indici aggiuntivi, classi UNEP e Winkler, sotto-indici e rischio,

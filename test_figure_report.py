@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Coerenza delle figure del report Word generato su dati sintetici (tools/report_sintetico.py, come il notebook: edh_plain ed edh_scale attivi).
 
 Per ogni figura matplotlib salvata durante la generazione (export_images + build_report) un gancio su Figure.savefig misura i riquadri dei testi

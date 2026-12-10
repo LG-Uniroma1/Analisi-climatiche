@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Cronometri a somma per i sotto-tempi di performance.json (Blocco 2): calcolo di UTCI, temperatura media radiante (Tmr) e ombra.
 Nessuna dipendenza dal resto del progetto. Il tempo e la somma delle durate delle chiamate (thread-safe); funzioni annidate non sono contate due volte
 perche si cronometrano solo funzioni 'foglia'."""

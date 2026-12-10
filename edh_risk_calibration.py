@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Taratura di range e pesi del pericolo: range da quantili, pesi AHP con rapporto di consistenza, diagnostica.
 
 Strumenti di supporto, non verita: i range da quantili dipendono dal campione scelto (sito, finestra, scenario) e i giudizi AHP sono

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Harness di validazione del modello contro un riferimento (ERA5) per distribuzioni, stagionalita, quantili, frequenze e durata degli eventi (AC-10).
 
 Principio: un modello climatico libero non e una previsione meteorologica sincronizzata. Qui NON si calcola nessun RMSE ne altra differenza giorno per giorno

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Mappe dei dati di esposizione e vulnerabilita: sezioni ISTAT, ospedali, scuole, strutture per anziani, impermeabilizzazione, verde e consumo di suolo.
 
 Gli strati vengono raccolti durante l'arricchimento delle zone (parametro `strati` di edh_sensibili.enrich_zones_complete e di edh_open_data.enrich_zones_open: dict riempito sul posto,

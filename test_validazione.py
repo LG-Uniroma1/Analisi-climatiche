@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """AC-10: harness di validazione per distribuzioni, stagionalita, quantili, frequenze e durata degli eventi; rapporto archiviabile. Solo dati sintetici."""
 import json
 

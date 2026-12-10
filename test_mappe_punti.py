@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Mappe singole per categoria di punti (edh_mappe_punti): funzioni sensibili e mobilita. Dati sintetici, sfondo senza rete (conftest).
 
 Controlla: conteggi per zona e totale in legenda, fonte (OSM ODbL / elenchi ufficiali) e nota «conteggio zero non prova l'assenza» nel piede,

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Test di edh_overture con un lettore sintetico: nessuna rete, nessun dato Overture reale."""
 import datetime as dt
 import numpy as np

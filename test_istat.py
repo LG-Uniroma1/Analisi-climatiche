@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 import zipfile
 import numpy as np, geopandas as gpd, pytest
 from shapely.geometry import box

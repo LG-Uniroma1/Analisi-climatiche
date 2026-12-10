@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Selezione dell'area di studio: indirizzo (Nominatim/OpenStreetMap), punto o area disegnati su mappa, GeoJSON incollato.
 
 Si affianca ai due ingressi gia gestiti da edh_pipeline.prepare_zones (file .gpkg/.shp/.geojson e coordinate).

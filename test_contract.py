@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Test del contratto dei dati (dati sintetici; nessun modulo del progetto richiesto). Eseguire con: pytest test_contract.py"""
 from types import SimpleNamespace as NS
 import numpy as np

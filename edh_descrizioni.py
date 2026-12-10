@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Descrizioni in linguaggio chiaro di ogni valore, indice e sotto-indice del report (dizionario unico).
 
 Ogni descrizione e di 1-3 frasi: cosa misura (con l'unita), come leggerlo (valori alti = piu o meno pericolo, esposizione, vulnerabilita) e perche conta per il caldo e il clima.

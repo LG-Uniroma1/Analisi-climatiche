@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """edh_plain: sigle e codici sostituiti da nomi in italiano in grafici e report; figure CMCC escluse. Dati finti, nessuna rete."""
 import io
 import sys

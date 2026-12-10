@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Il report separa le strutture Overture dagli elenchi ufficiali (merge_sensitive le conta tutte come 'ufficiali'). Dati sintetici, nessun documento Word."""
 import edh_report_sections as S
 

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Grafici e tabelle con la configurazione originale del notebook CMCC (DDS_CMCC_RCP_4_5_8_5): font, dimensioni, colori, soglie, titoli,
 legende, PNG 300 dpi + SVG con testo modificabile, CSV italiano. Le serie annuali usano l'intero arco continuo (storico + scenario) e
 le serie sono per SCENARIO (qui SSP3-7.0, aggiungibili altri). Differenze note: scenario SSP invece di RCP; periodi dalle finestre della pipeline;

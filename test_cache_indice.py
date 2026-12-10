@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Test della cache per anno indipendente da finestra e area (Blocco 2, requisito 'evita di riscaricare').
 Dati sintetici con valori noti; i 'download' sono contati sostituendo edh_climate.carica_anno."""
 import threading

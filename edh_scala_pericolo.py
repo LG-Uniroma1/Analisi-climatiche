@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Scala del pericolo oltre la saturazione (decisione dell'utente, 09/12/2026).
 
 Il punteggio di un indicatore di pericolo non si tronca piu a 1 sopra il limite alto del range: prosegue in modo lineare con la stessa pendenza,

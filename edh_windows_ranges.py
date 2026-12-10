@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Finestre di analisi (anni solari completi) e range di normalizzazione assoluti/relativi per il rischio EDH.
 
 I massimi 'strutturali' (giorni e ore della stagione calda) sono parametri configurabili, non valori climatici:

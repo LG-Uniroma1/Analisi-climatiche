@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Manifest unico e completo (AC-01): costruito dalla pipeline senza il report, stato del rischio esplicito, nessun dato ereditato, niente NaN o Infinity, scrittura atomica."""
 import json
 import math

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """AC-11: modalita a basso consumo di RAM (retain_raw=False): stessi risultati della modalita legacy, nessun caricamento dell'intera serie nei consumatori
 convertiti, picco di memoria inferiore. Dati sintetici (griglia piccola, 2+2 anni): non provato su dati EDH reali ne in Colab."""
 import os

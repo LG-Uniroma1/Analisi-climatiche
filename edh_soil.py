@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Consumo di suolo 2024 (mappa SNPA/ISPRA) per zona, dal servizio ArcGIS di Arpa Piemonte, usato anche come indicatore di impermeabilizzazione.
 
 Fonte verificata dall'utente il 28/11/2026: https://webgis.arpa.piemonte.it/server/rest/services/suolo/Consumo_Suolo_Italia_2024/MapServer

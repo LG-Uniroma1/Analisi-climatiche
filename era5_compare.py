@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Confronto modello (IFS-NEMO Historical) vs ERA5 e correzione del bias (QDM) - richiede edh_climate.py"""
 import os
 import numpy as np

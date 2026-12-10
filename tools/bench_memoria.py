@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Misura del picco di memoria per fase con dati SINTETICI di dimensione realistica (AC-11). Script, non test.
 
 Uso:  python3 tools/bench_memoria.py --fase pipeline --anni 2 [--modo legacy|basso] [--celle 36]

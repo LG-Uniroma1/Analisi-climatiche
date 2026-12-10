@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Dati orari grezzi letti dalla cache su disco invece che tenuti in RAM (AC-11, modalita a basso consumo `retain_raw=False`).
 
 `RawAnnuale` e un riferimento ai file annuali della cache (un file NetCDF per anno, scritti da `edh_climate.extract` / `edh_cache.extract`): conosce gli

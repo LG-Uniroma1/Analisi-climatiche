@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """AC-10: test differenziali degli indici di edh_indici_nuovi contro xclim (implementazione indipendente), versione fissata.
 
 Eseguito SOLO se xclim e installato nella versione XCLIM_VERSIONE_PROVATA (pip install xclim==1.0.1); altrimenti saltato con il motivo, e il salto NON conta come verifica.

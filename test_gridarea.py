@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """edh_gridarea: celle colorate se intersecano l'area, anche con il centro fuori. Griglia 2 x 2 sintetica, nessuna rete."""
 import numpy as np
 import pytest

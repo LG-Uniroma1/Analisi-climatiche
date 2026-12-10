@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Banco sintetico della cache per anno (Blocco 2): confronto tra la chiave del vecchio schema (finestra + area + variabili) e l'indice per anno,
 con latenza di rete simulata (LATENZA_S per lettura di un blocco). Stampa una tabella Markdown.
 Uso: python3 tools/bench_cache.py [latenza_s]   (predefinita 0,3). Non misura la rete reale."""

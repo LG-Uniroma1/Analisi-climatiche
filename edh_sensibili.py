@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Funzioni sensibili per le zone da elenchi ufficiali e Overture, con stato per fonte: ingresso di enrich_zones_open(sensitive_official=..., osm_categories=...).
 
 Cosa fa: per ospedali usa SOLO l'elenco del Ministero della Salute (edh_salute.ospedali_ufficiali) e Overture per correggere la posizione: un luogo Overture con categoria hospital non e

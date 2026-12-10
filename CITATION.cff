@@ -1,0 +1,18 @@
+cff-version: 1.2.0
+message: "Se usi questo software o i suoi contenuti, citalo con i dati seguenti."
+title: "Analisi-climatiche: analisi climatica e rischio da caldo (Earth Data Hub)"
+type: software
+authors:
+  - family-names: Gugliermetti
+    given-names: Luca
+repository-code: "https://github.com/LG-Uniroma1/Analisi-climatiche"
+license:
+  - EUPL-1.2
+  - CC-BY-4.0
+abstract: "Pipeline in Python e notebook Colab per l'analisi climatica e il rischio da caldo a scala di zona con dati Earth Data Hub (DestinE), ERA5, dati aperti del territorio e osservazioni satellitari. Il codice e rilasciato con licenza EUPL-1.2, i contenuti (documentazione, testo e figure del report) con licenza CC BY 4.0."
+keywords:
+  - clima
+  - rischio da caldo
+  - Earth Data Hub
+  - DestinE
+date-released: "2026-12-10"

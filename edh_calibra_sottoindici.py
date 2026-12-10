@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Calibrazione dei range degli indicatori del modello multi (sotto-indici), indicatore per indicatore e solo dove e coerente.
 
 Scopo dell'applicazione: screening del rischio climatico urbano e demaniale. Il rischio complessivo e il caldo (sotto-indici caldo diurno e caldo notturno);

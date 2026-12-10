@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """edh_mappe_esposizione, raccolta degli strati (parametro `strati`) e sezione del report. Solo dati sintetici: nessuna rete, nessun servizio ISTAT, Overture, Overpass, ISPRA o Copernicus."""
 import numpy as np
 import pandas as pd

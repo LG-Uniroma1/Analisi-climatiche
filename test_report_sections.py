@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
 """Test sintetici di edh_report_sections: classificazione, assunzioni, stato dei grafici, provenienza di ombra_pct e funzioni sensibili. Nessun dato EDH reale."""
 import geopandas as gpd
 from docx import Document
