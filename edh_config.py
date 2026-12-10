@@ -64,12 +64,12 @@ SEZIONI = {
     ]),
     "5b2": dict(titolo="terreno: quota, pendenza ed esposizione", descrizione=(
         "Terreno da TINITALY 1.1 (INGV, 10 m, solo Italia; ritaglio dell'area con il margine di ricerca, senza riscaricare) o, fuori dall'Italia o se l'INGV non risponde, da Copernicus DEM su CDSE (dichiarato). "
-        "Serve per le ombre dei rilievi (sezione 5c), per gli indicatori descrittivi quota, pendenza ed esposizione a sud e per correggere la temperatura per la differenza di quota zona-cella, solo se il dataset ha la quota reale della cella (mai una quota assunta). Fonti e limiti: docs/TERRENO.md."), parametri=[
+        "Serve per le ombre dei rilievi (sezione 5c), per gli indicatori descrittivi quota, pendenza ed esposizione a sud e per correggere temperatura e punto di rugiada per la differenza di quota zona-cella (metodo esatto per coppia, in 6), solo se il dataset ha la quota reale della cella (mai una quota assunta). Fonti e limiti: docs/TERRENO.md."), parametri=[
         ("TERRENO_USA", True, '{type:"boolean"}', "ottiene il terreno e calcola quota, pendenza ed esposizione per zona (False = niente terreno: ombre su terreno piano, indicatori n.d.)"),
         ("OMBRA_CON_TERRENO", True, '{type:"boolean"}', "le ombre (5c) usano il terreno: altezza dell'ostacolo = quota del terreno + altezza dell'edificio, quindi anche le ombre dei rilievi"),
         ("OMBRA_TERRENO_COPERNICUS", False, '{type:"boolean"}', "usa per le ombre anche Copernicus DEM (modello della superficie, con edifici e alberi: gli edifici sarebbero contati due volte); predefinito: solo il terreno nudo TINITALY"),
         ("SOGLIA_PENDENZA_DEG", 5.0, '{type:"number"}', "pendenza minima (gradi) perché un pixel conti come esposto a sud o sud-ovest (scelta di progetto)"),
-        ("QUOTA_CORREGGI_T", True, '{type:"boolean"}', "corregge heat index massimo e WBGT massimo all'ombra per la differenza di quota tra zona e cella del clima, SOLO se il dataset ha la quota reale della cella (orografia o geopotenziale); altrimenti salta con un messaggio e il report lo dichiara"),
+        ("QUOTA_CORREGGI_T", True, '{type:"boolean"}', "corregge le serie orarie di t2m e d2m per ogni coppia zona-cella (metodo esatto, prima di tutti gli indicatori), SOLO se il dataset ha la quota reale della cella (orografia o geopotenziale); altrimenti salta con un messaggio e il report lo dichiara. Costo: tempo e cache per coppia (docs/TERRENO.md)"),
         ("SHADE_MARGIN_M", 200.0, '{type:"number"}', "margine attorno alle zone per gli edifici e il terreno che fanno ombra (m); il ritaglio del terreno usa il maggiore tra questo e MARGINE_RICERCA_KM"),
         ("QUOTA_GRADIENTE_K_KM", 6.5, '{type:"number"}', "gradiente verticale della correzione di quota (K per km; atmosfera standard ICAO/ISA 6,5)"),
     ]),
