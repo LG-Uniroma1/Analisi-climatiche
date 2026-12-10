@@ -69,9 +69,13 @@ def dati():
     ea = {"tab": te, "strati": {}, "meta": {"stato": "completo", "avvisi": [], "fonti": [EA.FONTI["erba"], EA.FONTI["acqua"]], "raggio_m": 500.0, "margine_km": 1.0,
                                              "erba": {"anno": 2024, "origine_anno": "catalogo", "dettaglio_anno": "ultimo anno nel catalogo CDSE"},
                                              "acqua": {"anno": 2024, "origine_anno": "catalogo", "dettaglio_anno": "ultimo anno nel catalogo CDSE"}}}
-    zz = EA.aggiungi_a_zone(SN.aggiungi_a_zone(z, sat["tab"]), te)
+    import edh_terreno as TR
+    tt = pd.DataFrame({"quota_media_m": np.linspace(20, 480, n), "pendenza_media_deg": np.linspace(0.5, 14, n), "esposizione_sud_pct": np.linspace(2, 60, n)}, index=te.index)
+    ter = {"tab": tt, "strati": {}, "meta": {"stato": "completo", "avvisi": [], "fonti": [TR.FONTI["ingv"]], "margine_km": 1.0,
+                                             "terreno": {"sorgente": "ingv", "risoluzione_m": 10.0, "origine": "cache", "fonte": TR.FONTI["ingv"], "fonte_dati": "TINITALY 1.1 (INGV, 10 m)"}}}
+    zz = TR.aggiungi_a_zone(EA.aggiungi_a_zone(SN.aggiungi_a_zone(z, sat["tab"]), te), tt)
     out = {"zones": zz, "climate": clim, "risk": multi}
-    return out, {"indici_nuovi": res, "mobilita": mob, "sentinel": sat, "erba_acqua": ea}
+    return out, {"indici_nuovi": res, "mobilita": mob, "sentinel": sat, "erba_acqua": ea, "terreno": ter}
 
 
 def _esposizione(zones, outdir, basemap=True, dpi=150):
@@ -111,7 +115,7 @@ def genera(outdir, dpi=150, basemap=True, esporta=True, **kw):
         png, st = _esposizione(out["zones"], outdir / "esposizione", basemap=basemap, dpi=dpi)
         p = RL.build_report(out, outdir / "report.docx", location="Area di prova (dati sintetici)", images_dir=outdir / "immagini",
                             basemap=basemap, png_dir=outdir / "report_png", png_dpi=dpi, esposizione_png=png, esposizione_strati=st,
-                            indici_nuovi=extra["indici_nuovi"], mobilita=extra["mobilita"], sentinel=extra["sentinel"], erba_acqua=extra["erba_acqua"], sottoindici="auto", **kw)
+                            indici_nuovi=extra["indici_nuovi"], mobilita=extra["mobilita"], sentinel=extra["sentinel"], erba_acqua=extra["erba_acqua"], terreno=extra["terreno"], sottoindici="auto", **kw)
     return p, out, extra
 
 

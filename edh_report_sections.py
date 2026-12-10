@@ -109,7 +109,10 @@ def shade_lines(prov):
     if _nc(lic):
         t += " La licenza esclude l'uso commerciale: verificare che sia compatibile con l'uso di questo report."
     out.append(t)
-    out.append("Ipotesi: terreno piano, edifici a tetto piatto, nessuna vegetazione, ombra solo su spazio aperto; ombra_pct non è stata verificata con misure indipendenti.")
+    if i.get("terreno_usato"):
+        out.append(f"Terreno: altezza dell'ostacolo = quota del terreno + altezza dell'edificio ({i.get('fonte_terreno') or 'modello digitale del terreno'}), quindi le ombre dei rilievi sono incluse entro 300 m; "
+                   "i dettagli del terreno più fini della risoluzione del modello mancano.")
+    out.append(("Ipotesi: edifici a tetto piatto, " if i.get("terreno_usato") else "Ipotesi: terreno piano, edifici a tetto piatto, ") + "nessuna vegetazione, ombra solo su spazio aperto; ombra_pct non è stata verificata con misure indipendenti.")
     n = i.get("n_edifici")
     out.append((f"Edifici usati: {n}" if n is not None else "Altezze da raster") + (f"; scartati per altezza mancante o nulla: {i['n_senza_altezza']}" if i.get("n_senza_altezza") else "") + ".")
     if i.get("height_factor", 1.0) != 1.0:

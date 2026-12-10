@@ -377,3 +377,20 @@ def test_erba_acqua_una_mappa_e_un_grafico_per_indicatore_con_legenda_e_didascal
         assert f["didascalia"].startswith("Figura") and "su sfondo satellitare Esri World Imagery" in f["didascalia"]
     for f in grafici:
         assert f["meta"]["titolo"].startswith(EA.ETICHETTE[f["meta"]["indicatore"]]) and "per zona" in f["meta"]["titolo"]
+
+
+def test_terreno_una_mappa_e_un_grafico_per_indicatore_con_dati_e_nessuna_figura_senza(rep):
+    """Sezione «Quota, pendenza ed esposizione»: mappa su Esri (titolo e unità della legenda = etichetta e unità) e grafico per ogni indicatore con valori; i valori coincidono con la tabella."""
+    import edh_terreno as TR
+    nomi = {TR.ETICHETTE[c] for c in TR.COLONNE}
+    fig = [f for f in rep["figure"] if re.sub(r"^[\d.]+\s+", "", f["sezione"] or "") in nomi]
+    mappe = [f for f in fig if f["meta"].get("tipo") != "grafico"]
+    grafici = [f for f in fig if f["meta"].get("tipo") == "grafico"]
+    attesi = set(TR.COLONNE)
+    assert {f["meta"]["indicatore"] for f in mappe} == attesi and {f["meta"]["indicatore"] for f in grafici} == attesi
+    for f in mappe:
+        m, col = f["meta"], f["meta"]["indicatore"]
+        assert m["titolo"] == TR.ETICHETTE[col] and m["etichetta_legenda"] == f"{TR.ETICHETTE[col]} ({TR.UNITA[col]})", m
+        righe = [r for r in _righe_valori(f["tabelle"]) if r[0].startswith(TR.ETICHETTE[col])]
+        assert righe and _coincide(m, righe[0][2]), (col, righe, m.get("dati_min"))
+        assert f["didascalia"].startswith("Figura") and "su sfondo satellitare Esri World Imagery" in f["didascalia"]

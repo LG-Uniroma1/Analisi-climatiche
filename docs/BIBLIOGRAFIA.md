@@ -99,6 +99,10 @@ Formato: Autori (anno), Titolo, Fonte. Link. Nel report le voci sono numerate ne
   - Verifica: Crossref (autori, anno, titolo, rivista, pagine); riassunto letto (erba: superficie fino a 24 °C in meno, ombra degli alberi: globo 5-7 °C in meno).
 - `voelker2013`: Völker S., Baumeister H., Claßen T., Hornberg C., Kistemann T. (2013), Evidence for the temperature-mitigating capacity of urban blue space: a health geographic perspective, Erdkunde 67(4), 355-371. https://doi.org/10.3112/erdkunde.2013.04.05
   - Verifica: Crossref (autori, anno, titolo, rivista, pagine); riassunto letto (meta-analisi: raffrescamento di 2,5 K, IC 95 % 1,9-3,2, in estate).
+- `horn1981`: Horn B.K.P. (1981), Hill shading and the reflectance map, Proceedings of the IEEE 69(1), 14-47. https://doi.org/10.1109/PROC.1981.11918
+  - Verifica: Crossref (autori, anno, titolo, rivista, pagine); metodo delle differenze finite 3x3 pesate per pendenza ed esposizione.
+- `isa`: Young A.T. (s.d.), The Standard Atmosphere (atmosfera standard ICAO/ISA: gradiente verticale troposferico di 6,5 °C per km, 15 °C al livello del mare), San Diego State University (aty.sdsu.edu). https://aty.sdsu.edu/explain/thermal/std_atm.html
+  - Verifica: pagina ufficiale raggiunta (HTTP 200), testo letto (gradiente 6,5 °C/km; il documento ICAO 7488 non è ad accesso libero).
 - `carlson`: Carlson T.N., Ripley D.A. (1997), On the relation between NDVI, fractional vegetation cover, and leaf area index, Remote Sensing of Environment 62(3), 241-252. https://doi.org/10.1016/S0034-4257(97)00104-1
   - Verifica: Crossref (autori, anno, titolo, rivista, pagine).
 - `montandon`: Montandon L.M., Small E.E. (2008), The impact of soil reflectance on the quantification of the green vegetation fraction from NDVI, Remote Sensing of Environment 112(4), 1835-1845. https://doi.org/10.1016/j.rse.2007.09.007
@@ -155,6 +159,12 @@ Formato: Autori (anno), Titolo, Fonte. Link. Nel report le voci sono numerate ne
 
 ## Fonti dei dati e licenze
 
+- `tarquini2007`: Tarquini S., Isola I., Favalli M., Mazzarini F., Bisson M., Pareschi M.T., Boschi E. (2007), TINITALY/01: a new Triangular Irregular Network of Italy, Annals of Geophysics 50(3), 407-425. https://doi.org/10.4401/ag-4424
+  - Verifica: Crossref (autori, anno, titolo, rivista, pagine); citazione richiesta dalla pagina TINITALY.
+- `tarquini2012`: Tarquini S., Vinci S., Favalli M., Doumaz F., Fornaciai A., Nannipieri L. (2012), Release of a 10-m-resolution DEM for the Italian territory: Comparison with global-coverage DEMs and anaglyph-mode exploration via the web, Computers & Geosciences 38(1), 168-170. https://doi.org/10.1016/j.cageo.2011.04.018
+  - Verifica: Crossref (autori, anno, titolo, rivista, pagine).
+- `favalli2017`: Favalli M., Fornaciai A. (2017), Visualization and comparison of DEM-derived parameters. Application to volcanic areas, Geomorphology 290, 69-84. https://doi.org/10.1016/j.geomorph.2017.02.029
+  - Verifica: Crossref (autori, anno, titolo, rivista, pagine); indicata dall'INGV come riferimento dei prodotti derivati TINITALY (SVF, apertura, pendenza).
 - `d_osm`: OpenStreetMap contributors (s.d.), Dati OpenStreetMap, licenza Open Database License (ODbL) 1.0: attribuzione «© OpenStreetMap contributors», OpenStreetMap Foundation. https://www.openstreetmap.org/copyright
   - Verifica: pagina ufficiale raggiunta (HTTP 200).
 - `d_odbl`: Open Data Commons (s.d.), Open Database License (ODbL) v1.0, testo della licenza, Open Data Commons. https://opendatacommons.org/licenses/odbl/1-0/
@@ -169,6 +179,10 @@ Formato: Autori (anno), Titolo, Fonte. Link. Nel report le voci sono numerate ne
   - Verifica: pagina ufficiale raggiunta (HTTP 200), testo letto.
 - `d_clms_policy`: Copernicus Land Monitoring Service (s.d.), Data policy (uso libero anche commerciale con citazione della fonte e indicazione delle modifiche; copertura erbacea HER e High Resolution Water Layer), Copernicus Land Monitoring Service. https://land.copernicus.eu/en/data-policy
   - Verifica: pagina ufficiale letta (testo) il 10/12/2026; il controllo automatico riceve HTTP 503 dai client non browser.
+- `d_tinitaly`: Tarquini S., Isola I., Favalli M., Battistini A., Dotta G. (2023), TINITALY, a digital elevation model of Italy with a 10 meters cell size (Version 1.1), licenza CC BY 4.0, Istituto Nazionale di Geofisica e Vulcanologia (INGV). https://doi.org/10.13127/tinitaly/1.1
+  - Verifica: DOI risolto (DataCite: titolo, autori, anno, editore) e pagina https://tinitaly.pi.ingv.it/ letta (modello del terreno nudo, CC BY 4.0, citazione richiesta).
+- `d_copdem`: European Space Agency, Airbus (2022), Copernicus DEM (GLO-30, GLO-90): modello digitale della superficie (DSM), ESA. https://doi.org/10.5270/ESA-c5d3d65
+  - Verifica: DOI risolto (Crossref/DataCite) e pagina CDSE letta: licenza gratuita per GLO-30 e GLO-90, avviso «© DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved».
 - `d_cdse`: Copernicus Data Space Ecosystem (s.d.), Terms and conditions (accesso ai dati e ai servizi, quote), CDSE. https://dataspace.copernicus.eu/terms-and-conditions
   - Verifica: pagina ufficiale raggiunta (HTTP 200).
 - `d_landsat`: USGS (s.d.), Landsat data access (dati Landsat USGS/NASA, accesso libero), U.S. Geological Survey. https://www.usgs.gov/landsat-missions/landsat-data-access

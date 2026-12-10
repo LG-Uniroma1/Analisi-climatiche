@@ -36,6 +36,7 @@ import edh_report_sottoindici as RS
 import edh_report_vars as V
 import edh_sentinel_analisi as SN
 import edh_erba_acqua as EA
+import edh_terreno as TR
 from test_mobilita import nodo
 from test_report import _raw
 from test_rischio_sottoindici import sint_res, sint_zone
@@ -78,6 +79,15 @@ def _erba_acqua(zones):
                                              "acqua": {"anno": 2024, "origine_anno": "catalogo", "dettaglio_anno": "ultimo anno nel catalogo CDSE"}}}
 
 
+def _terreno(zones):
+    """Terreno sintetico: quota, pendenza ed esposizione per zona; la quota esposta a sud è assente (n.d.) per verificare il ripiego senza figure."""
+    n = len(zones)
+    t = pd.DataFrame({"quota_media_m": np.linspace(20, 480, n), "pendenza_media_deg": np.linspace(0.5, 14, n), "esposizione_sud_pct": np.nan},
+                     index=pd.Index(zones["zone_id"].astype(str), name="zone_id"))
+    return {"tab": t, "strati": {}, "meta": {"stato": "completo", "avvisi": [], "fonti": [TR.FONTI["ingv"]], "margine_km": 1.0,
+                                             "terreno": {"sorgente": "ingv", "risoluzione_m": 10.0, "origine": "cache", "fonte": TR.FONTI["ingv"], "fonte_dati": "TINITALY 1.1 (INGV, 10 m)"}}}
+
+
 @pytest.fixture(scope="module")
 def ctx(tmp_path_factory):
     saved = matplotlib.rcParams.copy()
@@ -101,11 +111,12 @@ def ctx(tmp_path_factory):
             mob = _mobilita(z)
             sat = _sentinel(z)
             ea = _erba_acqua(z)
+            te = _terreno(z)
             d = tmp_path_factory.mktemp("copertura")
-            out = {"zones": EA.aggiungi_a_zone(SN.aggiungi_a_zone(z, sat["tab"]), ea["tab"]), "climate": clim, "risk": multi}
+            out = {"zones": TR.aggiungi_a_zone(EA.aggiungi_a_zone(SN.aggiungi_a_zone(z, sat["tab"]), ea["tab"]), te["tab"]), "climate": clim, "risk": multi}
             png = d / "png"
             p = RL.build_report(out, d / "report.docx", location="Test", basemap=True, basemap_source=ESRI, png_dir=png, png_dpi=50,
-                                indici_nuovi=res, mobilita=mob, sentinel=sat, erba_acqua=ea, sottoindici="auto")
+                                indici_nuovi=res, mobilita=mob, sentinel=sat, erba_acqua=ea, terreno=te, sottoindici="auto")
     finally:
         mp.undo()
         matplotlib.rcParams.update(saved)
@@ -282,6 +293,27 @@ def test_osservazioni_satellitari_con_mappa_esri_e_valori_d_area(ctx):
     assert "Esri World Imagery" in testo and "9" in testo and "Processing Unit stimate" in testo
     for tok in ("TOKEN", "secret", "CLIENT_SECRET"):
         assert tok not in testo
+
+
+def test_terreno_con_tabella_grafico_mappa_esri_e_didascalie_coerenti(ctx):
+    """Quota e pendenza: descrizione, tabella dei valori d'area, grafico e mappa su Esri; la quota esposta a sud senza dati è n.d. senza figure e senza zero sostitutivo."""
+    sez = _sezioni(ctx["doc"])
+    zz = ctx["out"]["zones"]
+    assert any(s["livello"] == 1 and s["titolo"] == "Quota, pendenza ed esposizione" for s in sez)
+    assert set(TR.disponibili(zz)) == {"quota_media_m", "pendenza_media_deg"}
+    for col in TR.COLONNE:
+        s = _trova(sez, TR.ETICHETTE[col])
+        base = TR.NOME_FILE[col]
+        if col in TR.disponibili(zz):
+            assert s["img"] >= 2, col
+            assert any(h[:2] == ["Voce", "Zone"] and {"Min", "Mediana", "Media", "Max"} <= set(h) for h in s["tabelle"]), col
+            assert (ctx["png"] / base).stat().st_size > 1000 and (ctx["png"] / base.replace(".png", "_barre.png")).stat().st_size > 1000, col
+            assert any(t.startswith("Figura") and f". {TR.ETICHETTE[col]} su sfondo satellitare Esri World Imagery" in t for t in s["testo"]), col
+        else:
+            assert s["img"] == 0 and any("n.d." in t for t in s["testo"]), col
+            assert not (ctx["png"] / base).exists()
+    testo = " ".join(p.text for p in ctx["doc"].paragraphs)
+    assert "Terreno: TINITALY 1.1" in testo and "Sky View Factor" in testo and "5 gradi" in testo
 
 
 def test_erba_e_acqua_con_tabella_grafico_mappa_esri_e_didascalie_coerenti(ctx):
