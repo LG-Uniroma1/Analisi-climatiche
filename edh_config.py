@@ -83,14 +83,11 @@ SEZIONI = {
         ("RANGE_MOBILITA", {}, '{type:"raw"}', "range [min, max] per indicatore (min > max = indicatore di capacita); vuoto = preimpostati"),
     ]),
     "5e": dict(titolo="osservazioni satellitari", descrizione=(
-        "Estati e osservazioni da richiedere, tetto di Processing Unit e opzioni (spente) che fanno entrare LST e NDVI nel rischio. Fonti e limiti: docs/SENTINEL.md."), parametri=[
+        "Estati e osservazioni da richiedere, tetto di Processing Unit e pesi del verde da NDVI (la LST è solo descrittiva e non entra nel rischio). Fonti e limiti: docs/SENTINEL.md."), parametri=[
         ("SENTINEL_ANNI", [], '{type:"raw"}', "estati (giugno-agosto) su cui prendere la mediana, es. [2023, 2024, 2025]; vuoto = le ultime tre estati concluse"),
         ("SENTINEL_INDICATORI", ["ndvi", "lst_giorno", "lst_notte"], '{type:"raw"}', "osservazioni da richiedere: ndvi, lst_giorno, lst_notte"),
         ("SENTINEL_PU_MAX", 1000, '{type:"number"}', "tetto di Processing Unit per esecuzione (quota mensile 10.000; non si supera comunque il 90 %)"),
         ("SOGLIE_NDVI_DA_ISTOGRAMMA", False, '{type:"boolean"}', "soglie NDVIs/NDVIv dell'emissivita LST dai percentili 5 e 95 dell'NDVI estivo di zona (Sobrino et al. 2008) invece di 0,2 e 0,5 (Sobrino et al. 2004)"),
-        ("LST_MODULA_PERICOLO", False, '{type:"boolean"}', "opt-in: modula il pericolo H con l'anomalia diurna di LST (ipotesi non calibrata)"),
-        ("LST_PESO_MODULATORE", 0.10, '{type:"number"}', "variazione relativa massima di H (0,10 = ±10 %)"),
-        ("LST_SCALA_SUHI_K", 3.0, '{type:"number"}', "kelvin di anomalia diurna a cui il modulatore raggiunge il massimo"),
         ("NDVI_PESO_SUOLO_VERDE", 0.30, '{type:"number"}', "peso del verde da NDVI nel sotto-indice descrittivo «suolo e verde»"),
         ("NDVI_PESO_IN_V", 0.0, '{type:"number"}', "peso del verde da NDVI nella vulnerabilita V (0 = solo descrittivo)"),
     ]),
@@ -133,7 +130,7 @@ SEZIONI = {
     "6d": dict(titolo="rischio a sotto-indici", descrizione=(
         "Metodo dei pesi (preimpostati o calcolati dai dati), pesi dei due sotto-indici del caldo, pesi per categoria di funzioni sensibili, pesi e range dei singoli "
         "indicatori. Motivazioni in docs/SOTTOINDICI_PROPOSTA.md; scelte non validate."), parametri=[
-        ("PESI_METODO", "preimpostati", '["preimpostati", "uguali", "entropia", "critic", "monte_carlo", "lst_riferimento"]',
+        ("PESI_METODO", "preimpostati", '["preimpostati", "uguali", "entropia", "critic", "monte_carlo"]',
          "preimpostati = pesi proposti; gli altri sono calcolati dai dati, mostrati accanto ai preimpostati e mai applicati in silenzio"),
         ("PESI_N_MIN_ZONE", 5, '{type:"integer"}', "zone distinte minime per calcolare i pesi dai dati"),
         ("PESI_MC_N", 200, '{type:"integer"}', "estrazioni del metodo monte_carlo"),
@@ -355,9 +352,9 @@ def controlla(ns, sezione):
             e.append("SENTINEL_INDICATORI: elenco con ndvi, lst_giorno e/o lst_notte")
         if not isinstance(g("SOGLIE_NDVI_DA_ISTOGRAMMA"), (bool,)):
             e.append("SOGLIE_NDVI_DA_ISTOGRAMMA: True o False")
-        if not all(_numero(g(n)) for n in ("SENTINEL_PU_MAX", "LST_SCALA_SUHI_K", "LST_PESO_MODULATORE", "NDVI_PESO_SUOLO_VERDE", "NDVI_PESO_IN_V")) or \
-                g("SENTINEL_PU_MAX") <= 0 or g("LST_SCALA_SUHI_K") <= 0 or min(g("LST_PESO_MODULATORE"), g("NDVI_PESO_SUOLO_VERDE"), g("NDVI_PESO_IN_V")) < 0:
-            e.append("SENTINEL_PU_MAX e LST_SCALA_SUHI_K maggiori di zero; LST_PESO_MODULATORE, NDVI_PESO_SUOLO_VERDE e NDVI_PESO_IN_V non negativi")
+        if not all(_numero(g(n)) for n in ("SENTINEL_PU_MAX", "NDVI_PESO_SUOLO_VERDE", "NDVI_PESO_IN_V")) or \
+                g("SENTINEL_PU_MAX") <= 0 or min(g("NDVI_PESO_SUOLO_VERDE"), g("NDVI_PESO_IN_V")) < 0:
+            e.append("SENTINEL_PU_MAX maggiore di zero; NDVI_PESO_SUOLO_VERDE e NDVI_PESO_IN_V non negativi")
     elif sezione == "6":
         if not _intero(g("PAD_CELLS")) or not 0 <= g("PAD_CELLS") <= 3:
             e.append("PAD_CELLS: intero da 0 a 3")
@@ -390,10 +387,8 @@ def controlla(ns, sezione):
         if not _intero(g("INDICI_LANCET_MIN_GIORNI")) or g("INDICI_LANCET_MIN_GIORNI") < 1:
             e.append("INDICI_LANCET_MIN_GIORNI: intero da 1 in su (2 o 3)")
     elif sezione == "6d":
-        if g("PESI_METODO") not in ("preimpostati", "uguali", "entropia", "critic", "monte_carlo", "lst_riferimento"):
-            e.append("PESI_METODO: preimpostati, uguali, entropia, critic, monte_carlo oppure lst_riferimento")
-        if g("PESI_METODO") == "lst_riferimento" and not g("RUN_SENTINEL", True):
-            e.append("PESI_METODO = lst_riferimento richiede la sezione 5e (LST di zona)")
+        if g("PESI_METODO") not in ("preimpostati", "uguali", "entropia", "critic", "monte_carlo"):
+            e.append("PESI_METODO: preimpostati, uguali, entropia, critic oppure monte_carlo")
         _pesi(ns, {"caldo diurno e notturno": ("PESO_SI_CALDO_DIURNO", "PESO_SI_CALDO_NOTTURNO"),
                    "categorie di funzioni sensibili": ("PESO_CAT_OSPEDALE", "PESO_CAT_SCUOLA", "PESO_CAT_STRUTTURA_ANZIANI")}, e)
         if not isinstance(g("PESI_INDICATORI"), dict) or not isinstance(g("RANGE_INDICATORI"), dict):

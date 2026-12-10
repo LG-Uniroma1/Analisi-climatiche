@@ -6,18 +6,16 @@ Colonne delle zone (prefisso sat_), tutte descrittive e osservate nel presente (
 - sat_lst_giorno_c / sat_lst_notte_c: temperatura superficiale (LST) estiva diurna (Landsat 8-9) e notturna (Sentinel-3 SLSTR), in gradi Celsius;
 - sat_suhi_giorno_k / sat_suhi_notte_k: anomalia della LST di una zona rispetto alla media d'area (media pesata per area delle zone), in kelvin.
 
-LST non e la temperatura dell'aria. Il rischio cambia solo se si attivano il modulatore del pericolo (LST_MODULA_PERICOLO, predefinito spento), il peso del verde
-da NDVI in V (predefinito 0) o il metodo dei pesi di riferimento LST (opt-in). SI_suolo_verde (descrittivo) usa anche il verde da NDVI, se presente.
+LST non e la temperatura dell'aria e non entra nel rischio: LST e SUHI sono indicatori descrittivi (mappe, valori per zona, correlazioni diagnostiche). Il modulatore del pericolo da SUHI e il metodo
+dei pesi «lst_riferimento» sono stati rimossi il 10/12/2026 (docs/SOGLIE_NDVI_LST_MOBILITA.md). Il rischio cambia solo con il peso del verde da NDVI in V (predefinito 0).
+SI_suolo_verde (descrittivo) usa anche il verde da NDVI, se presente.
 """
 import math
 
 import numpy as np
 import pandas as pd
-import edh_scala_pericolo as SP
 
 N_MIN_ZONE = 5
-PESO_MODULATORE = 0.10          # variazione massima relativa di H (+-10 %) per SUHI pari o oltre la scala: ipotesi dichiarata, non calibrata
-SCALA_SUHI_K = 3.0              # kelvin di anomalia diurna a cui il modulatore raggiunge il massimo (ipotesi dichiarata)
 PESO_NDVI_SUOLO_VERDE = 0.30    # peso del verde da NDVI nel sotto-indice descrittivo «suolo e verde» (come verde_pct)
 PESO_NDVI_IN_V = 0.0            # peso del verde da NDVI nella vulnerabilita V (0 = solo descrittivo)
 
@@ -127,23 +125,9 @@ def disponibili(zones, colonne=COLONNE):
 
 
 # ---------------------------------------------------------------- uso nel modello
-def parametri_modello(modula_pericolo=False, peso_modulatore=PESO_MODULATORE, scala_k=SCALA_SUHI_K, peso_ndvi_suolo_verde=PESO_NDVI_SUOLO_VERDE, peso_ndvi_in_v=PESO_NDVI_IN_V):
-    """Blocco cfg['sentinel'] di edh_rischio_sottoindici (tutti i valori sono ipotesi dichiarate, non calibrate)."""
-    return {"modula_pericolo": bool(modula_pericolo), "peso_modulatore": float(peso_modulatore), "scala_suhi_k": float(scala_k),
-            "peso_ndvi_suolo_verde": float(peso_ndvi_suolo_verde), "peso_ndvi_in_V": float(peso_ndvi_in_v)}
-
-
-def modula_H(H, suhi, peso=PESO_MODULATORE, scala_k=SCALA_SUHI_K):
-    """H' = clip(H * (1 + peso * clip(SUHI / scala, -1, 1)), 0, massimo), massimo = 1 (scala troncata) o il tetto PERICOLO_CAP (scala oltre la saturazione). Zone senza SUHI restano invariate (mai azzerate). Il fattore e 1 con peso 0 o SUHI 0."""
-    h = pd.to_numeric(H, errors="coerce")
-    s = pd.to_numeric(suhi, errors="coerce").reindex(h.index)
-    f = 1.0 + float(peso) * (s / float(scala_k)).clip(-1.0, 1.0)
-    oltre, cap = SP.stato()
-    return (h * f.fillna(1.0)).clip(0.0, cap if oltre else 1.0)
-
-
-TESTO_MODULATORE = ("Modulatore del pericolo da temperatura superficiale (opt-in): H' = H x (1 + peso x SUHI/scala), con SUHI limitata a +-scala; ordina meglio le zone nella stessa cella "
-                    "del modello climatico. I valori di peso e scala sono ipotesi non calibrate; la LST non e la temperatura dell'aria.")
+def parametri_modello(peso_ndvi_suolo_verde=PESO_NDVI_SUOLO_VERDE, peso_ndvi_in_v=PESO_NDVI_IN_V):
+    """Blocco cfg['sentinel'] di edh_rischio_sottoindici (valori ipotesi dichiarate, non calibrate). Nessun parametro LST: la LST non entra nel rischio."""
+    return {"peso_ndvi_suolo_verde": float(peso_ndvi_suolo_verde), "peso_ndvi_in_V": float(peso_ndvi_in_v)}
 
 
 # ---------------------------------------------------------------- diagnostica

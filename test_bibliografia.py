@@ -139,7 +139,7 @@ def test_formule_di_progetto_dichiarate():
     tags = dict(zip([g["name"] for g in M.GROUPS], [g["tags"] for g in M.GROUPS]))
     assert "progetto" in tags["Ondate di calore"][0]                      # Tmax > 35 °C per 3 giorni
     assert all("progetto" in t for t in tags["Rischio da caldo (H × E × V)"][3:])   # pesi preimpostati e classi
-    assert "progetto" in tags["Osservazioni satellitari: NDVI, temperatura superficiale (LST) e anomalia"][-1]   # modulatore LST
+    assert "progetto" in tags["Osservazioni satellitari: NDVI, temperatura superficiale (LST) e anomalia"][6]   # estremo 0,8 del verde da NDVI
 
 
 def test_gruppi_opzionali_solo_con_il_contesto():

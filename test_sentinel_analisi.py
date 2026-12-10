@@ -94,32 +94,15 @@ def test_etichette_italiane_e_unita():
     assert "Landsat" in SN.ETICHETTE["sat_lst_giorno_c"] and "Sentinel-3" in SN.ETICHETTE["sat_lst_notte_c"] and "Sentinel-2" in SN.ETICHETTE["sat_ndvi_estivo"]
 
 
-# ---------------------------------------------------------------- modulatore
-def test_modula_H_peso_zero_clip_e_nan():
-    H = pd.Series([0.5, 0.5, 0.95, 0.5, 0.5], index=list("abcde"))
-    s = pd.Series([3.0, -3.0, 3.0, np.nan, 0.0], index=list("abcde"))
-    assert SN.modula_H(H, s, peso=0.0).tolist() == H.tolist()                                  # peso 0: invariato
-    import edh_scala_pericolo as SP
-    with SP.usa(False, 3.0):   # scala troncata a 1
-        m = SN.modula_H(H, s, peso=0.10, scala_k=3.0)
-        assert m["a"] == pytest.approx(0.55) and m["b"] == pytest.approx(0.45) and m["c"] == 1.0 and m["d"] == 0.5 and m["e"] == 0.5     # clip a 1, NaN invariato
-        assert SN.modula_H(H, pd.Series([30.0] * 5, index=list("abcde")), 0.1, 3.0)["a"] == pytest.approx(0.55)                       # SUHI limitata a +-scala
-        assert (m >= 0).all() and (m <= 1).all()
-    with SP.usa(True, 3.0):   # scala oltre la saturazione: tetto 3,0 al posto di 1
-        m2 = SN.modula_H(H, s, peso=0.10, scala_k=3.0)
-        assert m2["c"] == pytest.approx(0.95 * 1.1) and m2["a"] == pytest.approx(0.55) and (m2 <= 3.0).all()
-        assert SN.modula_H(pd.Series([2.9]), pd.Series([3.0]), 0.5, 3.0).iloc[0] == 3.0
-
-
 # ---------------------------------------------------------------- uso nel modello a sotto-indici
 def test_parametri_e_validazione():
     p = SN.parametri_modello()
-    assert p["modula_pericolo"] is False and p["peso_modulatore"] == 0.10 and p["scala_suhi_k"] == 3.0 and p["peso_ndvi_in_V"] == 0.0 and p["peso_ndvi_suolo_verde"] == 0.30
+    assert p == {"peso_ndvi_suolo_verde": 0.30, "peso_ndvi_in_V": 0.0}
     cfg = M.config_predefinita()
-    assert "sentinel" not in cfg or not cfg["sentinel"].get("modula_pericolo")
-    cfg["sentinel"] = SN.parametri_modello(modula_pericolo=True)
+    assert "sentinel" not in cfg
+    cfg["sentinel"] = SN.parametri_modello(peso_ndvi_in_v=0.2)
     M.valida_config(cfg)
-    for k, v in (("modula_pericolo", "si"), ("peso_modulatore", -1), ("scala_suhi_k", 0)):
+    for k, v in (("peso_ndvi_in_V", -1), ("peso_ndvi_suolo_verde", -0.1)):
         c = M.config_predefinita()
         c["sentinel"] = dict(SN.parametri_modello(), **{k: v})
         with pytest.raises(ValueError):
@@ -127,11 +110,31 @@ def test_parametri_e_validazione():
 
 
 def test_da_namespace_sat():
-    assert "sentinel" not in M.da_namespace({}) or not M.da_namespace({}).get("sentinel")
-    c = M.da_namespace({"LST_MODULA_PERICOLO": True, "LST_PESO_MODULATORE": 0.2, "LST_SCALA_SUHI_K": 4.0, "NDVI_PESO_IN_V": 0.1})
-    assert c["sentinel"]["modula_pericolo"] is True and c["sentinel"]["peso_modulatore"] == 0.2 and c["sentinel"]["scala_suhi_k"] == 4.0 and c["sentinel"]["peso_ndvi_in_V"] == 0.1
+    assert "sentinel" not in M.da_namespace({})
+    c = M.da_namespace({"NDVI_PESO_IN_V": 0.1})
+    assert c["sentinel"] == {"peso_ndvi_suolo_verde": 0.30, "peso_ndvi_in_V": 0.1}
     with pytest.raises(ValueError):
-        M.da_namespace({"LST_MODULA_PERICOLO": False, "LST_PESO_MODULATORE": -0.5})
+        M.da_namespace({"NDVI_PESO_IN_V": -0.5})
+
+
+def test_modulatore_lst_rimosso_dal_rischio():
+    """10/12/2026: la LST non entra nel rischio (decisione del proprietario): nessun modulatore, nessuna opzione, nessun metodo di pesi da LST."""
+    import edh_config as CFG
+    import edh_pesi_ottimizzazione as OP
+    assert not hasattr(SN, "modula_H") and not hasattr(SN, "PESO_MODULATORE") and not hasattr(SN, "SCALA_SUHI_K") and not hasattr(SN, "TESTO_MODULATORE")
+    assert not hasattr(OP, "lst_riferimento") and "lst_riferimento" not in OP.METODI_PESI
+    for nome in ("LST_MODULA_PERICOLO", "LST_PESO_MODULATORE", "LST_SCALA_SUHI_K"):
+        assert nome not in CFG.predefiniti()
+    z = sint_zone()
+    zs = SN.aggiungi_a_zone(z, _tab(z))
+    base = _val(zs)
+    modificata = zs.copy()
+    for c in ("sat_lst_giorno_c", "sat_lst_notte_c", "sat_suhi_giorno_k", "sat_suhi_notte_k"):
+        modificata[c] = modificata[c] * 3 + 5.0
+    con = _val(modificata)
+    for c in ("H_storico", "H_futuro", "E", "V", "R_storico", "R_futuro"):
+        assert con[c].tolist() == pytest.approx(base[c].tolist()), c   # cambiare LST e SUHI non cambia il rischio
+    assert "modulatore_lst" not in con.attrs
 
 
 def _val(z, cfg=None):
@@ -145,27 +148,7 @@ def test_default_invariato_con_o_senza_dati_satellitari():
     base = _val(z)
     con = _val(SN.aggiungi_a_zone(z, _tab(z)))
     for c in ("H_storico", "H_futuro", "E", "V", "R_storico", "R_futuro"):
-        assert con[c].tolist() == pytest.approx(base[c].tolist()), c                       # con modulatore e peso in V spenti il rischio non cambia
-    assert "modulatore_lst" not in con.attrs
-
-
-def test_modulatore_opt_in_cambia_solo_h():
-    z = sint_zone()
-    zs = SN.aggiungi_a_zone(z, _tab(z))
-    base = _val(zs)
-    cfg = M.config_predefinita()
-    cfg["sentinel"] = SN.parametri_modello(modula_pericolo=True, peso_modulatore=0.10)
-    m = _val(zs, cfg)
-    assert m.attrs["modulatore_lst"]["applicato"] and m.attrs["modulatore_lst"]["peso"] == 0.10
-    suhi = zs["sat_suhi_giorno_k"].values
-    f = 1 + 0.10 * np.clip(suhi / 3.0, -1, 1)
-    assert m["H_futuro"].tolist() == pytest.approx(np.clip(base["H_futuro"].values * f, 0, 1).tolist())
-    assert m["E"].tolist() == pytest.approx(base["E"].tolist()) and m["V"].tolist() == pytest.approx(base["V"].tolist())
-    assert any("LST" in str(a) for a in m.attrs["avvisi"])
-    # senza dati satellitari il modulatore acceso non fa nulla e lo dichiara
-    s = _val(z, cfg)
-    assert not s.attrs["modulatore_lst"]["applicato"] and s["H_futuro"].tolist() == pytest.approx(_val(z)["H_futuro"].tolist())
-    assert any("non disponibile" in str(a) for a in s.attrs["avvisi"])
+        assert con[c].tolist() == pytest.approx(base[c].tolist()), c                       # con il peso del verde da NDVI in V a zero il rischio non cambia
 
 
 def test_ndvi_in_suolo_verde_descrittivo_e_peso_in_v():

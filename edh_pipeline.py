@@ -171,7 +171,7 @@ def run_risk_multi(zones, res, indici_nuovi=None, config=None, pesi_metodo="prei
                    shade_override=None, with_sensitivity=False, sens_n=500, sens_spread=0.4, sens_seed=0, n_min_zone=5, limite_mc=0.5, recorder=None,
                    calibrazione=None, applica_calibrati=False):
     """Rischio del modello multi-sotto-indice (edh_rischio_sottoindici; rischio complessivo = solo caldo, pericoli diversi dal caldo a parte).
-    config: configurazione dei pesi (edh_rischio_sottoindici.config_predefinita / da_namespace); pesi_metodo: preimpostati | uguali | entropia | critic | monte_carlo | lst_riferimento (opt-in, richiede la LST di zona della sezione 5e)
+    config: configurazione dei pesi (edh_rischio_sottoindici.config_predefinita / da_namespace); pesi_metodo: preimpostati | uguali | entropia | critic | monte_carlo
     (edh_pesi_ottimizzazione). I pesi ottimizzati sono dichiarati in risk.attrs['pesi_metodo'] accanto ai preimpostati e, se il metodo li ha cambiati, il rischio con i soli
     preimpostati e in 'risk_preimpostati'. La sensibilita (with_sensitivity) perturba tutti i pesi con scarto sens_spread e seme sens_seed. Il modello legacy (run_risk) resta invariato.
     calibrazione (risultato di edh_calibra_sottoindici.calibra_sottoindici, facoltativa): range calibrati sul campione ampio. Opt-in: con applica_calibrati=False (predefinito) il

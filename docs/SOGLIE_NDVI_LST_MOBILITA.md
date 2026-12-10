@@ -18,9 +18,11 @@ Formula in uso: verde [%] = 100 · clip((NDVI − 0,2) / 0,6, 0, 1)² (`edh_sent
 
 Conclusione: 0,2 è ben supportato; 0,8 è una scelta di progetto plausibile per L2A a 10 m, non fissata dalla letteratura (NDVI∞ dipende dalla scena). Nota: `verde_da_ndvi` si applica alla media zonale dell'NDVI e non pixel per pixel; la funzione è non lineare, quindi può esserci un bias. Alternativa non applicata: NDVI∞ come percentile della scena (Zeng, Carlson e Ripley).
 
-## 2. Modulatore LST (peso 0,10, scala 3 K): proposta di rimozione dal rischio
+## 2. Modulatore LST (peso 0,10, scala 3 K): rimosso dal rischio il 10/12/2026
 
-Modulatore: H' = clip[H · (1 + 0,10 · clip(SUHI / 3 K, −1, 1)), 0, c], spento di default (`LST_MODULA_PERICOLO = False`): il rischio predefinito non cambia.
+Decisione del proprietario: modulatore rimosso (`modula_H`, `LST_MODULA_PERICOLO`, `LST_PESO_MODULATORE`, `LST_SCALA_SUHI_K`) e metodo dei pesi `lst_riferimento` rimosso (circolare: verde e impermeabilizzazione guidano sia V sia la LST). LST e SUHI restano indicatori descrittivi con mappe, valori e correlazioni diagnostiche. Il testo seguente è l'istruttoria.
+
+Modulatore (rimosso): H' = clip[H · (1 + 0,10 · clip(SUHI / 3 K, −1, 1)), 0, c], era spento di default: il rischio predefinito non cambia con la rimozione.
 
 | Fonte | DOI | Evidenza | Implicazione |
 |---|---|---|---|

@@ -153,48 +153,11 @@ def test_pesi_effettivi_nel_rischio_sono_quelli_registrati(ctx):
     assert g["R_futuro"].tolist() != o["risk_preimpostati"]["R_futuro"].tolist()
 
 
-# ---------------------------------------------------------------------------------------------------- metodo opt-in: LST come riferimento
-@pytest.fixture(scope="module")
-def ctx_lst():
-    import edh_sentinel_analisi as SN
-    z = sint_zone()
-    ids = z["zone_id"].astype(str).tolist()
-    t = pd.DataFrame({"ndvi_estivo": [0.5, 0.3, 0.6, 0.35, 0.2, 0.4], "lst_giorno_c": [36.0, 41.0, 35.0, 44.0, 40.0, 46.0], "lst_notte_c": [20.0, 22.0, 19.0, 23.0, 21.0, 22.5]}, index=pd.Index(ids, name="zone_id"))
-    r, n = sint_res()
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        return M.prepara_contesto(SN.aggiungi_a_zone(z, t), r, n)
 
-
-def test_lst_riferimento_applicato_o_non_peggiora_e_dichiarato(ctx_lst):
-    cfg = M.config_predefinita()
-    copia = copy.deepcopy(cfg)
-    nuova, rap = OP.ottimizza(ctx_lst, cfg, "lst_riferimento", n=60)
-    assert cfg == copia and rap["metodo"] == "lst_riferimento" and rap["lst"]["colonna"] == "sat_lst_giorno_c" and rap["lst"]["n_zone"] == 6
-    assert rap["lst"]["rho_proposta"] >= rap["lst"]["rho_preimpostati"] - 1e-12                       # il baseline e sempre il confronto
-    assert (nuova != cfg) == rap["applicato"] and M.valida_config(nuova)
-    assert any("circolarit" in x for x in rap["note"]) and any("Spearman" in x for x in rap["note"])
-    assert {"Peso preimpostato (normalizzato)", "Peso del metodo (normalizzato)"} <= set(rap["confronto"].columns)
-    n2, r2 = OP.ottimizza(ctx_lst, cfg, "lst_riferimento", n=60)
-    assert n2 == nuova and r2["lst"] == rap["lst"]                                                        # riproducibile (seme)
-
-
-def test_lst_riferimento_rispetta_il_limite_dei_pesi(ctx_lst):
-    cfg = M.config_predefinita()
-    nuova, rap = OP.ottimizza(ctx_lst, cfg, "lst_riferimento", n=40, limite=0.25)
-    c = rap["confronto"]
-    rel = (c["Peso del metodo (normalizzato)"] / c["Peso preimpostato (normalizzato)"] - 1).abs()
-    assert rap["lst"]["limite"] == 0.25 and rel.max() < 1.0                                               # nessuno stravolgimento dei pesi
-
-
-def test_lst_riferimento_senza_lst_resta_sui_preimpostati(ctx):
-    cfg = M.config_predefinita()
-    nuova, rap = OP.ottimizza(ctx, cfg, "lst_riferimento", n=10)
-    assert nuova == cfg and rap["applicato"] is False and "lst" not in rap
-    assert any("LST" in a and "preimpostati" in a for a in rap["avvisi"])
-
-
-def test_lst_riferimento_nella_lista_dei_metodi():
-    assert "lst_riferimento" in OP.METODI_PESI
+def test_metodo_lst_riferimento_rimosso_e_metodi_validi():
+    """10/12/2026: il metodo lst_riferimento e rimosso (circolarita: verde e impermeabilizzazione guidano sia V sia la LST; LST non e temperatura dell'aria)."""
+    assert "lst_riferimento" not in OP.METODI_PESI and not hasattr(OP, "lst_riferimento")
+    with pytest.raises(ValueError):
+        OP.ottimizza(None, M.config_predefinita(), "lst_riferimento")
     with pytest.raises(ValueError):
         OP.ottimizza(None, M.config_predefinita(), "inventato")

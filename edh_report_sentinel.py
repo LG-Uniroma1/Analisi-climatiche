@@ -97,8 +97,8 @@ def add_section(doc, state, n, sentinel, zones, png_dir=None, basemap=True, base
     meta = (sentinel or {}).get("meta", {})
     doc.add_heading(f"{n}. Osservazioni satellitari: vegetazione e temperatura superficiale", 1)
     doc.add_paragraph("NDVI estivo da Sentinel-2 e temperatura superficiale (LST) estiva da Landsat 8-9 (giorno) e Sentinel-3 SLSTR (notte), calcolati per zona da Copernicus Data Space. "
-                      "Sono osservazioni del presente (non proiezioni) e descrivono la superficie, non l'aria. Non cambiano il rischio, salvo le opzioni dichiarate in basso "
-                      "(modulatore del pericolo, peso del verde da NDVI in V, metodo dei pesi di riferimento LST), tutte spente per impostazione predefinita.")
+                      "Sono osservazioni del presente (non proiezioni) e descrivono la superficie, non l'aria. La temperatura superficiale non entra nel rischio (LST e anomalia SUHI sono solo descrittive); il verde da NDVI entra in V solo se si imposta un peso "
+                      "maggiore di zero (predefinito 0).")
     for fr in testo_meta(meta):
         doc.add_paragraph(fr).runs[0].font.size = Pt(9)
     disp = SN.disponibili(z)
@@ -147,7 +147,4 @@ def add_section(doc, state, n, sentinel, zones, png_dir=None, basemap=True, base
             R._table(doc, SN.tabella_correlazioni_testo(cor), widths=[5, 5, 1.2, 2.2, 1.5], size=7)
     for fr in SN.LIMITI:
         doc.add_paragraph(fr).runs[0].font.size = Pt(9)
-    mod = getattr(risk, "attrs", {}).get("modulatore_lst") if risk is not None else None
-    if mod and mod.get("applicato"):
-        doc.add_paragraph(SN.TESTO_MODULATORE + f" Peso {mod['peso']:g}, scala {mod['scala_k']:g} K: modulatore ATTIVO in questa elaborazione.").runs[0].font.size = Pt(9)
     return n

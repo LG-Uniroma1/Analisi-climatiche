@@ -180,13 +180,9 @@ def valida_config(cfg):
         SP.valida(sp.get("oltre", SP.PERICOLO_OLTRE_SATURAZIONE), sp.get("cap", SP.PERICOLO_CAP))
     sn = cfg.get("sentinel")
     if sn is not None:
-        if not isinstance(sn.get("modula_pericolo", False), bool):
-            raise ValueError("sentinel.modula_pericolo: True o False")
-        for k in ("peso_modulatore", "peso_ndvi_suolo_verde", "peso_ndvi_in_V"):
+        for k in ("peso_ndvi_suolo_verde", "peso_ndvi_in_V"):
             if k in sn:
                 _num(sn[k], f"sentinel.{k}", 0)
-        if "scala_suhi_k" in sn and _num(sn["scala_suhi_k"], "sentinel.scala_suhi_k") <= 0:
-            raise ValueError("sentinel.scala_suhi_k: deve essere maggiore di zero")
     m = cfg.get("mobilita")
     if m is not None:
         if not isinstance(m.get("attiva"), bool):
@@ -273,10 +269,9 @@ def da_namespace(ns):
                            range_mobilita=g("RANGE_MOBILITA", None) or None, peso_mob_E=g("MOBILITA_PESO_E", None), peso_mob_V=g("MOBILITA_PESO_V", None))
     if "PERICOLO_OLTRE_SATURAZIONE" in ns or "PERICOLO_CAP" in ns:   # parametri avanzati della scala del pericolo (predefiniti: True e 3,0)
         cfg["scala_pericolo"] = dict(zip(("oltre", "cap"), SP.valida(g("PERICOLO_OLTRE_SATURAZIONE", SP.PERICOLO_OLTRE_SATURAZIONE), g("PERICOLO_CAP", SP.PERICOLO_CAP))))
-    nomi_sat = ("LST_MODULA_PERICOLO", "LST_PESO_MODULATORE", "LST_SCALA_SUHI_K", "NDVI_PESO_SUOLO_VERDE", "NDVI_PESO_IN_V")
-    if any(n in ns for n in nomi_sat):   # osservazioni satellitari (sezione 5e): blocco presente solo se il notebook lo imposta; altrimenti valgono i predefiniti (modulatore spento)
-        cfg["sentinel"] = SN.parametri_modello(g("LST_MODULA_PERICOLO", False), g("LST_PESO_MODULATORE", SN.PESO_MODULATORE), g("LST_SCALA_SUHI_K", SN.SCALA_SUHI_K),
-                                               g("NDVI_PESO_SUOLO_VERDE", SN.PESO_NDVI_SUOLO_VERDE), g("NDVI_PESO_IN_V", SN.PESO_NDVI_IN_V))
+    nomi_sat = ("NDVI_PESO_SUOLO_VERDE", "NDVI_PESO_IN_V")
+    if any(n in ns for n in nomi_sat):   # osservazioni satellitari (sezione 5e): blocco presente solo se il notebook lo imposta; altrimenti valgono i predefiniti
+        cfg["sentinel"] = SN.parametri_modello(g("NDVI_PESO_SUOLO_VERDE", SN.PESO_NDVI_SUOLO_VERDE), g("NDVI_PESO_IN_V", SN.PESO_NDVI_IN_V))
         valida_config(cfg)
     return cfg
 
@@ -449,14 +444,6 @@ def _valuta(ctx, cfg=None, method=None, ridotto=False):
     for sc in ("storico", "futuro"):
         tab[f"H_{sc}"] = media_pesata(pd.DataFrame({s: si[(s, sc)] for s in attive}), pd.Series(attive))
     sn = dict(SN.parametri_modello(), **(cfg.get("sentinel") or {}))
-    if sn["modula_pericolo"]:   # opt-in: modulatore intra-cella del pericolo da anomalia diurna di LST (edh_sentinel_analisi.modula_H); predefinito spento
-        suhi = ctx["attrs"]["sat_suhi_giorno_k"] if "sat_suhi_giorno_k" in ctx["attrs"].columns else None
-        if suhi is None or suhi.notna().sum() == 0:
-            avvisi.append("modulatore del pericolo da LST attivo ma anomalia diurna di LST non disponibile (sezione 5e): H invariato")
-        else:
-            for sc in ("storico", "futuro"):
-                tab[f"H_{sc}"] = SN.modula_H(tab[f"H_{sc}"], suhi.reindex(idx), sn["peso_modulatore"], sn["scala_suhi_k"])
-            avvisi.append(f"H modulato dall'anomalia diurna di LST (peso {sn['peso_modulatore']:g}, scala {sn['scala_suhi_k']:g} K): " + SN.TESTO_MODULATORE)
     # E e V (come il legacy), con funzioni sensibili da conteggi per categoria
     attrs = ctx["attrs"].copy()
     if "verde_pct" not in attrs.columns and "tree_canopy_pct" in attrs.columns:   # alias retrocompatibile: verde_pct e la copertura arborea (chioma), non il verde urbano in senso lato
@@ -564,11 +551,6 @@ def calcola_rischio_multi(zones, res, indici_nuovi=None, config=None, method=Non
                      hazard_missing=perdute, ev_spec=v["ev_spec"], ev_provenance=v["ev_prov"], method=v["metodo"], tables=C["tabelle"],
                      avvisi=v["avvisi"], motivazione=MOTIVAZIONE, pesi_H_caldo_usati=v["attive"], ctx=C, attrs_ev=v["attrs_ev"], ev_diag=v.get("ev_diag"),
                      scala_pericolo=dict(cfg.get("scala_pericolo") or {"oltre": SP.PERICOLO_OLTRE_SATURAZIONE, "cap": SP.PERICOLO_CAP}))
-    sn = cfg.get("sentinel") or {}
-    if sn.get("modula_pericolo"):
-        sh = C["attrs"]["sat_suhi_giorno_k"] if "sat_suhi_giorno_k" in C["attrs"].columns else None
-        gdf.attrs["modulatore_lst"] = {"applicato": bool(sh is not None and sh.notna().any()), "peso": float(sn.get("peso_modulatore", SN.PESO_MODULATORE)),
-                                       "scala_k": float(sn.get("scala_suhi_k", SN.SCALA_SUHI_K)), "colonna": "sat_suhi_giorno_k"}
     if v.get("mobilita") is not None:
         mb = v["mobilita"]
         mo = cfg["mobilita"]

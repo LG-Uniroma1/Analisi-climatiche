@@ -42,12 +42,12 @@ Credenziali: Secrets `CDSE_CLIENT_ID` e `CDSE_CLIENT_SECRET` letti dall'ambiente
 
 Ripiego dichiarato: senza credenziali, senza rete, con quota esaurita o con dati non disponibili, la cella non si interrompe; gli indicatori restano `n.d.` (NaN, mai zero), il report lo dichiara e il rischio non cambia.
 
-## Uso nel modello (tutto spento di default anche con la sezione attiva)
+## Uso nel modello
 
 - Verde: l'NDVI affianca la copertura arborea nel sotto-indice descrittivo «suolo e verde» (peso `NDVI_PESO_SUOLO_VERDE` = 0,30). `verde_pct` (copertura arborea) non cambia. Nella vulnerabilità V il verde da NDVI entra solo con `NDVI_PESO_IN_V` > 0 (predefinito 0).
-- Modulatore del pericolo (`LST_MODULA_PERICOLO = False`): H' = clip(H · (1 + peso · clip(SUHI / scala, -1, 1)), 0, c) con c = PERICOLO_CAP, con `LST_PESO_MODULATORE` = 0,10 e `LST_SCALA_SUHI_K` = 3 K. Peso e scala sono ipotesi non calibrate. Vale per il modello a sotto-indici (6d; la modulazione del rischio `legacy` è stata rimossa il 10/12/2026); senza SUHI diurna H resta invariato e lo si dichiara.
+- LST e SUHI non entrano nel rischio (decisione del proprietario, 10/12/2026): sono indicatori descrittivi, con mappe, valori per zona e correlazioni diagnostiche. Il modulatore del pericolo H' = clip(H · (1 + 0,10 · clip(SUHI / 3 K, −1, 1)), 0, c) (`LST_MODULA_PERICOLO`, `LST_PESO_MODULATORE`, `LST_SCALA_SUHI_K`) è stato rimosso: peso e scala non avevano fonte, il verde e l'impermeabilizzazione sono già in V (doppio conteggio) e la LST diurna non coincide con la temperatura dell'aria (Voogt e Oke 2003, https://doi.org/10.1016/S0034-4257(03)00079-8; Zhang et al. 2026, https://doi.org/10.1038/s41467-026-73716-7). Motivazioni e fonti: `docs/SOGLIE_NDVI_LST_MOBILITA.md`.
 - Diagnostica: correlazione di Spearman tra LST di zona e verde, impermeabilizzazione, NDVI, densità, anziani e sotto-indici; con meno di 5 zone il valore è n.d.; le zone non sono campioni indipendenti, quindi i p-value sono indicativi.
-- Taratura: `PESI_METODO = "lst_riferimento"` sceglie, tra le estrazioni limitate dei pesi del Monte Carlo, quella con la correlazione di Spearman più alta tra R storico e LST di zona; i preimpostati sono sempre il confronto e restano se nessuna estrazione migliora. Rischio di circolarità (verde e impermeabilizzazione influenzano sia i pesi sia la LST): è un riferimento indiretto, non una validazione.
+- Metodo dei pesi `lst_riferimento` (rimosso il 10/12/2026): sceglieva tra le estrazioni limitate del Monte Carlo quella con la correlazione di Spearman più alta tra R storico e LST di zona. Rimosso perché circolare (verde e impermeabilizzazione guidano sia V sia la LST, quindi la taratura premia i pesi di V per costruzione) e perché la LST non è la temperatura dell'aria né una misura del rischio.
 
 ## Report e mappe
 
@@ -64,6 +64,6 @@ Sezione «Osservazioni satellitari» del report: per ogni indicatore tabella Voc
 
 ## Provato e non provato
 
-Provato in sandbox con risposte simulate: corpo e struttura delle richieste, evalscript, formule di emissività e LST, stima e registro delle PU, quota mensile persistente e tetto, limitatore al minuto, 401/429/403 e assenza di segreti nei messaggi, lettura delle statistiche (pixel mancanti, NaN), cache e `RISCARICA`, ripiego senza credenziali, modulatore spento/acceso, report e mappe con sfondo Esri (spia sulla sorgente richiesta), strati della mappa 7b in un browser reale con tessere simulate, ripiego e ripetizioni del download della copertura arborea.
+Provato in sandbox con risposte simulate: corpo e struttura delle richieste, evalscript, formule di emissività e LST, stima e registro delle PU, quota mensile persistente e tetto, limitatore al minuto, 401/429/403 e assenza di segreti nei messaggi, lettura delle statistiche (pixel mancanti, NaN), cache e `RISCARICA`, ripiego senza credenziali, report e mappe con sfondo Esri (spia sulla sorgente richiesta), strati della mappa 7b in un browser reale con tessere simulate, ripiego e ripetizioni del download della copertura arborea.
 
 Non provato: nessuna chiamata reale a Copernicus Data Space (credenziali assenti in sandbox); consumo reale di PU e intestazione `x-processingunits-spent`; l'ipotesi che `orbitDirection = ASCENDING` di SLSTR sia il passaggio notturno (verificata solo dal flag giorno per pixel nell'evalscript); i bit di BAYES e CONFIDENCE su dati reali; la disponibilità effettiva di scene per l'area; Colab; dati EDH reali.
