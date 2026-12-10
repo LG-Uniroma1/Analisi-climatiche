@@ -11,7 +11,11 @@ Revisione del 09/12/2026 (ramo `sviluppo_notebook`). Il notebook si apre in Cola
   - `RUN_MOBILITA = True`: la 5d gira sempre; i pesi sono in `docs/MOBILITA.md`;
   - `RUN_SENTINEL = True`: la 5e gira sempre; senza i Secrets `CDSE_CLIENT_ID`/`CDSE_CLIENT_SECRET` si salta con un messaggio, senza errore.
 - **Nuovi predefiniti**: il modello di rischio è solo quello a sotto-indici (il `legacy` e la sua opzione `MODELLO_RISCHIO` sono stati rimossi il 10/12/2026), `MOBILITA_NEL_RISCHIO = True`, `MOBILITA_PESO_E = 0,05` e `MOBILITA_PESO_V = 0,10` (E ridotto da 0,10 il 10/12/2026). La correzione QDM resta opzionale (`ERA5_COMPLETA = False`).
-- **Avanzate – sezione X**: una cella-form subito prima della cella che esegue la sezione, con descrizione breve; i valori predefiniti sono quelli di `edh_config.SEZIONI` (il test `test_config_notebook.py` verifica che cella e modulo coincidano). Ogni cella chiama `CFG.applica(globals(), "X")`, che controlla i valori (messaggio «⚙️ Avanzate – sezione X: ... valori non validi») e mostra i parametri modificati rispetto ai predefiniti. Se una cella Avanzate non e stata eseguita, la 1b (`CFG.completa(globals())`) imposta i predefiniti mancanti, cosi le sezioni non falliscono per una variabile assente.
+- **Avanzate – sezione X**: una cella-form subito prima della cella che esegue la sezione, con descrizione breve; i valori predefiniti sono quelli di `edh_config.SEZIONI` (il test `test_config_notebook.py` verifica che cella e modulo coincidano). Ogni cella chiama `CFG.applica(globals(), "X")`, che controlla i valori (messaggio «⚙️ Avanzate – sezione X: ... valori non validi») e mostra i parametri modificati rispetto ai predefiniti. I pesi sono nella cella di configurazione (sezione «Pesi», errore «Sezione «Pesi» della cella di configurazione: valori non validi»). Se una cella Avanzate non e stata eseguita, la 1b (`CFG.completa(globals())`) imposta i predefiniti mancanti, cosi le sezioni non falliscono per una variabile assente.
+
+## Sezione «Pesi» (cella di configurazione)
+
+Dal 10/12/2026 tutti i pesi del modello stanno in un solo blocco «Pesi del modello» della cella di configurazione (non più sparsi nelle Avanzate 5d, 5e, 6 e 6d): `PESO_SI_CALDO_DIURNO`/`PESO_SI_CALDO_NOTTURNO` (H, 0,60/0,40), `PESI_INDICATORI` (interni dei sotto-indici di H), `PESO_E_DENSITA`, `PESO_E_FUNZIONI_SENSIBILI`, `MOBILITA_PESO_E` (E), `PESO_V_ANZIANI`, `PESO_V_IMPERMEABILIZZAZIONE`, `PESO_V_VERDE`, `MOBILITA_PESO_V`, `NDVI_PESO_IN_V` (V), `PESO_CAT_OSPEDALE`/`PESO_CAT_SCUOLA`/`PESO_CAT_STRUTTURA_ANZIANI` (servizi), `PESI_MOBILITA` (interni della mobilità), `NDVI_PESO_SUOLO_VERDE` (suolo e verde), `PESI_METODO`. La cella 1b controlla i valori (`CFG.applica(globals(), "pesi")`) e mostra la tabella con la quota normalizzata di ogni voce (esempio: E, densità 0,5 / 1,05 = 47,6 %). La stessa tabella è nel report, sezione «Rischio per sotto-indice», n.1 «Pesi, metodo e indicatori» (`edh_pesi_modello`, `test_pesi_modello.py`). I pesi sono scelte di progetto non validate. Con `MOBILITA_NEL_RISCHIO = False` le voci di mobilità sono escluse dalle quote.
 
 ## Parametri avanzati per sezione
 
@@ -19,15 +23,15 @@ Revisione del 09/12/2026 (ramo `sviluppo_notebook`). Il notebook si apre in Cola
 |---|---|---|
 | 2 | moduli di supporto, cache e download | `NOMI_IN_CHIARO`, `SCALA_COLORI`, `PARALLELO_DOWNLOAD`, `SCADENZE_SERVIZI_GIORNI`, `OSM_MAX_AREA_KM2` |
 | 4 | area di studio | `USER_AGENT`, `ADDRESS_PICK`, `AOI_BASEMAP`, `ANTEPRIMA_AREA` |
-| 5 | dati aperti | `TCD_YEAR` |
+| 5 | dati aperti | `TCD_YEAR`, `CLMS_USA`, `CLMS_RISOLUZIONE`, `CLMS_TIMEOUT_MIN`, `CLMS_DATASET_UID` |
 | 5b | funzioni sensibili | `USE_OSM`, `MARGINE_FUNZIONI_KM`, `OVERPASS_MIRRORS`, `OFFICIAL_SOURCES` |
 | 5c | ombreggiamento da edifici | `BUILDINGS_PATH`, `HEIGHT_RASTER_PATH`, `HEIGHT_COL`, `HEIGHT_FACTOR`, `SHADE_RES_M`, `SHADE_MARGIN_M`, `GBA_CONTINENT`, `GBA_MAX_GB` |
-| 5d | accessibilità e mobilità | `MOBILITA_PUN_CSV`, `MOBILITA_PUN_COMUNI`, `PUN_TIMEOUT_S`, `PUN_TIMEOUT_RICHIESTA_S`, `MOBILITA_GTFS_ZIP`, `MOBILITA_NEL_RISCHIO`, `MOBILITA_PESO_E`, `MOBILITA_PESO_V`, `PESI_MOBILITA`, `RANGE_MOBILITA` |
-| 5e | osservazioni satellitari | `SENTINEL_ANNI`, `SENTINEL_INDICATORI`, `SENTINEL_PU_MAX`, `SOGLIE_NDVI_DA_ISTOGRAMMA`, `NDVI_PESO_SUOLO_VERDE`, `NDVI_PESO_IN_V` |
-| 6 | pesi e metodo del rischio | `PAD_CELLS`, `PESO_E_DENSITA`, `PESO_E_FUNZIONI_SENSIBILI`, `PESO_V_ANZIANI`, `PESO_V_IMPERMEABILIZZAZIONE`, `PESO_V_VERDE`, `RISK_METHOD`, `SENS_N`, `SENS_SPREAD`, `PESI_SEED`, `PERICOLO_OLTRE_SATURAZIONE`, `PERICOLO_CAP` |
+| 5d | accessibilità e mobilità | `MOBILITA_PUN_CSV`, `MOBILITA_PUN_COMUNI`, `PUN_TIMEOUT_S`, `PUN_TIMEOUT_RICHIESTA_S`, `MOBILITA_GTFS_ZIP`, `MOBILITA_NEL_RISCHIO`, `RANGE_MOBILITA` |
+| 5e | osservazioni satellitari | `SENTINEL_ANNI`, `SENTINEL_INDICATORI`, `SENTINEL_PU_MAX`, `SOGLIE_NDVI_DA_ISTOGRAMMA` |
+| 6 | pesi e metodo del rischio | `PAD_CELLS`, `RISK_METHOD`, `SENS_N`, `SENS_SPREAD`, `PESI_SEED`, `PERICOLO_OLTRE_SATURAZIONE`, `PERICOLO_CAP` |
 | 6b | campione ampio e calibrazione dei range | `CAL_BUFFER_KM`, `CAL_MODE`, `APPLY_CALIBRATED`, `CAL_SOTTOINDICI`, `CAL_PARZIALI`, `CAL_QUOTA_MAX_M` |
 | 6c | nuovi indici giornalieri | `INDICI_BASE_INIZIO`, `INDICI_BASE_FINE`, `INDICI_LANCET_MIN_GIORNI`, `INDICI_NEL_REPORT` |
-| 6d | rischio a sotto-indici | `PESI_METODO`, `PESI_N_MIN_ZONE`, `PESI_MC_N`, `PESI_MC_LIMITE`, `PESO_SI_CALDO_DIURNO`, `PESO_SI_CALDO_NOTTURNO`, `PESO_CAT_OSPEDALE`, `PESO_CAT_SCUOLA`, `PESO_CAT_STRUTTURA_ANZIANI`, `PESI_INDICATORI`, `RANGE_INDICATORI` |
+| 6d | rischio a sotto-indici | `PESI_N_MIN_ZONE`, `PESI_MC_N`, `PESI_MC_LIMITE`, `RANGE_INDICATORI` |
 | 7b | mappa per cella | `SCALA_MAPPE`, `INDICI_NELLA_MAPPA` |
 | 8 | Excel | `EXCEL_ORARIO` |
 | 9 | immagini PNG | `IMG_MAX_INDICATORI` |

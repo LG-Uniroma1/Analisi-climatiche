@@ -14,10 +14,11 @@ NB = ROOT / "pipeline_unica_edh.ipynb"
 
 
 def _cella_config():
-    """Pesi del rischio: dal 09/12/2026 sono nelle celle «Avanzate – sezione 6» (cav006000) e «Avanzate – sezione 6d» (cav06d000)."""
+    """Pesi del rischio: dal 10/12/2026 sono tutti nella sezione «Pesi» della cella di configurazione (c00cfg001); RISK_METHOD e SENS_* restano in «Avanzate – sezione 6» (cav006000)."""
     celle = {c["id"]: "".join(c["source"]) for c in json.loads(NB.read_text(encoding="utf-8"))["cells"] if c["cell_type"] == "code"}
-    assert "PESO_E_DENSITA" in celle["cav006000"] and "PESO_H_UTCI_GE32" not in celle["cav006000"] and "PESO_SI_CALDO_DIURNO" in celle["cav06d000"], "celle Avanzate con i pesi non trovate nel notebook"
-    return celle["cav006000"] + "\n" + celle["cav06d000"]
+    assert "PESO_E_DENSITA" in celle["c00cfg001"] and "PESO_SI_CALDO_DIURNO" in celle["c00cfg001"] and "PESO_H_UTCI_GE32" not in celle["c00cfg001"], "sezione Pesi non trovata nel notebook"
+    assert "PESO_E_DENSITA" not in celle["cav006000"] and "PESO_SI_CALDO_DIURNO" not in celle["cav06d000"], "pesi duplicati nelle celle Avanzate"
+    return celle["c00cfg001"] + "\n" + celle["cav006000"]
 
 
 def _valori_notebook():

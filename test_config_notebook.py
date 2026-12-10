@@ -60,9 +60,12 @@ def test_predefiniti_delle_celle_avanzate_coincidono_con_edh_config():
 
 def test_parametri_essenziali_e_avanzati_non_si_sovrappongono():
     cfg = _src("c00cfg001")
-    essenziali = set(_params(cfg))
-    avanzati = set(CFG.nomi())
-    assert not essenziali & avanzati
+    pesi = set(CFG.nomi("pesi"))
+    essenziali = set(_params(cfg)) - pesi        # i pesi sono nella cella di configurazione ma sono gestiti da edh_config (sezione «pesi»)
+    assert pesi <= set(_params(cfg)) and pesi, "i pesi devono stare nella cella di configurazione"
+    assert CFG.cella_pesi() in cfg, "il blocco Pesi della cella di configurazione non coincide con edh_config.cella_pesi()"
+    avanzati = {n for sez in CFG.ORDINE for n in CFG.nomi(sez)}
+    assert not essenziali & avanzati and not pesi & avanzati
     tutti = [n for c in CELLE if c["cell_type"] == "code" for n in _params("".join(c["source"]))]
     doppi = {n for n in tutti if tutti.count(n) > 1}
     assert not doppi, f"parametri definiti in piu celle: {doppi}"
@@ -92,7 +95,8 @@ def test_modello_legacy_rimosso_dal_notebook_e_dalla_configurazione():
     assert "c6b000003" not in [c["id"] for c in NB["cells"]]
     assert not (ROOT / "edh_calibrate_range.py").exists() and not (ROOT / "test_calibrate_range.py").exists()
     av6 = _src(_id_avanzate("6"))
-    assert "PESO_E_DENSITA" in av6 and "PESO_V_VERDE" in av6 and "PERICOLO_CAP" in av6
+    assert "PERICOLO_CAP" in av6 and "PESO_E_DENSITA" not in av6    # i pesi sono nella sezione «Pesi» della cella di configurazione
+    assert "PESO_E_DENSITA" in _src("c00cfg001") and "PESO_V_VERDE" in _src("c00cfg001")
 
 
 def _esegui_config(monkeypatch, **campi):
@@ -143,22 +147,22 @@ def test_completa_imposta_i_predefiniti_e_i_derivati_senza_toccare_i_valori_gia_
 
 
 @pytest.mark.parametrize("sez,modifica,messaggio", [
-    ("6", {"PESO_V_ANZIANI": -1}, "negativi"),
+    ("pesi", {"PESO_V_ANZIANI": -1}, "negativi"),
     ("6", {"SENS_SPREAD": 0}, "SENS_SPREAD"),
     ("2", {"PARALLELO_DOWNLOAD": 9}, "PARALLELO_DOWNLOAD"),
     ("4", {"USER_AGENT": "INSERISCI-CONTATTO", "AOI_MODE": "indirizzo"}, "USER_AGENT"),
     ("5c", {"SHADE_SOURCE": "file"}, "BUILDINGS_PATH"),
-    ("5d", {"MOBILITA_PESO_E": -0.1}, "MOBILITA_PESO_E"),
-    ("5d", {"PESI_MOBILITA": {"sconosciuto": 1.0}}, "mobilita"),
+    ("pesi", {"MOBILITA_PESO_E": -0.1}, "MOBILITA_PESO_E"),
+    ("pesi", {"PESI_MOBILITA": {"sconosciuto": 1.0}}, "mobilita"),
     ("5e", {"SENTINEL_INDICATORI": ["xx"]}, "SENTINEL_INDICATORI"),
-    ("6d", {"PESI_METODO": "boh"}, "PESI_METODO"),
+    ("pesi", {"PESI_METODO": "boh"}, "PESI_METODO"),
     ("13", {"ERA5_ANNI_MAX": 0}, "ERA5_ANNI_MAX"),
 ])
 def test_applica_rifiuta_i_valori_non_validi_con_messaggio_chiaro(sez, modifica, messaggio):
     ns = {"SHADE_SOURCE": "gba", "AOI_MODE": "coordinate"}
     CFG.completa(ns)
     ns.update(modifica)
-    with pytest.raises(ValueError, match=f"Avanzate – sezione {sez}") as e:
+    with pytest.raises(ValueError, match=("Pesi" if sez == "pesi" else f"Avanzate – sezione {sez}")) as e:
         CFG.applica(ns, sez, mostra=False)
     assert messaggio in str(e.value)
 
@@ -268,3 +272,14 @@ def test_tcd_year_auto_predefinito_e_anno_numerico_valido():
     assert ns["TCD_YEAR"] == "auto"
     riga = [r for r in CFG.cella("5").splitlines() if r.startswith("TCD_YEAR")][0]
     assert '#@param ["auto", "2025"' in riga and "allow-input: true" in riga
+
+
+def test_pesi_della_cella_di_configurazione_coincidono_con_i_predefiniti_e_sono_validi():
+    testo = _src("c00cfg001")
+    pred = CFG.predefiniti("pesi")
+    for n, v in pred.items():
+        m = re.search(rf"^{re.escape(n)} = (.+?)(?:\s+#.*)?$", testo, re.M)
+        assert m, n
+        assert eval(m.group(1)) == v, n
+    ns = dict(pred)
+    assert CFG.controlla(ns, "pesi") == []

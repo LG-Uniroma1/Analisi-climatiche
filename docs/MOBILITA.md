@@ -39,6 +39,8 @@ Entrambi i gruppi sommano a 1,00 (con il GTFS; senza, la capacita si rinormalizz
 
 ### Peso nel rischio (`peso_in_E`, `peso_in_V`)
 
+Dal 10/12/2026 `MOBILITA_PESO_E`, `MOBILITA_PESO_V` e `PESI_MOBILITA` si impostano nella sezione «Pesi» della cella di configurazione (non più nella Avanzata 5d), con la quota normalizzata mostrata dalla cella 1b e nel report.
+
 | Parametro | Prima | Dopo | Motivo |
 |---|---|---|---|
 | `MOBILITA_PESO_E` | 0,10 (09/12/2026) | 0,05 (10/12/2026) | scelta di progetto approvata dal proprietario: densita e funzioni sensibili pesano 0,5 ciascuna, quindi 0,05 / 1,05 = circa il 4,8 % di E. Motivi: (1) strade e sosta sono in parte ridondanti con l'impermeabilizzazione, gia in V; (2) i dati OSM hanno completezza variabile (la sosta e un minimo noto); (3) il gruppo e un correttivo, non un pilastro, come negli altri pesi preimpostati; nessuna evidenza che la densita stradale aggiunga esposizione al caldo oltre densita abitativa e funzioni sensibili. Alternativa non adottata: 0 |

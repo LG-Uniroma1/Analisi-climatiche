@@ -71,40 +71,28 @@ SEZIONI = {
         ("GBA_MAX_GB", 3.0, '{type:"number"}', "dimensione massima dei file GBA da scaricare (GB)"),
     ]),
     "5d": dict(titolo="accessibilità e mobilità", descrizione=(
-        "Fonti facoltative (PUN, GTFS) e pesi del sotto-indice «accessibilità e mobilità» nel rischio. Pesi rivisti il 09/12/2026 con motivazione in docs/MOBILITA.md: "
-        "l'impermeabilizzazione resta solo in V (niente doppio conteggio)."), parametri=[
+        "Fonti facoltative (PUN, GTFS), ingresso del sotto-indice «accessibilità e mobilità» nel rischio e suoi range. I pesi (MOBILITA_PESO_E, MOBILITA_PESO_V, PESI_MOBILITA) sono nella sezione «Pesi» "
+        "della configurazione; motivazioni in docs/MOBILITA.md: l'impermeabilizzazione resta solo in V (niente doppio conteggio)."), parametri=[
         ("MOBILITA_PUN_CSV", None, '{type:"raw"}', "percorso di un CSV dei punti di ricarica PUN (colonne lat, lon, potenza, ...); ha la precedenza sul Cruscotto Italia"),
         ("MOBILITA_PUN_COMUNI", True, '{type:"boolean"}', "punti PUN dal Cruscotto Italia (AgID) per i comuni delle zone (codice ISTAT dalla colonna pro_com o, se manca, dal layer Comuni ISTAT); cache 30 giorni; se il servizio non risponde in tempo si usano i comuni gia ottenuti e OSM, dichiarandolo"),
         ("PUN_TIMEOUT_S", 120, '{type:"number"}', "tempo complessivo massimo della raccolta PUN in secondi; allo scadere la raccolta si ferma senza errore («PUN parziale: N comuni su M» o «PUN non disponibile»)"),
         ("PUN_TIMEOUT_RICHIESTA_S", 20, '{type:"number"}', "attesa massima per una singola richiesta PUN in secondi (su 429, 5xx e timeout: 3 tentativi, rispettando Retry-After; limiti del servizio 2 richieste al secondo e 3.000 in 10 minuti)"),
         ("MOBILITA_GTFS_ZIP", None, '{type:"raw"}', "percorso di un GTFS (zip) per la frequenza del trasporto pubblico (facoltativo)"),
         ("MOBILITA_NEL_RISCHIO", True, '{type:"boolean"}', "il sotto-indice (sezione 6d) entra in E e in V con i pesi qui sotto"),
-        ("MOBILITA_PESO_E", 0.05, '{type:"number"}', "peso del gruppo esposizione (strade, sosta) in E: densita e funzioni sensibili pesano 0,5 ciascuna, quindi circa il 5 % (scelta di progetto, docs/MOBILITA.md)"),
-        ("MOBILITA_PESO_V", 0.10, '{type:"number"}', "peso del gruppo capacita (trasporto pubblico, ricarica, taxi) in V: circa il 9 %"),
-        ("PESI_MOBILITA", {}, '{type:"raw"}', 'pesi per indicatore, es. {"mob_strade_km_km2": 0.5}; vuoto = preimpostati (docs/MOBILITA.md)'),
         ("RANGE_MOBILITA", {}, '{type:"raw"}', "range [min, max] per indicatore (min > max = indicatore di capacita); vuoto = preimpostati"),
     ]),
     "5e": dict(titolo="osservazioni satellitari", descrizione=(
-        "Estati e osservazioni da richiedere, tetto di Processing Unit e pesi del verde da NDVI (la LST è solo descrittiva e non entra nel rischio). Fonti e limiti: docs/SENTINEL.md."), parametri=[
+        "Estati e osservazioni da richiedere e tetto di Processing Unit (la LST è solo descrittiva e non entra nel rischio; i pesi del verde da NDVI sono nella sezione «Pesi» della configurazione). Fonti e limiti: docs/SENTINEL.md."), parametri=[
         ("SENTINEL_ANNI", [], '{type:"raw"}', "estati (giugno-agosto) su cui prendere la mediana, es. [2023, 2024, 2025]; vuoto = le ultime tre estati concluse"),
         ("SENTINEL_INDICATORI", ["ndvi", "lst_giorno", "lst_notte"], '{type:"raw"}', "osservazioni da richiedere: ndvi, lst_giorno, lst_notte"),
         ("SENTINEL_PU_MAX", 1000, '{type:"number"}', "tetto di Processing Unit per esecuzione (quota mensile 10.000; non si supera comunque il 90 %)"),
         ("SOGLIE_NDVI_DA_ISTOGRAMMA", False, '{type:"boolean"}', "soglie NDVIs/NDVIv dell'emissivita LST dai percentili 5 e 95 dell'NDVI estivo di zona (Sobrino et al. 2008) invece di 0,2 e 0,5 (Sobrino et al. 2004)"),
-        ("NDVI_PESO_SUOLO_VERDE", 0.30, '{type:"number"}', "peso del verde da NDVI nel sotto-indice descrittivo «suolo e verde»"),
-        ("NDVI_PESO_IN_V", 0.0, '{type:"number"}', "peso del verde da NDVI nella vulnerabilita V (0 = solo descrittivo)"),
     ]),
     "6": dict(titolo="pesi e metodo del rischio", descrizione=(
-        "Celle di margine, pesi relativi di esposizione e vulnerabilita (il pericolo ha i pesi dei sotto-indici, sezione 6d), "
-        "metodo di combinazione e analisi di sensibilita. I pesi sono scelte del valutatore, non validate: se la somma di un gruppo non e 1 vengono normalizzati; peso 0 = componente esclusa."),
+        "Celle di margine, metodo di combinazione di H, E e V e analisi di sensibilita. I pesi di E e V sono nella sezione «Pesi» della configurazione "
+        "(se la somma di un gruppo non e 1 vengono normalizzati; peso 0 = componente esclusa)."),
         parametri=[
         ("PAD_CELLS", 1, '{type:"slider", min:0, max:3, step:1}', "celle di margine per lato attorno alle zone (usato anche dalla 13)"),
-        _M + "**Esposizione (E)**",
-        ("PESO_E_DENSITA", 0.5, '{type:"number"}', ""),
-        ("PESO_E_FUNZIONI_SENSIBILI", 0.5, '{type:"number"}', ""),
-        _M + "**Vulnerabilità (V)**",
-        ("PESO_V_ANZIANI", 0.35, '{type:"number"}', ""),
-        ("PESO_V_IMPERMEABILIZZAZIONE", 0.35, '{type:"number"}', ""),
-        ("PESO_V_VERDE", 0.30, '{type:"number"}', ""),
         _M + "**Combinazione e sensibilità**",
         ("RISK_METHOD", "geometric", '["geometric", "product", "sum"]', ""),
         ("SENS_N", 500, '{type:"integer"}', "estrazioni dell'analisi di sensibilita"),
@@ -130,22 +118,12 @@ SEZIONI = {
         ("INDICI_NEL_REPORT", True, '{type:"boolean"}', "il report Word include la sezione «Indici climatici aggiuntivi»"),
     ]),
     "6d": dict(titolo="rischio a sotto-indici", descrizione=(
-        "Metodo dei pesi (preimpostati o calcolati dai dati), pesi dei due sotto-indici del caldo, pesi per categoria di funzioni sensibili, pesi e range dei singoli "
-        "indicatori. Motivazioni in docs/SOTTOINDICI_PROPOSTA.md; scelte non validate."), parametri=[
-        ("PESI_METODO", "preimpostati", '["preimpostati", "uguali", "entropia", "critic", "monte_carlo"]',
-         "preimpostati = pesi proposti; gli altri sono calcolati dai dati, mostrati accanto ai preimpostati e mai applicati in silenzio"),
+        "Parametri dei metodi dei pesi calcolati dai dati e range dei singoli indicatori. I pesi e il metodo (PESI_METODO) sono nella sezione «Pesi» della configurazione. "
+        "Motivazioni in docs/SOTTOINDICI_PROPOSTA.md; scelte non validate."), parametri=[
         ("PESI_N_MIN_ZONE", 5, '{type:"integer"}', "zone distinte minime per calcolare i pesi dai dati"),
         ("PESI_MC_N", 200, '{type:"integer"}', "estrazioni del metodo monte_carlo"),
         ("PESI_MC_LIMITE", 0.5, '{type:"number"}', "scarto massimo relativo dei pesi nel metodo monte_carlo (0-1)"),
-        _M + "**Pericolo del caldo (rischio complessivo)**: peso dei due sotto-indici",
-        ("PESO_SI_CALDO_DIURNO", 0.60, '{type:"number"}', ""),
-        ("PESO_SI_CALDO_NOTTURNO", 0.40, '{type:"number"}', ""),
-        _M + "**Funzioni sensibili**: peso per punto di ogni categoria",
-        ("PESO_CAT_OSPEDALE", 1.5, '{type:"number"}', ""),
-        ("PESO_CAT_SCUOLA", 1.0, '{type:"number"}', ""),
-        ("PESO_CAT_STRUTTURA_ANZIANI", 1.5, '{type:"number"}', ""),
-        _M + "**Pesi e range di singoli indicatori**: `{\"rx1day\": 0.4}` e `{\"rx1day\": (20, 120)}`; vuoto = preimpostati, un nome sconosciuto è un errore",
-        ("PESI_INDICATORI", {}, '{type:"raw"}', ""),
+        _M + "**Range dei singoli indicatori**: `{\"rx1day\": (20, 120)}`; vuoto = preimpostati, un nome sconosciuto è un errore (i pesi sono nella sezione «Pesi» della configurazione)",
         ("RANGE_INDICATORI", {}, '{type:"raw"}', ""),
     ]),
     "7b": dict(titolo="mappa per cella", descrizione="Scala dei colori delle mappe per cella e indici aggiuntivi nel selettore.", parametri=[
@@ -173,9 +151,38 @@ SEZIONI = {
         ("ERA5_BLOCCO_ANNI", None, '{type:"raw"}', "anni letti insieme; None = automatico (allineato ai chunk di ERA5, al piu 5); 1 = un anno alla volta"),
         ("ERA5_WORKERS", 1, '{type:"integer"}', "thread di lettura dask (1 = sincrono, picco di RAM minimo)"),
     ]),
+    "pesi": dict(titolo="pesi del modello", descrizione=(
+        "Tutti i pesi del modello di rischio in un solo posto, nella cella di configurazione. Ogni peso e relativo al suo gruppo: la quota normalizzata (peso / somma dei pesi del gruppo, "
+        "per esempio in E: 0,5 / 1,05 = 47,6 %) e mostrata in tabella dopo la cella 1b e riportata nel report. Sono scelte del valutatore, non validate; peso 0 = componente esclusa."), parametri=[
+        _M + "**H – pericolo del caldo** (rischio complessivo): quota dei due sotto-indici",
+        ("PESO_SI_CALDO_DIURNO", 0.60, '{type:"number"}', "caldo diurno e comfort termico"),
+        ("PESO_SI_CALDO_NOTTURNO", 0.40, '{type:"number"}', "caldo notturno e ondate di calore"),
+        _M + "**E – esposizione**",
+        ("PESO_E_DENSITA", 0.5, '{type:"number"}', "densita di popolazione"),
+        ("PESO_E_FUNZIONI_SENSIBILI", 0.5, '{type:"number"}', "funzioni sensibili (ospedali, scuole, strutture per anziani)"),
+        ("MOBILITA_PESO_E", 0.05, '{type:"number"}', "accessibilita e mobilita, gruppo esposizione (strade, sosta): circa il 5 % di E (scelta di progetto, docs/MOBILITA.md)"),
+        _M + "**V – vulnerabilità**",
+        ("PESO_V_ANZIANI", 0.35, '{type:"number"}', "anziani (65 anni e oltre)"),
+        ("PESO_V_IMPERMEABILIZZAZIONE", 0.35, '{type:"number"}', "impermeabilizzazione (conta una volta sola: solo in V)"),
+        ("PESO_V_VERDE", 0.30, '{type:"number"}', "copertura arborea"),
+        ("MOBILITA_PESO_V", 0.10, '{type:"number"}', "accessibilita e mobilita, gruppo capacita (trasporto pubblico, ricarica, taxi): circa il 9 % di V"),
+        ("NDVI_PESO_IN_V", 0.0, '{type:"number"}', "verde da NDVI (Sentinel-2) in V; 0 = solo descrittivo"),
+        _M + "**Funzioni sensibili**: peso per punto di ogni categoria",
+        ("PESO_CAT_OSPEDALE", 1.5, '{type:"number"}', "ospedali"),
+        ("PESO_CAT_SCUOLA", 1.0, '{type:"number"}', "scuole"),
+        ("PESO_CAT_STRUTTURA_ANZIANI", 1.5, '{type:"number"}', "strutture per anziani"),
+        _M + "**Pesi interni**: `{\"rx1day\": 0.4}` per gli indicatori dei sotto-indici (vuoto = preimpostati, un nome sconosciuto e un errore); `{\"mob_strade_km_km2\": 0.5}` per gli indicatori di mobilita",
+        ("PESI_INDICATORI", {}, '{type:"raw"}', "pesi per indicatore dei sotto-indici (H)"),
+        ("PESI_MOBILITA", {}, '{type:"raw"}', "pesi per indicatore dell'accessibilita e mobilita (docs/MOBILITA.md)"),
+        ("NDVI_PESO_SUOLO_VERDE", 0.30, '{type:"number"}', "verde da NDVI nel sotto-indice descrittivo «suolo e verde»"),
+        _M + "**Metodo dei pesi**",
+        ("PESI_METODO", "preimpostati", '["preimpostati", "uguali", "entropia", "critic", "monte_carlo"]',
+         "preimpostati = pesi qui sopra; gli altri sono calcolati dai dati, mostrati accanto ai preimpostati e mai applicati in silenzio"),
+    ]),
 }
 
-ORDINE = tuple(SEZIONI)
+ORDINE = tuple(s for s in SEZIONI if s != "pesi")   # sezioni con una cella «Avanzate» propria
+TUTTE = tuple(SEZIONI)                              # ORDINE piu «pesi» (nella cella di configurazione)
 
 
 def _voci(sezione):
@@ -184,17 +191,17 @@ def _voci(sezione):
 
 def nomi(sezione=None):
     """Nomi dei parametri avanzati (di una sezione o di tutte)."""
-    return [p[0] for s in ([sezione] if sezione else ORDINE) for p in _voci(s)]
+    return [p[0] for s in ([sezione] if sezione else TUTTE) for p in _voci(s)]
 
 
 def predefiniti(sezione=None):
     """Dict nome -> valore predefinito (copia) dei parametri avanzati."""
     import copy
-    return {p[0]: copy.deepcopy(p[1]) for s in ([sezione] if sezione else ORDINE) for p in _voci(s)}
+    return {p[0]: copy.deepcopy(p[1]) for s in ([sezione] if sezione else TUTTE) for p in _voci(s)}
 
 
 def sezione_di(nome):
-    for s in ORDINE:
+    for s in TUTTE:
         if nome in nomi(s):
             return s
     return None
@@ -215,6 +222,20 @@ def _lit(v):
     if isinstance(v, dict):
         return "{" + ", ".join(f"{_lit(k)}: {_lit(x)}" for k, x in v.items()) + "}"
     return repr(v)
+
+
+def cella_pesi():
+    """Blocco «Pesi» della cella di configurazione (cella 3 del notebook, eseguita prima del clone del repository): titolo, descrizione e parametri nel formato dei moduli di Colab.
+    test_config_notebook controlla che il notebook lo contenga identico; la validazione e la tabella con le quote sono in applica(globals(), "pesi") dopo la cella 1b."""
+    d = SEZIONI["pesi"]
+    righe = [_M + "---", _M + "## ⚖️ Pesi del modello", _M + d["descrizione"]]
+    for p in d["parametri"]:
+        if isinstance(p, str):
+            righe.append(p)
+            continue
+        n, v, ann, desc = p
+        righe.append(f"{n} = {_lit(v)}  #@param {ann}" + (f"   # {desc}" if desc else ""))
+    return "\n".join(righe)
 
 
 def cella(sezione):
@@ -329,12 +350,8 @@ def controlla(ns, sezione):
         if not _numero(g("SHADE_MARGIN_M")) or g("SHADE_MARGIN_M") < 0:
             e.append("SHADE_MARGIN_M: zero o piu")
     elif sezione == "5d":
-        for n in ("MOBILITA_PESO_E", "MOBILITA_PESO_V"):
-            if not _numero(g(n)) or g(n) < 0:
-                e.append(f"{n}: numero non negativo")
-        for n in ("PESI_MOBILITA", "RANGE_MOBILITA"):
-            if not isinstance(g(n), dict):
-                e.append(f"{n}: dizionario (anche vuoto)")
+        if not isinstance(g("RANGE_MOBILITA"), dict):
+            e.append("RANGE_MOBILITA: dizionario (anche vuoto)")
         if not isinstance(g("MOBILITA_NEL_RISCHIO"), bool):
             e.append("MOBILITA_NEL_RISCHIO: True o False")
         if not isinstance(g("MOBILITA_PUN_COMUNI"), bool):
@@ -345,8 +362,7 @@ def controlla(ns, sezione):
         if not e:
             try:
                 import edh_rischio_sottoindici as RM
-                RM.applica_override(RM.config_predefinita(), mobilita_attiva=g("MOBILITA_NEL_RISCHIO"), pesi_mobilita=g("PESI_MOBILITA") or None,
-                                    range_mobilita=g("RANGE_MOBILITA") or None, peso_mob_E=g("MOBILITA_PESO_E"), peso_mob_V=g("MOBILITA_PESO_V"))
+                RM.applica_override(RM.config_predefinita(), mobilita_attiva=g("MOBILITA_NEL_RISCHIO"), range_mobilita=g("RANGE_MOBILITA") or None)
             except ValueError as ex:
                 e.append(f"mobilita: {ex}")
     elif sezione == "5e":
@@ -358,13 +374,11 @@ def controlla(ns, sezione):
             e.append("SENTINEL_INDICATORI: elenco con ndvi, lst_giorno e/o lst_notte")
         if not isinstance(g("SOGLIE_NDVI_DA_ISTOGRAMMA"), (bool,)):
             e.append("SOGLIE_NDVI_DA_ISTOGRAMMA: True o False")
-        if not all(_numero(g(n)) for n in ("SENTINEL_PU_MAX", "NDVI_PESO_SUOLO_VERDE", "NDVI_PESO_IN_V")) or \
-                g("SENTINEL_PU_MAX") <= 0 or min(g("NDVI_PESO_SUOLO_VERDE"), g("NDVI_PESO_IN_V")) < 0:
-            e.append("SENTINEL_PU_MAX maggiore di zero; NDVI_PESO_SUOLO_VERDE e NDVI_PESO_IN_V non negativi")
+        if not _numero(g("SENTINEL_PU_MAX")) or g("SENTINEL_PU_MAX") <= 0:
+            e.append("SENTINEL_PU_MAX: maggiore di zero")
     elif sezione == "6":
         if not _intero(g("PAD_CELLS")) or not 0 <= g("PAD_CELLS") <= 3:
             e.append("PAD_CELLS: intero da 0 a 3")
-        _pesi(ns, {"esposizione (E)": ("PESO_E_DENSITA", "PESO_E_FUNZIONI_SENSIBILI"), "vulnerabilità (V)": ("PESO_V_ANZIANI", "PESO_V_IMPERMEABILIZZAZIONE", "PESO_V_VERDE")}, e)
         if g("RISK_METHOD") not in ("geometric", "product", "sum"):
             e.append("RISK_METHOD: geometric, product oppure sum")
         if not _intero(g("SENS_N")) or g("SENS_N") < 10:
@@ -393,12 +407,8 @@ def controlla(ns, sezione):
         if not _intero(g("INDICI_LANCET_MIN_GIORNI")) or g("INDICI_LANCET_MIN_GIORNI") < 1:
             e.append("INDICI_LANCET_MIN_GIORNI: intero da 1 in su (2 o 3)")
     elif sezione == "6d":
-        if g("PESI_METODO") not in ("preimpostati", "uguali", "entropia", "critic", "monte_carlo"):
-            e.append("PESI_METODO: preimpostati, uguali, entropia, critic oppure monte_carlo")
-        _pesi(ns, {"caldo diurno e notturno": ("PESO_SI_CALDO_DIURNO", "PESO_SI_CALDO_NOTTURNO"),
-                   "categorie di funzioni sensibili": ("PESO_CAT_OSPEDALE", "PESO_CAT_SCUOLA", "PESO_CAT_STRUTTURA_ANZIANI")}, e)
-        if not isinstance(g("PESI_INDICATORI"), dict) or not isinstance(g("RANGE_INDICATORI"), dict):
-            e.append("PESI_INDICATORI e RANGE_INDICATORI devono essere dizionari (anche vuoti)")
+        if not isinstance(g("RANGE_INDICATORI"), dict):
+            e.append("RANGE_INDICATORI deve essere un dizionario (anche vuoto)")
         if not _intero(g("PESI_N_MIN_ZONE")) or g("PESI_N_MIN_ZONE") < 3 or not _intero(g("PESI_MC_N")) or g("PESI_MC_N") < 10 or \
                 not _numero(g("PESI_MC_LIMITE")) or not 0 < g("PESI_MC_LIMITE") < 1:
             e.append("PESI_N_MIN_ZONE almeno 3, PESI_MC_N almeno 10, PESI_MC_LIMITE tra 0 e 1 (esclusi)")
@@ -428,8 +438,27 @@ def controlla(ns, sezione):
             e.append("ERA5_BLOCCO_ANNI: numero intero >= 1 oppure None (automatico)")
         if g("ERA5_WORKERS") not in (1, 2) or isinstance(g("ERA5_WORKERS"), bool):
             e.append("ERA5_WORKERS: 1 (sincrono) o 2")
+    elif sezione == "pesi":
+        _pesi(ns, {"caldo diurno e notturno (H)": ("PESO_SI_CALDO_DIURNO", "PESO_SI_CALDO_NOTTURNO"),
+                   "esposizione (E)": ("PESO_E_DENSITA", "PESO_E_FUNZIONI_SENSIBILI"),
+                   "vulnerabilità (V)": ("PESO_V_ANZIANI", "PESO_V_IMPERMEABILIZZAZIONE", "PESO_V_VERDE"),
+                   "categorie di funzioni sensibili": ("PESO_CAT_OSPEDALE", "PESO_CAT_SCUOLA", "PESO_CAT_STRUTTURA_ANZIANI")}, e)
+        for n in ("MOBILITA_PESO_E", "MOBILITA_PESO_V", "NDVI_PESO_IN_V", "NDVI_PESO_SUOLO_VERDE"):
+            if not _numero(g(n)) or g(n) < 0:
+                e.append(f"{n}: numero non negativo")
+        for n in ("PESI_INDICATORI", "PESI_MOBILITA"):
+            if not isinstance(g(n), dict):
+                e.append(f"{n}: dizionario (anche vuoto)")
+        if g("PESI_METODO") not in ("preimpostati", "uguali", "entropia", "critic", "monte_carlo"):
+            e.append("PESI_METODO: preimpostati, uguali, entropia, critic oppure monte_carlo")
+        if not e:
+            try:
+                import edh_rischio_sottoindici as RM
+                RM.da_namespace(ns)   # nomi sconosciuti in PESI_INDICATORI o PESI_MOBILITA, pesi non finiti, gruppi a somma zero
+            except ValueError as ex:
+                e.append(f"pesi: {ex}")
     else:
-        raise KeyError(f"Sezione senza parametri avanzati: {sezione!r} (valide: {', '.join(ORDINE)})")
+        raise KeyError(f"Sezione senza parametri avanzati: {sezione!r} (valide: {', '.join(TUTTE)})")
     return e
 
 
@@ -437,7 +466,7 @@ def tabella(ns, sezione=None):
     """DataFrame Sezione, Parametro, Valore, Predefinito (si/no) dei parametri avanzati."""
     import pandas as pd
     righe = []
-    for s in ([sezione] if sezione else ORDINE):
+    for s in ([sezione] if sezione else TUTTE):
         for n, v0, _a, _d in _voci(s):
             v = ns.get(n, v0)
             uguale = v == v0 or (v in (None, "") and v0 in (None, ""))   # i percorsi vuoti diventano None (deriva)
@@ -455,16 +484,27 @@ def _mostra(df, titolo):
         print(df.drop(columns=["Sezione"]).to_string(index=False))
 
 
+def _titolo_sezione(sezione):
+    if sezione == "pesi":
+        return "Sezione «Pesi» della cella di configurazione"
+    return TITOLO_CELLA.format(sez=sezione, titolo=SEZIONI[sezione]["titolo"])
+
+
 def applica(ns, sezione, mostra=True):
     """Controlla i parametri avanzati della sezione (ValueError con l'elenco dei problemi), calcola i derivati e, se mostra, stampa il riepilogo."""
     mancanti = [n for n in nomi(sezione) if n not in ns]
     if mancanti:
-        raise ValueError(f"{TITOLO_CELLA.format(sez=sezione, titolo=SEZIONI[sezione]['titolo'])}: parametri mancanti {mancanti}")
+        raise ValueError(f"{_titolo_sezione(sezione)}: parametri mancanti {mancanti}")
     err = controlla(ns, sezione)
     if err:
-        raise ValueError(f"{TITOLO_CELLA.format(sez=sezione, titolo=SEZIONI[sezione]['titolo'])}: valori non validi:\n - " + "\n - ".join(err))
+        raise ValueError(f"{_titolo_sezione(sezione)}: valori non validi:\n - " + "\n - ".join(err))
     deriva(ns, sezione)
-    if mostra:
+    if mostra and sezione == "pesi":
+        import edh_pesi_modello as PW
+        t = tabella(ns, sezione)
+        _mostra(PW.tabella_testo(PW.tabella_da_namespace(ns)).assign(Sezione=""),
+                f"Pesi del modello: {len(t)} parametri, {int((t['Predefinito'] != 'sì').sum())} modificati rispetto ai predefiniti. Quota normalizzata = peso / somma dei pesi del gruppo.")
+    elif mostra:
         t = tabella(ns, sezione)
         n_mod = int((t["Predefinito"] != "sì").sum())
         _mostra(t, f"Avanzate – sezione {sezione}: {len(t)} parametri, {n_mod} modificati rispetto ai predefiniti.")

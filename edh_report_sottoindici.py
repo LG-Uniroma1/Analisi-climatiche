@@ -195,6 +195,13 @@ def add_section(doc, state, n, risk, files=None, sens=None):
     doc.add_paragraph(f"Metodo di pesatura: {pm.get('metodo', 'preimpostati')}" + (" (applicato)" if pm.get("applicato") else " (pesi preimpostati)") + f". Combinazione di H, E e V: {d['metodo_combinazione']}.")
     for note in (pm.get("note") or []) + (pm.get("avvisi") or []):
         doc.add_paragraph(str(note)).runs[0].font.size = Pt(9)
+    cfg_pesi = risk.attrs.get("config_preimpostata") or risk.attrs.get("config")
+    if cfg_pesi:   # stessa tabella della sezione «Pesi» del notebook (edh_pesi_modello): pesi impostati e quota normalizzata dentro il gruppo
+        import edh_pesi_modello as PW
+        doc.add_paragraph("Pesi impostati e quota normalizzata (peso / somma dei pesi del gruppo; stessa tabella della sezione «Pesi» del notebook). I pesi sono scelte non validate; "
+                          "il nome del parametro permette di modificarli nel notebook.").runs[0].font.size = Pt(9)
+        R._table(doc, PW.tabella_testo(PW.tabella_pesi_modello(cfg_pesi, pm.get("metodo", "preimpostati"))), widths=[3.0, 4.0, 3.3, 1.2, 3.0, 2.5], size=7)
+        doc.add_paragraph("Pesi usati nel calcolo (un indicatore senza dati è escluso e i pesi del gruppo sono rinormalizzati):").runs[0].font.size = Pt(9)
     t = M.tabella_pesi(risk)
     t = t[~t["Gruppo"].isin(["energia_raffrescamento", "energia_riscaldamento"])].copy()
     tt = pd.DataFrame({"Gruppo": t["Gruppo"], "Voce": t["Voce"], "Peso configurato": t["Peso configurato"].map(lambda x: _f(x, 3)),
