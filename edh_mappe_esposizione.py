@@ -508,8 +508,10 @@ def spec_tema(strati, tema):
         v = pd.to_numeric(g[col], errors="coerce")
         if not v.notna().any():
             return None
+        import edh_figure as F
+        t_lo, t_hi, _ = F.scala_tonda(float(v.min()), float(v.max()))        # estremi tondi che includono minimo e massimo reali
         return dict(titolo=titolo, tipo="coropleta", gdf=g, col=col, cmap=cmap, etichetta=etichetta, statistiche=statistiche, dati=v,
-                    vmin=float(v.min()) if vmin is None else vmin, vmax=float(v.max()) if vmax is None else vmax, nota=nota)
+                    vmin=t_lo if vmin is None else vmin, vmax=t_hi if vmax is None else vmax, nota=nota)
 
     if tema in ("densita", "anziani"):
         col, cmap, lab = (("densita_ab_km2", "YlOrRd", "Densita di popolazione (ab/km²)") if tema == "densita" else ("anziani_pct", "PuRd", "Anziani 65+ (% dei residenti)"))

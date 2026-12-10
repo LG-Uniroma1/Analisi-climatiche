@@ -13,6 +13,7 @@ Regole (richiesta del 09/12/2026):
 - numeri con la virgola decimale (etichette italiane), assi in gradi con N/E;
 - ogni PNG porta nei metadati (chiave «edh_figura», JSON) tipo, indicatore, titolo, unita, scala (vmin, vmax), statistiche dei valori disegnati
   (minimo, mediana, media, massimo: le stesse delle tabelle del report), classi presenti e in legenda, misura in cm e corpo minimo dei testi (leggi_meta);
+- nomi di zona con spazi al posto dei trattini bassi; etichette delle zone spostate con linea guida se si sovrappongono; scala dei colori con numeri tondi (scala_tonda);
 - barra di scala grafica (km/m) e nord in un angolo libero di ogni pannello di mappa (edh_scala_grafica, aggiunti da Impaginazione.chiudi; metadati «scala_grafica»);
 - controlla_testi(fig) restituisce le sovrapposizioni tra testi distinti (e tra testi e legende) e i testi fuori dalla figura, misurati con il renderer.
 Non provato con dati EDH reali ne in Word (solo LibreOffice): le misure sono quelle di python-docx e matplotlib.
@@ -358,6 +359,23 @@ def sfondo(ax, est, basemap=True, sorgente=ESRI):
     return ok
 
 
+def scala_tonda(lo, hi, n=5):
+    """(lo2, hi2, ticks): estremi della scala dei colori arrotondati per includere il minimo e il massimo reali, con passi «belli» (1, 2, 2,5, 5 per 10^k,
+    MaxNLocator), al piu n numeri. Se i dati non hanno intervallo (lo = hi) ritorna (lo, hi, [lo])."""
+    from matplotlib.ticker import MaxNLocator
+    lo, hi = float(lo), float(hi)
+    if not (np.isfinite(lo) and np.isfinite(hi)) or not hi > lo:
+        return lo, hi, [lo]
+    t = np.round(np.asarray(MaxNLocator(nbins=max(int(n) - 1, 1), steps=[1, 2, 2.5, 5, 10]).tick_values(lo, hi), dtype=float), 10)
+    t = t + 0.0                                                    # niente «-0»
+    return float(t[0]), float(t[-1]), [float(x) for x in t]
+
+
+def nome_zona(nome):
+    """Nome di zona per la lettura: i trattini bassi dei codici (Roma_Colosseo) diventano spazi."""
+    return " ".join(str(nome).replace("_", " ").split())
+
+
 # ---------------------------------------------------------------- legende
 def barra(lax, cmap, vmin, vmax, etichetta="", dati=None, valore_unico=None, ticks=None, marca=None):
     """Barra di colore orizzontale nella fascia lax: etichetta sopra (a capo), cinque numeri sotto (virgola decimale).
@@ -387,7 +405,10 @@ def barra(lax, cmap, vmin, vmax, etichetta="", dati=None, valore_unico=None, tic
         ticks = [float(dati[0])]
     else:
         n = 5 if wcm >= 9 else 3
-        ticks = list(np.linspace(vmin, vmax, n))
+        _, _, tt = scala_tonda(vmin, vmax, n)                     # numeri «belli» dentro la scala (con estremi tondi coincidono con gli estremi)
+        ticks = [t for t in tt if vmin - 1e-9 * (vmax - vmin) <= t <= vmax + 1e-9 * (vmax - vmin)]
+        if len(ticks) < 2:
+            ticks = list(np.linspace(vmin, vmax, n))
     nd = None
     if len(ticks) > 1:
         nd = min(max(_decimali((vmax - vmin) / (len(ticks) - 1)) + (1 if (vmax - vmin) / (len(ticks) - 1) < 10 else 0), 0), 4)
@@ -462,29 +483,68 @@ def statistiche_zone(valori):
 
 # ---------------------------------------------------------------- etichette delle zone senza sovrapposizioni
 def etichette_zone(ax, gdf, colonna="zone_id", max_n=60, **kw):
-    """Scrive il nome di ogni zona nel suo punto rappresentativo (8 pt, riquadro bianco) e toglie quelle che si sovrappongono a una gia scritta
-    o escono dalla mappa. Ritorna il numero di etichette tenute."""
+    """Scrive il nome di ogni zona (trattini bassi mostrati come spazi) nel suo punto rappresentativo (8 pt, riquadro bianco). Se due etichette si sovrappongono,
+    o una esce dalla mappa o copre un testo gia presente (scala, titoli), la si sposta nel posto libero piu vicino (sopra, sotto, a lato, a distanze crescenti)
+    e la si collega al punto della zona con una linea guida sottile; si toglie solo se non c'e posto. Ritorna il numero di etichette scritte.
+    Le etichette sono testi dell'asse: controlla_testi le verifica come ogni altro testo."""
     if gdf is None or not len(gdf) or colonna not in gdf.columns:
         return 0
     g = gdf.to_crs(4326)
-    st = dict(ha="center", va="center", fontsize=FS["zona"], color="black", zorder=12, bbox=dict(facecolor="white", alpha=0.75, edgecolor="none", pad=1.0))
-    st.update(kw)
-    tenute = []
     if len(g) > max_n:
         return 0
-    for _, r in g.iterrows():
-        p = r.geometry.representative_point()
-        tenute.append(ax.annotate(str(r[colonna]), (p.x, p.y), **st))
+    st = dict(ha="center", va="center", fontsize=FS["zona"], color="black", zorder=12, bbox=dict(facecolor="white", alpha=0.75, edgecolor="none", pad=1.0))
+    st.update(kw)
     ren = ax.figure.canvas.get_renderer()
     box_ax = ax.get_window_extent(ren)
-    ok = []
-    for t in tenute:
+    fermi = []                                           # riquadri (pixel) gia occupati: testi presenti sulla mappa e etichette scritte
+    for t in ax.texts:
+        if t.get_visible() and str(t.get_text()).strip():
+            fermi.append(t.get_window_extent(ren))
+    pts = [(nome_zona(r[colonna]), r.geometry.representative_point()) for _, r in g.iterrows()]
+    n_ok = 0
+    inv = ax.transData.inverted()
+    for nome, p in pts:
+        t = ax.text(p.x, p.y, nome, **st)
         b = t.get_window_extent(ren)
-        if b.x0 < box_ax.x0 or b.x1 > box_ax.x1 or b.y0 < box_ax.y0 or b.y1 > box_ax.y1 or any(_interseca(b, o) for o in ok):
+        w, h = b.width, b.height
+        cx, cy = (b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2     # centro desiderato (pixel); ax.text con ha/va center: coincide con il punto
+        px, py = ax.transData.transform((p.x, p.y))
+
+        def libero(bb):
+            return (bb.x0 >= box_ax.x0 and bb.x1 <= box_ax.x1 and bb.y0 >= box_ax.y0 and bb.y1 <= box_ax.y1
+                    and not any(_interseca(bb, o, 1.0) for o in fermi))
+        if libero(b):
+            fermi.append(b)
+            n_ok += 1
+            continue
+        scelto = None
+        passo = h * 1.15
+        for k in range(1, 9):                            # distanze crescenti; per ogni distanza prima sopra e sotto, poi i lati e le diagonali
+            r = k * passo
+            for dx, dy in ((0, 1), (0, -1), (1, 0), (-1, 0), (1, 1), (-1, 1), (1, -1), (-1, -1)):
+                ox = dx * (w / 2 + 3 + (k - 1) * passo * 0.5) if dx else 0.0
+                oy = dy * (r + h * 0.15)
+                bb = type(b).from_extents(px + ox - w / 2, py + oy - h / 2, px + ox + w / 2, py + oy + h / 2)
+                if libero(bb):
+                    scelto = (px + ox, py + oy, bb)
+                    break
+            if scelto:
+                break
+        if scelto is None:
             t.remove()
-        else:
-            ok.append(b)
-    return len(ok)
+            continue
+        nx, ny, bb = scelto
+        x_d, y_d = inv.transform((nx - (cx - px), ny - (cy - py)))     # punto di ancoraggio del testo (va/ha diversi dal centro)
+        t.set_position((x_d, y_d))
+        # linea guida dal punto della zona al bordo piu vicino dell'etichetta
+        ex = min(max(px, bb.x0), bb.x1)
+        ey = min(max(py, bb.y0), bb.y1)
+        (lx0, ly0), (lx1, ly1) = inv.transform((px, py)), inv.transform((ex, ey))
+        ln, = ax.plot([lx0, lx1], [ly0, ly1], color="black", linewidth=0.7, zorder=11, solid_capstyle="round", scalex=False, scaley=False)
+        ax.plot([lx0], [ly0], marker="o", markersize=2.5, color="black", markeredgecolor="white", markeredgewidth=0.4, zorder=11, linestyle="none", scalex=False, scaley=False)
+        fermi.append(bb)
+        n_ok += 1
+    return n_ok
 
 
 # ---------------------------------------------------------------- grafici

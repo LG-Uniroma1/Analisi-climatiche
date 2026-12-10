@@ -27,11 +27,15 @@ def _etichetta_unita(mod, col):
 
 
 def intervallo(mod, col, valori):
-    """(vmin, vmax) della scala dei colori: 0-100 per le quote percentuali, altrimenti minimo e massimo dei dati."""
+    """(vmin, vmax) della scala dei colori: 0-100 per le quote percentuali, altrimenti estremi tondi (1, 2, 2,5, 5 per 10^k) che includono minimo e massimo dei dati."""
     if mod.UNITA.get(col) == "%":
         return 0.0, 100.0
+    import edh_figure as F
     lo, hi = float(np.nanmin(valori)), float(np.nanmax(valori))
-    return lo, (hi if hi > lo else lo + 1e-9)
+    if not hi > lo:
+        return lo, lo + 1e-9
+    lo, hi, _ = F.scala_tonda(lo, hi)                   # estremi tondi che includono minimo e massimo reali
+    return lo, hi
 
 
 def mappa_png(mod, zones, col, path, dpi=150, basemap=True, basemap_source="Esri.WorldImagery"):
@@ -69,7 +73,7 @@ def grafico_barre(mod, zones, col, path, dpi=150, max_zone=40):
     fig, ax = F.figura_grafico(dpi=dpi)
     ax.bar(range(len(d)), d["v"].values, color="tab:green" if col.startswith("erba") else "tab:blue")
     ax.set_xticks(range(len(d)))
-    ax.set_xticklabels(d["z"].values, rotation=90 if len(d) > 8 else 0, fontsize=F.FS["tick"])
+    ax.set_xticklabels([F.nome_zona(z) for z in d["z"].values], rotation=90 if len(d) > 8 else 0, fontsize=F.FS["tick"])
     u = mod.UNITA.get(col, "")
     ax.set_ylabel(mod.ETICHETTE[col] + (f" ({u})" if u else ""))
     ax.set_xlabel("Zona")
@@ -90,8 +94,9 @@ def tabella_indicatore(mod, zones, col):
 
 
 def tabella_zone(mod, zones, colonne):
+    import edh_figure as F
     z = zones["zone_id"].astype(str).tolist() if "zone_id" in zones.columns else [str(i) for i in zones.index]
-    d = {"Zona": z}
+    d = {"Zona": [F.nome_zona(x) for x in z]}
     for c in colonne:
         d[_etichetta_unita(mod, c)] = [_f(x, _nd(mod, c)) for x in pd.to_numeric(zones[c], errors="coerce")]
     return pd.DataFrame(d)
@@ -121,8 +126,8 @@ def testo_meta(meta, nome="Gli indicatori"):
     return list(dict.fromkeys(f))
 
 
-def add_section(doc, state, n, mod, risultato, zones, titolo, intro, png_dir=None, basemap=True, basemap_source="Esri.WorldImagery", dpi=150, colonne=None, note=()):
-    """Sezione del report Word. risultato: dict con 'meta' (come edh_erba_acqua.esegui). colonne: sottoinsieme di mod.COLONNE (predefinito tutte)."""
+def add_section(doc, state, n, mod, risultato, zones, titolo, intro, png_dir=None, basemap=True, basemap_source="Esri.WorldImagery", dpi=150, colonne=None, note=(), extra=None):
+    """Sezione del report Word. risultato: dict con 'meta' (come edh_erba_acqua.esegui). colonne: sottoinsieme di mod.COLONNE (predefinito tutte). extra: funzione(doc, numero) che aggiunge una sottosezione dopo i valori per zona."""
     import edh_descrizioni as DD
     import edh_figure as F
     import edh_report as R
@@ -171,6 +176,8 @@ def add_section(doc, state, n, mod, risultato, zones, titolo, intro, png_dir=Non
     if disp:
         doc.add_heading(f"{n}.{k + 1} Valori per zona", 2)
         R._table(doc, tabella_zone(mod, zones, disp), size=7)
+    if extra is not None:                       # sottosezione facoltativa (es. correzione di quota), numerata dopo i valori per zona
+        extra(doc, f"{n}.{k + 2}")
     for fr in tuple(note) + tuple(mod.LIMITI):
         doc.add_paragraph(fr).runs[0].font.size = Pt(9)
     return n

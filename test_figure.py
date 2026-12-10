@@ -142,3 +142,84 @@ def test_plain_idempotente_anche_a_capo(v):
     for t in (R.label(v), F.a_capo(R.label(v) + " (mm/giorno)", 4.0, 9)):
         a = PL.plain(t)
         assert PL.plain(a) == a and PL.plain(PL.plain(a)) == a
+
+
+# ---------------------------------------------------------------- scala dei colori «bella» e nomi di zona
+def test_scala_tonda_estremi_includono_i_dati_e_passi_belli():
+    for lo, hi in ((36.9, 707.9), (4.0, 18.5), (0.0123, 0.0456), (-3.2, 1.7), (0.0, 100.0), (1234.0, 1299.0)):
+        a, b, t = F.scala_tonda(lo, hi)
+        assert a <= lo and b >= hi and t[0] == a and t[-1] == b and 2 <= len(t) <= 6
+        passi = np.diff(t)
+        assert np.allclose(passi, passi[0])
+        m = passi[0] / 10 ** np.floor(np.log10(passi[0]))
+        assert min(abs(m - x) for x in (1, 2, 2.5, 5, 10)) < 1e-6, (lo, hi, t)
+    assert F.scala_tonda(36.9, 707.9)[:2] == (0.0, 800.0)
+    assert F.scala_tonda(5.0, 5.0) == (5.0, 5.0, [5.0])
+
+
+def test_barra_senza_ticks_usa_numeri_tondi():
+    from matplotlib.figure import Figure
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    fig = Figure(figsize=(8, 2))
+    FigureCanvasAgg(fig)
+    lax = fig.add_axes([0.05, 0.1, 0.9, 0.8])
+    lax.set_axis_off()
+    cb = F.barra(lax, "viridis", 0.0, 800.0, "Quota (m)")
+    assert [float(t) for t in cb.get_ticks()] == [0.0, 200.0, 400.0, 600.0, 800.0]
+    fig2 = Figure(figsize=(8, 2))
+    FigureCanvasAgg(fig2)
+    lax2 = fig2.add_axes([0.05, 0.1, 0.9, 0.8])
+    cb2 = F.barra(lax2, "viridis", 36.9, 707.9, "Quota (m)")          # estremi non tondi: i numeri restano tondi e dentro la scala
+    assert all(t % 100 == 0 or t % 50 == 0 or t % 25 == 0 for t in cb2.get_ticks()), cb2.get_ticks()
+
+
+def test_nome_zona_senza_trattini_bassi():
+    assert F.nome_zona("Roma_Colosseo") == "Roma Colosseo"
+    assert F.nome_zona("Rocca_di_Papa") == "Rocca di Papa" and F.nome_zona("Z1") == "Z1" and F.nome_zona("a__b") == "a b"
+
+
+def _zone_vicine():
+    import geopandas as gpd
+    from shapely.geometry import box
+    nomi = ["Rocca_di_Papa", "Monte_Cavo", "Marino_Castelli", "Grottaferrata_Est"]
+    # quattro zone quasi coincidenti: le etichette non possono stare tutte sul proprio punto
+    g = [box(12.700, 41.760 + 0.0001 * k, 12.710, 41.766 + 0.0001 * k) for k in range(4)]
+    return gpd.GeoDataFrame({"zone_id": nomi}, geometry=g, crs=4326)
+
+
+def test_etichette_zone_spostate_con_linea_guida_senza_sovrapposizioni():
+    z = _zone_vicine()
+    est = F.estensione(z.total_bounds)
+    L = F.Impaginazione(est, 1, titolo="Prova", dpi=100)
+    ax = L.ax
+    z.boundary.plot(ax=ax)
+    F.limiti(ax, est)
+    n = F.etichette_zone(ax, z, "zone_id")
+    assert n == 4
+    testi = [t.get_text() for t in ax.texts]
+    assert sorted(testi) == sorted(["Rocca di Papa", "Monte Cavo", "Marino Castelli", "Grottaferrata Est"]) and not any("_" in t for t in testi)
+    assert len(ax.lines) >= 2                                   # almeno una linea guida e il suo punto
+    L.chiudi(None)
+    assert F.controlla_testi(L.fig) == []                       # le etichette sono testi dell'asse: nessuna sovrapposizione fra loro, con la scala o fuori dalla figura
+
+
+def test_etichette_zone_non_cambiano_i_limiti_della_mappa():
+    z = _zone_vicine()
+    est = F.estensione(z.total_bounds)
+    L = F.Impaginazione(est, 1, dpi=100)
+    ax = L.ax
+    F.limiti(ax, est)
+    x, y = ax.get_xlim(), ax.get_ylim()
+    F.etichette_zone(ax, z, "zone_id")
+    assert ax.get_xlim() == x and ax.get_ylim() == y
+
+
+def test_etichette_zone_con_posto_non_sono_spostate():
+    import geopandas as gpd
+    from shapely.geometry import box
+    z = gpd.GeoDataFrame({"zone_id": ["A", "B"]}, geometry=[box(12.0, 41.0, 12.1, 41.1), box(12.5, 41.5, 12.6, 41.6)], crs=4326)
+    est = F.estensione(z.total_bounds)
+    L = F.Impaginazione(est, 1, dpi=100)
+    F.limiti(L.ax, est)
+    assert F.etichette_zone(L.ax, z, "zone_id") == 2
+    assert len(L.ax.lines) == 0

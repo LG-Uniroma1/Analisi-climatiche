@@ -128,8 +128,10 @@ def static_map(da, gdf_user=None, title="", cmap="YlOrRd", vmin=None, vmax=None,
     import edh_figure as F
     g = E.grid_gdf(da)
     if len(g):
-        vmin = float(g.value.min()) if vmin is None else float(vmin)
-        vmax = float(g.value.max()) if vmax is None else float(vmax)
+        lo_d, hi_d = float(g.value.min()), float(g.value.max())
+        t_lo, t_hi, _ = F.scala_tonda(lo_d, hi_d)         # estremi tondi che includono minimo e massimo reali
+        vmin = t_lo if vmin is None else float(vmin)
+        vmax = t_hi if vmax is None else float(vmax)
     else:
         vmin, vmax = (0.0 if vmin is None else float(vmin)), (1.0 if vmax is None else float(vmax))
     if vmin == vmax:
@@ -186,10 +188,13 @@ def static_risk_map(risk_gdf, column="R_futuro", title="Rischio", cmap="YlOrRd",
         ticks, marca = SP.ticks_scala(vmax), (1.0 if vmax > 1.0 else None)
         if vmax > 1.0 and label:
             label = label.replace("(0-1, adimensionale)", "(0-1 nel range; oltre 1 = oltre il range, adimensionale)").replace("0-1, adimensionale", "0-1 nel range; oltre 1 = oltre il range, adimensionale")
+    if fin.any() and (vmin is None or vmax is None):
+        t_lo, t_hi, _ = F.scala_tonda(float(np.nanmin(vals)), float(np.nanmax(vals)))     # estremi tondi che includono minimo e massimo reali
+        vmin, vmax = (t_lo if vmin is None else vmin), (t_hi if vmax is None else vmax)
     if vmin is None:
-        vmin = float(np.nanmin(vals)) if fin.any() else 0.0
+        vmin = 0.0
     if vmax is None:
-        vmax = float(np.nanmax(vals)) if fin.any() else 1.0
+        vmax = 1.0
     vmin, vmax = float(vmin), float(vmax)
     if vmin == vmax:
         vmax = vmin + 1e-9
