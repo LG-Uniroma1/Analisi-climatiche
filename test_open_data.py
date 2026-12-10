@@ -125,12 +125,12 @@ def test_load_raster_clips_and_masks():
     vals[0:5, 0:5] = 255
     da = xr.DataArray(vals, coords={"y": y, "x": x}, dims=("y", "x"))
     zones = gpd.GeoDataFrame({"zone_id": ["a"]}, geometry=[shapely.box(12.2, 41.2, 12.3, 41.3)], crs=4326)
-    out, crs = O.load_raster(da, zones, crs=4326, margin_deg=0.02, nodata_codes=(255,))
+    out, crs = O.load_raster(da, zones, crs=4326, margin_km=2.0, nodata_codes=(255,))
     assert out.sizes["x"] < 51 and out.sizes["y"] < 51
     assert float(out.x.min()) <= 12.2 and float(out.x.max()) >= 12.3
-    full, _ = O.load_raster(da, gpd.GeoDataFrame({"zone_id": ["a"]}, geometry=[shapely.box(12.0, 41.4, 12.05, 41.5)], crs=4326), crs=4326, margin_deg=0.0, nodata_codes=(255,))
+    full, _ = O.load_raster(da, gpd.GeoDataFrame({"zone_id": ["a"]}, geometry=[shapely.box(12.0, 41.4, 12.05, 41.5)], crs=4326), crs=4326, margin_km=0.0, nodata_codes=(255,))
     assert np.isnan(full.values).any()
     with pytest.raises(ValueError):
-        O.load_raster(da, gpd.GeoDataFrame({"zone_id": ["a"]}, geometry=[shapely.box(20, 50, 20.1, 50.1)], crs=4326), crs=4326, margin_deg=0.0)
+        O.load_raster(da, gpd.GeoDataFrame({"zone_id": ["a"]}, geometry=[shapely.box(20, 50, 20.1, 50.1)], crs=4326), crs=4326, margin_km=0.0)
     with pytest.raises(ValueError):
         O.load_raster(da, zones)

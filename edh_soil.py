@@ -18,6 +18,8 @@ import numpy as np
 import pandas as pd
 import shapely
 
+import edh_margini as MG
+
 SERVICE = "https://webgis.arpa.piemonte.it/server/rest/services/suolo/Consumo_Suolo_Italia_2024/MapServer"
 LAYER = 1
 SERVICE_CRS = 32632
@@ -66,9 +68,10 @@ def _export(bbox, w, h, session=None, retries=3, pause=2.0, timeout=120):
     raise RuntimeError(f"Servizio consumo di suolo non raggiungibile o risposta non valida ({last})")
 
 
-def fetch_soil_codes(zones, res=10.0, margin_m=50.0, session=None, cache_dir=None, max_total_px=100_000_000, max_tile_px=MAX_TILE_PX, **kw):
+def fetch_soil_codes(zones, res=10.0, margin_km=None, session=None, cache_dir=None, max_total_px=100_000_000, max_tile_px=MAX_TILE_PX, **kw):
     """Codici di classe del consumo di suolo sul rettangolo delle zone. Ritorna dict(codes (H,W), x0, y_top, res, crs)."""
     z = zones.to_crs(SERVICE_CRS)
+    margin_m = MG.metri(margin_km)   # None: MARGINE_RICERCA_KM
     minx, miny, maxx, maxy = z.total_bounds
     x0, y0 = np.floor((minx - margin_m) / res) * res, np.floor((miny - margin_m) / res) * res
     W, H = int(np.ceil((maxx + margin_m - x0) / res)), int(np.ceil((maxy + margin_m - y0) / res))

@@ -21,6 +21,8 @@ import pandas as pd
 import geopandas as gpd
 import shapely
 
+import edh_margini as MG
+
 OVERPASS_URLS = ("https://overpass-api.de/api/interpreter",)
 
 # categoria -> elenco di (chiave, valore) OSM. Modificabile dall'utente: la scelta dei tag e una scelta metodologica.
@@ -171,9 +173,9 @@ def join_census(sections, table, key_geo, key_tab, total_col, elderly_cols, key_
 
 
 # ---------------------------------------------------------------- raster
-def load_raster(src, zones, crs=None, margin_deg=0.01, nodata_codes=(), band=1):
+def load_raster(src, zones, crs=None, margin_km=None, nodata_codes=(), band=1):
     """Apre un raster (GeoTIFF con rioxarray, oppure DataArray 2D con coordinate x,y e crs esplicito), lo ritaglia attorno
-    alle zone e sostituisce con NaN il nodata dichiarato e i codici in nodata_codes. Ritorna (DataArray float32, crs)."""
+    alle zone (piu margin_km; None: MARGINE_RICERCA_KM) e sostituisce con NaN il nodata dichiarato e i codici in nodata_codes. Ritorna (DataArray float32, crs)."""
     import xarray as xr
     if isinstance(src, xr.DataArray):
         da = src
@@ -190,7 +192,7 @@ def load_raster(src, zones, crs=None, margin_deg=0.01, nodata_codes=(), band=1):
             da = da.sel(band=da["band"].values[band - 1]) if band - 1 < da.sizes["band"] else da.isel(band=0)
         if nd is not None:
             da = da.where(da != nd)
-    box = gpd.GeoDataFrame(geometry=[shapely.box(*zones.to_crs(4326).total_bounds).buffer(margin_deg)], crs=4326).to_crs(crs)
+    box = gpd.GeoDataFrame(geometry=[shapely.box(*MG.bbox_wsen(zones, margin_km))], crs=4326).to_crs(crs)
     minx, miny, maxx, maxy = box.total_bounds
     xs, ys = da["x"].values, da["y"].values
     ysl = slice(maxy, miny) if ys[0] > ys[-1] else slice(miny, maxy)
@@ -237,13 +239,12 @@ def parse_overpass(data, categories=None):
     return gpd.GeoDataFrame(d[["categoria", "osm_id", "nome"]], geometry=gpd.points_from_xy(d["lon"], d["lat"]), crs=4326)
 
 
-def osm_fetch(zones, categories=None, margin_deg=0.01, urls=OVERPASS_URLS, timeout=90, retries=3, session=None, pause=5.0):
+def osm_fetch(zones, categories=None, margin_km=None, urls=OVERPASS_URLS, timeout=90, retries=3, session=None, pause=5.0):
     """Scarica da Overpass le funzioni sensibili attorno alle zone. Riprova su 429/502/503/504.
     Un risultato vuoto NON prova che non esistano strutture (OSM e incompleto): resta un ripiego da dichiarare nel report."""
     import requests
     s = session or requests
-    w, so, e, n = zones.to_crs(4326).total_bounds
-    q = osm_query((so - margin_deg, w - margin_deg, n + margin_deg, e + margin_deg), categories, timeout)
+    q = osm_query(MG.bbox_swne(zones, margin_km), categories, timeout)   # margin_km None: MARGINE_RICERCA_KM
     last = None
     for attempt in range(retries):
         for url in urls:

@@ -23,6 +23,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+import edh_margini as MG
+
 VERSIONE_QUERY = "1"
 TESSERA_GRADI = 0.05
 MAX_TESSERE = 60                       # ~1.200 km2 al massimo: oltre, errore chiaro (uso equo di Overpass)
@@ -166,17 +168,15 @@ def _post(query, urls, session, timeout, retries, pausa, user_agent):
     raise RuntimeError(f"Overpass non raggiungibile dopo {retries} tentativi: {ultimo}")
 
 
-def scarica_osm(zones, margine_m=600.0, cache_dir=None, riscarica=None, session=None, urls=OVERPASS_URLS, user_agent=USER_AGENT_PREDEFINITO,
+def scarica_osm(zones, margin_km=None, cache_dir=None, riscarica=None, session=None, urls=OVERPASS_URLS, user_agent=USER_AGENT_PREDEFINITO,
                 timeout=90, retries=3, pausa=2.0, post=None, max_tessere=MAX_TESSERE, con_strade=True, stampa=True):
     """Dati OSM di mobilita per le zone, per tessere con cache. Ritorna (elementi_punti, elementi_strade, info).
     elementi_*: elenchi di elementi Overpass senza duplicati (id e tipo). info: tessere, da_cache, scaricate, errori, osm_base, scaricato_utc.
     Una tessera fallita NON e zero: finisce in info['errori'] e info['complete'] e False (gli indicatori restano NaN se manca tutto).
     post(query) -> dict e un ingresso per i test (nessuna rete)."""
     import edh_cache_servizi as CS
-    w, s, e, n = zones.to_crs(4326).total_bounds
-    dlat = margine_m / 111320.0
-    dlon = margine_m / (111320.0 * max(0.2, math.cos(math.radians((s + n) / 2))))
-    ts = tessere((s - dlat, w - dlon, n + dlat, e + dlon))
+    w, s, e, n = MG.bbox_wsen(zones, margin_km)   # margin_km None: MARGINE_RICERCA_KM
+    ts = tessere((s, w, n, e))
     if len(ts) > max_tessere:
         raise ValueError(f"Area troppo estesa per Overpass: {len(ts)} tessere da {TESSERA_GRADI} gradi (massimo {max_tessere}). Riduci l'area o usa un file proprio.")
     info = {"tessere": len(ts), "da_cache": 0, "scaricate": 0, "errori": [], "osm_base": None, "scaricato_utc": None, "complete": True}
@@ -836,7 +836,7 @@ def aggiungi_a_zone(zones, tab, prefisso="mob_"):
 
 
 def esegui(zones, usa_osm=True, pun_csv=None, pun_comuni=False, gtfs_zip=None, cache_dir=None, riscarica=None, user_agent=USER_AGENT_PREDEFINITO,
-           session=None, post=None, fetch_pun=None, margine_m=600.0, con_strade=True, stampa=True,
+           session=None, post=None, fetch_pun=None, margin_km=None, con_strade=True, stampa=True,
            pun_timeout_s=PUN_TIMEOUT_S, pun_timeout_richiesta_s=PUN_TIMEOUT_RICHIESTA_S, comuni_query=None, clock=time.monotonic, sleep=time.sleep):
     """Orchestrazione: estrae (con cache), calcola gli indicatori e prepara gli strati della mappa. Ritorna dict:
     tab (indicatori per zona), strati (punti per la mappa), meta (fonti, avvisi, stato di cache), strade/punti/pun (dati grezzi).
@@ -850,7 +850,7 @@ def esegui(zones, usa_osm=True, pun_csv=None, pun_comuni=False, gtfs_zip=None, c
     osm_ok = True
     if usa_osm:
         try:
-            ep, es, info = scarica_osm(zones, margine_m=margine_m, cache_dir=cache_dir, riscarica=riscarica, session=session, user_agent=user_agent,
+            ep, es, info = scarica_osm(zones, margin_km=margin_km, cache_dir=cache_dir, riscarica=riscarica, session=session, user_agent=user_agent,
                                        post=post, con_strade=con_strade, stampa=stampa)
             meta["osm"] = info
             if info["errori"]:

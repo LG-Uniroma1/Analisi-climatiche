@@ -17,8 +17,8 @@ def _zones(*boxes):
 
 
 def _fake(calls):
-    def orig(zones, categories=None, margin_deg=0.01, **kw):
-        calls.append(dict(margin=margin_deg, categories=categories, kw=kw))
+    def orig(zones, categories=None, margin_km=None, **kw):
+        calls.append(dict(margin=margin_km, categories=categories, kw=kw))
         g = gpd.GeoDataFrame({"categoria": ["scuola", "ospedale"], "osm_id": ["node/1", "way/2"], "nome": ["S", None]}, geometry=[Point(12.49, 41.89), Point(12.5, 41.9)], crs=4326)
         g.attrs.update(osm_base="2026-11-29T10:00:00Z", scaricato_utc=datetime.now(timezone.utc).isoformat(timespec="seconds"), fonte="OpenStreetMap contributors (ODbL), via Overpass API")
         return g
@@ -28,13 +28,13 @@ def _fake(calls):
 ZONA = (12.48, 41.88, 12.50, 41.90)
 
 
-def test_margine_ridotto_di_default_e_argomenti_passati_all_originale():
+def test_margine_di_ricerca_unico_di_default_e_argomenti_passati_all_originale():
     calls = []
     g = OG.make_guarded(_fake(calls))
     g(_zones(ZONA), urls=("u",), retries=2, session="s")
-    assert calls[0]["margin"] == OG.MARGIN_DEG == 0.003 and calls[0]["kw"] == {"urls": ("u",), "retries": 2, "session": "s"}
-    g(_zones(ZONA), margin_deg=0.02)
-    assert calls[1]["margin"] == 0.02
+    assert calls[0]["margin"] is None and not hasattr(OG, "MARGIN_DEG") and calls[0]["kw"] == {"urls": ("u",), "retries": 2, "session": "s"}
+    g(_zones(ZONA), margin_km=2.0)
+    assert calls[1]["margin"] == 2.0
 
 
 def test_rettangolo_troppo_grande_e_rifiutato_senza_chiamare_overpass():
@@ -66,9 +66,8 @@ def test_cache_evita_la_seconda_richiesta_e_rispetta_area_e_scadenza(tmp_path):
     assert sorted(b["categoria"]) == ["ospedale", "scuola"] and b.crs.to_epsg() == 4326 and abs(b.geometry.iloc[0].x - 12.49) < 1e-9
     g(_zones((12.0, 41.4, 12.02, 41.42)))
     assert len(calls) == 2, "un rettangolo diverso e una nuova richiesta"
-    w, s, e, n = ZONA
-    m = OG.MARGIN_DEG
-    f = tmp_path / "osm" / f"overpass_{OG._key((s - m, w - m, n + m, e + m), None)}.json"
+    import edh_margini as MG
+    f = tmp_path / "osm" / f"overpass_{OG._key(MG.bbox_swne(_zones(ZONA)), None)}.json"
     assert f.exists()
     d = json.loads(f.read_text(encoding="utf-8"))
     d["scaricato_utc"] = (datetime.now(timezone.utc) - timedelta(days=60)).isoformat(timespec="seconds")
@@ -92,7 +91,7 @@ def test_nome_mancante_salvato_come_null_non_NaN(tmp_path):
 def test_risposta_vuota_in_cache_e_file_corrotto(tmp_path):
     calls = []
 
-    def vuota(zones, categories=None, margin_deg=0.01, **kw):
+    def vuota(zones, categories=None, margin_km=None, **kw):
         calls.append(1)
         g = gpd.GeoDataFrame({"categoria": [], "osm_id": [], "nome": []}, geometry=[], crs=4326)
         g.attrs["scaricato_utc"] = datetime.now(timezone.utc).isoformat(timespec="seconds")

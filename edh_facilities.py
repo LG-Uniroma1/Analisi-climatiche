@@ -20,6 +20,8 @@ import pandas as pd
 import geopandas as gpd
 import shapely
 
+import edh_margini as MG
+
 CATEGORIES = ("scuola", "ospedale", "struttura_anziani")   # stesse chiavi di edh_open_data.SENSITIVE_TAGS
 ITALY_BBOX = (6.0, 35.0, 19.0, 47.5)                       # ovest, sud, est, nord (margine ampio)
 MAX_ETA_GIORNI = 365                                       # oltre questa eta la fonte e segnalata come datata (modificabile per fonte con max_eta_giorni)
@@ -173,10 +175,11 @@ def geocode_rows(df, address_col, comune_col=None, user_agent=None, cache_dir=No
     return out, {"n_geocodificate": int(len(df) - fail), "n_geocodifica_falliti": int(fail)}
 
 
-def clip_to_zones(points, zones, margin_km=2.0):
+def clip_to_zones(points, zones, margin_km=None):
     """Tiene i punti entro margin_km dalle zone (il margine serve a riconoscere i duplicati OSM ai bordi)."""
     if points is None or len(points) == 0:
         return points
+    margin_km = MG.risolvi(margin_km)   # None: MARGINE_RICERCA_KM
     z = zones.to_crs(zones.estimate_utm_crs())
     area = shapely.union_all(z.geometry.values).buffer(margin_km * 1000)
     keep = points.to_crs(z.crs).geometry.within(area).values
@@ -184,7 +187,7 @@ def clip_to_zones(points, zones, margin_km=2.0):
 
 
 # ---------------------------------------------------------------- insieme di fonti
-def load_official(sources, zones=None, margin_km=2.0, oggi=None):
+def load_official(sources, zones=None, margin_km=None, oggi=None):
     """sources: lista di dict. Chiavi: path, categoria (obbligatorie); nome, fonte, anno, dati_al, max_eta_giorni, sep, encoding, sheet_name, lat_col, lon_col (None = rilevamento automatico,
     errore se ambiguo), name_col, filter_col + filter_values, geocode=True + address_col (+ comune_col, user_agent, cache_dir, max_rows).
     dati_al: data di aggiornamento della fonte (come nella pagina di origine); oggi: data di riferimento per l'eta (default: oggi). Lo stato registra dati_al, eta_giorni e datata;

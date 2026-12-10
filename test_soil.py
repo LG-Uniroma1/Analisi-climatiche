@@ -57,7 +57,7 @@ def classify_list(a):
 def test_fetch_codes_e_zonal_quote(tmp_path):
     zones = _zones()
     s = S(lambda u, p: R(content=png(_img(*[int(v) for v in p["size"].split(",")]))))
-    soil = SO.fetch_soil_codes(zones, res=10, margin_m=0, session=s, cache_dir=tmp_path)
+    soil = SO.fetch_soil_codes(zones, res=10, margin_km=0, session=s, cache_dir=tmp_path)
     assert soil["codes"].shape == (10, 10)
     p = s.calls[0][1]
     assert p["bboxSR"] == SO.SERVICE_CRS and p["layers"] == "show:1" and p["format"] == "png32"
@@ -66,14 +66,14 @@ def test_fetch_codes_e_zonal_quote(tmp_path):
     assert r["pixel"] == 100
     assert r["consumo_permanente_pct"] == pytest.approx(50.0) and r["consumo_viabilita_pct"] == pytest.approx(25.0)
     assert r["consumo_reversibile_pct"] == pytest.approx(22.0) and r["consumo_totale_pct"] == pytest.approx(72.0)
-    SO.fetch_soil_codes(zones, res=10, margin_m=0, session=s, cache_dir=tmp_path)
+    SO.fetch_soil_codes(zones, res=10, margin_km=0, session=s, cache_dir=tmp_path)
     assert len(s.calls) == 1
 
 
 def test_tiling_compone_riquadri():
     zones = _zones()
     s = S(lambda u, p: R(content=png(np.tile(np.array(PERM, dtype="uint8"), (int(p["size"].split(",")[1]), int(p["size"].split(",")[0]), 1)))))
-    soil = SO.fetch_soil_codes(zones, res=10, margin_m=0, session=s, max_tile_px=4)
+    soil = SO.fetch_soil_codes(zones, res=10, margin_km=0, session=s, max_tile_px=4)
     assert len(s.calls) == 9 and (soil["codes"] == 1).all()
 
 
@@ -90,7 +90,7 @@ def test_colori_sconosciuti_avviso():
     zones = _zones()
     s = S(lambda u, p: R(content=png(np.tile(np.array((1, 2, 3, 255), dtype="uint8"), (10, 10, 1)))))
     with pytest.warns(UserWarning, match="legenda"):
-        SO.fetch_soil_codes(zones, res=10, margin_m=0, session=s)
+        SO.fetch_soil_codes(zones, res=10, margin_km=0, session=s)
 
 
 def test_fetch_soil_non_solleva():

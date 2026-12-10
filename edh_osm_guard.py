@@ -1,14 +1,13 @@
 """Controllo delle richieste a OpenStreetMap (Overpass) del flusso delle funzioni sensibili: area massima, margine ridotto e cache su disco.
 
-Problema: edh_open_data.osm_fetch scarica il rettangolo delle zone piu 0,01 gradi per lato (circa 1,1 km in latitudine e 0,8 km in longitudine), senza alcun limite sulla
-dimensione e senza cache: con zone sparse il rettangolo puo coprire una citta intera e ogni riesecuzione ripete la richiesta al servizio pubblico Overpass. Le strutture
-contano solo se cadono nelle zone (i duplicati tra fonti si riconoscono entro 50 m): un margine di circa 330 m basta per gli elementi a cavallo del bordo (di cui Overpass
-restituisce il centro).
-apply() sostituisce edh_open_data.osm_fetch con una versione che (1) usa il margine ridotto (MARGIN_DEG, modificabile), (2) rifiuta, prima di ogni richiesta, un rettangolo
+Problema: senza controlli, osm_fetch scaricava il rettangolo delle zone piu un margine, senza limite sulla dimensione e senza cache: con zone sparse il rettangolo puo
+coprire una citta intera e ogni riesecuzione ripete la richiesta al servizio pubblico Overpass. Dal 10/12/2026 il margine non e piu proprio di questo modulo ma e quello
+unico di tutte le ricerche (edh_margini.MARGINE_RICERCA_KM, 1 km: le strutture contano solo se cadono nelle zone, il margine serve per gli elementi a cavallo del bordo e per
+i duplicati tra fonti, entro 50 m).
+apply() sostituisce edh_open_data.osm_fetch con una versione che (1) usa il margine unico (margin_km, modificabile), (2) rifiuta, prima di ogni richiesta, un rettangolo
 piu grande di max_area_km2 con un errore che indica area e come ridurla, (3) avvisa se il rettangolo e molto piu grande delle zone (zone sparse), (4) salva la risposta in
 cache_dir/osm (JSON) e la riusa entro max_age_days senza contattare Overpass. Gli altri argomenti (urls, retries, timeout, session, pause) passano all'originale.
-Cosa NON fa: non divide una richiesta troppo grande in piu rettangoli (va ridotta l'area o lanciata per gruppi di zone); il margine ridotto puo perdere un elemento il cui centro
-cade a piu di circa 330 m dalle zone, che comunque non sarebbe contato; la cache non si accorge di modifiche successive di OSM prima della scadenza. Provato solo con una
+Cosa NON fa: non divide una richiesta troppo grande in piu rettangoli (va ridotta l'area o lanciata per gruppi di zone); un elemento il cui centro cade oltre il margine non e scaricato (non sarebbe comunque contato); la cache non si accorge di modifiche successive di OSM prima della scadenza. Provato solo con una
 funzione finta al posto di Overpass, non con il servizio reale.
 """
 import hashlib
@@ -23,8 +22,8 @@ import geopandas as gpd
 import pandas as pd
 
 import edh_cache_servizi as CS
+import edh_margini as MG
 
-MARGIN_DEG = 0.003         # circa 330 m in latitudine, 250 m in longitudine a 42 gradi di latitudine
 MAX_AREA_KM2 = 1000.0      # rettangolo massimo (circa 32 x 32 km); sopra questo valore la richiesta e rifiutata
 WARN_RATIO = 50.0          # avviso se il rettangolo e piu di 50 volte l'area delle zone
 MAX_AGE_DAYS = 30
@@ -81,12 +80,11 @@ def _save_cache(path, g):
                                       "attrs": attrs, "rows": rows}, ensure_ascii=False), encoding="utf-8")
 
 
-def make_guarded(orig, cache_dir=None, max_area_km2=MAX_AREA_KM2, margin_deg=MARGIN_DEG, max_age_days=None, default_categories=None):
-    """Versione controllata di una funzione osm_fetch(zones, categories=None, margin_deg=..., **kw). default_categories: funzione senza argomenti con le categorie usate se None."""
+def make_guarded(orig, cache_dir=None, max_area_km2=MAX_AREA_KM2, margin_km=None, max_age_days=None, default_categories=None):
+    """Versione controllata di una funzione osm_fetch(zones, categories=None, margin_km=..., **kw). default_categories: funzione senza argomenti con le categorie usate se None."""
 
-    def guarded(zones, categories=None, margin_deg=margin_deg, **kw):
-        w, s, e, n = (float(v) for v in zones.to_crs(4326).total_bounds)
-        bbox = (s - margin_deg, w - margin_deg, n + margin_deg, e + margin_deg)
+    def guarded(zones, categories=None, margin_km=margin_km, **kw):
+        bbox = MG.bbox_swne(zones, margin_km)   # margin_km None: MARGINE_RICERCA_KM
         area = bbox_area_km2(*bbox)
         if area > max_area_km2:
             raise RuntimeError(f"Rettangolo OpenStreetMap di {area:.0f} km2 (> {max_area_km2:.0f} km2): troppo grande rispetto alle zone. "
@@ -102,7 +100,7 @@ def make_guarded(orig, cache_dir=None, max_area_km2=MAX_AREA_KM2, margin_deg=MAR
             if g is not None:
                 print("[cache] overpass: da cache, nessuna richiesta al servizio", flush=True)
                 return g
-        g = orig(zones, categories=categories, margin_deg=margin_deg, **kw)
+        g = orig(zones, categories=categories, margin_km=margin_km, **kw)
         g.attrs["rettangolo_km2"] = round(area, 1)
         if cache_file is not None:
             try:

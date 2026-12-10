@@ -209,7 +209,7 @@ def confronta_overture(ufficiale, overture, max_dist_m=400.0, min_sim=0.45, name
 
 
 def ospedali_ufficiali(istat, zones=None, overture=None, path=FILE_DEFAULT, geocoder=None, user_agent=None, cache_dir=None,
-                       max_rows=200, margin_km=2.0, max_dist_m=400.0, min_sim=0.45, include_sospette=False, dedupe=True, oggi=None):
+                       max_rows=200, margin_km=None, max_dist_m=400.0, min_sim=0.45, include_sospette=False, dedupe=True, oggi=None):
     """(GeoDataFrame categoria=ospedale oppure None, stato). overture: GeoDataFrame di edh_overture.fetch_places (si usano solo le righe con categoria ospedale)."""
     st = {"stato": "errore", "fonte": FONTE, "categoria": "ospedale", "note": []}
     try:

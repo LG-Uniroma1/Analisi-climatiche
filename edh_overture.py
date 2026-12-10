@@ -26,6 +26,7 @@ import geopandas as gpd
 
 import edh_cache_servizi as CS
 import edh_facilities as FA
+import edh_margini as MG
 
 RELEASE_DEFAULT = "2026-11-18.0"
 S3_URL = "s3://overturemaps-us-west-2/release/{release}/theme=places/type=place/*"
@@ -48,8 +49,9 @@ def release_date(release):
     return str(release).split(".")[0]
 
 
-def zones_bbox(zones, margin_km=2.0):
-    """(ovest, sud, est, nord) in gradi del rettangolo delle zone con un margine in km."""
+def zones_bbox(zones, margin_km=None):
+    """(ovest, sud, est, nord) in gradi del rettangolo delle zone con un margine in km (None: MARGINE_RICERCA_KM, edh_margini)."""
+    margin_km = MG.risolvi(margin_km)
     z = zones.to_crs(zones.estimate_utm_crs())
     box = z.geometry.union_all().buffer(margin_km * 1000.0)
     w, s, e, n = gpd.GeoSeries([box], crs=z.crs).to_crs(4326).total_bounds
@@ -86,7 +88,7 @@ def _tokens(row):
     return t
 
 
-def fetch_places(zones, release=RELEASE_DEFAULT, margin_km=2.0, min_confidence=MIN_CONFIDENCE, categories=None, exclude_primary=None,
+def fetch_places(zones, release=RELEASE_DEFAULT, margin_km=None, min_confidence=MIN_CONFIDENCE, categories=None, exclude_primary=None,
                  generic_name_filter=True, reader=None, oggi=None, cache_dir=None, riscarica=None):
     """(GeoDataFrame categoria/nome/fonte_dato/confidence/cat_primaria in EPSG:4326 oppure None, stato). Un errore non solleva eccezioni: stato = errore con la nota."""
     cats = dict(categories or CATEGORY_TOKENS)

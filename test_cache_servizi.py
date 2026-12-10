@@ -201,7 +201,7 @@ def test_osm_guard_riscarica_ignora_la_cache(tmp_path):
     zones = gpd.GeoDataFrame(geometry=[sg.box(12.40, 41.80, 12.41, 41.81)], crs=4326)
     n = {"n": 0}
 
-    def orig(z, categories=None, margin_deg=None, **kw):
+    def orig(z, categories=None, margin_km=None, **kw):
         n["n"] += 1
         return gpd.GeoDataFrame({"categoria": ["x"], "osm_id": ["node/1"], "nome": ["N"], "geometry": [sg.Point(12.405, 41.805)]}, crs=4326)
     g = G.make_guarded(orig, cache_dir=str(tmp_path), default_categories=lambda: {"a": 1})

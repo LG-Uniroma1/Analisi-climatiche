@@ -17,14 +17,16 @@ Revisione del 09/12/2026 (ramo `sviluppo_notebook`). Il notebook si apre in Cola
 
 Dal 10/12/2026 tutti i pesi del modello stanno in un solo blocco «Pesi del modello» della cella di configurazione (non più sparsi nelle Avanzate 5d, 5e, 6 e 6d): `PESO_SI_CALDO_DIURNO`/`PESO_SI_CALDO_NOTTURNO` (H, 0,60/0,40), `PESI_INDICATORI` (interni dei sotto-indici di H), `PESO_E_DENSITA`, `PESO_E_FUNZIONI_SENSIBILI`, `MOBILITA_PESO_E` (E), `PESO_V_ANZIANI`, `PESO_V_IMPERMEABILIZZAZIONE`, `PESO_V_VERDE`, `MOBILITA_PESO_V`, `NDVI_PESO_IN_V` (V), `PESO_CAT_OSPEDALE`/`PESO_CAT_SCUOLA`/`PESO_CAT_STRUTTURA_ANZIANI` (servizi), `PESI_MOBILITA` (interni della mobilità), `NDVI_PESO_SUOLO_VERDE` (suolo e verde), `PESI_METODO`. La cella 1b controlla i valori (`CFG.applica(globals(), "pesi")`) e mostra la tabella con la quota normalizzata di ogni voce (esempio: E, densità 0,5 / 1,05 = 47,6 %). La stessa tabella è nel report, sezione «Rischio per sotto-indice», n.1 «Pesi, metodo e indicatori» (`edh_pesi_modello`, `test_pesi_modello.py`). I pesi sono scelte di progetto non validate. Con `MOBILITA_NEL_RISCHIO = False` le voci di mobilità sono escluse dalle quote.
 
+`MARGINE_RICERCA_KM` (Avanzate, sezione 5; predefinito 1 km) è il margine unico di tutte le ricerche di dati attorno alle zone; i margini con significato diverso (raggi 300/500 m, `SHADE_MARGIN_M`, `CAL_BUFFER_KM`, `PAD_CELLS`) restano separati. Tabella e motivazione in `docs/MARGINI.md`.
+
 ## Parametri avanzati per sezione
 
 | Sezione | Titolo | Parametri |
 |---|---|---|
 | 2 | moduli di supporto, cache e download | `NOMI_IN_CHIARO`, `SCALA_COLORI`, `PARALLELO_DOWNLOAD`, `SCADENZE_SERVIZI_GIORNI`, `OSM_MAX_AREA_KM2` |
 | 4 | area di studio | `USER_AGENT`, `ADDRESS_PICK`, `AOI_BASEMAP`, `ANTEPRIMA_AREA` |
-| 5 | dati aperti | `TCD_YEAR`, `CLMS_USA`, `CLMS_RISOLUZIONE`, `CLMS_TIMEOUT_MIN`, `CLMS_DATASET_UID` |
-| 5b | funzioni sensibili | `USE_OSM`, `MARGINE_FUNZIONI_KM`, `OVERPASS_MIRRORS`, `OFFICIAL_SOURCES` |
+| 5 | dati aperti | `MARGINE_RICERCA_KM`, `TCD_YEAR`, `CLMS_USA`, `CLMS_RISOLUZIONE`, `CLMS_TIMEOUT_MIN`, `CLMS_DATASET_UID` |
+| 5b | funzioni sensibili | `USE_OSM`, `OVERPASS_MIRRORS`, `OFFICIAL_SOURCES` |
 | 5c | ombreggiamento da edifici | `BUILDINGS_PATH`, `HEIGHT_RASTER_PATH`, `HEIGHT_COL`, `HEIGHT_FACTOR`, `SHADE_RES_M`, `SHADE_MARGIN_M`, `GBA_CONTINENT`, `GBA_MAX_GB` |
 | 5d | accessibilità e mobilità | `MOBILITA_PUN_CSV`, `MOBILITA_PUN_COMUNI`, `PUN_TIMEOUT_S`, `PUN_TIMEOUT_RICHIESTA_S`, `MOBILITA_GTFS_ZIP`, `MOBILITA_NEL_RISCHIO`, `RANGE_MOBILITA` |
 | 5e | osservazioni satellitari | `SENTINEL_ANNI`, `SENTINEL_INDICATORI`, `SENTINEL_PU_MAX`, `SOGLIE_NDVI_DA_ISTOGRAMMA` |

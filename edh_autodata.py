@@ -23,6 +23,7 @@ import numpy as np
 import xarray as xr
 
 import edh_cache_servizi as CS
+import edh_margini as MG
 import edh_open_data as OD
 
 CDSE_TOKEN_URL = "https://identity.dataspace.copernicus.eu/auth/realms/CDSE/protocol/openid-connect/token"
@@ -89,8 +90,9 @@ def cdse_token(client_id=None, client_secret=None, session=None):
     return tok
 
 
-def utm_bounds(zones, margin_m=100.0):
-    """(epsg UTM, (minx, miny, maxx, maxy)) delle zone, con margine in metri."""
+def utm_bounds(zones, margin_km=None):
+    """(epsg UTM, (minx, miny, maxx, maxy)) delle zone, con margine in km (None: MARGINE_RICERCA_KM)."""
+    margin_m = MG.metri(margin_km)
     z4 = zones.to_crs(4326)
     utm = z4.estimate_utm_crs()
     minx, miny, maxx, maxy = z4.to_crs(utm).total_bounds
@@ -148,7 +150,27 @@ def _post_con_ripetizioni(s, url, headers, payload, quota=None, pu=0.0, max_retr
     raise RuntimeError(f"Sentinel Hub non ha risposto correttamente dopo {max_retry + 1} tentativi ({ultimo})")
 
 
-def fetch_cdse_raster(zones, collection, band, year, token, res=10.0, margin_m=100.0, valid_max=100, session=None,
+def _cerca_raster_contenuto(cache_dir, collection, band, year, epsg, bounds, res):
+    """File in cache_dir/cdse della stessa collezione, banda, anno, UTM e risoluzione il cui riquadro contiene bounds (nessuna nuova elaborazione se si riduce il margine
+    di ricerca). Ritorna il percorso del file piu piccolo che basta, oppure None."""
+    pref = re.sub(r"[^A-Za-z0-9_.-]", "_", f"{collection}_{band}_{year}_{epsg}_")
+    suff = re.sub(r"[^A-Za-z0-9_.-]", "_", f"_{res:g}") + ".nc"
+    migliore = None
+    for p in (Path(cache_dir) / "cdse").glob(pref + "*" + suff):
+        parti = p.name[len(pref):-len(suff)].split("_")
+        try:
+            b = [float(x) for x in parti]
+        except ValueError:
+            continue
+        if len(b) != 4 or not (b[0] <= bounds[0] + 1e-6 and b[1] <= bounds[1] + 1e-6 and b[2] >= bounds[2] - 1e-6 and b[3] >= bounds[3] - 1e-6):
+            continue
+        area = (b[2] - b[0]) * (b[3] - b[1])
+        if migliore is None or area < migliore[0]:
+            migliore = (area, p)
+    return migliore[1] if migliore else None
+
+
+def fetch_cdse_raster(zones, collection, band, year, token, res=10.0, margin_km=None, valid_max=100, session=None,
                       cache_dir=None, max_total_px=MAX_TOTAL_PX, quota=None, anno_min=TCD_ANNO_MIN, sleep=time.sleep):
     """Raster annuale di una collezione BYOC (CLMS) sulle zone, via Sentinel Hub Process API. Ritorna (DataArray y,x in UTM, CRS pyproj).
     Valori > valid_max e nodata diventano NaN. Con cache_dir i risultati sono riutilizzati (le elaborazioni hanno una quota).
@@ -160,7 +182,7 @@ def fetch_cdse_raster(zones, collection, band, year, token, res=10.0, margin_m=1
     year = int(year)
     if year < anno_min or year > date.today().year:
         raise ValueError(f"Anno {year} non valido per questa collezione: disponibile dal {anno_min} all'anno corrente")
-    epsg, bounds = utm_bounds(zones, margin_m)
+    epsg, bounds = utm_bounds(zones, margin_km)
     crs = CRS.from_epsg(epsg)
     W, H, minx, maxy, tiles = plan_tiles(bounds, res)
     if W * H > max_total_px:
@@ -176,6 +198,16 @@ def fetch_cdse_raster(zones, collection, band, year, token, res=10.0, margin_m=1
                 return da, crs
             except Exception:
                 cache.unlink(missing_ok=True)   # file illeggibile: un solo nuovo scarico
+        grande = _cerca_raster_contenuto(cache_dir, collection, band, year, epsg, bounds, res)
+        if grande is not None and CS.fresco(grande, "cdse"):
+            try:
+                da = xr.open_dataarray(grande).load()
+                da = da.sel(x=slice(bounds[0], bounds[2]), y=slice(bounds[3], bounds[1]) if float(da["y"][0]) > float(da["y"][-1]) else slice(bounds[1], bounds[3]))
+                if da.sizes["x"] > 0 and da.sizes["y"] > 0:
+                    print("[cache] cdse: da un file in cache che contiene l'area (margine di ricerca piu piccolo), nessuna elaborazione richiesta", flush=True)
+                    return da, crs
+            except Exception:
+                pass   # illeggibile: si procede con una nuova elaborazione (il file grande non viene toccato)
     s = session or requests
     headers = {"Authorization": f"Bearer {token}", "Accept": "image/tiff"}
     full = np.full((H, W), np.nan, dtype="float32")
@@ -268,9 +300,9 @@ def verify_census(g, comune_total=None, tol=0.05):
     return res
 
 
-def ultimo_anno_collezione(zones, collection=TCD_COLLECTION, token=None, session=None, margin_m=100.0, anno_min=TCD_ANNO_MIN, oggi=None, sleep=time.sleep):
+def ultimo_anno_collezione(zones, collection=TCD_COLLECTION, token=None, session=None, margin_km=None, anno_min=TCD_ANNO_MIN, oggi=None, sleep=time.sleep):
     """Ultimo anno con dati nella collezione BYOC sulle zone, interrogando il catalogo Sentinel Hub/STAC di Copernicus Data Space (POST /catalog/1.0.0/search,
-    collections=["byoc-<id>"], bbox WGS84 delle zone piu margine_m, un anno alla volta dall'anno corrente a ritroso fino a anno_min, limit=1).
+    collections=["byoc-<id>"], bbox WGS84 delle zone piu margin_km (None: MARGINE_RICERCA_KM), un anno alla volta dall'anno corrente a ritroso fino a anno_min, limit=1).
     Ritorna dict(anno, origine, dettaglio): origine "catalogo" se il catalogo ha risposto (anno = ultimo con almeno un elemento sulle zone); origine "ripiego" se il catalogo non e
     raggiungibile, risponde con errore o non ha elementi per nessun anno: anno = anno precedente a quello corrente (dichiarato), mai sotto anno_min. Non solleva eccezioni di rete.
     Fonte: https://documentation.dataspace.copernicus.eu/APIs/SentinelHub/Catalog.html . Non verificato sul servizio reale (test con risposte simulate)."""
@@ -279,11 +311,7 @@ def ultimo_anno_collezione(zones, collection=TCD_COLLECTION, token=None, session
     ripiego = max(int(anno_min), oggi.year - 1)
     try:
         import requests
-        z4 = zones.to_crs(4326)
-        w, s_, e, n = (float(v) for v in z4.total_bounds)
-        dlat = margin_m / 111_320.0
-        dlon = margin_m / (111_320.0 * max(math.cos(math.radians((s_ + n) / 2.0)), 0.01))
-        bbox = [w - dlon, s_ - dlat, e + dlon, n + dlat]
+        bbox = list(MG.bbox_wsen(zones, margin_km))
         sess = session or requests
         headers = {"Authorization": f"Bearer {token}", "Accept": "application/json"}
         for anno in range(oggi.year, int(anno_min) - 1, -1):
@@ -309,7 +337,7 @@ def registra_stato_verde(zones, st):
 # ---------------------------------------------------------------- orchestrazione
 def fetch_all(point=None, zones=None, buffer_km=1.0, region=None, census_sources=None, census_cols=None,
               cache_dir="/content/dati_aperti", use_osm=True, use_cdse=True, tcd_year="auto", tcd_collection=TCD_COLLECTION,
-              impervious=None, impervious_cdse=None, comune_total=None, token=None, session=None, margin_m=100.0, tcd_anni_ripiego=2, quota=None):
+              impervious=None, impervious_cdse=None, comune_total=None, token=None, session=None, margin_km=None, tcd_anni_ripiego=2, quota=None):
     """Recupera tutti gli strati possibili per un punto (lat, lon) o per zone gia definite.
     tcd_year: "auto" (predefinito) = ultimo anno disponibile della collezione TCD sulle zone (catalogo CDSE; ripiego dichiarato all'anno precedente), oppure un anno intero (>= 2018).
     impervious: percorso di un GeoTIFF (opzionale); impervious_cdse: (collezione, banda, anno) BYOC se noto.
@@ -358,14 +386,14 @@ def fetch_all(point=None, zones=None, buffer_km=1.0, region=None, census_sources
         anno_usato = anno_rich = origine = dett_anno = None
         try:
             if isinstance(tcd_year, str) and tcd_year.strip().lower() == "auto":
-                ua = ultimo_anno_collezione(zones, tcd_collection, _token(), session=session, margin_m=margin_m)
+                ua = ultimo_anno_collezione(zones, tcd_collection, _token(), session=session, margin_km=margin_km)
                 anno_rich, origine, dett_anno = ua["anno"], ua["origine"], ua["dettaglio"]
             else:
                 anno_rich, origine = int(tcd_year), "utente"
             anno_usato = anno_rich
             while True:
                 try:
-                    da, crs = fetch_cdse_raster(zones, tcd_collection, TCD_BAND, anno_usato, _token(), margin_m=margin_m,
+                    da, crs = fetch_cdse_raster(zones, tcd_collection, TCD_BAND, anno_usato, _token(), margin_km=margin_km,
                                                 session=session, cache_dir=cache_dir, quota=quota)
                     break
                 except RuntimeError as ex:
@@ -396,7 +424,7 @@ def fetch_all(point=None, zones=None, buffer_km=1.0, region=None, census_sources
     elif impervious_cdse is not None and use_cdse:
         try:
             coll, band, year = impervious_cdse
-            da, crs = fetch_cdse_raster(zones, coll, band, year, _token(), margin_m=margin_m, session=session, cache_dir=cache_dir)
+            da, crs = fetch_cdse_raster(zones, coll, band, year, _token(), margin_km=margin_km, session=session, cache_dir=cache_dir)
             kw["impervious"] = da
             kw.setdefault("raster_crs", crs)
             status["impermeabilizzazione"] = {"stato": "ok", "fonte": da.attrs.get("fonte"), "anno": year}

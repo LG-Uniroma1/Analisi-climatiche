@@ -81,6 +81,7 @@ def provenance(zones):
     return {"ombra": {"stato": stato, "info": dict(sh) if stato == "edifici" else {}, "range": rng},
             "imperm": dict(imp) if isinstance(imp, dict) and imp.get("stato") else None,
             "verde": dict(at["copertura_arborea_stato"]) if isinstance(at.get("copertura_arborea_stato"), dict) and at["copertura_arborea_stato"].get("stato") else None,
+            "margine_km": float(at["margine_ricerca_km"]) if isinstance(at.get("margine_ricerca_km"), (int, float)) and not isinstance(at.get("margine_ricerca_km"), bool) else None,
             "pun": dict(at["mobilita_pun"]) if isinstance(at.get("mobilita_pun"), dict) and at["mobilita_pun"].get("testo") else None,
             "sens": {"presente": "funzioni_sensibili" in zones.columns, "report": at.get("sensitive_report"), "stato": at.get("funzioni_sensibili_stato")}}
 
@@ -214,6 +215,15 @@ def _verde_status(prov):
     return t
 
 
+def _margine_status(prov):
+    """Margine unico di ricerca dei dati (zones.attrs['margine_ricerca_km'], da MARGINE_RICERCA_KM). None se non registrato."""
+    k = (prov or {}).get("margine_km")
+    if k is None:
+        return None
+    return (f"{format(k, 'g').replace('.', ',')} km attorno alle zone, uguale per funzioni sensibili, mobilità e punti di interesse, raster (HRL, TCD, consumo di suolo), CLMS e ISTAT; "
+            "Sentinel-2 senza margine (statistiche dentro le zone); i raggi di accessibilità 300/500 m, il margine dell'ombra e il campione di calibrazione sono separati")
+
+
 def _pun_status(prov):
     """Stato della raccolta PUN (zones.attrs['mobilita_pun'], da edh_mobilita.registra_stato): «PUN parziale: N comuni su M», «PUN non disponibile» o completo. None se non registrato."""
     p = (prov or {}).get("pun")
@@ -250,7 +260,8 @@ def add_provenance_coverage(doc, ctx):
     R._table(doc, pd.DataFrame([("Ombreggiamento (ombra_pct)", _shade_status(prov)), ("Funzioni sensibili", _sens_status(prov))]
                                 + ([("Impermeabilizzazione", _imperm_status(prov))] if _imperm_status(prov) else [])
                                 + ([("Copertura arborea (TCD)", _verde_status(prov))] if _verde_status(prov) else [])
-                                + ([("Punti di ricarica (PUN)", _pun_status(prov))] if _pun_status(prov) else []), columns=["Voce", "Esito"]), widths=[6, 10], size=9)
+                                + ([("Punti di ricarica (PUN)", _pun_status(prov))] if _pun_status(prov) else [])
+                                + ([("Margine di ricerca dei dati", _margine_status(prov))] if _margine_status(prov) else []), columns=["Voce", "Esito"]), widths=[6, 10], size=9)
 
 
 IMPERM_LIMITS_COPERNICUS = [

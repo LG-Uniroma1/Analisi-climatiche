@@ -48,7 +48,7 @@ def _stato_overture(st, cat, n, extra_note=None):
 
 
 def funzioni_sensibili(zones, istat, overture_reader=None, extra_official=None, exclude_primary=None, generic_name_filter=True,
-                       margin_km=2.0, ospedali_kwargs=None, oggi=None):
+                       margin_km=None, ospedali_kwargs=None, oggi=None):
     """(GeoDataFrame oppure None, stato per fonte, osm_categories). ospedali_kwargs: argomenti di edh_salute.ospedali_ufficiali (user_agent, cache_dir, geocoder, path, max_rows...).
     Senza codici ISTAT (istat vuoto o None) l'elenco del Ministero non e usato: stato errore con la nota, e gli ospedali tornano a OSM."""
     from edh_open_data import SENSITIVE_TAGS
@@ -93,7 +93,7 @@ def funzioni_sensibili(zones, istat, overture_reader=None, extra_official=None, 
 
 def enrich_zones_complete(zones, census, enrich_kwargs=None, istat=None, use_osm=False, official_sources=None, user_agent=None,
                           cache_dir="/content/dati_aperti", overture_reader=None, ospedali_kwargs=None, osm_session=None,
-                          exclude_primary=None, generic_name_filter=True, margin_km=2.0, oggi=None, strati=None):
+                          exclude_primary=None, generic_name_filter=True, margin_km=None, oggi=None, strati=None):
     """Arricchisce le zone in un solo passaggio. Ritorna (zone arricchite, stato per fonte).
     enrich_kwargs: AUTO['enrich_kwargs'] (raster, use_osm...). istat: codici dei comuni; None = ricavati con comuni_istat (se il servizio non risponde, l'elenco del Ministero non e usato).
     strati: dict facoltativo riempito sul posto per le mappe (edh_mappe_esposizione): 'funzioni_ufficiali' (punti ufficiali/Overture, colonne categoria, nome, fonte_dato, geometry) piu le chiavi di edh_open_data.enrich_zones_open. Non cambia i risultati.

@@ -32,6 +32,8 @@ import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 
+import edh_margini as MG
+
 API_BASE = "https://land.copernicus.eu/api/"
 URL_TOKEN_PREDEFINITO = "https://land.copernicus.eu/@@oauth2-token"
 NOME_SECRET = "CLMS_SERVICE_KEY"
@@ -47,7 +49,6 @@ ORDINI_BBOX = ("WNES", "NESW")
 ORDINE_BBOX_PREDEFINITO = "WNES"      # come nell'esempio numerico della documentazione (lon_min, lat_max, lon_max, lat_min)
 TIMEOUT_MIN_PREDEFINITO = 30
 INTERVALLO_S = 20
-MARGINE_GRADI = 0.01
 CODICI_NON_VALIDI = (254, 255)         # 254 = non classificabile, 255 = fuori area (HRL Imperviousness Density)
 INDICE = "clms_indice.json"
 SOTTOCARTELLA = "clms"
@@ -243,10 +244,9 @@ def scegli_elemento(dataset, risoluzione="10m"):
 
 
 # ---------------------------------------------------------------- richiesta, attesa, download
-def bbox_zone(zones, margine=MARGINE_GRADI):
-    """(ovest, sud, est, nord) in EPSG:4326 delle zone, con margine in gradi."""
-    w, s, e, n = (float(v) for v in zones.to_crs(4326).total_bounds)
-    return (w - margine, s - margine, e + margine, n + margine)
+def bbox_zone(zones, margin_km=None):
+    """(ovest, sud, est, nord) in EPSG:4326 delle zone, con margine in km (None: MARGINE_RICERCA_KM, edh_margini)."""
+    return MG.bbox_wsen(zones, margin_km)
 
 
 def bbox_api(bbox, ordine=ORDINE_BBOX_PREDEFINITO):
@@ -416,6 +416,24 @@ def chiave_cache(anno, risoluzione, bbox, uid=None):
     return hashlib.sha1(f"{anno}|{risoluzione}|{b}|{uid or ''}".encode()).hexdigest()[:16]
 
 
+def cerca_in_cache_contenuta(idx, cartella, anno, risoluzione, uid, bb):
+    """(chiave, voce) di un file gia scaricato dello stesso anno, risoluzione e dataset il cui riquadro contiene bb (nessun nuovo download se si cambia il margine
+    di ricerca in piu piccolo); (None, None) se non c'e. Le voci senza anno (scritte prima del 10/12/2026) non sono riutilizzate."""
+    migliore = (None, None, None)
+    for k, v in idx.items():
+        if not isinstance(v, dict) or v.get("stato") != "scaricato" or not v.get("file") or v.get("risoluzione") != risoluzione:
+            continue
+        if v.get("anno") != anno or (v.get("uid") or "") != (uid or ""):
+            continue
+        b = v.get("bbox_wsen")
+        if not (isinstance(b, (list, tuple)) and len(b) == 4 and MG.bbox_contiene(b, bb)) or not (Path(cartella) / v["file"]).exists():
+            continue
+        area = (b[2] - b[0]) * (b[3] - b[1])
+        if migliore[0] is None or area < migliore[2]:
+            migliore = (k, v, area)
+    return migliore[0], migliore[1]
+
+
 # ---------------------------------------------------------------- funzione principale
 def _esito(stato, **kw):
     d = {"stato": stato, "path": None, "fonte": None, "risoluzione": None, "task_id": None, "dettaglio": "", "da_cache": False, "fonti_api": list(FONTI)}
@@ -427,7 +445,7 @@ def _esito(stato, **kw):
 
 def ottieni_impermeabilizzazione(zones, dati_dir, chiave_json, risoluzione="10m", timeout_min=TIMEOUT_MIN_PREDEFINITO, anno=ANNO, uid_dataset=None,
                                  ordine_bbox=ORDINE_BBOX_PREDEFINITO, intervallo_s=INTERVALLO_S, sessione=None, sleep=time.sleep, clock=time.monotonic,
-                                 orologio=time.time, riscarica=False, bbox=None, base=API_BASE):
+                                 orologio=time.time, riscarica=False, bbox=None, base=API_BASE, margin_km=None):
     """HRL Imperviousness Density `anno` per le zone: stato 'copernicus' con `path` del GeoTIFF, oppure 'ispra' (fallback, con `dettaglio` ripulito).
     Non solleva eccezioni. Con il file gia in cache non fa nessuna richiesta (nemmeno il token); `riscarica` esiste solo per i test e per scelta esplicita."""
     chiave = None
@@ -436,7 +454,7 @@ def ottieni_impermeabilizzazione(zones, dati_dir, chiave_json, risoluzione="10m"
             raise ErroreCLMS(f"risoluzione {risoluzione!r} non valida: usare 10m o 100m")
         if zones is None and bbox is None:
             raise ErroreCLMS("zone assenti")
-        bb = tuple(bbox) if bbox is not None else bbox_zone(zones)
+        bb = tuple(bbox) if bbox is not None else bbox_zone(zones, margin_km)
         chiave_c = chiave_cache(anno, risoluzione, bb, uid_dataset)
         idx = leggi_indice(dati_dir)
         voce = idx.get(chiave_c) or {}
@@ -444,6 +462,11 @@ def ottieni_impermeabilizzazione(zones, dati_dir, chiave_json, risoluzione="10m"
         if f and not riscarica and (_cartella(dati_dir) / f).exists():
             return _esito("copernicus", path=str(_cartella(dati_dir) / f), risoluzione=risoluzione, task_id=voce.get("task_id"), da_cache=True,
                           fonte=voce.get("fonte"), dettaglio="file gia in cache locale: nessun nuovo download")
+        if not riscarica:
+            k2, v2 = cerca_in_cache_contenuta(idx, _cartella(dati_dir), anno, risoluzione, uid_dataset, bb)
+            if v2 is not None:
+                return _esito("copernicus", path=str(_cartella(dati_dir) / v2["file"]), risoluzione=risoluzione, task_id=v2.get("task_id"), da_cache=True,
+                              fonte=v2.get("fonte"), dettaglio="file gia in cache locale che contiene l'area richiesta (margine di ricerca piu piccolo): nessun nuovo download")
         chiave = leggi_chiave(chiave_json)
         client = ClientCLMS(chiave, sessione=sessione, base=base, orologio=orologio)
         task = voce.get("task_id") if (voce.get("stato") == "richiesto" and not riscarica) else None
@@ -453,7 +476,7 @@ def ottieni_impermeabilizzazione(zones, dati_dir, chiave_json, risoluzione="10m"
             titolo = str(ds.get("title"))
             item = scegli_elemento(ds, risoluzione)
             task = richiedi_download(client, ds["UID"], item, bb, ordine=ordine_bbox)
-            idx[chiave_c] = {"stato": "richiesto", "task_id": task, "titolo": titolo, "risoluzione": risoluzione, "bbox_wsen": list(bb), "ordine_bbox": ordine_bbox,
+            idx[chiave_c] = {"stato": "richiesto", "task_id": task, "titolo": titolo, "risoluzione": risoluzione, "anno": anno, "uid": uid_dataset or "", "bbox_wsen": list(bb), "ordine_bbox": ordine_bbox,
                              "richiesto_utc": datetime.now(timezone.utc).isoformat(timespec="seconds")}
             _scrivi_indice(dati_dir, idx)
         url = attendi(client, task, timeout_s=float(timeout_min) * 60, intervallo_s=intervallo_s, sleep=sleep, clock=clock)

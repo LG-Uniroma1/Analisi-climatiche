@@ -44,8 +44,9 @@ SEZIONI = {
         ("ANTEPRIMA_AREA", True, '{type:"boolean"}', "mostra l'anteprima dell'area con sfondo satellitare (4b)"),
     ]),
     "5": dict(titolo="dati aperti", descrizione=(
-        "Anno della copertura arborea Copernicus HRL Tree Cover Density e download automatico dell'impermeabilizzazione Copernicus HRL Imperviousness Density 2024 "
-        "con l'API CLMS (Secret CLMS_SERVICE_KEY; senza Secret o con un errore si usa il consumo di suolo ISPRA, dichiarato nel report)."), parametri=[
+        "Margine unico delle ricerche di dati attorno alle zone, anno della copertura arborea Copernicus HRL Tree Cover Density e download automatico dell'impermeabilizzazione "
+        "Copernicus HRL Imperviousness Density 2024 con l'API CLMS (Secret CLMS_SERVICE_KEY; senza Secret o con un errore si usa il consumo di suolo ISPRA, dichiarato nel report)."), parametri=[
+        ("MARGINE_RICERCA_KM", 1.0, '{type:"slider", min:0.5, max:5, step:0.5}', "margine unico attorno alle zone per cercare i dati (km): funzioni sensibili, mobilita e punti di interesse, raster HRL, TCD e ISPRA, CLMS, ISTAT; 1 km = il doppio del raggio massimo di accessibilita (500 m); vedi docs/MARGINI.md"),
         ("TCD_YEAR", "auto", '["auto", "2025", "2024", "2023", "2022", "2021", "2020", "2019", "2018"] {allow-input: true}', "anno HRL Tree Cover Density: auto = ultimo anno con dati nel catalogo Copernicus Data Space sulle zone (se il catalogo non risponde: anno precedente a quello corrente, dichiarato); oppure un anno dal 2018; se l'anno non ha pixel validi si ripiega sull'anno precedente (dichiarato)"),
         ("CLMS_USA", True, '{type:"boolean"}', "scarica l'impermeabilizzazione HRL Imperviousness Density 2024 dall'API CLMS se manca IMPERVIOUS_TIF_PATH (serve il Secret CLMS_SERVICE_KEY)"),
         ("CLMS_RISOLUZIONE", "10m", '["10m", "100m"]', "risoluzione del raster HRL Imperviousness Density scaricato: 10 m (dettaglio, file piu grande) o 100 m"),
@@ -53,9 +54,8 @@ SEZIONI = {
         ("CLMS_DATASET_UID", "", '{type:"string"}', "UID del dataset CLMS da usare; vuoto = ricerca automatica per titolo «Imperviousness Density 2024»"),
     ]),
     "5b": dict(titolo="funzioni sensibili", descrizione=(
-        "OpenStreetMap come ultimo ripiego, margine attorno alle zone, server Overpass ed elenchi ufficiali aggiuntivi."), parametri=[
+        "OpenStreetMap come ultimo ripiego, server Overpass ed elenchi ufficiali aggiuntivi."), parametri=[
         ("USE_OSM", True, '{type:"boolean"}', "OpenStreetMap come ultimo ripiego dopo elenchi ufficiali e Overture"),
-        ("MARGINE_FUNZIONI_KM", 2.5, '{type:"slider", min:0.5, max:5, step:0.5}', "margine attorno alle zone per cercare le strutture (km)"),
         ("OVERPASS_MIRRORS", ("https://overpass.private.coffee/api/interpreter", "https://overpass-api.de/api/interpreter"), '{type:"raw"}', "server Overpass, in ordine"),
         ("OFFICIAL_SOURCES", [], '{type:"raw"}', "elenchi ufficiali aggiuntivi (vedi la descrizione della sezione 5b)"),
     ]),
@@ -268,6 +268,9 @@ def deriva(ns, sezione=None):
         ns["GBA_CONTINENT"] = _testo_o_none(ns.get("GBA_CONTINENT"))
     if s in (None, "5"):
         ns["CLMS_UID"] = _testo_o_none(ns.get("CLMS_DATASET_UID"))
+        if "MARGINE_RICERCA_KM" in ns and not _errore_margine(ns["MARGINE_RICERCA_KM"]):
+            import edh_margini as MG
+            MG.imposta(ns["MARGINE_RICERCA_KM"])   # valore in vigore per ogni funzione chiamata senza margin_km
         ty = ns.get("TCD_YEAR")
         ns["TCD_YEAR"] = "auto" if (isinstance(ty, str) and ty.strip().lower() == "auto") else int(str(ty).strip())   # menu con testo libero: "auto" oppure l'anno come intero
     if s in (None, "7b"):
@@ -282,6 +285,12 @@ def deriva(ns, sezione=None):
     if s in (None, "11"):
         ns["FRAME_PNG"] = _testo_o_none(ns.get("FRAME_PNG_PATH"))
     return ns
+
+
+def _errore_margine(v):
+    if not _numero(v) or not 0 < v <= 10:
+        return "MARGINE_RICERCA_KM: numero maggiore di zero e al massimo 10 km"
+    return None
 
 
 def _numero(x):
@@ -323,6 +332,9 @@ def controlla(ns, sezione):
         if g("AOI_BASEMAP") not in ("stradale", "satellite"):
             e.append("AOI_BASEMAP: stradale oppure satellite")
     elif sezione == "5":
+        em = _errore_margine(g("MARGINE_RICERCA_KM"))
+        if em:
+            e.append(em)
         ty = g("TCD_YEAR")
         if not (ty == "auto" or (_intero(ty) and 2018 <= ty <= 2100) or (isinstance(ty, str) and ty.strip().isdigit() and 2018 <= int(ty) <= 2100)):
             e.append('TCD_YEAR: "auto" oppure un anno intero dal 2018')
@@ -335,8 +347,6 @@ def controlla(ns, sezione):
     elif sezione == "5b":
         if g("USE_OSM") and "INSERISCI-CONTATTO" in str(g("USER_AGENT") or ""):
             e.append("USE_OSM attivo: sostituisci INSERISCI-CONTATTO in USER_AGENT (Avanzate – sezione 4) con un contatto reale")
-        if not _numero(g("MARGINE_FUNZIONI_KM")) or g("MARGINE_FUNZIONI_KM") <= 0:
-            e.append("MARGINE_FUNZIONI_KM: maggiore di zero")
         if not isinstance(g("OVERPASS_MIRRORS"), (list, tuple)) or not g("OVERPASS_MIRRORS"):
             e.append("OVERPASS_MIRRORS: elenco di indirizzi")
         if not isinstance(g("OFFICIAL_SOURCES"), (list, tuple)):

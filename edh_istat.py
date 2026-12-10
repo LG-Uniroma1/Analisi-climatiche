@@ -20,6 +20,7 @@ import numpy as np
 import pandas as pd
 import geopandas as gpd
 import edh_cache_servizi as CS
+import edh_margini as MG
 import shapely
 from shapely.geometry import box
 
@@ -104,11 +105,10 @@ def grid_polygons(grd_ids):
     return geoms
 
 
-def fetch_grid(zones, margin_deg=0.02, session=None, **kw):
+def fetch_grid(zones, margin_km=None, session=None, **kw):
     """Celle della griglia 2021 (1 km) attorno alle zone, in EPSG:3035, con tot, ge65, quota65 (NaN se tot = 0)."""
-    w, s, e, n = zones.to_crs(4326).total_bounds
-    rows = rest_query(LAYER_GRIGLIA, _env_params(w - margin_deg, s - margin_deg, e + margin_deg, n + margin_deg,
-                                                 "GRD_ID,CNTR_ID,TOT_P_2021,Y_GE65"), session, **kw)
+    w, s, e, n = MG.bbox_wsen(zones, margin_km)   # None: MARGINE_RICERCA_KM
+    rows = rest_query(LAYER_GRIGLIA, _env_params(w, s, e, n, "GRD_ID,CNTR_ID,TOT_P_2021,Y_GE65"), session, **kw)
     if not rows:
         raise RuntimeError("Nessuna cella della griglia ISTAT nell'area")
     df = pd.DataFrame(rows).drop_duplicates("GRD_ID")
@@ -159,7 +159,7 @@ def _download(url, dest, session=None, chunk=1 << 20):
     return dest
 
 
-def load_sections(cod_reg, zones, cache_dir="/content/dati_aperti", session=None, url=None, margin_m=500.0):
+def load_sections(cod_reg, zones, cache_dir="/content/dati_aperti", session=None, url=None, margin_km=None):
     """Sezioni 2021 della regione che intersecano le zone (lettura con filtro per rettangolo), con POP21 e FAM21."""
     nn = f"{int(cod_reg):02d}"
     cache = Path(cache_dir) / "istat"
@@ -180,6 +180,7 @@ def load_sections(cod_reg, zones, cache_dir="/content/dati_aperti", session=None
     import pyogrio
     crs = pyogrio.read_info(shp)["crs"]
     minx, miny, maxx, maxy = zones.to_crs(crs).total_bounds
+    margin_m = MG.metri(margin_km)   # None: MARGINE_RICERCA_KM
     g = gpd.read_file(shp, bbox=(minx - margin_m, miny - margin_m, maxx + margin_m, maxy + margin_m))
     if g.empty:
         raise ValueError("Nessuna sezione nell'area: regione sbagliata?")
@@ -229,7 +230,7 @@ def build_census(sections, grid, pop_col="POP21", fill_missing_pop=0.0, out_tota
 
 
 # ---------------------------------------------------------------- orchestrazione
-def fetch_istat(zones, point=None, cod_reg=None, cache_dir="/content/dati_aperti", session=None, zip_url=None, **kw):
+def fetch_istat(zones, point=None, cod_reg=None, cache_dir="/content/dati_aperti", session=None, zip_url=None, margin_km=None, **kw):
     """Recupera localizzazione, griglia, sezioni e le unisce. Ogni passo riporta il proprio stato; non solleva eccezioni.
     Ritorna dict(census, location, grid, sections, status)."""
     status, loc, grid, sections, census = {}, None, None, None, None
@@ -246,7 +247,7 @@ def fetch_istat(zones, point=None, cod_reg=None, cache_dir="/content/dati_aperti
     else:
         status["localizzazione"] = {"stato": "ok", "dettaglio": f"cod_reg indicato: {cod_reg}"}
     try:
-        grid = fetch_grid(zones, session=session, **kw)
+        grid = fetch_grid(zones, margin_km=margin_km, session=session, **kw)
         status["griglia"] = {"stato": "ok", "dettaglio": f"{len(grid)} celle", "fonte": grid.attrs["fonte"]}
     except Exception as ex:
         status["griglia"] = {"stato": "errore", "dettaglio": f"{type(ex).__name__}: {ex}"}
@@ -254,7 +255,7 @@ def fetch_istat(zones, point=None, cod_reg=None, cache_dir="/content/dati_aperti
         status["sezioni"] = {"stato": "non disponibile", "dettaglio": "regione sconosciuta: passare cod_reg=..."}
     else:
         try:
-            sections = load_sections(cod_reg, zones, cache_dir, session, zip_url)
+            sections = load_sections(cod_reg, zones, cache_dir, session, zip_url, margin_km=margin_km)
             status["sezioni"] = {"stato": "ok", "dettaglio": f"{len(sections)} sezioni", "fonte": sections.attrs["fonte"]}
         except Exception as ex:
             status["sezioni"] = {"stato": "errore", "dettaglio": f"{type(ex).__name__}: {ex}"}
