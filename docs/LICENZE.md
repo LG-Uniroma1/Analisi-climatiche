@@ -213,4 +213,4 @@ Le licenze dei dati sono nel README (sezione «Dati di terze parti»); i dati re
 - Ministero della Salute: il portale dati.salute.gov.it indica la [IODL 2.0](https://www.dati.salute.gov.it/it/pagina-opendata/note/); una fonte secondaria indica CC BY 4.0 nelle note legali di salute.gov.it: da riverificare con l'ente.
 - Esri: tessere soggette ai termini d'uso Esri, non coperte da CC BY; PUN/Cruscotto Italia CC BY 4.0 secondo l'incarico, non riverificata sul portale.
 - ISPRA: licenza CC BY 4.0 verificata sulle [note del portale](https://indicatoriambientali.isprambiente.it/it/uso-e-consumo-di-suolo/impermeabilizzazione-e-consumo-di-suolo) e sui metadati RNDT.
-- Copernicus Land Monitoring Service: [politica dei dati](https://land.copernicus.eu/en/data-policy) con obbligo di citare la fonte e le modifiche.
+- Copernicus Land Monitoring Service: [politica dei dati](https://land.copernicus.eu/en/data-policy) con obbligo di citare la fonte e le modifiche. Vale anche per Herbaceous Cover e High Resolution Water Layer (copertura erbacea e corpi idrici, `docs/ERBA_ACQUA.md`): le quote per zona e le distanze sono elaborazioni dei dati originali e il report lo dichiara.

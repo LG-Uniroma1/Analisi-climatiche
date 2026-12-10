@@ -93,6 +93,12 @@ Formato: Autori (anno), Titolo, Fonte. Link. Nel report le voci sono numerate ne
   - Verifica: Crossref (autori, anno, titolo, rivista, pagine).
 - `rouse`: Rouse J.W., Haas R.H., Schell J.A., Deering D.W. (1974), Monitoring vegetation systems in the Great Plains with ERTS, Third ERTS-1 Symposium, NASA SP-351, vol. 1, 309-317. https://ntrs.nasa.gov/citations/19740022614
   - Verifica: scheda NASA NTRS letta (titolo, autori, anno).
+- `bowler2010`: Bowler D.E., Buyung-Ali L., Knight T.M., Pullin A.S. (2010), Urban greening to cool towns and cities: A systematic review of the empirical evidence, Landscape and Urban Planning 97(3), 147-155. https://doi.org/10.1016/j.landurbplan.2010.05.006
+  - Verifica: Crossref (autori, anno, titolo, rivista, pagine); riassunto letto (26 effetti da 16 studi, parco in media 0,94 °C più fresco di giorno).
+- `armson2012`: Armson D., Stringer P., Ennos A.R. (2012), The effect of tree shade and grass on surface and globe temperatures in an urban area, Urban Forestry & Urban Greening 11(3), 245-255. https://doi.org/10.1016/j.ufug.2012.05.002
+  - Verifica: Crossref (autori, anno, titolo, rivista, pagine); riassunto letto (erba: superficie fino a 24 °C in meno, ombra degli alberi: globo 5-7 °C in meno).
+- `voelker2013`: Völker S., Baumeister H., Claßen T., Hornberg C., Kistemann T. (2013), Evidence for the temperature-mitigating capacity of urban blue space: a health geographic perspective, Erdkunde 67(4), 355-371. https://doi.org/10.3112/erdkunde.2013.04.05
+  - Verifica: Crossref (autori, anno, titolo, rivista, pagine); riassunto letto (meta-analisi: raffrescamento di 2,5 K, IC 95 % 1,9-3,2, in estate).
 - `carlson`: Carlson T.N., Ripley D.A. (1997), On the relation between NDVI, fractional vegetation cover, and leaf area index, Remote Sensing of Environment 62(3), 241-252. https://doi.org/10.1016/S0034-4257(97)00104-1
   - Verifica: Crossref (autori, anno, titolo, rivista, pagine).
 - `montandon`: Montandon L.M., Small E.E. (2008), The impact of soil reflectance on the quantification of the green vegetation fraction from NDVI, Remote Sensing of Environment 112(4), 1835-1845. https://doi.org/10.1016/j.rse.2007.09.007
@@ -161,6 +167,8 @@ Formato: Autori (anno), Titolo, Fonte. Link. Nel report le voci sono numerate ne
   - Verifica: pagina ufficiale raggiunta (HTTP 200).
 - `d_clms`: Agenzia europea dell'ambiente (EEA) (s.d.), CLMS API documentation: authentication and download (servizio di download Copernicus Land Monitoring Service, HRL Imperviousness Density), EEA, Copernicus Land Monitoring Service. https://eea.github.io/clms-api-docs/download.html
   - Verifica: pagina ufficiale raggiunta (HTTP 200), testo letto.
+- `d_clms_policy`: Copernicus Land Monitoring Service (s.d.), Data policy (uso libero anche commerciale con citazione della fonte e indicazione delle modifiche; copertura erbacea HER e High Resolution Water Layer), Copernicus Land Monitoring Service. https://land.copernicus.eu/en/data-policy
+  - Verifica: pagina ufficiale letta (testo) il 10/12/2026; il controllo automatico riceve HTTP 503 dai client non browser.
 - `d_cdse`: Copernicus Data Space Ecosystem (s.d.), Terms and conditions (accesso ai dati e ai servizi, quote), CDSE. https://dataspace.copernicus.eu/terms-and-conditions
   - Verifica: pagina ufficiale raggiunta (HTTP 200).
 - `d_landsat`: USGS (s.d.), Landsat data access (dati Landsat USGS/NASA, accesso libero), U.S. Geological Survey. https://www.usgs.gov/landsat-missions/landsat-data-access
