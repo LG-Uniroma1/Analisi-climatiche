@@ -164,6 +164,29 @@ def tabella_spaziale(clim, res, variabili=None, pesi=None):
     return pd.DataFrame(rows, columns=cols)
 
 
+NON_APPLICABILE = "non applicabile"
+_STAT = ("minimo", "p25", "mediana", "media", "p75", "massimo")
+
+
+def tabella_spaziale_esporta(sp):
+    """Copia di tabella_spaziale per CSV e notebook, senza celle vuote: una statistica non sensata per il tipo di indice (colonna statistiche_mostrate) diventa
+    «non applicabile»; una colonna che non e applicabile in nessuna riga (di solito p25 e p75) non e esportata; una statistica mostrata ma non calcolabile (celle senza
+    valori) diventa «n.d.». I numeri restano numeri; la tabella numerica di tabella_spaziale non cambia."""
+    out = sp.copy()
+    if not len(out):
+        return out
+    for k in _STAT:
+        if k not in out.columns:
+            continue
+        mostrata = out["statistiche_mostrate"].map(lambda m, k=k: k in [x.strip() for x in str(m).split(",")])
+        col = pd.Series([v if ok and np.isfinite(v) else ("n.d." if ok else NON_APPLICABILE) for v, ok in zip(out[k], mostrata)], index=out.index, dtype=object)
+        if (col == NON_APPLICABILE).all():
+            out = out.drop(columns=k)
+        else:
+            out[k] = col
+    return out
+
+
 def _nome_regione(i):
     lim = IN.WINKLER_LIMITI
     if i == 0:

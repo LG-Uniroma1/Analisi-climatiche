@@ -108,6 +108,27 @@ def test_tabella_spaziale_statistiche_per_tipo():
     assert RN.tabella_spaziale(_clim_sint(), res, variabili=["TXn"]).shape[0] == 3
 
 
+def test_tabella_spaziale_esporta_senza_celle_vuote():
+    res = _res_sintetico({"R10mm": ([10, 20], [12, 26]), "TXn": ([2, 4], [3, 5])})
+    t = RN.tabella_spaziale(_clim_sint(), res)
+    e = RN.tabella_spaziale_esporta(t)
+    assert "p25" not in e.columns and "p75" not in e.columns          # non mostrate per nessun indice: colonne non esportate
+    assert not e.isna().any().any()
+    assert (e["minimo"] == "non applicabile").any() or e["minimo"].map(lambda v: isinstance(v, float)).all()
+    assert t["p25"].isna().all()                                       # la tabella numerica resta invariata
+    assert RN.tabella_spaziale_esporta(t.iloc[0:0]).empty
+
+
+def test_tabella_spaziale_esporta_con_quartili_e_non_applicabile():
+    res = _res_sintetico({"R10mm": ([10, 20], [12, 26]), "TX90p": ([10, 12], [30, 34])})
+    e = RN.tabella_spaziale_esporta(RN.tabella_spaziale(_clim_sint(), res))
+    assert {"p25", "p75"} <= set(e.columns) and not e.isna().any().any()
+    r = e[(e.indice == "TX90p") & (e.periodo == "futuro")].iloc[0]
+    assert r.minimo == "non applicabile" and r.massimo == "non applicabile" and isinstance(r.p25, float)
+    q = e[(e.indice == "R10mm") & (e.periodo == "storico")].iloc[0]
+    assert q.p25 == "non applicabile" and isinstance(q.minimo, float)
+
+
 def test_tabella_spaziale_vuota_senza_griglia():
     pt = lambda y0: xr.Dataset({"TX90p": (("site", "year"), [[1.0, 2.0]])}, coords={"site": [0], "year": [y0, y0 + 1]})
     t = RN.tabella_spaziale(_clim_sint(), dict(ind_h=pt(2000), ind_f=pt(2030)))
