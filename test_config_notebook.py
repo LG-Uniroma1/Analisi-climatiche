@@ -72,7 +72,7 @@ def test_parametri_essenziali_e_avanzati_non_si_sovrappongono():
     doppi = {n for n in tutti if tutti.count(n) > 1}
     assert not doppi, f"parametri definiti in piu celle: {doppi}"
     assert essenziali == {"AOI_MODE", "LAT", "LON", "BUFFER_KM", "ADDRESS", "FILE_PATH", "GEOJSON_TEXT", "HIST_START", "HIST_END", "FUT_START", "FUT_END",
-                          "WITH_RADIATION", "WITH_UTCI", "IMPERVIOUS_TIF_PATH", "SHADE_SOURCE", "LOCATION_NAME", "REPORT_TITLE", "AUTHOR", "BASEMAP_SOURCE",
+                          "WITH_RADIATION", "WITH_UTCI", "IMPERVIOUS_TIF_PATH", "SHADE_SOURCE", "LOCATION_NAME", "REPORT_TITLE", "AUTHOR", "REPORT_LAYOUT", "BASEMAP_SOURCE",
                           "IMG_DPI", "RUN_CALIBRAZIONE", "RUN_INDICI_NUOVI", "RUN_MAPPE_RISCHIO", "RUN_MAPPE_DATI", "RUN_MAPPA_CELLE", "RUN_EXCEL",
                           "RUN_IMMAGINI", "RUN_CMCC", "RUN_REPORT", "RUN_ZIP", "SCARICA_FILE", "RUN_ERA5", "ERA5_COMPLETA", "RUN_TESTS", "OUTDIR", "DATI_DIR"}
 

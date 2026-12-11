@@ -400,13 +400,25 @@ def finalizza_impaginazione(doc):
     return n_fig, n_tab
 
 
+def _qn_p():
+    from docx.oxml.ns import qn as _qn
+    return _qn("w:p")
+
+
 def finalizza_tabelle(doc):
     """Tabelle lunghe su piu pagine: prima riga ripetuta come intestazione (w:tblHeader), righe divisibili tra pagine (nessun w:cantSplit) e nessun keep-with-next nelle celle
     (che legherebbe l'intera tabella al blocco seguente e la sposterebbe tutta a pagina nuova). Si applica a tutte le tabelle con piu di una riga; ritorna il numero di tabelle."""
     from docx.oxml import OxmlElement as _Oxml
     from docx.oxml.ns import qn as _qn
     n = 0
+    from docx.shared import Pt as _Pt
+    from docx.text.paragraph import Paragraph as _Par
     for t in doc.tables:
+        sib = t._tbl.getnext()      # il paragrafo (o la figura) che segue una tabella non la tocca: almeno 8 pt di spazio prima
+        if sib is not None and sib.tag == _qn_p():
+            pf = _Par(sib, doc._body).paragraph_format
+            if pf.space_before is None or pf.space_before < _Pt(8):
+                pf.space_before = _Pt(8)
         if len(t.rows) < 2:
             continue
         n += 1
@@ -431,7 +443,8 @@ def finalizza_tabelle(doc):
 def build_report(out, path, location="Area di studio", figures=None, title="Analisi climatica e rischio da caldo", template=None,
                  map_vars=("tmean", "tropical_nights"), key_indicators=None, author=None, images_dir=None, reuse=True,
                  per_variable=True, variables=None, screens=None, basemap=True, basemap_source="Esri.WorldImagery", png_dir=None, png_dpi=170, frame_png=None, esposizione_png=None, esposizione_strati=None,
-                 indici_nuovi=None, indici_nuovi_kw=None, sottoindici="auto", mobilita=None, sentinel=None, validazione=None, erba_acqua=None, terreno=None, correzione_quota=None, cams=None):
+                 indici_nuovi=None, indici_nuovi_kw=None, sottoindici="auto", mobilita=None, sentinel=None, validazione=None, erba_acqua=None, terreno=None, correzione_quota=None, cams=None,
+                 layout=None):
     """Come edh_report.build_report, con inquadramento iniziale e grafici CMCC sotto le variabili inerenti. frame_png: schermata GIS dell'area (facoltativa).
     esposizione_png: PNG (o elenco di PNG) di edh_mappe_esposizione; se indicato aggiunge la sezione «Dati di esposizione e vulnerabilità» prima del rischio (default None: report invariato).
     esposizione_strati: dict di edh_mappe_esposizione.prepara_strati per la tabella dei conteggi (facoltativo).
@@ -442,10 +455,15 @@ def build_report(out, path, location="Area di studio", figures=None, title="Anal
     terreno: None (default: report invariato) o il risultato di edh_terreno.esegui: aggiunge la sezione «Quota, pendenza ed esposizione» (descrittiva, quota media, pendenza media e quota esposta a sud e sud-ovest per zona, grafici e mappe).
     sentinel: None (default: report invariato) o il risultato di edh_sentinel.esegui: aggiunge la sezione «Osservazioni satellitari» (NDVI, LST, anomalie per zona, mappe su Esri e valori d'area) prima del rischio; le colonne sat_* delle zone hanno la precedenza.
     cams: None (default: report invariato) o il risultato di edh_cams.esegui come lo restituisce la pipeline (res['cams']): aggiunge la sezione «Radiazione solare CAMS» (fonte, curva kd(kt) contro Erbs, confronto climatologico con la radiazione del modello, effetto sulla Tmr, limiti e attribuzione) prima del rischio; con stato diverso da 'ok' la sezione e un paragrafo che dichiara il motivo.
+    layout: None o "completo" (default: ogni indicatore ha la scheda nel corpo del report) oppure "compatto" (nel corpo tabelle riassuntive per famiglia e piccoli multipli, schede in appendice;
+    edh_report_compatto). Il notebook passa REPORT_LAYOUT (predefinito «compatto»).
     indici_nuovi: None (default: report invariato), dict di edh_indici_nuovi.indici_nuovi_da_clim oppure True/'auto' (calcolato qui con indici_nuovi_kw); aggiunge la sezione
     «Indici climatici aggiuntivi» dopo gli indici composti, con schede, statistiche tra celle e metodo in appendice. out['climate'] e gli indicatori esistenti non cambiano."""
     import edh_report as R
     import edh_report_sections as S
+    import edh_report_compatto as CP
+    layout = CP.normalizza(layout)
+    compat = layout == "compatto"
     clim, zones, risk = out["climate"], out.get("zones"), (out.get("risk") or {}).get("risk") if out.get("risk") else None
     sens = (out.get("risk") or {}).get("sensitivity") if out.get("risk") else None
     (h0, h1), (f0, f1) = clim["windows"]
@@ -504,6 +522,10 @@ def build_report(out, path, location="Area di studio", figures=None, title="Anal
                       "Le serie d'area usano la media pesata con il coseno della latitudine. La differenza è futuro meno storico. I contenuti seguono l'ordine: dati di base, indicatori, indici composti, rischio; formule e riferimenti sono nelle appendici.")
     if zones is not None:
         doc.add_paragraph(f"Zone analizzate: {len(zones)}.")
+    import edh_wbgt_liljegren as _WL
+    doc.add_paragraph(("Impaginazione compatta: nel corpo tabelle riassuntive e piccoli multipli per famiglia di indicatori, schede complete nell'appendice «Schede degli indicatori». " if compat else
+                       "Impaginazione completa: ogni indicatore ha la sua scheda nel corpo del report. ")
+                      + "Metodo WBGT: " + ("bilancio di energia di globo e bulbo umido naturale (Liljegren et al. 2008)." if _WL.metodo_corrente() == "liljegren" else "approssimato (bulbo umido psicrometrico di Stull; sottostima la WBGT al sole di circa 3-4 °C).")).runs[0].font.size = Pt(9)
     for v in [v for v in map_vars if v in tab.index and "latitude" in clim["ind_h"].dims]:
         p = (screens or {}).get(v) or (R._have(images_dir, f"delta_{v}.png") if reuse else None) or R.delta_map_png(clim, v, tmp / f"mappa_{v}.png", zones, basemap=basemap, basemap_source=basemap_source)
         _picture(doc, p, 11)
@@ -514,7 +536,13 @@ def build_report(out, path, location="Area di studio", figures=None, title="Anal
     doc.add_heading(f"{n}. Dati di base: variabili orarie del modello", 1); S.add_assumptions(doc, "base", ctx)
     doc.add_paragraph("Variabili da cui derivano tutti gli indicatori: temperatura a 2 m, umidità relativa, vento a 10 m e precipitazione. Sotto ogni variabile: scheda con tabella, mappa e ciclo mensile, "
                       "poi i grafici climatologici della stessa variabile (radar e anomalia termica sotto la temperatura, rosa dei venti sotto il vento, precipitazioni mensili e intensità sotto la precipitazione).")
-    if cards is not None:
+    if cards is not None and compat:
+        base_cards = [c for c in cards if c["kind"] == "oraria"]
+        CP.tabella_orarie(doc, base_cards)
+        CP.figure_famiglia(doc, state, base_cards, tmp, "base", "Variabili orarie")
+        CP.nota_appendice(doc, "«Schede degli indicatori»")
+        section_cards(doc, state, None, n, "base", placement, windows, V)       # grafici CMCC e dati inerenti, senza le schede
+    elif cards is not None:
         section_cards(doc, state, [c for c in cards if c["kind"] == "oraria"], n, "base", placement, windows, V)
     else:
         doc.add_paragraph("Schede per variabile non incluse (per_variable=False): statistiche orarie nel file Excel.")
@@ -528,7 +556,7 @@ def build_report(out, path, location="Area di studio", figures=None, title="Anal
     n += 1
     doc.add_heading(f"{n}. Indicatori derivati dai dati di base", 1); S.add_assumptions(doc, "indicatori", ctx)
     ks = [k for k in key_indicators if k in tab.index]
-    if ks:
+    if ks and not compat:
         t1 = pd.DataFrame([{"Indicatore": R.label(k), "Unità": R.ud(tab.loc[k, "unita"]),
                             f"Storico {h0}-{h1}: media (min-max)": f"{R.fnum(tab.loc[k, 'h_mean'])} ({R.fnum(tab.loc[k, 'h_min'])}-{R.fnum(tab.loc[k, 'h_max'])})",
                             f"Futuro {f0}-{f1}: media (min-max)": f"{R.fnum(tab.loc[k, 'f_mean'])} ({R.fnum(tab.loc[k, 'f_min'])}-{R.fnum(tab.loc[k, 'f_max'])})",
@@ -537,7 +565,13 @@ def build_report(out, path, location="Area di studio", figures=None, title="Anal
         R._table(doc, t1, widths=[4.2, 1.6, 3.4, 3.4, 1.5, 1.2, 2.2], size=8)
         doc.add_paragraph("Min, max e media sono calcolati tra gli anni di ciascun periodo sulla media d'area. L'elenco completo è nelle appendici (output in forma di dati)."
                           + (" " + ND.NOTA_BREVE if ND.serve_nota(tab.loc[ks]) else "")).runs[0].font.size = Pt(9)
-    if cards is not None:
+    if cards is not None and compat:
+        ind_cards = order_cards([c for c in cards if c["kind"] == "annuale" and not S.is_composite(c["var"])], "ind")
+        CP.sezione_annuali(doc, state, ind_cards, tab, windows, tmp, "ind", n)
+        doc.add_paragraph("Min, max e media sono calcolati tra gli anni di ciascun periodo sulla media d'area; le mappe sono per cella. " + (ND.NOTA_BREVE if ND.serve_nota(tab.loc[[c["var"] for c in ind_cards if c["var"] in tab.index]]) else "")).runs[0].font.size = Pt(9)
+        CP.nota_appendice(doc, "«Schede degli indicatori»")
+        section_cards(doc, state, None, n, "ind", placement, windows, V)
+    elif cards is not None:
         section_cards(doc, state, [c for c in cards if c["kind"] == "annuale" and not S.is_composite(c["var"])], n, "ind", placement, windows, V)
     else:
         section_cards(doc, state, None, n, "ind", placement, windows, V)
@@ -552,7 +586,12 @@ def build_report(out, path, location="Area di studio", figures=None, title="Anal
         R._table(doc, t3, widths=[5.5, 1.8, 2.4, 2.4, 2.0, 2.4], size=8)
     else:
         doc.add_paragraph("Nessun indice composto presente in questa elaborazione.")
-    if cards is not None:
+    if cards is not None and compat:
+        comp_cards = order_cards([c for c in cards if c["kind"] == "annuale" and S.is_composite(c["var"])], "comp")
+        CP.figure_famiglia(doc, state, comp_cards, tmp, "comp", "Indici composti")
+        CP.nota_appendice(doc, "«Schede degli indicatori»")
+        section_cards(doc, state, None, n, "comp", placement, windows, V)
+    elif cards is not None:
         section_cards(doc, state, [c for c in cards if c["kind"] == "annuale" and S.is_composite(c["var"])], n, "comp", placement, windows, V)
     else:
         section_cards(doc, state, None, n, "comp", placement, windows, V)
@@ -563,7 +602,7 @@ def build_report(out, path, location="Area di studio", figures=None, title="Anal
         res_nuovi = RN.risultato(clim, indici_nuovi, **(indici_nuovi_kw or {}))
         cards_nuovi = RN.schede(clim, res_nuovi, zones, outdir=png_dir, basemap=basemap, basemap_source=basemap_source, dpi=png_dpi)
         n += 1
-        RN.add_section(doc, state, n, clim, res_nuovi, cards_nuovi)
+        RN.add_section(doc, state, n, clim, res_nuovi, cards_nuovi, compatto=compat, png_dir=tmp)
 
     if esposizione_png:
         import edh_mappe_esposizione as ME
@@ -621,6 +660,8 @@ def build_report(out, path, location="Area di studio", figures=None, title="Anal
         R._table(doc, RS.tabella_sintesi_testo(rs), widths=[4.5, 1.6, 2.4, 2.4, 2.4, 2.4], size=8)
         for col, nm, cap in (("R_storico", "rischio_R_storico.png", "Mappa del rischio storico per zona"), ("R_futuro", "rischio_R_futuro.png", "Mappa del rischio futuro per zona"),
                              ("dR", "rischio_dR.png", "Variazione del rischio per zona"), (None, "classifica_rischio.png", "Classifica del rischio")):
+            if col is None and len(risk) < 2:
+                continue   # classifica a una barra: con una sola zona non ha senso
             p = R._have(images_dir, nm) if reuse else None
             riuso = p is not None
             if p is None and col is not None and col in risk.columns:      # mappa mancante: la si genera qui (sfondo Esri, nota se non scaricabile)
@@ -643,6 +684,11 @@ def build_report(out, path, location="Area di studio", figures=None, title="Anal
         files_si = RS.mappe(risk, Path(png_dir or images_dir or (Path(path).parent / "report_png")) / "sottoindici", basemap=basemap, basemap_source=basemap_source, dpi=min(int(png_dpi), 150))
         RS.add_section(doc, state, n, risk, files_si, sens)
 
+    if compat and cards is not None:
+        n += 1
+        CP.appendice_schede(doc, state, n, [("Dati di base: variabili orarie", order_cards([c for c in cards if c["kind"] == "oraria"], "base")),
+                                            ("Indicatori derivati dai dati di base", order_cards([c for c in cards if c["kind"] == "annuale" and not S.is_composite(c["var"])], "ind")),
+                                            ("Indici composti di comfort e stress termico", order_cards([c for c in cards if c["kind"] == "annuale" and S.is_composite(c["var"])], "comp"))], cards_nuovi)
     n = S.add_appendices(doc, n, tab, cards, risk, sens, out.get("outdir"), path, images_dir, png_dir, figures, ctx, **({"cards_extra": cards_nuovi} if cards_nuovi else {}))
 
     n += 1

@@ -427,7 +427,7 @@ def _tabella_testo(doc, df, widths=None, size=8):
     return t
 
 
-def _scheda_doc(doc, c, state, numero):
+def _scheda_doc(doc, c, state, numero, con_figure=True):
     import edh_report as R
     import edh_report_vars as V
     doc.add_heading(f"{numero} {c['label']}", 3)
@@ -473,6 +473,8 @@ def _scheda_doc(doc, c, state, numero):
             for col in t.columns[1:]:
                 t[col] = t[col].map(lambda x: _f(x, 0))
             R._table(doc, t, widths=[8, 3, 3], size=8)
+    if not con_figure and c["tipo"] != "classe":
+        return      # appendice del report compatto: la mappa e il grafico stanno nei piccoli multipli (gli indici di classe conservano la mappa a classi)
     if c["map_png"] is not None:
         import edh_figure as F
         F.inserisci(doc, c["map_png"])
@@ -484,7 +486,7 @@ def _scheda_doc(doc, c, state, numero):
         R._caption(doc, state, f"{c['label']}: andamento annuo ({c['series_src']}).")
 
 
-def add_section(doc, state, n, clim, res, cards, location=None):
+def add_section(doc, state, n, clim, res, cards, location=None, compatto=False, png_dir=None):
     """Aggiunge la sezione «Indici climatici aggiuntivi» (numero n). cards: risultato di schede()."""
     import edh_report as R
     (h0, h1), (f0, f1) = clim["windows"]
@@ -502,8 +504,8 @@ def add_section(doc, state, n, clim, res, cards, location=None):
           ("Soglie di calendario", "finestra centrata di 5 giorni, quantile di tipo 8; 10°, 90°, 95° percentile"),
           ("Aggregazione spaziale", "media d'area e statistiche tra celle con pesi cos(latitudine), celle della maschera dei centri")]
     rg = res.get("regole_spaziali") or P.regole_predefinite(res)
-    pb += [("Regola di selezione delle celle (mappa)", f"{rg['map_selection_rule']['id']}: {rg['map_selection_rule']['descrizione']}"),
-           ("Regola di aggregazione (map_selection_rule e aggregation_rule sono distinte)", f"{rg['aggregation_rule']['id']}: {rg['aggregation_rule']['descrizione']}")]
+    pb += [("Regola di selezione delle celle (mappa)", str(rg['map_selection_rule']['descrizione'])),
+           ("Regola di aggregazione (distinta dalla selezione delle celle)", str(rg['aggregation_rule']['descrizione']))]
     _tabella_testo(doc, pd.DataFrame(pb, columns=["Voce", "Valore"]), widths=[6, 10], size=9)
     tp = res.get("tabella_pesature")
     if tp is not None and len(tp):
@@ -515,7 +517,7 @@ def add_section(doc, state, n, clim, res, cards, location=None):
         box = doc.add_table(rows=1, cols=1); box.style = "Table Grid"; cel = box.rows[0].cells[0]; R._shade(cel, "FFF2CC")
         cel.text = "Avviso sul periodo di base: " + str(avv) + "."; cel.paragraphs[0].runs[0].font.size = Pt(9)
     doc.add_paragraph("Il periodo di base è il periodo sul quale sono calcolati i percentili (TX10p, TN10p, TX90p, TN90p, WSDI, CSDI, R95pTOT, R99pTOT, EHF, Lancet). "
-                      "La durata minima dell'ondata Lancet è un parametro: 2 giorni nei rapporti 2022-2025, 3 giorni nel 2026. Cambiarla cambia lancet_giorni e lancet_eventi.").runs[0].font.size = Pt(9)
+                      "La durata minima dell'ondata Lancet è un parametro: 2 giorni nei rapporti 2022-2025, 3 giorni nel 2026. Cambiarla cambia i giorni e il numero di eventi di ondata Lancet.").runs[0].font.size = Pt(9)
 
     cn = clim_nuovi(clim, res)
     tab = R.indicator_table(cn)
@@ -547,6 +549,14 @@ def add_section(doc, state, n, clim, res, cards, location=None):
             continue
         k += 1
         doc.add_heading(f"{n}.{k} {nome}", 2)
+        if compatto:
+            # report compatto: piccoli multipli degli indici continui; le schede (e la mappa a classi degli indici di classe) sono nell'appendice
+            import edh_report_compatto as CP
+            cont = [c for c in cg if c.get("tipo") != "classe"]
+            CP.figure_famiglia(doc, state, cont, png_dir or ".", f"nuovi{k}", nome)
+            if len(cont) < len(cg):
+                doc.add_paragraph("Gli indici di classe (" + ", ".join(c["label"] for c in cg if c.get("tipo") == "classe") + ") hanno la scheda con mappa a classi nell'appendice.").runs[0].font.size = Pt(9)
+            continue
         for i, c in enumerate(cg, 1):
             _scheda_doc(doc, c, state, f"{n}.{k}.{i}")
     return n

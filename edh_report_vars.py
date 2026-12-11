@@ -216,10 +216,11 @@ def variable_cards(clim, zones=None, variables=None, outdir="report_png", images
     return cards
 
 
-def add_cards(doc, cards, state, number):
-    """Aggiunge al documento le schede: sottosezioni numerate, descrizione, lettura, tabella, mappa e grafico."""
+def add_cards(doc, cards, state, number, con_figure=True, livello=2):
+    """Aggiunge al documento le schede: sottosezioni numerate, descrizione, lettura, tabella, mappa e grafico.
+    con_figure=False: scheda senza mappa e grafico (appendice del report compatto, dove stanno nei piccoli multipli); livello: livello del titolo."""
     for i, c in enumerate(cards, 1):
-        doc.add_heading(f"{number}.{i} {c['label']}", 2)
+        doc.add_heading(f"{number}.{i} {c['label']}", livello)
         DD.aggiungi(doc, c["var"])
         import edh_report_limiti as LIM
         LIM.aggiungi_avviso(doc, state, c["var"])
@@ -237,6 +238,8 @@ def add_cards(doc, cards, state, number):
             for col in ("Min", "Mediana", "Media", "Max"):
                 vt[col] = vt[col].map(lambda x: "-" if not np.isfinite(x) else R.fnum(x, 2))
             R._table(doc, vt, widths=[4, 1.8, 2.4, 2.4, 2.4, 2.4], size=8)
+        if not con_figure:
+            continue
         if c["map_png"] is not None:
             F.inserisci(doc, c["map_png"])
             R._caption(doc, state, f"{c['label']}: mappa futuro - storico per cella ({c['map_src']}); contorni blu: zone" + F.testo_valori(c["map_png"], "; ") + ".")
