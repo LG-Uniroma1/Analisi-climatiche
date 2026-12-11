@@ -132,6 +132,8 @@ SEZIONI = {
         _M + "**Scala del pericolo**: con `True` il punteggio di un indicatore di pericolo prosegue linearmente oltre il limite alto del range (tetto tecnico `PERICOLO_CAP`, scelta di progetto) e il report avvisa quanti indicatori lo superano; con `False` e troncato a 1. Esposizione, vulnerabilita e mobilita restano in 0-1.",
         ("PERICOLO_OLTRE_SATURAZIONE", True, '{type:"boolean"}', ""),
         ("PERICOLO_CAP", 3.0, '{type:"number"}', ""),
+        _M + "**Componenti relative tra zone con una sola zona** (o valori tutti uguali): i servizi sensibili sono normalizzati tra le zone (minimo-massimo), che con una zona e 0/0. `esclusa` = la componente non entra in E (E usa le altre, con avviso nel notebook e nel report e SI_servizi n.d.); `neutro` = punteggio 0,5 dichiarato (non informativo).",
+        ("NORM_RELATIVA_DEGENERE", "esclusa", '["esclusa", "neutro"]', ""),
     ]),
     "6b": dict(titolo="campione ampio e calibrazione dei range", descrizione=(
         "Raggio e modalita del campione ampio, applicazione dei range calibrati dei sotto-indici (opt-in) e calibrazione dei range dei sotto-indici (6c2)."), parametri=[
@@ -459,6 +461,8 @@ def controlla(ns, sezione):
             e.append("SENS_SPREAD deve essere maggiore di 0 e al massimo 2")
         if not _intero(g("PESI_SEED")):
             e.append("PESI_SEED: numero intero")
+        if g("NORM_RELATIVA_DEGENERE") not in ("esclusa", "neutro"):
+            e.append("NORM_RELATIVA_DEGENERE: esclusa oppure neutro")
         try:
             import edh_scala_pericolo as SP
             SP.valida(g("PERICOLO_OLTRE_SATURAZIONE"), g("PERICOLO_CAP"))

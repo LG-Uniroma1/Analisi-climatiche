@@ -138,7 +138,7 @@ def test_propagazione_a_manifest_csv_e_report(res, tmp_path):
     testo = "\n".join(p.text for p in doc.paragraphs)
     assert "riparto teorico" in testo and "Componente funzioni_sensibili: esclusa in 1 zone su 1" in testo
     celle = [c.text for t in doc.tables for row in t.rows for c in row.cells]
-    assert "funzioni_sensibili" in celle and "normalizzazione relativa non calcolabile (meno di 2 zone distinte)" in celle
+    assert "funzioni_sensibili" in celle and "normalizzazione relativa non calcolabile (meno di 2 zone distinte o valori uguali)" in celle
 
 
 def test_weights_dict_senza_diagnostica_invariato():

@@ -56,7 +56,8 @@ def _default_ranges_differ(risk):
     return any(k in base and tuple(map(float, base[k][1])) != tuple(map(float, v[1])) for k, v in hz.items())
 
 
-_MOTIVI = {"valore_mancante": "valore mancante", "colonna_assente": "colonna assente", "normalizzazione_non_calcolabile": "normalizzazione relativa non calcolabile (meno di 2 zone distinte)",
+_MOTIVI = {"valore_mancante": "valore mancante", "colonna_assente": "colonna assente", "normalizzazione_non_calcolabile": "normalizzazione relativa non calcolabile (meno di 2 zone distinte o valori uguali)",
+           "neutro_dichiarato": "normalizzazione relativa non calcolabile: usato il punteggio neutro 0,5",
            "peso_zero": "peso zero", "fuori_range": "fuori dal range (saturato)"}
 
 
@@ -71,6 +72,9 @@ def _righe_pesi_effettivi(risk):
         if v["zone_escluse"]:
             motivi = ", ".join(f"{_MOTIVI.get(s, s)}: {n}" for s, n in v["stati"].items() if s not in ("ok", "fuori_range", "peso_zero"))
             righe.append(f"Componente {k}: esclusa in {v['zone_escluse']} zone su {v['zone']} ({motivi}); il suo peso passa alle altre componenti del gruppo (peso effettivo medio {_num(v['peso_effettivo_medio'])}).")
+        elif v["stati"].get("neutro_dichiarato"):
+            righe.append(f"Componente {k}: normalizzazione relativa tra zone non calcolabile in {v['stati']['neutro_dichiarato']} zone su {v['zone']} (una sola zona o valori tutti uguali): "
+                         f"usato il punteggio neutro 0,5, che non dice nulla sulla posizione della zona e avvicina il gruppo a 0,5.")
         elif v["peso_configurato"] == 0:
             righe.append(f"Componente {k}: peso configurato zero, non contribuisce.")
     return righe
@@ -82,7 +86,7 @@ def _tabella_pesi_effettivi(doc, risk, max_righe=30):
     t = MD.ev_diag_table(risk)
     if t is None:
         return
-    t = t[t["stato"].isin(["valore_mancante", "colonna_assente", "normalizzazione_non_calcolabile", "peso_zero"])]
+    t = t[t["stato"].isin(["valore_mancante", "colonna_assente", "normalizzazione_non_calcolabile", "neutro_dichiarato", "peso_zero"])]
     if t.empty:
         return
     tab = doc.add_table(rows=1, cols=5)

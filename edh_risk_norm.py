@@ -36,8 +36,21 @@ def attach_density(table, demography, id_col="zone_id"):
     return t
 
 
-def norm_component(s, spec):
-    """Punteggio 0-1 di una colonna. Ritorna (serie, info). Relativa con meno di 2 zone o valori uguali -> NaN (esclusa)."""
+NEUTRO = 0.5                  # punteggio neutro dichiarato (modalita «neutro») di una componente relativa non calcolabile: meta della scala, nessuna informazione sulla posizione
+DEGENERE = ("esclusa", "neutro")
+
+
+def relativa_degenere(s):
+    """True se la normalizzazione minimo-massimo tra zone non e calcolabile: meno di 2 valori o valori tutti uguali (0/0)."""
+    v = pd.Series(s, dtype=float).dropna()
+    return bool(len(v) < 2 or v.max() - v.min() <= 1e-12)
+
+
+def norm_component(s, spec, degenere="esclusa"):
+    """Punteggio 0-1 di una colonna. Ritorna (serie, info). Relativa con meno di 2 zone o valori uguali (min-max 0/0): degenere='esclusa' (predefinito) -> NaN (componente esclusa,
+    dichiarata da ev_scores con un avviso); degenere='neutro' -> punteggio neutro NEUTRO = 0,5 dove il valore c'e (dichiarato in info['norma'])."""
+    if degenere not in DEGENERE:
+        raise ValueError(f"degenere: {' | '.join(DEGENERE)}")
     s = pd.Series(s, dtype=float)
     if spec["norm"] == "absolute":
         lo, hi = float(spec["lo"]), float(spec["hi"])
@@ -47,9 +60,13 @@ def norm_component(s, spec):
         info = {"norma": f"assoluta [{lo:g}, {hi:g}]", "fuori_range": int(((s < lo) | (s > hi)).sum())}
     elif spec["norm"] == "relative":
         v = s.dropna()
-        if len(v) < 2 or v.max() - v.min() <= 1e-12:
-            z = s * np.nan
-            info = {"norma": "relativa: non calcolabile (meno di 2 zone distinte)", "fuori_range": 0}
+        if relativa_degenere(s):
+            if degenere == "neutro":
+                z = s * 0.0 + NEUTRO
+                info = {"norma": f"relativa: non calcolabile (meno di 2 zone distinte), valore neutro {NEUTRO:g}", "fuori_range": 0, "degenere": "neutro"}
+            else:
+                z = s * np.nan
+                info = {"norma": "relativa: non calcolabile (meno di 2 zone distinte)", "fuori_range": 0, "degenere": "esclusa"}
         else:
             z = (s - v.min()) / (v.max() - v.min())
             info = {"norma": "relativa (minimo-massimo tra le zone)", "fuori_range": 0}
@@ -61,19 +78,19 @@ def norm_component(s, spec):
 QUALITY_OK = "ok"
 
 
-def ev_diagnostics(attrs, ev_spec=None, Z=None):
+def ev_diagnostics(attrs, ev_spec=None, Z=None, degenere="esclusa"):
     """Tracciabilita di E e V per zona e componente, senza cambiare i valori: dizionario di Series con indice (zone_id, componente).
 
     component_scores: punteggio 0-1 della componente (NaN se esclusa). valid_mask: la componente entra nel calcolo di quella zona.
     configured_weights: peso configurato (grezzo). effective_weights: peso realmente applicato nella zona (rinormalizzato sulle componenti valide del gruppo:
-    la somma di un gruppo con componenti valide e 1, 0 se escluse). quality_flags: ok | colonna_assente | valore_mancante | normalizzazione_non_calcolabile |
+    la somma di un gruppo con componenti valide e 1, 0 se escluse). quality_flags: ok | colonna_assente | valore_mancante | normalizzazione_non_calcolabile | neutro_dichiarato (relativa non calcolabile, usato il punteggio neutro 0,5) |
     peso_zero | fuori_range (saturato a 0/1, ma usato). Un gruppo senza componenti valide in una zona ha somma dei pesi effettivi 0 (gruppo_somma_pesi).
     Z: punteggi gia calcolati (colonne = componenti presenti), altrimenti calcolati qui. I valori E e V restano quelli di ev_scores."""
     spec = ev_spec or EV_SPEC
     idx = attrs.index
     cols = {k: v for k, v in spec.items() if k in attrs.columns}
     if Z is None:
-        Z = pd.DataFrame({k: norm_component(attrs[k], v)[0] for k, v in cols.items()}, index=idx)
+        Z = pd.DataFrame({k: norm_component(attrs[k], v, degenere)[0] for k, v in cols.items()}, index=idx)
     den = {}
     for g in ("E", "V"):
         ks = [k for k, v in cols.items() if v["group"] == g]
@@ -94,6 +111,8 @@ def ev_diagnostics(attrs, ev_spec=None, Z=None):
             if wk == 0.0:
                 flag[sc.notna()] = "peso_zero"
             flag[raw.notna() & sc.isna()] = "normalizzazione_non_calcolabile"
+            if v["norm"] == "relative" and degenere == "neutro" and relativa_degenere(raw):
+                flag[raw.notna() & sc.notna()] = "neutro_dichiarato"
             flag[raw.isna()] = "valore_mancante"
         ok = sc.notna()
         eff = (wk / den[g]).where(ok & (den[g] > 0), 0.0)
@@ -104,9 +123,10 @@ def ev_diagnostics(attrs, ev_spec=None, Z=None):
             "quality_flags": df["flag"], "gruppo": df["gruppo"], "gruppo_somma_pesi": somma}
 
 
-def ev_scores(attrs, ev_spec=None, diagnostics=True):
+def ev_scores(attrs, ev_spec=None, diagnostics=True, degenere="esclusa"):
     """E e V per zona come media pesata dei punteggi disponibili. Componenti NaN sono escluse zona per zona (E_n/V_n = componenti usate).
-    Errore se una zona non ha nessuna componente per E o per V. Con diagnostics=True (predefinito) la tracciabilita per zona e componente
+    Errore se una zona non ha nessuna componente per E o per V. Una componente relativa non calcolabile (una sola zona o valori tutti uguali) e dichiarata con un avviso:
+    degenere='esclusa' (predefinito) la esclude (peso alle altre componenti del gruppo), 'neutro' usa il punteggio neutro 0,5. Con diagnostics=True (predefinito) la tracciabilita per zona e componente
     (component_scores, valid_mask, configured_weights, effective_weights, quality_flags: vedi ev_diagnostics) e in out.attrs['ev_diag']; i valori non cambiano."""
     spec = ev_spec or EV_SPEC
     cols = {k: v for k, v in spec.items() if k in attrs.columns}
@@ -115,7 +135,14 @@ def ev_scores(attrs, ev_spec=None, diagnostics=True):
         warnings.warn(f"Colonne assenti, escluse da E/V: {absent}")
     z, prov = {}, {}
     for k, v in cols.items():
-        z[k], prov[k] = norm_component(attrs[k], v)
+        z[k], prov[k] = norm_component(attrs[k], v, degenere)
+        if prov[k].get("degenere") == "esclusa":
+            warnings.warn(f"{k}: normalizzazione relativa tra zone non calcolabile (una sola zona o valori tutti uguali): componente esclusa dal gruppo {v['group']}, "
+                          f"che e calcolato con le altre componenti (E_n/V_n le conta). Per usarla servono almeno 2 zone con valori diversi, oppure la modalita «neutro» (punteggio {NEUTRO:g}) "
+                          f"o una normalizzazione assoluta")
+        elif prov[k].get("degenere") == "neutro":
+            warnings.warn(f"{k}: normalizzazione relativa tra zone non calcolabile (una sola zona o valori tutti uguali): usato il punteggio neutro {NEUTRO:g} nel gruppo {v['group']}, "
+                          f"che non dice nulla sulla posizione della zona e avvicina {v['group']} a {NEUTRO:g}")
     Z = pd.DataFrame(z, index=attrs.index)
     out = pd.DataFrame(index=attrs.index)
     for g in ("E", "V"):
@@ -134,5 +161,5 @@ def ev_scores(attrs, ev_spec=None, diagnostics=True):
         if prov[k]["fuori_range"]:
             warnings.warn(f"{k}: {prov[k]['fuori_range']} valori fuori dal range assoluto (saturati a 0/1)")
     if diagnostics:
-        out.attrs["ev_diag"] = ev_diagnostics(attrs, spec, Z)
+        out.attrs["ev_diag"] = ev_diagnostics(attrs, spec, Z, degenere)
     return out, prov

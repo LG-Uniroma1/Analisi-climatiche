@@ -136,6 +136,7 @@ def config_predefinita():
         "ev": copy.deepcopy(N.EV_SPEC),
         "category_weights": dict(CATEGORY_WEIGHTS),
         "metodo": "geometric",
+        "norm_relativa_degenere": "esclusa",   # componenti E/V con normalizzazione relativa tra zone (funzioni sensibili) con 1 zona o valori tutti uguali: «esclusa» (dichiarata) | «neutro» (0,5 dichiarato)
         "scala_pericolo": {"oltre": SP.PERICOLO_OLTRE_SATURAZIONE, "cap": SP.PERICOLO_CAP},   # punteggi di pericolo oltre 1 sopra il range (edh_scala_pericolo); E, V e mobilita restano in [0, 1]
         "mobilita": {"attiva": False, "peso_in_E": MOBILITA_PESO_E_PREDEFINITO, "peso_in_V": MOBILITA_PESO_V_PREDEFINITO,
                      "indicatori": {k: {"peso": float(v[0]), "lo": float(v[1]), "hi": float(v[2]), "gruppo": v[3]} for k, v in MOBILITA_PREDEFINITI.items()}},
@@ -178,6 +179,8 @@ def valida_config(cfg):
         raise ValueError("category_weights: almeno un peso deve essere maggiore di zero")
     if cfg["metodo"] not in METODI:
         raise ValueError(f"metodo: {METODI}")
+    if cfg.get("norm_relativa_degenere", "esclusa") not in N.DEGENERE:
+        raise ValueError(f"norm_relativa_degenere: {' | '.join(N.DEGENERE)}")
     sp = cfg.get("scala_pericolo")
     if sp is not None:
         SP.valida(sp.get("oltre", SP.PERICOLO_OLTRE_SATURAZIONE), sp.get("cap", SP.PERICOLO_CAP))
@@ -261,7 +264,7 @@ def applica_override(cfg, pesi_sottoindici=None, pesi_indicatori=None, range_ind
 def da_namespace(ns):
     """Configurazione dalle variabili del notebook (come edh_weights.from_namespace). Variabili usate (tutte facoltative, se assenti vale il predefinito):
     PESO_SI_CALDO_DIURNO, PESO_SI_CALDO_NOTTURNO, PESO_E_DENSITA, PESO_E_FUNZIONI_SENSIBILI, PESO_V_ANZIANI, PESO_V_IMPERMEABILIZZAZIONE, PESO_V_VERDE,
-    PESO_CAT_OSPEDALE, PESO_CAT_SCUOLA, PESO_CAT_STRUTTURA_ANZIANI, PESI_INDICATORI (dict), RANGE_INDICATORI (dict), RISK_METHOD,
+    PESO_CAT_OSPEDALE, PESO_CAT_SCUOLA, PESO_CAT_STRUTTURA_ANZIANI, PESI_INDICATORI (dict), RANGE_INDICATORI (dict), RISK_METHOD, NORM_RELATIVA_DEGENERE,
     e per il sotto-indice di mobilita (MOBILITA_NEL_RISCHIO, nel notebook True per default): MOBILITA_NEL_RISCHIO (bool), PESI_MOBILITA (dict), RANGE_MOBILITA (dict), MOBILITA_PESO_E, MOBILITA_PESO_V."""
     g = lambda n, d: ns[n] if n in ns else d
     pi = {"caldo_diurno": g("PESO_SI_CALDO_DIURNO", None), "caldo_notturno": g("PESO_SI_CALDO_NOTTURNO", None)}
@@ -273,6 +276,9 @@ def da_namespace(ns):
                            range_indicatori=g("RANGE_INDICATORI", None) or None, pesi_ev=drop(ev), category_weights=drop(cat),
                            metodo=g("RISK_METHOD", None), mobilita_attiva=g("MOBILITA_NEL_RISCHIO", None), pesi_mobilita=g("PESI_MOBILITA", None) or None,
                            range_mobilita=g("RANGE_MOBILITA", None) or None, peso_mob_E=g("MOBILITA_PESO_E", None), peso_mob_V=g("MOBILITA_PESO_V", None))
+    if "NORM_RELATIVA_DEGENERE" in ns:   # componenti relative tra zone con una sola zona o valori uguali (predefinito: esclusa e dichiarata)
+        cfg["norm_relativa_degenere"] = ns["NORM_RELATIVA_DEGENERE"]
+        valida_config(cfg)
     if "PERICOLO_OLTRE_SATURAZIONE" in ns or "PERICOLO_CAP" in ns:   # parametri avanzati della scala del pericolo (predefiniti: True e 3,0)
         cfg["scala_pericolo"] = dict(zip(("oltre", "cap"), SP.valida(g("PERICOLO_OLTRE_SATURAZIONE", SP.PERICOLO_OLTRE_SATURAZIONE), g("PERICOLO_CAP", SP.PERICOLO_CAP))))
     nomi_sat = ("NDVI_PESO_SUOLO_VERDE", "NDVI_PESO_IN_V")
@@ -495,6 +501,7 @@ def _valuta(ctx, cfg=None, method=None, ridotto=False):
     if fs.notna().any():
         attrs["funzioni_sensibili"] = fs
     ev_spec = cfg["ev"]
+    degenere = cfg.get("norm_relativa_degenere", "esclusa")
     if sn["peso_ndvi_in_V"] > 0 and "sat_verde_ndvi_pct" in attrs.columns and attrs["sat_verde_ndvi_pct"].notna().any():   # opt-in: verde da NDVI anche in V (predefinito 0)
         ev_spec = copy.deepcopy(ev_spec)
         ev_spec["sat_verde_ndvi_pct"] = dict(group="V", weight=float(sn["peso_ndvi_in_V"]), direction=-1, norm="absolute", lo=0.0, hi=100.0,
@@ -516,7 +523,7 @@ def _valuta(ctx, cfg=None, method=None, ridotto=False):
             avvisi.append("sotto-indice mobilita in E: l'impermeabilizzazione e gia in V (doppio conteggio): azzerane il peso in PESI_MOBILITA se non lo vuoi")
     with warnings.catch_warnings(record=True) as wl:
         warnings.simplefilter("always")
-        ev, prov = N.ev_scores(attrs, ev_spec, diagnostics=not ridotto)
+        ev, prov = N.ev_scores(attrs, ev_spec, diagnostics=not ridotto, degenere=degenere)
     avvisi += [str(w.message) for w in wl]
     tab["E"], tab["V"], tab["E_n"], tab["V_n"] = ev["E"], ev["V"], ev["E_n"], ev["V_n"]
     for sc in ("storico", "futuro"):
@@ -532,7 +539,7 @@ def _valuta(ctx, cfg=None, method=None, ridotto=False):
             tab[c] = mob["tab"][c]
     for k, v in ev_spec.items():
         if k in attrs.columns:
-            Z[k] = N.norm_component(attrs[k], v)[0].reindex(idx)
+            Z[k] = N.norm_component(attrs[k], v, degenere)[0].reindex(idx)
             tab[f"Z_{k}"] = Z[k]
     if ridotto:
         return {"tab": tab, "info": info, "avvisi": avvisi, "ev_prov": prov, "ev_spec": ev_spec, "cfg": cfg, "metodo": method, "attive": attive, "Zind": Zi,
@@ -548,6 +555,9 @@ def _valuta(ctx, cfg=None, method=None, ridotto=False):
     pop = [k for k in ("densita_ab_km2", "anziani_pct") if k in Z]
     tab["SI_popolazione"] = media_pesata(pd.DataFrame({k: Z[k] for k in pop}), pd.Series(1.0, index=pop)) if pop else np.nan   # pesi uguali (descrittivo)
     tab["SI_servizi"] = Z.get("funzioni_sensibili", pd.Series(np.nan, index=idx))
+    if "funzioni_sensibili" in Z and tab["SI_servizi"].isna().any() and attrs["funzioni_sensibili"].notna().any():
+        avvisi.append("SI_servizi non calcolabile (n.d.): i servizi sensibili sono un conteggio con normalizzazione relativa tra zone, che con una sola zona o valori tutti uguali non e definita; "
+                      "nessun valore sostitutivo. Con la modalita «neutro» vale 0,5 (non informativo)")
     sv = {k: cfg["ev"][k]["weight"] for k in ("impermeabilizzazione_pct", "verde_pct") if k in Z}
     if sn["peso_ndvi_suolo_verde"] > 0 and "sat_verde_ndvi_pct" in attrs.columns and attrs["sat_verde_ndvi_pct"].notna().any():   # descrittivo: affianca copertura arborea
         Z["sat_verde_ndvi_pct"] = Z.get("sat_verde_ndvi_pct", N.norm_component(attrs["sat_verde_ndvi_pct"], dict(group="V", weight=1.0, direction=-1, norm="absolute", lo=0.0, hi=100.0))[0].reindex(idx))

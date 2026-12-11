@@ -358,3 +358,54 @@ def test_punti_mostrati_uguali_ai_punti_contati():
     assert sorted(mostrati["categoria"].astype(str)) == sorted(merged["categoria"].astype(str))
     # senza deduplicazione (comportamento precedente) la mappa mostra il duplicato
     assert len(ME.punti_funzioni(uff, osm, dedupe_m=None)) == 5
+
+
+# ---------------------------------------------------------------------------------------------------- una sola zona
+
+
+def _una_zona(modo=None):
+    r, n = sint_res()
+    z = sint_zone(1)
+    cfg = M.config_predefinita()
+    if modo:
+        cfg["norm_relativa_degenere"] = modo
+    with warnings.catch_warnings(record=True) as w:
+        warnings.simplefilter("always")
+        g = M.calcola_rischio_multi(z, r, n, config=cfg)
+    return g, [str(x.message) for x in w]
+
+
+def test_una_zona_servizi_non_calcolabili_dichiarati():
+    g, w = _una_zona()
+    assert len(g) == 1 and np.isnan(g.loc[0, "SI_servizi"]) and g.loc[0, "E_n"] == 1
+    assert g.loc[0, "E"] == pytest.approx(0.25)      # E = solo densita 2500/10000 (peso rinormalizzato): numeri invariati, ma l'esclusione e dichiarata
+    assert any("SI_servizi non calcolabile" in m for m in w)                       # non piu un NaN silenzioso
+    assert any("funzioni_sensibili: normalizzazione relativa tra zone non calcolabile" in m and "esclusa" in m for m in w)
+    assert any("SI_servizi non calcolabile" in a for a in g.attrs["avvisi"])        # l'avviso arriva al notebook e al report
+    assert g.attrs["ev_diag"]["quality_flags"][("Z1", "funzioni_sensibili")] == "normalizzazione_non_calcolabile"
+
+
+def test_una_zona_modalita_neutro_dichiarata():
+    g_e, _ = _una_zona("esclusa")
+    g_n, w = _una_zona("neutro")
+    assert g_n.loc[0, "E_n"] == 2 and g_n.loc[0, "E"] != pytest.approx(g_e.loc[0, "E"])
+    assert g_n.attrs["ev_diag"]["quality_flags"][("Z1", "funzioni_sensibili")] == "neutro_dichiarato"
+    assert any("neutro" in m and "funzioni_sensibili" in m for m in w)
+    # E con neutro = 0,5 densita + 0,5 punteggio neutro 0,5
+    assert g_n.loc[0, "E"] == pytest.approx(0.5 * 0.25 + 0.5 * 0.5)
+
+
+def test_norm_relativa_degenere_non_valido_e_da_namespace():
+    cfg = M.config_predefinita()
+    assert cfg["norm_relativa_degenere"] == "esclusa"
+    cfg["norm_relativa_degenere"] = "zero"
+    with pytest.raises(ValueError, match="norm_relativa_degenere"):
+        M.valida_config(cfg)
+    assert M.da_namespace({"NORM_RELATIVA_DEGENERE": "neutro"})["norm_relativa_degenere"] == "neutro"
+
+
+def test_report_avviso_una_zona():
+    import edh_report_sottoindici as RS
+    g, _ = _una_zona()
+    av = RS.avvisi_normalizzazione(g)
+    assert av and any("una sola zona" in a or "non calcolabile" in a for a in av)
