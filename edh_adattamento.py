@@ -274,7 +274,7 @@ def tabella_interventi(sto_a, fut_a):
         fam, codici, nota = INTERVENTI[k]
         s, f = sto_a.get(k, np.nan), fut_a.get(k, np.nan)
         righe.append({"Criticità": a["nome"],
-                      "Storico": _fmt(s) if k in PER_PERIODO else ("n.d." if not np.isfinite(f) else "="),
+                      "Storico": _fmt(s if k in PER_PERIODO else f),          # componenti costanti: lo storico è uguale al futuro
                       "Futuro": _fmt(f),
                       "Variazione": _fmt_d(f - s) if k in PER_PERIODO else "costante",
                       "Evidenza": "; ".join(ev.get(k, [])),
@@ -439,6 +439,8 @@ def _cella(cell, testo, sfondo=None, size=7, bold=False):
 
 def _tabella(doc, df, larghezze, intestazione="DDE6F0", colore_riga=None, size=7):
     from docx.shared import Cm
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    import edh_report as R
     import edh_report_riepilogo as RP
     cols = [c for c in df.columns if not str(c).startswith("_")]
     t = doc.add_table(rows=1, cols=len(cols))
@@ -451,6 +453,8 @@ def _tabella(doc, df, larghezze, intestazione="DDE6F0", colore_riga=None, size=7
         sf = colore_riga(r) if colore_riga else None
         for j, c in enumerate(cols):
             _cella(cells[j], str(r[c]), sf if isinstance(sf, str) else (sf or {}).get(c), size=size, bold=bool(c == cols[0] and r.get("Evidenza")))
+            if j > 0 and R._NUMERICO.match(str(r[c])):     # numeri (e «n.d.») a destra come in edh_report._table; testi a sinistra
+                cells[j].paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.RIGHT
     t.autofit = False                      # larghezze rispettate anche da LibreOffice (come edh_report._table)
     for j, w in enumerate(larghezze):
         t.columns[j].width = Cm(w)
@@ -496,7 +500,7 @@ def add_section(doc, risk=None, zones=None, png_dir=None, dpi=150, state=None, s
         RP._titoletto(doc, "Criticità e famiglie d'intervento (valori d'area)")
         _tabella(doc, tab, [3.0, 1.1, 1.1, 1.55, 1.85, 4.2, 3.8], colore_riga=lambda r: "FCE4D6" if r["Evidenza"] else None)
         RP._nota(doc, "Indicazioni orientative di screening, non progettuali: le famiglie d'intervento vanno verificate sul sito e con il progetto. "
-                      "In evidenza gli assi con valore futuro più alto o con aumento maggiore. «=» e «costante»: componente uguale nei due periodi. "
+                      "In evidenza gli assi con valore futuro più alto o con aumento maggiore. «costante»: componente uguale nei due periodi (storico = futuro). "
                       f"Codici: banca dati delle azioni del PNACC, Allegato IV ({URL_PNACC_AZIONI}); dove il database non ha un'azione specifica la tabella lo dichiara.")
     RP._titoletto(doc, "Pericoli dell'elenco UE: coperti / parzialmente / non coperti")
     cc = conteggio_copertura()

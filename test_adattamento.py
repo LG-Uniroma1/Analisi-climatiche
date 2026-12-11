@@ -15,6 +15,7 @@ import pytest
 from docx import Document
 
 import edh_adattamento as AD
+import edh_report as R
 import edh_bibliografia as B
 import edh_pipeline as P
 from test_rischio_sottoindici import sint_res, sint_zone
@@ -142,6 +143,10 @@ def test_tabella_interventi_codici_verificati_ed_evidenze(ctx):
     assert 1 <= sum("valore futuro tra i più alti" in m for m in ev.values()) <= AD.N_EVIDENZA
     riga = t.set_index("_chiave").loc["suhi"]
     assert riga["Futuro"] == "n.d." and riga["Variazione"] == "costante"
+    for k in AD.CHIAVI:
+        if k not in AD.PER_PERIODO:
+            r_ = t.set_index("_chiave").loc[k]
+            assert r_["Storico"] == r_["Futuro"] and r_["Variazione"] == "costante", k
     assert all(t.set_index("_chiave").loc[k, "Variazione"] != "costante" for k in AD.PER_PERIODO)
 
 
@@ -172,6 +177,14 @@ def test_sezione_nel_documento(ctx, tmp_path):
     assert any(r[0] == "Tipo" and r[3] == "Copertura" for r in intest)
     tp = [t for t in doc.tables if t.rows[0].cells[0].text == "Tipo"][0]
     assert len(tp.rows) == 1 + 28
+    from docx.enum.text import WD_ALIGN_PARAGRAPH as AL
+    ti = [t for t in doc.tables if t.rows[0].cells[0].text == "Criticità"][0]
+    for row in ti.rows[1:]:
+        for j in (1, 2, 3):
+            c = row.cells[j]
+            num = bool(R._NUMERICO.match(c.text))   # stessa regola di edh_report._table (anche «n.d.»)
+            assert (c.paragraphs[0].alignment == AL.RIGHT) == num, c.text
+        assert row.cells[5].paragraphs[0].alignment != AL.RIGHT
 
 
 def test_sezione_senza_rischio_solo_pericoli():
