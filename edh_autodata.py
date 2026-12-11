@@ -172,12 +172,19 @@ def _cerca_raster_contenuto(cache_dir, collection, band, year, epsg, bounds, res
     return migliore[1] if migliore else None
 
 
+def _marca_finestra(finestra_da):
+    """Suffisso della chiave di cache per una finestra temporale non standard (stringa vuota per il solo anno)."""
+    return "f" + re.sub(r"[^0-9]", "", str(finestra_da)) if finestra_da else ""
+
+
 def fetch_cdse_raster(zones, collection, band, year, token, res=10.0, margin_km=None, valid_max=100, session=None,
-                      cache_dir=None, max_total_px=MAX_TOTAL_PX, quota=None, anno_min=TCD_ANNO_MIN, sleep=time.sleep):
+                      cache_dir=None, max_total_px=MAX_TOTAL_PX, quota=None, anno_min=TCD_ANNO_MIN, sleep=time.sleep, finestra_da=None):
     """Raster annuale di una collezione BYOC (CLMS) sulle zone, via Sentinel Hub Process API. Ritorna (DataArray y,x in UTM, CRS pyproj).
     Valori > valid_max e nodata diventano NaN. Con cache_dir i risultati sono riutilizzati (le elaborazioni hanno una quota).
     year deve essere tra anno_min (2018 per il TCD a 10 m) e l'anno corrente. Le richieste 429/5xx sono ripetute (Retry-After); quota (edh_sentinel.Quota) conta
-    richieste e PU stimate (1 banda UINT8: area/512^2 x 1/3 per riquadro) senza cambiare i risultati."""
+    richieste e PU stimate (1 banda UINT8: area/512^2 x 1/3 per riquadro) senza cambiare i risultati.
+    finestra_da (AAAA-MM-GG, opzionale): data iniziale della finestra temporale al posto del 1 gennaio dell'anno (da finestra_da al 31 dicembre di year, mosaico «mostRecent»):
+    serve ai prodotti multi-annuali (High Resolution Water Layer) la cui data nel catalogo BYOC non e il 1 gennaio dell'anno di riferimento."""
     import requests
     from pyproj import CRS
     from datetime import date
@@ -191,7 +198,7 @@ def fetch_cdse_raster(zones, collection, band, year, token, res=10.0, margin_km=
         raise ValueError(f"{W * H / 1e6:.0f} milioni di pixel richiesti (max {max_total_px / 1e6:.0f}): riduci l'area o aumenta res")
     cache = None
     if cache_dir is not None:
-        key = f"{collection}_{band}_{year}_{epsg}_" + "_".join(f"{v:.0f}" for v in bounds) + f"_{res:g}"
+        key = f"{collection}_{band}{_marca_finestra(finestra_da)}_{year}_{epsg}_" + "_".join(f"{v:.0f}" for v in bounds) + f"_{res:g}"
         cache = Path(cache_dir) / "cdse" / (re.sub(r"[^A-Za-z0-9_.-]", "_", key) + ".nc")
         if CS.fresco(cache, "cdse"):
             try:
@@ -200,7 +207,7 @@ def fetch_cdse_raster(zones, collection, band, year, token, res=10.0, margin_km=
                 return da, crs
             except Exception:
                 cache.unlink(missing_ok=True)   # file illeggibile: un solo nuovo scarico
-        grande = _cerca_raster_contenuto(cache_dir, collection, band, year, epsg, bounds, res)
+        grande = _cerca_raster_contenuto(cache_dir, collection, band + _marca_finestra(finestra_da), year, epsg, bounds, res)
         if grande is not None and CS.fresco(grande, "cdse"):
             try:
                 da = xr.open_dataarray(grande).load()
@@ -219,7 +226,7 @@ def fetch_cdse_raster(zones, collection, band, year, token, res=10.0, margin_km=
             "input": {"bounds": {"bbox": [x0, y1 - h * res, x0 + w * res, y1],
                                  "properties": {"crs": f"http://www.opengis.net/def/crs/EPSG/0/{epsg}"}},
                       "data": [{"type": f"byoc-{collection}",
-                                "dataFilter": {"timeRange": {"from": f"{year}-01-01T00:00:00Z", "to": f"{year}-12-31T23:59:59Z"},
+                                "dataFilter": {"timeRange": {"from": f"{finestra_da or f'{year}-01-01'}T00:00:00Z", "to": f"{year}-12-31T23:59:59Z"},
                                                "mosaickingOrder": "mostRecent"}}]},
             "output": {"width": w, "height": h, "responses": [{"identifier": "default", "format": {"type": "image/tiff"}}]},
             "evalscript": _evalscript(band),
@@ -315,7 +322,8 @@ def ultimo_anno_collezione(zones, collection=TCD_COLLECTION, token=None, session
         import requests
         bbox = list(MG.bbox_wsen(zones, margin_km))
         sess = session or requests
-        headers = {"Authorization": f"Bearer {token}", "Accept": "application/json"}
+        # nessun Accept: application/json: nella prima prova in Colab la richiesta con quell'intestazione ha avuto HTTP 406 (la risposta e GeoJSON); correzione non ancora provata sul servizio
+        headers = {"Authorization": f"Bearer {token}"}
         for anno in range(oggi.year, int(anno_min) - 1, -1):
             payload = {"collections": [f"byoc-{collection}"], "bbox": bbox, "limit": 1,
                        "datetime": f"{anno}-01-01T00:00:00Z/{anno}-12-31T23:59:59Z"}

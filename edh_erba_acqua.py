@@ -32,10 +32,13 @@ import edh_margini as MG
 HER_COLLECTION = "e2d6c154-b874-454e-9bb1-43d04b45a92d"   # clms_vlcc_herbaceous-cover_europe_10m_yearly_v1
 HER_BANDA = "HER"
 HER_ANNO_MIN = 2017
+ANNI_RIPIEGO_HER = 3       # anni precedenti provati se l'anno richiesto non ha pixel validi (come tcd_anni_ripiego); HER e disponibile fino al 2024 (STAC CDSE, verificato il 11/12/2026)
 # High Resolution Water Layer: ID BYOC della documentazione CDSE della variante LAEA (clms_wsi_high-resolution-water-layer_europe_laea_10m_3yearly_v1). L'ID della variante UTM
 # (clms_wsi_high-resolution-water-layer_europe_utm_10m_3yearly_v1) non e stato trovato: impostare HRWL_COLLECTION con quello giusto se si vuole la variante UTM.
 HRWL_COLLECTION = "3495bd52-5971-4da9-99a9-5c5f17c82fba"
 HRWL_BANDA = "WL"
+HRWL_ANNI = (2024, 2021)                               # edizioni (anni di riferimento) documentate; STAC CDSE pubblico senza elementi per questa collezione: non verificabile senza credenziali
+FINESTRA_AMPIA_DA = "2016-09-01"                       # inizio del periodo di osservazione dell'edizione 2021 (documentazione CDSE)
 HRWL_ANNO_MIN = 2021                                    # prima edizione: riferimento 2021 (poi 2024; aggiornamento ogni tre anni)
 WL_ASCIUTTO, WL_PERMANENTE, WL_TEMPORANEA, WL_NUVOLA, WL_MARE = 0, 1, 2, 205, 253
 
@@ -274,13 +277,13 @@ def strati_zone(zones, colonne=COLONNE):
 
 # ---------------------------------------------------------------- dati: CDSE con cache
 def anni_in_cache(cache_dir, collezione, banda):
-    """Anni dei raster gia in cache (cache_dir/cdse) per la collezione e banda, in ordine decrescente."""
+    """Anni dei raster gia in cache (cache_dir/cdse) per la collezione e banda (anche con finestra temporale ampia), in ordine decrescente."""
     if cache_dir is None:
         return []
-    pref = re.sub(r"[^A-Za-z0-9_.-]", "_", f"{collezione}_{banda}_")
+    pref = re.sub(r"[^A-Za-z0-9_.-]", "_", f"{collezione}_{banda}")
     anni = set()
     for p in (Path(cache_dir) / "cdse").glob(pref + "*.nc"):
-        m = re.match(r"(\d{4})_", p.name[len(pref):])
+        m = re.match(r"(?:f\d{8})?_(\d{4})_", p.name[len(pref):])
         if m:
             anni.add(int(m.group(1)))
     return sorted(anni, reverse=True)
@@ -305,13 +308,43 @@ def _anno(zones, collezione, banda, anno, anno_min, token, margin_km, cache_dir,
     return max(int(anno_min), __import__("datetime").date.today().year - 1), "ripiego", "senza credenziali e senza cache: nessun dato"
 
 
-def _scarica(zones, collezione, banda, anno, anno_min, valid_max, token, margin_km, cache_dir, session, quota, sleep, anno_auto=True):
+def _tentativi(anno, anno_min, anni_riferimento, anni_ripiego):
+    """Elenco ordinato di (anno, finestra_da) da provare partendo da anno. Prodotti annuali (anni_riferimento None): anno, poi al massimo anni_ripiego anni precedenti (>= anno_min),
+    solo con la finestra standard (1 gennaio - 31 dicembre). Prodotti multi-annuali (anni_riferimento = anni di edizione, es. HRWL 2024 e 2021): per ogni edizione <= anno prima la finestra
+    standard, poi la finestra ampia dal 1 settembre 2016 (la data del prodotto nel catalogo BYOC non e documentata)."""
+    if anni_riferimento:
+        out = []
+        for y in sorted((y for y in anni_riferimento if y <= anno and y >= anno_min), reverse=True):
+            out += [(y, None), (y, FINESTRA_AMPIA_DA)]
+        return out or [(anno, None)]
+    return [(y, None) for y in range(anno, max(int(anno_min), anno - int(anni_ripiego)) - 1, -1)]
+
+
+def _scarica(zones, collezione, banda, anno, anno_min, valid_max, token, margin_km, cache_dir, session, quota, sleep, anno_auto=True, anni_riferimento=None, anni_ripiego=ANNI_RIPIEGO_HER):
     a, origine, dettaglio = _anno(zones, collezione, banda, anno, anno_min, token, margin_km, cache_dir, session, sleep)
     sess = session if token else _SenzaRete()
-    da, crs = AD.fetch_cdse_raster(zones, collezione, banda, a, token, res=10.0, margin_km=margin_km, valid_max=valid_max, session=sess, cache_dir=cache_dir, quota=quota,
-                                   anno_min=anno_min, sleep=(sleep if token else (lambda s: None)))
-    da.attrs["crs"] = crs
-    return da, crs, {"anno": a, "origine_anno": origine, "dettaglio_anno": dettaglio}
+    ultimo = None
+    prove = []
+    for y, fin in _tentativi(a, anno_min, anni_riferimento, anni_ripiego):
+        try:
+            da, crs = AD.fetch_cdse_raster(zones, collezione, banda, y, token, res=10.0, margin_km=margin_km, valid_max=valid_max, session=sess, cache_dir=cache_dir, quota=quota,
+                                           anno_min=anno_min, sleep=(sleep if token else (lambda s: None)), finestra_da=fin)
+        except (RuntimeError, ConnectionError) as ex:
+            if token and "Nessun pixel valido" not in str(ex):
+                raise
+            ultimo = ex
+            prove.append(f"{y}{' (finestra dal ' + fin + ')' if fin else ''}")
+            continue
+        da.attrs["crs"] = crs
+        info = {"anno": y, "origine_anno": origine, "dettaglio_anno": dettaglio}
+        if prove:
+            info["dettaglio_anno"] = f"{dettaglio}; senza pixel validi per: {', '.join(prove)}; usato {y}{' con finestra temporale dal ' + fin if fin else ''}"
+        if fin:
+            info["finestra_da"] = fin
+        return da, crs, info
+    if not token:
+        raise ultimo                                  # senza credenziali e senza cache: stesso messaggio di prima
+    raise RuntimeError(f"{ultimo}; provati: {', '.join(prove)}")
 
 
 def esegui(zones, cache_dir=None, token=None, anno_erba="auto", anno_acqua="auto", raggio_m=RAGGIO_ACQUA_M, temporanea=ACQUA_TEMPORANEA, mare=ACQUA_MARE, margin_km=None,
@@ -326,7 +359,8 @@ def esegui(zones, cache_dir=None, token=None, anno_erba="auto", anno_acqua="auto
     rast = {}
     for chiave, coll, banda, anno, amin, vmax in (("erba", her_collection, HER_BANDA, anno_erba, HER_ANNO_MIN, 1), ("acqua", hrwl_collection, HRWL_BANDA, anno_acqua, HRWL_ANNO_MIN, 253)):
         try:
-            da, crs, info = _scarica(zones, coll, banda, anno, amin, vmax, token, margin_km, cache_dir, session, quota, sleep)
+            da, crs, info = _scarica(zones, coll, banda, anno, amin, vmax, token, margin_km, cache_dir, session, quota, sleep,
+                                     anni_riferimento=(HRWL_ANNI if chiave == "acqua" else None))
             rast[chiave] = (da, crs)
             meta[chiave] = dict(info, fonte=FONTI[chiave], collezione=coll)
         except Exception as ex:

@@ -251,6 +251,74 @@ def test_esegui_solo_erba_se_acqua_fallisce(monkeypatch, tmp_path):
     assert r["meta"]["stato"] == "parziale" and "erba_pct" in r["zones"].columns and "acqua_pct" not in r["zones"].columns
 
 
+# ---------------------------------------------------------------- prima prova in Colab: catalogo 406 e anni senza pixel
+class _SessVuota(_Sess):
+    """Il servizio risponde con tutti i pixel nodata (255) quando l'anno o la finestra richiesti non contengono dati."""
+    def __init__(self, ha_dati, **kw):
+        super().__init__(**kw)
+        self.ha_dati = ha_dati
+
+    def post(self, url, **kw):
+        if url == AD.CDSE_PROCESS_URL:
+            self.calls.append((url, kw))
+            d = kw["json"]["input"]["data"][0]
+            tipo = "acqua" if d["type"].endswith(EA.HRWL_COLLECTION) else "erba"
+            tr = d["dataFilter"]["timeRange"]
+            return _Resp(200, {}, b"pieno" if self.ha_dati(tipo, tr["from"][:10], tr["to"][:4]) else b"vuoto")
+        return super().post(url, **kw)
+
+
+def _finto_tiff_vuoto(monkeypatch):
+    leggi = _finto_tiff(monkeypatch)
+    pieno = leggi
+
+    def leggi2(content):
+        a = pieno(content)
+        return np.full(a.shape, 255, dtype="uint8") if content == b"vuoto" else a
+    monkeypatch.setattr(AD, "_read_tiff", leggi2)
+
+
+def test_catalogo_senza_accept_json_che_dava_406(monkeypatch):
+    s = _Sess(ultimo=2024)
+    r = AD.ultimo_anno_collezione(_zone4326(), EA.HER_COLLECTION, "tok", session=s, margin_km=0.1, anno_min=2017, sleep=lambda t: None)
+    cat = [kw for u, kw in s.calls if u == AD.CDSE_CATALOG_URL]
+    assert cat and all("application/json" not in kw["headers"].get("Accept", "") for kw in cat) and r["origine"] == "catalogo" and r["anno"] == 2024
+
+
+def test_erba_anno_senza_pixel_ripiega_sull_anno_precedente_dichiarato(monkeypatch, tmp_path):
+    _finto_tiff_vuoto(monkeypatch)
+    s = _SessVuota(lambda tipo, da, a: int(a) <= 2024 or tipo == "acqua")
+    r = EA.esegui(_zone4326(), cache_dir=tmp_path, token="tok", anno_erba=2026, margin_km=0.1, session=s, sleep=lambda t: None)
+    assert r["meta"]["erba"]["anno"] == 2024 and "senza pixel validi per: 2026, 2025" in r["meta"]["erba"]["dettaglio_anno"]
+    assert "erba_pct" in r["zones"].columns
+
+
+def test_erba_senza_dati_in_nessun_anno_e_nd_con_motivo(monkeypatch, tmp_path):
+    _finto_tiff_vuoto(monkeypatch)
+    s = _SessVuota(lambda tipo, da, a: False)
+    r = EA.esegui(_zone4326(), cache_dir=tmp_path, token="tok", anno_erba=2025, anno_acqua=2024, margin_km=0.1, session=s, sleep=lambda t: None)
+    assert r["meta"]["stato"] == "non_eseguito" and any("provati: 2025, 2024, 2023, 2022" in a for a in r["meta"]["avvisi"])
+    assert any("provati: 2024, 2024 (finestra dal 2016-09-01), 2021, 2021 (finestra dal 2016-09-01)" in a for a in r["meta"]["avvisi"])
+
+
+def test_acqua_usa_la_finestra_ampia_se_la_data_del_prodotto_non_e_nell_anno(monkeypatch, tmp_path):
+    _finto_tiff_vuoto(monkeypatch)
+    s = _SessVuota(lambda tipo, da, a: tipo == "erba" or da == EA.FINESTRA_AMPIA_DA)
+    r = EA.esegui(_zone4326(), cache_dir=tmp_path, token="tok", anno_acqua=2025, margin_km=0.1, session=s, sleep=lambda t: None)
+    a = r["meta"]["acqua"]
+    assert r["meta"]["stato"] == "completo" and a["anno"] == 2024 and a["finestra_da"] == "2016-09-01" and "finestra temporale dal 2016-09-01" in a["dettaglio_anno"]
+    # il raster con finestra ampia e in cache e si ritrova senza credenziali
+    r2 = EA.esegui(_zone4326(), cache_dir=tmp_path, token=None, margin_km=0.1, session=s, sleep=lambda t: None)
+    assert r2["meta"]["acqua"]["anno"] == 2024
+
+
+def test_acqua_con_anno_nella_finestra_standard_non_usa_quella_ampia(monkeypatch, tmp_path):
+    _finto_tiff_vuoto(monkeypatch)
+    s = _SessVuota(lambda tipo, da, a: True)
+    r = EA.esegui(_zone4326(), cache_dir=tmp_path, token="tok", anno_acqua=2025, margin_km=0.1, session=s, sleep=lambda t: None)
+    assert r["meta"]["acqua"]["anno"] == 2024 and "finestra_da" not in r["meta"]["acqua"]
+
+
 # ---------------------------------------------------------------- uso nel modello a sotto-indici e nelle mappe
 def _tab_ea(z):
     n = len(z)
