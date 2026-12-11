@@ -1,0 +1,415 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
+"""Testo dei capitoli 7-11 e delle appendici del manuale del software (vedi manuale_testo.py)."""
+import edh_config as CFG
+import edh_report_normativa as NORM
+import edh_rischio_sottoindici as RS
+import edh_risk_norm as RN
+import edh_scala_pericolo as SP
+
+import manuale_capitoli as H
+from manuale_capitoli import cit, codice, figura, formula, nota, num, stato, tabella
+
+
+def _p(nome):
+    """Valore predefinito di un parametro delle celle «Avanzate» (edh_config)."""
+    return CFG.predefiniti()[nome]
+
+
+# ---------------------------------------------------------------------------------------------------- esempio numerico
+ESEMPIO_DIURNO = {"h_utci_ge32": 450, "h_utci_ge38": 60, "h_wbgt_ge28": 200, "h_wbgt_ge31": 20, "h_heat_index_ge32": 300,
+                  "h_tmr_sun_ge60": 300, "heat_index_max": 42.5, "wbgt_shade_max": 31}
+ESEMPIO_NOTTURNO = {"tropical_nights": 30, "heatwave_days": 10, "EHF_giorni": 15, "lancet_giorni": 6, "TN90p": 35}
+
+
+def _n(x, lo, hi, cap=SP.PERICOLO_CAP):
+    return min(cap, max(0.0, (x - lo) / (hi - lo)))
+
+
+def esempio():
+    """Calcolo a mano di H, E, V e R per una zona inventata, con i pesi e i range predefiniti del codice."""
+    righe, S = [], {}
+    for si, valori in (("caldo_diurno", ESEMPIO_DIURNO), ("caldo_notturno", ESEMPIO_NOTTURNO)):
+        num_, den = 0.0, 0.0
+        for j, (k, x) in enumerate(valori.items()):
+            w, lo, hi = RS.INDICATORI_PREDEFINITI[si][k]
+            n = _n(x, lo, hi)
+            num_ += w * n
+            den += w
+            righe.append((RS.SOTTOINDICI[si][0] if j == 0 else "", H.nome_indicatore(k), num(x), f"{num(lo)}–{num(hi)}", num(round(n, 3)), num(w)))
+        S[si] = num_ / den
+    w = RS.PESI_H_CALDO
+    Hval = (w["caldo_diurno"] * S["caldo_diurno"] + w["caldo_notturno"] * S["caldo_notturno"]) / (w["caldo_diurno"] + w["caldo_notturno"])
+    ev = RN.EV_SPEC
+    zE = {"densita": 6000 / 10000, "funzioni": 0.40, "mob": 0.50}
+    wE = {"densita": ev["densita_ab_km2"]["weight"], "funzioni": ev["funzioni_sensibili"]["weight"], "mob": RS.MOBILITA_PESO_E_PREDEFINITO}
+    Eval = sum(wE[k] * zE[k] for k in zE) / sum(wE.values())
+    zV = {"anziani": 24 / 40, "imperm": 70 / 100, "verde": 1 - 20 / 100, "mob": 0.30}
+    wV = {"anziani": ev["anziani_pct"]["weight"], "imperm": ev["impermeabilizzazione_pct"]["weight"], "verde": ev["verde_pct"]["weight"],
+          "mob": RS.MOBILITA_PESO_V_PREDEFINITO}
+    Vval = sum(wV[k] * zV[k] for k in zV) / sum(wV.values())
+    R = (max(Hval, 0.02) * max(Eval, 0.02) * max(Vval, 0.02)) ** (1 / 3)
+    return dict(righe=righe, S=S, H=Hval, E=Eval, V=Vval, R=R, zE=zE, wE=wE, zV=zV, wV=wV)
+
+
+def classe(r):
+    import bisect
+    i = bisect.bisect_left(SP.CLASSI_BINS, r) - 1
+    return SP.CLASSI_ETICHETTE[max(0, min(i, len(SP.CLASSI_ETICHETTE) - 1))]
+
+
+# ---------------------------------------------------------------------------------------------------- 7
+def cap7():
+    es = esempio()
+    S, wH = es["S"], RS.PESI_H_CALDO
+    d = 3
+    tab_es = tabella("Esempio numerico: normalizzazione degli indicatori del caldo per una zona inventata (valori annui medi del periodo futuro).",
+                     ["Sotto-indice", "Indicatore", "Valore", "Range", "n", "Peso"], es["righe"], [2.2, 5.4, 1, 1.3, 0.9, 0.9])
+    zE, wE, zV, wV = es["zE"], es["wE"], es["zV"], es["wV"]
+    cal = {k: _p(k) for k in ("CAL_BUFFER_KM", "CAL_QUOTA_MAX_M", "PESI_N_MIN_ZONE", "PESI_MC_N", "PESI_MC_LIMITE", "SENS_N", "SENS_SPREAD")}
+    return f"""# 7. Modello di rischio
+
+Il modello di rischio predefinito è il modello a sotto-indici (sezione 6d, modulo {codice('edh_rischio_sottoindici.py')}). Questo capitolo
+lo descrive passo per passo. I pesi e i range sono quelli in uso nel codice; tutti i pesi si cambiano nel blocco «Pesi» della cella di
+configurazione.
+
+{figura('modello_rischio.png', "Struttura del modello di rischio: il pericolo del caldo H, l'esposizione E e la vulnerabilità V si combinano nella media geometrica R. Pesi predefiniti del codice. Schema disegnato per il manuale.", 16)}
+## 7.1 Passo 1: normalizzare ogni indicatore
+
+Ogni indicatore x ha un range di riferimento [min, max]. Il valore normalizzato n dice dove cade x nel range: 0 al minimo, 1 al massimo.
+Se il minimo supera il massimo (per esempio per la precipitazione annua nella siccità) la scala è invertita: meno pioggia, più pericolo.
+
+{formula(r"n = \min\!\left(c,\ \max\!\left(0,\ \frac{x - x_{\min}}{x_{\max} - x_{\min}}\right)\right)",
+          [r"\(x\): valore dell'indicatore nella zona (media del periodo)", r"\(x_{\min}, x_{\max}\): range di riferimento (Tabella successiva)",
+           rf"\(c\): tetto; \(c = {SP.PERICOLO_CAP:g}\) con PERICOLO_OLTRE_SATURAZIONE attivo (predefinito), altrimenti \(c = 1\)"],
+          f"metodo min–max dei manuali sugli indicatori compositi {cit('oecd_jrc')}; tetto oltre 1: scelta di progetto (edh_scala_pericolo)")}
+Il tetto oltre 1 serve a non appiattire le zone che superano il massimo del range: una zona con il doppio delle ore di caldo del massimo
+vale 2, non 1. Il valore resta comunque limitato a {num(SP.PERICOLO_CAP)}.
+
+{figura('scala_pericolo.png', "Normalizzazione di un indicatore (ore con UTCI ≥ 32 °C, range 0–900) con il tetto predefinito e con tetto 1; in sfondo le classi del rischio. Curva calcolata con le formule del codice.", 14)}
+{H.tabella_sottoindici()}
+I range sono segnaposto ragionevoli per l'Italia, non soglie di legge. La sezione 6c2 può ricavarli dai dati di un'area più ampia
+(paragrafo 7.7).
+
+## 7.2 Passo 2: i sotto-indici di pericolo
+
+Ogni sotto-indice è la media pesata dei valori normalizzati dei suoi indicatori. Se un indicatore manca (per esempio l'UTCI non calcolato),
+si esclude e i pesi si rinormalizzano su quelli presenti.
+
+{formula(r"S_k = \frac{\sum_{i \in k} w_i\, n_i}{\sum_{i \in k,\ n_i \text{ noto}} w_i}",
+          [r"\(S_k\): sotto-indice k (caldo diurno, caldo notturno, precipitazioni, siccità, vento)", r"\(w_i\): peso interno dell'indicatore i", r"\(n_i\): valore normalizzato"],
+          f"media pesata degli indicatori compositi {cit('oecd_jrc')}")}
+Il pericolo del caldo H combina i due sotto-indici del caldo con i pesi del blocco «Pesi»:
+
+{formula(rf"H = \frac{{w_d\, S_{{\text{{diurno}}}} + w_n\, S_{{\text{{notturno}}}}}}{{w_d + w_n}} \qquad w_d = {wH['caldo_diurno']:g},\ w_n = {wH['caldo_notturno']:g}",
+          [r"\(w_d, w_n\): PESO_SI_CALDO_DIURNO e PESO_SI_CALDO_NOTTURNO"], "scelta di progetto (edh_rischio_sottoindici.MOTIVAZIONE)")}
+Gli altri sotto-indici (precipitazioni, siccità, vento) non entrano in H. Per ciascuno il software calcola un rischio separato Rk con la
+stessa formula del passo 4, usando Sk al posto di H. Gli indicatori dell'energia (gradi-giorno) sono solo informativi.
+
+## 7.3 Passo 3: esposizione e vulnerabilità
+
+Esposizione E e vulnerabilità V sono medie pesate di componenti normalizzate tra 0 e 1, con la stessa regola dei dati mancanti.
+
+{H.tabella_ev()}
+- La densità di popolazione è normalizzata su 0–10.000 ab/km²: 6.000 ab/km² valgono 0,6.
+- Le funzioni sensibili sono la somma dei punti pesati per categoria (ospedale {num(RS.CATEGORY_WEIGHTS['ospedale'])}, scuola
+  {num(RS.CATEGORY_WEIGHTS['scuola'])}, struttura per anziani {num(RS.CATEGORY_WEIGHTS['struttura_anziani'])}); la normalizzazione è
+  relativa tra le zone, quindi servono almeno 2 zone con valori diversi.
+- Il verde ha verso negativo: più copertura arborea, meno vulnerabilità (n = 1 − verde / 100).
+- La mobilità entra con due sotto-indici: «esposizione» (strade e sosta) in E con peso {num(RS.MOBILITA_PESO_E_PREDEFINITO)} e «capacità»
+  (trasporto pubblico, ricarica, taxi) in V con peso {num(RS.MOBILITA_PESO_V_PREDEFINITO)}.
+- Il verde da NDVI può entrare in V solo se l'utente gli dà un peso ({codice('NDVI_PESO_IN_V')}, predefinito 0).
+
+{H.tabella_mobilita()}
+{formula(r"E = \frac{\sum_j w_j\, z_j}{\sum_j w_j} \qquad V = \frac{\sum_j w_j\, z_j}{\sum_j w_j}",
+          [r"\(z_j\): componente normalizzata (0–1)", r"\(w_j\): peso della componente nel suo gruppo; la somma è sulle componenti con dato"],
+          f"edh_risk_norm.ev_scores; schema IPCC {cit('ipcc')}")}
+## 7.4 Passo 4: il rischio
+
+{formula(r"R = \left[\max(H, \epsilon)\cdot\max(E, \epsilon)\cdot\max(V, \epsilon)\right]^{1/3} \qquad \epsilon = 0.02 \qquad \Delta R = R_{\text{futuro}} - R_{\text{storico}}",
+          [r"\(\epsilon\): valore minimo, evita che un fattore nullo azzeri del tutto il rischio",
+           "E e V sono uguali nei due periodi: cambia solo H"],
+          f"media geometrica degli indicatori compositi {cit('oecd_jrc')}; schema IPCC {cit('ipcc')}")}
+Il metodo si sceglie con {codice('RISK_METHOD')} (cella «Avanzate – sezione 6»): {codice('geometric')} (predefinito), {codice('product')}
+(R = H · E · V) o {codice('sum')} (R = (H + E + V) / 3). Con il tetto oltre 1 il rischio può superare 1: le classi oltre 1 lo segnalano.
+
+{H.tabella_classi()}
+## 7.5 Esempio numerico completo
+
+Una zona inventata ha, nel periodo futuro, i valori della tabella seguente.
+
+{tab_es}
+Calcolo dei sotto-indici del caldo (pesi della tabella):
+
+- caldo diurno: S = {num(round(S['caldo_diurno'], d))};
+- caldo notturno: S = {num(round(S['caldo_notturno'], d))};
+- pericolo: H = {num(wH['caldo_diurno'])} · {num(round(S['caldo_diurno'], d))} + {num(wH['caldo_notturno'])} · {num(round(S['caldo_notturno'], d))} = {num(round(es['H'], d))}.
+
+Esposizione: densità 6.000 ab/km² (z = {num(zE['densita'])}), funzioni sensibili z = {num(zE['funzioni'])} (relativo tra le zone),
+mobilità z = {num(zE['mob'])}:
+E = ({num(wE['densita'])} · {num(zE['densita'])} + {num(wE['funzioni'])} · {num(zE['funzioni'])} + {num(wE['mob'])} · {num(zE['mob'])}) / {num(round(sum(wE.values()), 2))} = {num(round(es['E'], d))}.
+
+Vulnerabilità: anziani 24 % (z = {num(zV['anziani'])}), impermeabilizzazione 70 % (z = {num(zV['imperm'])}), copertura arborea 20 %
+(z = 1 − 0,2 = {num(zV['verde'])}), mobilità z = {num(zV['mob'])}:
+V = ({num(wV['anziani'])} · {num(zV['anziani'])} + {num(wV['imperm'])} · {num(zV['imperm'])} + {num(wV['verde'])} · {num(zV['verde'])} + {num(wV['mob'])} · {num(zV['mob'])}) / {num(round(sum(wV.values()), 2))} = {num(round(es['V'], d))}.
+
+Rischio: R = ({num(round(es['H'], d))} · {num(round(es['E'], d))} · {num(round(es['V'], d))})^(1/3) = {num(round(es['R'], d))}, classe «{classe(es['R'])}».
+
+{figura('rischio_futuro_zone.png', "Esempio di mappa del rischio futuro per zona (sezione 9) su sei zone di prova a Roma. Dati sintetici.", 12.5)}
+## 7.6 Pesi: preimpostati e calcolati dai dati
+
+I pesi preimpostati sono scelte del valutatore. La motivazione scritta nel codice è: «{H.accenti(RS.MOTIVAZIONE)}»
+
+Con {codice('PESI_METODO')} si possono confrontare altri metodi, calcolati dai dati delle zone e mostrati accanto ai preimpostati (non
+sostituiti in silenzio):
+
+- uguali: tutti i pesi uguali;
+- entropia: più peso agli indicatori che variano di più tra le zone, secondo l'entropia di Shannon {cit('shannon', 'hwang')};
+- CRITIC: tiene conto di variabilità e correlazione tra indicatori {cit('critic')};
+- Monte Carlo: {num(cal['PESI_MC_N'])} estrazioni con pesi perturbati fino a ±{num(int(cal['PESI_MC_LIMITE'] * 100))} %, per vedere quanto è stabile la graduatoria.
+
+Con meno di {num(cal['PESI_N_MIN_ZONE'])} zone i metodi dai dati non sono affidabili: il software torna ai pesi preimpostati e lo
+scrive. L'analisi di sensibilità del rischio ({codice('SENS_N')} = {num(cal['SENS_N'])} estrazioni, dispersione {num(cal['SENS_SPREAD'])})
+mostra nel grafico della graduatoria la fascia dal 5° al 95° percentile di R. La stabilità della graduatoria si misura con la correlazione
+dei ranghi di Spearman {cit('spearman')}.
+
+## 7.7 Calibrazione dei range (facoltativa)
+
+Con {codice('RUN_CALIBRAZIONE')} la sezione 6b-1 estrae un campione su un'area più ampia (raggio {num(cal['CAL_BUFFER_KM'])} km, celle sotto
+{num(cal['CAL_QUOTA_MAX_M'])} m di quota) e la sezione 6c2 ricava i range dai quantili: [0; 95° percentile] per i conteggi,
+[5°; 95° percentile] per le grandezze continue; per il vento il massimo è almeno 17,2 m/s (burrasca). Storico e futuro sono uniti, così la
+stessa scala vale per entrambi. I range calibrati si applicano solo con {codice('APPLY_CALIBRATED')} o {codice('CAL_SOTTOINDICI')}: per
+impostazione predefinita sono solo proposti e salvati in {codice('calibrazione_sottoindici.json')}.
+
+## 7.8 Sotto-indici descrittivi
+
+Tre sotto-indici aiutano a leggere E e V ma non li cambiano: popolazione (densità e anziani, pesi uguali), servizi sensibili e suolo e
+verde (impermeabilizzazione, copertura arborea e, se disponibili, verde da NDVI con peso {num(_p('NDVI_PESO_SUOLO_VERDE') if 'NDVI_PESO_SUOLO_VERDE' in CFG.predefiniti() else 0.3)}
+e copertura erbacea con peso {num(_p('ERBA_PESO_SUOLO_VERDE') if 'ERBA_PESO_SUOLO_VERDE' in CFG.predefiniti() else 0.15)}).
+
+"""
+
+
+# ---------------------------------------------------------------------------------------------------- 8
+def cap8():
+    return f"""# 8. Output
+
+Tutti i file vanno nella cartella {codice('OUTDIR')} (predefinita {codice('/content/edh_output')}); la sezione 12 li raccoglie nell'archivio
+{codice('/content/edh_output_completo.zip')}.
+
+{tabella("File prodotti e sezione che li crea.", ["File o cartella", "Sezione", "Contenuto"],
+          [(H.grezzo(codice('report_climatico.docx')), "11", "report Word completo: premessa normativa, sintesi, dati, indicatori, rischio, limiti, bibliografia, allegati"),
+           (H.grezzo(codice('dati_climatici.xlsx')), "8", "minimo, massimo, mediana e media per periodo, per zona e indicatore; serie orarie per cella solo se ore × celle ≤ 1.000.000"),
+           (H.grezzo(codice('rischio_futuro.html')), "7", "mappa interattiva del rischio con pulsante per scaricare l'immagine"),
+           (H.grezzo(codice('mappa_statistiche_per_cella.html')), "7b", "mappa con selettore di variabile, periodo e statistica per cella"),
+           (H.grezzo(codice('statistiche_per_cella.gpkg') + ", " + codice('.csv')), "7b", "statistiche per cella in formato GIS e tabellare"),
+           (H.grezzo(codice('immagini/')), "9", "PNG con sfondo satellitare: rischio storico, futuro e differenza, graduatoria, indicatori"),
+           (H.grezzo(codice('cmcc/')), "10", "grafici nello stile dei notebook CMCC in PNG, SVG e CSV"),
+           (H.grezzo(codice('sottoindici_*.csv')), "6d", "sotto-indici, H, E, V, R e classi per zona"),
+           (H.grezzo(codice('pesi_rischio.json')), "6d", "pesi configurati e normalizzati, metodo, range"),
+           (H.grezzo(codice('pesi_effettivi_zone.csv')), "6d", "pesi realmente applicati in ogni zona dopo l'esclusione dei dati mancanti"),
+           (H.grezzo(codice('calibrazione_sottoindici.json')), "6c2", "range proposti dalla calibrazione"),
+           (H.grezzo(codice('validazione_era5/validazione.json')), "13", "rapporto di validazione contro ERA5 con impronta SHA-256"),
+           (H.grezzo(codice('pipeline_manifest.json')), "tutte", "parametri, fonti, licenze, avvisi e stato di ogni passo"),
+           (H.grezzo(codice('performance.json')), "tutte", "tempi e memoria di ogni sezione"),
+           (H.grezzo(codice('registro_servizi.json')) + ", " + H.grezzo(codice('indice_cache.json')), "tutte", "servizi esterni contattati e contenuto della cache")],
+          [3.6, 1, 7])}
+## 8.1 Il report Word
+
+Il report è il prodotto principale. È organizzato così: copertina e indice; premessa sul quadro normativo; inquadramento dell'area;
+sintesi esecutiva in linguaggio semplice; area, dati e metodo; dati di base e indicatori derivati; indici composti e nuovi indici
+giornalieri; esposizione e vulnerabilità; accessibilità e mobilità; osservazioni satellitari; radiazione CAMS; copertura erbacea e corpi
+idrici; terreno; rischio per zona e sotto-indici; limiti dell'approccio; appendici con le formule, i pesi, la bibliografia e gli allegati.
+Ogni figura del report dichiara la fonte dei dati. Le sezioni senza dati (per esempio CAMS senza chiave) sono sostituite da una nota.
+
+{figura('report_pagina_riassunto.png', "Esempio di pagina della sintesi esecutiva del report Word. Dati sintetici.", 8)}
+## 8.2 Mappe e grafici
+
+Le mappe usano una scala di colori comune a storico e futuro, così i due periodi si confrontano a colpo d'occhio. Le mappe interattive in
+HTML si aprono con un browser anche fuori da Colab. Se nel notebook il riquadro di una mappa resta bianco, il file HTML nello ZIP
+funziona comunque.
+
+{figura('mappa_differenza_tmedia.png', "Esempio di mappa della differenza futuro – storico della temperatura media per cella, con le zone in blu (sezione 9). Dati sintetici.", 9.5)}
+{figura('esposizione_densita.png', "Esempio di mappa della densità di popolazione per zona (sezione 7c). Dati sintetici.", 8.5)}
+## 8.3 Come leggere i risultati
+
+- Confrontare le zone tra loro: il valore assoluto di R dipende dai range e dai pesi, la graduatoria è più robusta.
+- Guardare ΔR: indica dove il rischio cresce di più.
+- Controllare la fascia di sensibilità nella graduatoria: se le fasce di due zone si sovrappongono molto, il loro ordine non è certo.
+- Leggere sempre il capitolo «Limiti dell'approccio» del report e la tabella dei pesi effettivi.
+
+"""
+
+
+# ---------------------------------------------------------------------------------------------------- 9
+def cap9():
+    return f"""# 9. Ipotesi e semplificazioni
+
+Le ipotesi seguenti sono scelte di progetto. Ognuna ha un effetto sui risultati, indicato accanto.
+
+{tabella("Ipotesi e semplificazioni principali.", ["Ipotesi", "Effetto sui risultati"],
+          [("Un solo modello climatico (Climate DT) e un solo scenario (SSP3-7.0)", "non si stima l'incertezza tra modelli e tra scenari"),
+           ("Celle di circa 5 km; la zona prende la media delle celle pesata per area", "zone piccole nella stessa cella hanno lo stesso clima, salvo correzione di quota"),
+           ("Correzione di quota con gradiente costante 6,5 K/km", "i gradienti reali cambiano con stagione e ora (inversioni termiche notturne)"),
+           ("Umidità assoluta invariata con la quota (solo T e Td corrette)", "piccolo errore sull'umidità relativa delle zone corrette"),
+           ("Bulbo umido naturale approssimato con la formula di Stull", "il WBGT all'ombra è una stima, non la misura ISO"),
+           ("Tmr al sole su superficie aperta; all'ombra sky view factor fisso 0,5", "non rappresenta la geometria reale di strade e cortili"),
+           ("Frazione diffusa da Erbs o da una curva CAMS locale", "errori nelle ore di cielo parzialmente nuvoloso"),
+           ("Posizione del sole a metà ora (+30 minuti per Climate DT)", "verificato solo su Roma, 1–5 luglio 2010"),
+           ("Range di normalizzazione fissi, segnaposto per l'Italia", "R assoluto dipende dai range; la graduatoria meno"),
+           ("Pesi di H, E e V scelti dal valutatore", "non validati con dati sanitari; si controllano con sensibilità e metodi dai dati"),
+           ("E e V uguali nel futuro e nello storico", "non si considerano cambiamenti di popolazione o di uso del suolo"),
+           ("Funzioni sensibili normalizzate in modo relativo tra le zone", "il valore dipende dall'insieme delle zone studiate"),
+           ("Dato mancante escluso, non posto a zero", "zone con meno dati hanno E o V su meno componenti (dichiarato)"),
+           ("LST, NDVI, copertura erbacea e acqua solo descrittivi", "non cambiano il rischio salvo pesi espliciti"),
+           ("Ombra degli edifici calcolata su giorni tipo estivi, ore 10–18, sole sopra 10°", "media indicativa, non ora per ora")],
+          [6, 6])}
+Il calcolo dell'ombra (sezione 5c) usa i giorni 15 di giugno, luglio e agosto, le ore solari dalle 10 alle 18, una griglia di
+{num(_p('SHADE_RES_M'))} m, ombre lunghe al massimo 300 m ed edifici di almeno 2,5 m. La quota d'ombra s mescola i valori al sole e
+all'ombra:
+
+{formula(r"x = (1 - s)\,x_{\text{sole}} + s\,x_{\text{ombra}} \qquad s = \frac{\text{ombra\%}}{100}",
+          [r"\(x\): indicatore (per esempio Tmr o UTCI)", r"\(s\): frazione di area in ombra nella zona"], "scelta di progetto (edh_risk_sun)")}
+Esempio. Con il 30 % della zona in ombra, Tmr al sole 62 °C e all'ombra 40 °C: x = 0,7 · 62 + 0,3 · 40 = 55,4 °C.
+
+"""
+
+
+# ---------------------------------------------------------------------------------------------------- 10
+def cap10():
+    return f"""# 10. Limiti e validazione
+
+## 10.1 Limiti principali
+
+- Il modello climatico ha errori sistematici. Nel confronto con ERA5 su Roma il bias medio sulla temperatura media è di circa 0,8 °C,
+  secondo la validazione comunicata dal titolare del progetto; il rapporto di quella validazione non è nel repository. Per Milano non c'è
+  una validazione documentata. Per la propria area va eseguita la sezione 13.
+- Le soglie fisse (per esempio 35 °C) sono sensibili al bias: pochi decimi di grado cambiano molto il numero di giorni sopra soglia.
+- Il rischio è un indice relativo per lo screening. Non è una probabilità e non stima danni.
+- I dati del territorio hanno date diverse (censimento 2021, impermeabilizzazione e copertura arborea di anni recenti, OpenStreetMap
+  aggiornato al momento dello scarico).
+- OpenStreetMap può essere incompleto, soprattutto per la sosta e le strutture per anziani.
+- Non sono implementati: indici di siccità standardizzati (SPI, SPEI), indice di pericolo di incendio (FWI), correzione bootstrap dei
+  percentili di Zhang 2005, incertezza tra modelli.
+
+## 10.2 Che cosa è verificato
+
+{tabella("Stato delle verifiche al momento della generazione del manuale.", ["Parte", "Stato", "Note"],
+          [("Formule, indicatori, modello di rischio, report", stato('sandbox'), "oltre 1.300 test (Appendice C)"),
+           ("ISTAT, consumo di suolo, copertura arborea su Roma", stato('reale'), "scarico e calcolo per zona"),
+           ("Funzioni sensibili su Roma", stato('reale'), "496 scuole, 59 strutture per anziani, 40 ospedali"),
+           ("Scarto di +30 minuti della posizione del sole", stato('reale'), "solo Roma, 1–5 luglio 2010"),
+           ("Modello del terreno TINITALY", stato('reale'), "piccoli ritagli"),
+           ("CAMS, Sentinel e Landsat, CLMS, PUN", stato('no'), "nessuna richiesta reale dalla sandbox; codice testato con risposte simulate"),
+           ("Esecuzione completa del notebook su dati reali", stato('no'), "dopo le ultime modifiche non è documentata nel repository"),
+           ("Bias Climate DT – ERA5 su Roma (circa 0,8 °C)", "comunicato dal titolare", "rapporto non presente nel repository")],
+          [4.5, 3, 4.5])}
+## 10.3 Validazione contro ERA5
+
+La sezione 13 confronta lo storico del Climate DT con ERA5 sulle stesse celle. Confronta distribuzioni, stagionalità, quantili, frequenza
+e durata degli eventi; non calcola errori giorno per giorno, perché una simulazione climatica non è sincronizzata con il tempo reale. Usa
+gli ultimi {num(_p('ERA5_ANNI_MAX'))} anni dello storico per contenere la memoria ({codice('ERA5_ANNI_MAX')}) e lo dichiara nel rapporto.
+Il rapporto segnala uno scarto quando la differenza relativa dei giorni sopra soglia supera il 25 % o la correlazione della stagionalità
+della pioggia scende sotto 0,5 (soglie di progetto).
+
+"""
+
+
+# ---------------------------------------------------------------------------------------------------- 11
+def cap11():
+    norm = "".join(f"{H.esc(t)}\n\n" for tipo, t in NORM.paragrafi() if tipo == "p")
+    return f"""# 11. Riferimenti normativi e scientifici
+
+## 11.1 Quadro normativo
+
+Il testo seguente è la premessa normativa che il software scrive nel report (modulo {codice('edh_report_normativa.py')}). I numeri tra
+parentesi quadre rimandano agli elenchi di questo capitolo, con la stessa numerazione del report.
+
+{norm}{H.bibliografia('N')}{H.bibliografia('L')}{H.bibliografia('D')}"""
+
+
+# ---------------------------------------------------------------------------------------------------- appendici
+def app_a():
+    voci = [
+        ("CDD, HDD", "gradi-giorno di raffrescamento e di riscaldamento"),
+        ("Climate DT", "Climate Digital Twin di Destination Earth: simulazioni climatiche ad alta risoluzione"),
+        ("CLMS", "Copernicus Land Monitoring Service, servizio di monitoraggio del territorio"),
+        ("CAMS", "Copernicus Atmosphere Monitoring Service, servizio di monitoraggio dell'atmosfera"),
+        ("DHI, BNI, GHI", "radiazione diffusa orizzontale, diretta normale, globale orizzontale [W/m²]"),
+        ("E", "esposizione: persone e servizi sensibili presenti nella zona"),
+        ("EDH", "Earth Data Hub, il servizio che distribuisce i dati di Destination Earth"),
+        ("EHF", "Excess Heat Factor, indice di intensità delle ondate di calore"),
+        ("ERA5", "rianalisi climatica dell'ECMWF, usata come riferimento osservativo"),
+        ("ETCCDI", "gruppo di esperti che ha definito gli indici climatici degli estremi"),
+        ("H", "pericolo (hazard): intensità del caldo"),
+        ("Heat Index", "temperatura percepita all'ombra secondo il National Weather Service"),
+        ("LST", "temperatura della superficie da satellite"),
+        ("NDVI", "indice di vegetazione da satellite, tra −1 e 1"),
+        ("QDM", "Quantile Delta Mapping, correzione statistica delle distribuzioni"),
+        ("R, ΔR", "rischio e sua variazione tra futuro e storico"),
+        ("Sotto-indice", "media pesata di indicatori dello stesso pericolo, tra 0 e 1 (oltre 1 se oltre il range)"),
+        ("SSP3-7.0", "scenario socioeconomico con emissioni elevate dell'IPCC"),
+        ("Tmr", "temperatura media radiante [°C]"),
+        ("Tw", "temperatura di bulbo umido [°C]"),
+        ("UTCI", "Universal Thermal Climate Index, indice di stress termico per il corpo umano [°C]"),
+        ("V", "vulnerabilità: fragilità della zona e di chi la abita"),
+        ("WBGT", "Wet Bulb Globe Temperature, indice di stress da caldo della norma ISO 7243 [°C]"),
+        ("Zona", "unità di analisi: poligono dell'area di studio (lotto, quartiere, cella di griglia)"),
+    ]
+    return "# Appendice A. Glossario\n\n" + tabella("Termini e sigle.", ["Termine", "Significato"], voci, [2.5, 9])
+
+
+def app_b():
+    return ("# Appendice B. Catalogo delle formule del report\n\n"
+            "Questa appendice riporta, gruppo per gruppo, tutte le formule che il report Word dichiara nel capitolo sul metodo, con i riferimenti e i "
+            "limiti. Il testo è letto dal modulo `edh_report_methods.py` ed è quindi identico a quello del report.\n\n" + H.catalogo_formule())
+
+
+def app_c():
+    return ("# Appendice C. Test del software\n\n"
+            "I test si eseguono dalla sezione 14 del notebook (`RUN_TESTS = True`) o dalla radice del repository con `python -m pytest`. Sono "
+            f"{stato('sandbox')}, salvo dove la descrizione dice altro.\n\n" + H.tabella_test())
+
+
+def app_d():
+    righe = [
+        ("La cella di configurazione si ferma con «Configurazione non valida»", "leggere l'elenco degli errori (periodi, coordinate, raggio, testo mancante) e correggere i valori"),
+        ("Errore 401 o 403 da Earth Data Hub", "controllare il Secret EDH_TOKEN e l'accettazione delle condizioni d'uso di Destination Earth"),
+        ("Dopo un aggiornamento del repository compaiono errori di funzioni mancanti", "il kernel ha ancora i moduli vecchi in memoria: Runtime, Riavvia sessione, poi Esegui tutto"),
+        ("Memoria esaurita (la sessione si riavvia)", "ridurre IMG_DPI a 120–150, accorciare i periodi o l'area; la cache evita di riscaricare i dati"),
+        ("Il riquadro di una mappa nel notebook resta bianco", "aprire il file HTML della mappa contenuto nello ZIP con un browser"),
+        ("Sezione 5e o 5g saltata", "mancano i Secrets CDSE_CLIENT_ID e CDSE_CLIENT_SECRET o ADS_API_KEY: è previsto, il resto continua"),
+        ("Impermeabilizzazione «da proxy ISPRA»", "manca CLMS_SERVICE_KEY o il servizio non ha risposto: il report lo dichiara"),
+        ("Avviso «meno di 10 anni»", "allungare il periodo: con pochi anni gli indicatori annuali sono poco robusti"),
+        ("I metodi di pesatura dai dati non si applicano", f"servono almeno {num(_p('PESI_N_MIN_ZONE'))} zone; con meno zone restano i pesi preimpostati"),
+        ("Lo ZIP non si scarica", "SCARICA_FILE = True e browser che consente i download; in alternativa scaricare il file dal pannello dei file di Colab"),
+    ]
+    return "# Appendice D. Risoluzione dei problemi\n\n" + tabella("Problemi frequenti e soluzioni.", ["Problema", "Che cosa fare"], righe, [5, 7])
+
+
+def app_e():
+    righe = [
+        ("Destination Earth, Climate DT (Earth Data Hub)", "condizioni d'uso DestinE: uso con token personale, nessuna ridistribuzione dei dati (art. 2.5)",
+         "https://platform.destine.eu/wp-content/uploads/2025/12/Terms-and-conditions-for-Destination-Earth-DestinE-v2.1.pdf"),
+        ("ERA5", "CC BY 4.0 dal 2 luglio 2025", "https://forum.ecmwf.int/t/cc-by-licence-to-replace-licence-to-use-copernicus-products-on-02-july-2025/13464"),
+        ("ISTAT", "CC BY 4.0", "https://www.istat.it/note-legali/"),
+        ("ISPRA, consumo di suolo", "dati aperti con attribuzione", "https://indicatoriambientali.isprambiente.it/it/uso-e-consumo-di-suolo/impermeabilizzazione-e-consumo-di-suolo"),
+        ("Copernicus Land Monitoring Service", "uso libero con citazione della fonte", "https://land.copernicus.eu/en/data-policy"),
+        ("Copernicus Sentinel, CAMS", "uso libero con attribuzione «Contains modified Copernicus …»", "https://ads.atmosphere.copernicus.eu/datasets/cams-solar-radiation-timeseries"),
+        ("OpenStreetMap", "ODbL 1.0, attribuzione «© OpenStreetMap contributors»", "https://www.openstreetmap.org/copyright"),
+        ("Overture Maps", "licenze per tema, attribuzione richiesta", "https://docs.overturemaps.org/attribution/"),
+        ("Ministero della Salute, strutture", "IODL 2.0", "https://www.dati.salute.gov.it/it/pagina-opendata/note/"),
+        ("Global Building Atlas", "CC BY-NC 4.0 (uso non commerciale)", "https://github.com/zhu-xlab/GlobalBuildingAtlas"),
+        ("TINITALY", "CC BY 4.0", "https://doi.org/10.13127/tinitaly/1.1"),
+        ("Copernicus DEM", "licenza Copernicus DEM", "https://doi.org/10.5270/ESA-c5d3d65"),
+        ("Sfondi cartografici Esri", "condizioni d'uso Esri, attribuzione nella mappa", "https://www.esri.com/en-us/legal/terms/full-master-agreement"),
+    ]
+    return ("# Appendice E. Licenze dei dati\n\n"
+            "Le licenze dei dati sono indipendenti da quella del software. Il dettaglio aggiornato è in `docs/LICENZE.md`. La tabella riassume le "
+            "condizioni principali; i link sono quelli dichiarati nel repository.\n\n"
+            + tabella("Licenze delle fonti dei dati.", ["Fonte", "Licenza o condizioni", "Riferimento"],
+                      [(a, b, H.grezzo(f"<{c}>")) for a, b, c in righe], [3, 4, 5.5]))
+
+
+def capitoli():
+    return [cap7(), cap8(), cap9(), cap10(), cap11(), app_a(), app_b(), app_c(), app_d(), app_e()]

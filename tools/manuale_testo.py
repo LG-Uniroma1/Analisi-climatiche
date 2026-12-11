@@ -1,0 +1,595 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
+"""Testo dei capitoli del manuale del software (Premessa e capitoli 1-6). I capitoli 7-11 e le appendici sono in manuale_testo_b.py.
+
+Regole di scrittura: frasi brevi, nomi per esteso con la sigla tra parentesi la prima volta, un esempio numerico per le formule
+principali, ogni formula con simboli, unità e fonte; valori predefiniti letti dal codice (funzioni di manuale_capitoli).
+"""
+import edh_climate as CL
+import edh_config as CFG
+import edh_rischio_sottoindici as RS
+import edh_scala_pericolo as SP
+
+import manuale_capitoli as H
+from manuale_capitoli import cit, codice, elenco, figura, formula, nota, num, stato, tabella
+
+
+# ---------------------------------------------------------------------------------------------------- premessa
+def premessa():
+    return f"""# Premessa e licenza
+
+Questo manuale descrive il software Analisi-climatiche: a che cosa serve, come si avvia, come è fatto, quali dati usa, quali formule applica,
+quali file produce e quali limiti ha. È scritto per chi deve usare lo strumento o leggerne i risultati, anche senza conoscere il codice.
+
+Il manuale segue il codice del repository nella versione indicata in copertina. I valori predefiniti, i pesi, i range, le soglie, le
+formule del report e la bibliografia sono letti direttamente dai moduli Python quando il manuale viene generato. Se il codice cambia,
+basta rigenerare il manuale con il comando:
+
+```
+python3 tools/genera_manuale.py
+```
+
+Nel testo ogni verifica è dichiarata con una di queste tre espressioni, sempre le stesse:
+
+- «{stato('sandbox')}»: controllato con la batteria di test del repository, su dati inventati con valori noti;
+- «{stato('reale')}» o «{stato('colab')}»: controllato su dati veri, nella sandbox di sviluppo o in una sessione Google Colab;
+- «{stato('no')}»: il codice esiste, ma nessuno lo ha ancora verificato su dati veri.
+
+Le figure con mappe e grafici di esempio sono costruite con dati sintetici: lo dice la didascalia. Non vanno lette come risultati su
+un'area reale.
+
+**Licenza.** Testo e figure del manuale: Creative Commons Attribuzione 4.0 Internazionale (CC BY 4.0). Software: European Union Public
+Licence 1.2 (EUPL-1.2). Titolare: Luca Gugliermetti, 2026. I dati scaricati dal software hanno licenze proprie (Appendice E). In
+particolare i dati di Destination Earth (DestinE) non si possono ridistribuire: il software li scarica per ogni utente con il suo token.
+
+**Come leggere il manuale.** Chi vuole solo usare lo strumento legge i capitoli 1, 2, 5 e 8. Chi deve capire i risultati legge anche i
+capitoli 6, 7, 9 e 10. Chi deve modificare il codice parte dal capitolo 3 e dalle appendici B e C.
+
+"""
+
+
+# ---------------------------------------------------------------------------------------------------- 1
+def cap1():
+    return f"""# 1. Introduzione allo strumento
+
+## 1.1 A che cosa serve
+
+Analisi-climatiche è uno strumento di screening del rischio da caldo in ambito urbano. Screening vuol dire primo esame: lo strumento
+confronta zone di una città e indica dove il rischio è più alto e come cambia tra il clima recente e quello dei prossimi decenni. Non
+sostituisce uno studio di dettaglio, una simulazione microclimatica o una valutazione sanitaria.
+
+Per ogni zona dell'area di studio lo strumento:
+
+- scarica i dati climatici orari del modello Climate Digital Twin (Climate DT) di Destination Earth da Earth Data Hub (EDH), per un
+  periodo storico (1990–2014) e uno futuro nello scenario SSP3-7.0 (2015–2049);
+- calcola indicatori di caldo, comfort termico, precipitazioni, siccità, vento ed energia, con formule della letteratura;
+- raccoglie dati sul territorio: popolazione e anziani (Istituto nazionale di statistica, ISTAT), suolo impermeabilizzato, alberi,
+  ospedali, scuole, strutture per anziani, strade, trasporto pubblico, quota e pendenza del terreno, ombra degli edifici;
+- combina tutto in un indice di rischio per zona, con classi da «molto basso» a «critico»;
+- produce mappe, grafici, un file Excel, un report Word completo e un archivio ZIP con tutti i file.
+
+## 1.2 Il concetto di rischio usato
+
+Lo strumento usa lo schema del Quinto rapporto di valutazione dell'Intergovernmental Panel on Climate Change (IPCC) {cit('ipcc')}: il
+rischio nasce dall'incontro di tre fattori.
+
+- Pericolo (H, dall'inglese hazard): quanto caldo fa, di giorno e di notte. Viene dai dati climatici.
+- Esposizione (E): quante persone e quanti servizi sensibili ci sono nella zona.
+- Vulnerabilità (V): quanto la zona e chi la abita sono fragili rispetto al caldo: anziani, suolo impermeabilizzato, poca ombra degli
+  alberi, scarso accesso ai trasporti.
+
+Ogni fattore è un numero tra 0 e 1. Il rischio R è la media geometrica dei tre: se uno dei tre è basso, anche il rischio scende. Il
+capitolo 7 spiega il calcolo passo per passo, con un esempio numerico.
+
+## 1.3 Per chi è pensato
+
+Lo strumento è pensato per tecnici di enti locali, progettisti, consulenti ambientali e ricercatori che devono confrontare zone (quartieri,
+lotti di un masterplan, aree di intervento) e documentare la scelta. Il report Word contiene già la premessa normativa, il metodo, le
+formule, i limiti e la bibliografia, così si può allegare a una relazione tecnica.
+
+## 1.4 Che cosa non fa
+
+- Non prevede il tempo di un giorno preciso: lavora su statistiche di molti anni.
+- Non simula il microclima strada per strada: la griglia del modello climatico ha celle di circa 5 km (0,05°). L'effetto locale di
+  edifici, alberi e superfici entra solo tramite esposizione e vulnerabilità, la correzione di quota e l'ombra degli edifici.
+- Non stima effetti sanitari (ricoveri, mortalità): i pesi del modello sono scelte di progetto, non coefficienti epidemiologici.
+- Non usa la temperatura superficiale da satellite nel rischio: è solo descrittiva (sezione 5e).
+
+## 1.5 Stato del software
+
+La batteria di test del repository conta oltre 1.300 test ed è {stato('sandbox')}. Alcuni servizi sono stati provati con dati veri
+scaricati in sandbox (ISTAT, suolo, alberi e funzioni sensibili su Roma; piccoli ritagli TINITALY). Un'esecuzione completa del notebook in
+Colab su dati reali, dopo le ultime modifiche, non risulta documentata nel repository: il capitolo 10 elenca con precisione che cosa è
+verificato e che cosa no.
+
+"""
+
+
+# ---------------------------------------------------------------------------------------------------- 2
+def cap2():
+    return f"""# 2. Avvio rapido in Colab
+
+## 2.1 Che cosa serve
+
+- Un account Google per usare Google Colab.
+- Un token di Earth Data Hub (EDH_TOKEN), obbligatorio: senza dati climatici lo strumento non calcola il pericolo. Si ottiene registrandosi
+  alla piattaforma Destination Earth e accettandone le condizioni d'uso.
+- Facoltativi, per dati aggiuntivi: le credenziali del Copernicus Data Space Ecosystem (CDSE_CLIENT_ID e CDSE_CLIENT_SECRET) per le
+  immagini Sentinel-2 e Landsat; la chiave del Copernicus Land Monitoring Service (CLMS_SERVICE_KEY) per l'impermeabilizzazione ad alta
+  risoluzione; la chiave dell'Atmosphere Data Store (ADS_API_KEY) per la radiazione solare del Copernicus Atmosphere Monitoring Service
+  (CAMS); un token GitHub (GH_TOKEN) perché il repository è privato.
+
+Tutti i token si inseriscono nei Secrets di Colab (icona a forma di chiave nella barra laterale). Non vanno mai scritti nelle celle del
+notebook. Se un Secret facoltativo manca, la sezione relativa si salta con un messaggio e senza errore.
+
+## 2.2 I passi
+
+1. Aprire il notebook {codice('pipeline_unica_edh.ipynb')} in Colab.
+2. Nella cella «Configurazione dell'analisi» scegliere l'area di studio. Il modo più semplice: {codice('AOI_MODE = "coordinate"')},
+   latitudine, longitudine e raggio {codice('BUFFER_KM')}. In alternativa un indirizzo, un disegno sulla mappa, un file con le zone
+   (GeoPackage, GeoJSON, Shapefile compresso) o un testo GeoJSON.
+3. Controllare i periodi (storico e futuro) e, se serve, i pesi del modello nel blocco «Pesi».
+4. Menu Runtime, poi «Esegui tutto». Le celle girano in ordine; le sezioni facoltative si saltano da sole se disattivate.
+5. Alla fine la sezione 12 crea l'archivio {codice('/content/edh_output_completo.zip')} e lo scarica sul computer.
+
+Il disco di Colab (/content) è temporaneo: tutto si cancella alla chiusura della sessione. Lo ZIP va scaricato prima di chiudere.
+
+## 2.3 Quanto tempo e quanta memoria
+
+La durata dipende dall'area, dai periodi e dalla rete. Il passo più lungo è lo scarico dei dati orari (sezione 6): per ogni anno e ogni
+variabile il software scarica solo le celle che servono e le salva in una cache su disco. Se la sessione si interrompe, rieseguendo il
+notebook gli anni già scaricati non si scaricano di nuovo. L'ottimizzazione della memoria è sempre attiva: i dati orari restano su disco e
+si leggono un anno alla volta, con gli stessi risultati (verificato da un test di equivalenza). Con poca memoria conviene ridurre
+{codice('IMG_DPI')} a 120–150 e i periodi a 10–15 anni; sotto i 10 anni il notebook avvisa che gli indicatori sono poco robusti.
+
+## 2.4 Primo controllo dei risultati
+
+Dopo l'esecuzione conviene guardare, in quest'ordine: la tabella di riepilogo della configurazione e dei pesi (stampata dopo la cella
+1b); l'inquadramento delle zone (sezione 4b); la mappa del rischio futuro e la graduatoria delle zone (sezione 7); la sintesi esecutiva
+del report Word; il capitolo «Limiti dell'approccio» del report. L'Appendice D elenca i problemi più comuni e come risolverli.
+
+"""
+
+
+# ---------------------------------------------------------------------------------------------------- 3
+def cap3():
+    return f"""# 3. Architettura del software
+
+## 3.1 Visione d'insieme
+
+Il software ha due livelli.
+
+- Il notebook {codice('pipeline_unica_edh.ipynb')} è l'interfaccia: contiene le celle di configurazione e le celle che eseguono le sezioni,
+  nell'ordine giusto. Ogni sezione ha sopra una cella «Avanzate – sezione X» con i parametri meno usati.
+- I moduli Python {codice('edh_*.py')} contengono tutta la logica: scarico dei dati, calcolo degli indicatori, modello di rischio, mappe,
+  esportazioni e report. Il notebook chiama le loro funzioni.
+
+I dati passano da una sezione all'altra in memoria (variabili del notebook) e su disco (cartella di output e cache). Ogni passo scrive
+che cosa ha fatto nel manifest {codice('pipeline_manifest.json')}: fonti, parametri, avvisi, tempi.
+
+{figura('architettura.png', "Architettura e flusso dei dati: dalla configurazione e dalle fonti esterne alle elaborazioni (sezioni 1-6) e agli output (sezioni 7-14). Schema disegnato per il manuale.", 16)}
+## 3.2 Le sezioni del notebook
+
+{tabella("Sezioni del notebook nell'ordine di esecuzione. Le sezioni 13a e 13 girano prima del report (11), così il report trova già la validazione ERA5.",
+          ["Sezione", "Che cosa fa", "Si attiva con"],
+          [("Configurazione", "area, periodi, dati del territorio, mappe, pesi, sezioni da eseguire, cartelle", "sempre"),
+           ("1a, 1b", "installa le librerie; clona il repository e carica i Secrets", "sempre"),
+           ("2", "verifica l'ambiente, attiva cache, nomi in chiaro, scala dei colori", "sempre"),
+           ("4a, 4b", "definisce l'area di studio, crea le zone e mostra l'inquadramento", "sempre"),
+           ("5", "dati aperti: ISTAT, consumo di suolo, copertura arborea, impermeabilizzazione", "sempre"),
+           ("5b", "funzioni sensibili: ospedali, scuole, strutture per anziani", "sempre"),
+           ("5b2", "terreno: quota, pendenza, esposizione a sud (TINITALY)", "sempre"),
+           ("5c", "ombreggiamento da edifici (Global Building Atlas o file propri)", "SHADE_SOURCE diverso da «nessuno»"),
+           ("5d", "accessibilità e mobilità (strade, sosta, trasporto pubblico, ricarica, taxi)", "sempre"),
+           ("5e", "osservazioni satellitari: NDVI e temperatura superficiale", "sempre; si salta senza Secrets CDSE"),
+           ("5f", "copertura erbacea e corpi idrici", "sempre"),
+           ("5g", "radiazione CAMS: frazione diffusa locale", "sempre; si salta senza ADS_API_KEY"),
+           ("6", "scarico Climate DT, correzione di quota, indicatori, rischio di base", "sempre"),
+           ("6b-1", "campione su un'area più ampia per calibrare i range", "RUN_CALIBRAZIONE"),
+           ("6c", "nuovi indici giornalieri (EHF, Lancet, percentili ETCCDI, aridità)", "RUN_INDICI_NUOVI"),
+           ("6c2", "calibrazione dei range dei sotto-indici", "RUN_CALIBRAZIONE"),
+           ("6d", "rischio a sotto-indici (modello predefinito), pesi, sensibilità", "sempre"),
+           ("7, 7c, 7b", "mappe del rischio, mappe di E e V, mappa interattiva per cella", "RUN_MAPPE_RISCHIO, RUN_MAPPE_DATI, RUN_MAPPA_CELLE"),
+           ("8", "file Excel con statistiche per periodo", "RUN_EXCEL"),
+           ("9", "immagini PNG con sfondo satellitare", "RUN_IMMAGINI"),
+           ("10", "grafici nello stile dei notebook del CMCC", "RUN_CMCC"),
+           ("13a, 13", "diagnostica e validazione contro ERA5", "RUN_ERA5 (ERA5_COMPLETA per la correzione QDM)"),
+           ("11", "report Word", "RUN_REPORT"),
+           ("12", "riepilogo dei file e archivio ZIP", "RUN_ZIP, SCARICA_FILE"),
+           ("14", "test sintetici del repository", "RUN_TESTS")],
+          [1.4, 6, 3.6])}
+## 3.3 I moduli
+
+I moduli sono {len(H.moduli())} file. La tabella seguente li raggruppa per funzione; la descrizione è la prima frase del commento iniziale
+di ogni file, quindi resta allineata al codice.
+
+{H.tabella_moduli()}
+## 3.4 Scelte di progetto
+
+- Una sola fonte dei valori predefiniti: il modulo {codice('edh_config.py')} contiene i parametri delle celle «Avanzate» con valore,
+  tipo e descrizione; un test controlla che le celle del notebook coincidano.
+- Cache su disco per ogni servizio esterno: ogni dato scaricato ha un indice ({codice('indice_cache.json')}) e non si scarica due volte.
+- Nessun valore inventato: se un dato manca, la componente è esclusa per quella zona e i pesi si rinormalizzano; il report lo dichiara.
+- Trasparenza: ogni sezione registra fonte, licenza e stato nel manifest e nel registro dei servizi ({codice('registro_servizi.json')}).
+- Nomi in chiaro: grafici e report usano nomi italiani al posto delle sigle (modulo {codice('edh_labels.py')}).
+
+"""
+
+
+# ---------------------------------------------------------------------------------------------------- 4
+def cap4():
+    return f"""# 4. Dati di ingresso e fonti
+
+Questo capitolo elenca i dati che il software scarica o legge. Per ogni dato indica la fonte, la risoluzione, come si usa e che cosa
+succede se manca. Le licenze sono nell'Appendice E.
+
+## 4.1 Dati climatici: Climate DT su Earth Data Hub
+
+Il Climate Digital Twin di Destination Earth fornisce simulazioni climatiche globali ad alta risoluzione. Il software usa i dati orari
+su una griglia regolare di circa 0,05° (circa 5 km a Roma), per due periodi: storico 1990–2014 e futuro 2015–2049 nello scenario
+SSP3-7.0, uno scenario di emissioni elevate. Le variabili usate sono: temperatura dell'aria a 2 m, temperatura di rugiada a 2 m,
+componenti del vento a 10 m, precipitazione, radiazione solare e termica (onde lunghe) verso il basso e, se disponibile, la quota della
+cella del modello (orografia).
+
+Il software scarica solo le celle che coprono le zone, più un bordo di {num(CFG.predefiniti()['PAD_CELLS'])} cella ({codice('PAD_CELLS')}). Ogni zona riceve i valori
+delle celle che la toccano, pesati per l'area di sovrapposizione. Il periodo storico e quello futuro sono simulazioni del modello, non
+osservazioni: per questo la sezione 13 confronta lo storico con la rianalisi ERA5 {cit('hersbach')}.
+
+## 4.2 Popolazione e territorio
+
+- Popolazione e anziani: sezioni di censimento ISTAT 2021 {cit('n_censimento', 'd_istat')}. Densità di popolazione [ab/km²] e quota di
+  residenti con 65 anni e oltre [%].
+- Impermeabilizzazione: Copernicus High Resolution Layer Imperviousness Density (CLMS) con la chiave CLMS_SERVICE_KEY {cit('d_clms', 'd_clms_policy')};
+  senza chiave si usa il consumo di suolo dell'Istituto superiore per la protezione e la ricerca ambientale (ISPRA) come approssimazione,
+  dichiarata nel report.
+- Copertura arborea: Copernicus Tree Cover Density (TCD), anno scelto in automatico ({codice('TCD_YEAR = "auto"')}).
+- Funzioni sensibili: ospedali (dati aperti del Ministero della Salute), scuole e strutture per anziani (OpenStreetMap e Overture Maps)
+  {cit('d_osm')}. Ogni categoria ha un peso per punto (Tabella dei pesi nel capitolo 5).
+- Mobilità: rete stradale e sosta da OpenStreetMap, fermate del trasporto pubblico, punti di ricarica dalla Piattaforma Unica Nazionale
+  (PUN) {cit('d_pun')}, taxi; se è disponibile un feed GTFS, anche le partenze per ora.
+- Terreno: modello digitale del terreno TINITALY a 10 m dell'Istituto nazionale di geofisica e vulcanologia (INGV) {cit('d_tinitaly', 'tarquini2007', 'tarquini2012')};
+  fuori Italia o se il servizio non risponde, Copernicus DEM a 30 m {cit('d_copdem')}, che però è un modello della superficie (include
+  edifici e alberi).
+- Edifici e ombra: Global Building Atlas (GBA), edifici con altezza (LoD1), oppure file propri dell'utente.
+- Copertura erbacea e corpi idrici: Copernicus e OpenStreetMap (sezione 5f), solo descrittivi.
+
+## 4.3 Osservazioni satellitari e radiazione
+
+- Sentinel-2 L2A (indice di vegetazione NDVI) e Landsat 8-9 (temperatura superficiale, LST) dal Copernicus Data Space Ecosystem {cit('cdse_doc', 'd_cdse', 'd_landsat')}.
+  Sono descrittivi: non entrano nel rischio, salvo il verde da NDVI se l'utente gli assegna un peso.
+- CAMS solar radiation time-series dall'Atmosphere Data Store {cit('d_cams', 'd_cams_licenza')}: radiazione globale e diffusa osservata
+  da satellite, usata per tarare la frazione diffusa locale (sezione 5g).
+
+## 4.4 Dati di confronto
+
+- ERA5, rianalisi del Centro europeo per le previsioni meteorologiche a medio termine (ECMWF) {cit('hersbach')}, usata nella sezione 13
+  per confrontare le distribuzioni dello storico del Climate DT.
+
+## 4.5 Che cosa succede se un dato manca
+
+Il software non si ferma per un dato facoltativo mancante. La componente si esclude per le zone senza valore, i pesi del suo gruppo si
+rinormalizzano sulle componenti presenti e il report lo scrive nella tabella dei pesi effettivi ({codice('pesi_effettivi_zone.csv')}). Un
+dato mancante non vale mai zero: per esempio, se mancano i conteggi delle scuole, la zona non ha «zero scuole», ha un dato assente.
+
+"""
+
+
+# ---------------------------------------------------------------------------------------------------- 5
+def _tab_config():
+    gruppi = {}
+    for gruppo, nome, val, spec, comm in H.config_principale():
+        gruppi.setdefault(gruppo, []).append((H.grezzo(codice(nome)), H.valore(val), H.tipo_param(spec), comm or DESCR.get(nome, "")))
+    out = []
+    for gruppo, righe in gruppi.items():
+        out.append(tabella(f"Cella «Configurazione dell'analisi», gruppo «{gruppo}»: parametri e valori predefiniti letti dal notebook (cella c00cfg001).",
+                           ["Parametro", "Predefinito", "Tipo", "Significato"], righe, [3.7, 2.0, 2.4, 4.6]))
+    return "".join(out)
+
+
+DESCR = {
+    "AOI_MODE": "modo di definire l'area: coordinate e raggio, indirizzo, disegno su mappa, file con le zone, testo GeoJSON",
+    "LAT": "latitudine del centro [gradi decimali]",
+    "LON": "longitudine del centro [gradi decimali]",
+    "BUFFER_KM": "raggio attorno al punto [km]; il controllo accetta valori fino a 50 km",
+    "ADDRESS": "indirizzo da cercare su OpenStreetMap (modo «indirizzo»)",
+    "FILE_PATH": "file con le zone: GeoPackage, GeoJSON o Shapefile compresso (modo «file»)",
+    "GEOJSON_TEXT": "testo GeoJSON su una riga (modo «geojson»)",
+    "HIST_START": "primo anno del periodo storico (1990–2014)",
+    "HIST_END": "ultimo anno del periodo storico",
+    "FUT_START": "primo anno del periodo futuro (2015–2049, scenario SSP3-7.0)",
+    "FUT_END": "ultimo anno del periodo futuro",
+    "WITH_RADIATION": "calcola radiazione solare, temperatura media radiante e indicatori al sole",
+    "WITH_UTCI": "calcola l'indice UTCI (più lento)",
+    "IMPERVIOUS_TIF_PATH": "GeoTIFF dell'impermeabilizzazione; vuoto = scarico automatico da CLMS o approssimazione ISPRA",
+    "SHADE_SOURCE": "fonte degli edifici per l'ombra: GBA, GBA con altezze, file propri, nessuna",
+    "LOCATION_NAME": "nome dell'area nei titoli",
+    "REPORT_TITLE": "titolo del report Word",
+    "AUTHOR": "autore nel report",
+    "BASEMAP_SOURCE": "sfondo delle mappe (servizi Esri)",
+    "IMG_DPI": "risoluzione delle immagini; sopra 150 cresce molto la memoria usata",
+    "OUTDIR": "cartella degli output",
+    "DATI_DIR": "cartella dei dati aperti scaricati",
+}
+
+
+def cap5():
+    sez = H.sezioni_avanzate()
+    avanzate = "".join(H.tabella_sezione(s) for s in sez)
+    sa = H.sempre_attivi()
+    return f"""# 5. Configurazione
+
+## 5.1 Dove si configura
+
+La configurazione si fa in due posti.
+
+- La cella «Configurazione dell'analisi», in cima al notebook: area, periodi, dati del territorio, mappe e report, tutti i pesi del
+  modello, sezioni da eseguire, cartelle. Basta questa cella per un primo calcolo.
+- Le celle «Avanzate – sezione X», sopra ogni sezione: range, cache, server, memoria. I valori predefiniti vanno bene nella maggior parte
+  dei casi. Ogni cella chiama {codice('CFG.applica')}, che controlla i valori e li rende disponibili alla sezione.
+
+La cella di configurazione controlla subito i valori: periodo storico tra 1990 e 2014, futuro tra 2015 e 2049, anno iniziale non oltre
+quello finale, coordinate valide, raggio tra 0 e 50 km, testo presente per i modi «indirizzo» e «geojson». Se qualcosa non va, si ferma
+con un messaggio che spiega l'errore.
+
+## 5.2 Cella di configurazione
+
+{_tab_config()}
+Esempio. Per studiare un quartiere di Milano con un raggio di 2 km e lo stesso periodo futuro:
+{codice('AOI_MODE = "coordinate"')}, {codice('LAT = 45.4642')}, {codice('LON = 9.1900')}, {codice('BUFFER_KM = 2.0')}. Con
+{codice('AOI_MODE = "coordinate"')} il software crea una griglia di zone attorno al punto; con un file proprio le zone sono quelle del file.
+
+## 5.3 Opzioni sempre attive
+
+Alcune opzioni non sono più modificabili: sono sempre attive perché danno gli stessi risultati con meno risorse o perché le sezioni
+relative si saltano da sole quando manca un Secret.
+
+{tabella("Opzioni sempre attive (edh_config.SEMPRE_ATTIVI).", ["Opzione", "Valore", "Che cosa vuol dire"],
+          [(H.grezzo(codice(k)), num(v), d) for k, v, d in sa], [2.2, 1, 8])}
+## 5.4 Celle «Avanzate»
+
+Le tabelle seguenti riportano tutti i parametri delle celle «Avanzate», sezione per sezione, letti da {codice('edh_config.SEZIONI')}.
+Per cambiare un valore si modifica la cella «Avanzate» sopra la sezione e si riesegue la sezione.
+
+{avanzate}
+## 5.5 Pesi personalizzati
+
+Due parametri accettano un dizionario Python:
+
+- {codice('PESI_INDICATORI')} cambia il peso di uno o più indicatori dentro i sotto-indici di pericolo. Esempio:
+  {codice('{"rx1day": 0.4}')}. Gli altri indicatori del sotto-indice restano ai valori predefiniti; un nome sconosciuto è un errore.
+- {codice('PESI_MOBILITA')} cambia i pesi degli indicatori di mobilità. Esempio: {codice('{"mob_strade_km_km2": 0.5}')}.
+
+Un peso 0 esclude la componente. I pesi di un gruppo non devono sommare a 1: il software li divide per la loro somma. Per esempio in E i
+pesi predefiniti sono 0,5 + 0,5 + 0,05 = 1,05, quindi la densità vale 0,5 / 1,05 = 47,6 % di E.
+
+"""
+
+
+# ---------------------------------------------------------------------------------------------------- 6
+def cap6():
+    t = CL.THR
+    return f"""# 6. Indicatori climatici e formule
+
+Questo capitolo spiega le formule principali. Per ognuna indica i simboli, le unità e la fonte. Il catalogo completo, con tutte le
+formule che il report dichiara, è nell'Appendice B. Nelle formule le temperature sono in gradi Celsius (°C) salvo dove indicato.
+
+## 6.1 Dal dato orario alla zona
+
+Il software lavora su serie orarie. Per ogni cella e ogni ora calcola le grandezze derivate (umidità, indici di comfort); poi calcola gli
+indicatori annuali (per esempio le ore all'anno sopra una soglia) e ne fa la media sugli anni del periodo. Il valore della zona è la media
+delle celle che la toccano, pesata per l'area di sovrapposizione. Il confronto tra futuro e storico è la differenza delle due medie.
+
+{formula(r"\bar{{x}}_{{z}} = \frac{{\sum_{{c}} a_{{zc}}\, \bar{{x}}_{{c}}}}{{\sum_{{c}} a_{{zc}}}} \qquad \Delta x = \bar{{x}}_{{\text{{futuro}}}} - \bar{{x}}_{{\text{{storico}}}}".replace("{{", "{").replace("}}", "}"),
+          [r"\(\bar{x}_c\): media dell'indicatore sugli anni del periodo nella cella c", r"\(a_{zc}\): area di sovrapposizione tra la zona z e la cella c [km²]"],
+          "pesatura per area delle celle (edh_pesature, edh_gridarea)")}
+## 6.2 Soglie degli indicatori di base
+
+Gli indicatori più semplici contano i giorni o le ore oltre una soglia. Le soglie sono nel modulo {codice('edh_climate.py')} e seguono le
+definizioni del gruppo di esperti ETCCDI {cit('etccdi', 'etccdi27')}, dove esistono.
+
+{H.tabella_soglie()}
+Esempio. Le notti tropicali sono i giorni con temperatura minima sopra {num(t['tropical_night'])} °C. Se in un anno 34 giorni hanno Tmin
+maggiore di 20 °C, l'indicatore vale 34 per quell'anno; la media sui 25 anni dello storico è il valore del periodo.
+
+## 6.3 Gradi-giorno
+
+I gradi-giorno misurano il fabbisogno di riscaldamento e raffrescamento. Il software calcola due definizioni: quella semplice con le basi
+di Tabella precedente e quella di Eurostat {cit('eurostat_dd')}.
+
+{formula(r"\text{HDD}_{\text{Eurostat}} = \sum_{d:\,T_m \le 15} (18 - T_m) \qquad \text{CDD}_{\text{Eurostat}} = \sum_{d:\,T_m \ge 24} (T_m - 21)",
+          [r"\(T_m\): temperatura media giornaliera [°C]", "la somma è sui giorni d dell'anno che rispettano la condizione"],
+          f"Eurostat, gradi-giorno nrg_chdd_a {cit('eurostat_dd')}", "°C·giorno")}
+Esempio. Un giorno con temperatura media 27 °C aggiunge 27 − 21 = 6 gradi-giorno di raffrescamento Eurostat. Un giorno con 23 °C non
+aggiunge nulla, perché è sotto la soglia di 24 °C.
+
+## 6.4 Umidità relativa
+
+L'umidità relativa si ricava dalla temperatura dell'aria e da quella di rugiada con la formula di Magnus, coefficienti di Sonntag
+{cit('wmo8', 'sonntag')}.
+
+{formula(r"e_s(T) = 6.112\, \exp\!\left(\frac{17.62\, T}{243.12 + T}\right) \qquad \text{RH} = 100\, \frac{e_s(T_d)}{e_s(T)}",
+          [r"\(T\): temperatura dell'aria [°C]", r"\(T_d\): temperatura di rugiada [°C]", r"\(e_s\): pressione di vapore saturo [hPa]",
+           r"\(\text{RH}\): umidità relativa [%], limitata a 0–100"],
+          f"WMO-No. 8 e Sonntag 1990 {cit('wmo8', 'sonntag')}")}
+Esempio. Con T = 30 °C e Td = 20 °C: es(30) = 42,4 hPa, es(20) = 23,4 hPa, quindi RH = 100 · 23,4 / 42,4 ≈ 55 %.
+
+## 6.5 Indici di caldo percepito
+
+### Heat Index
+
+L'Heat Index del National Weather Service statunitense (NWS) stima la temperatura percepita all'ombra con vento debole. Si calcola in
+gradi Fahrenheit (°F) con la regressione di Rothfusz {cit('rothfusz')}, poi si converte in °C.
+
+{formula(r"\begin{aligned} \text{HI} = {} & -42.379 + 2.04901523\,T + 10.14333127\,R - 0.22475541\,T R \\ & - 0.00683783\,T^2 - 0.05481717\,R^2 + 0.00122874\,T^2 R \\ & + 0.00085282\,T R^2 - 0.00000199\,T^2 R^2 \end{aligned}",
+          [r"\(T\): temperatura dell'aria [°F]", r"\(R\): umidità relativa [%]"],
+          f"Rothfusz 1990, NWS {cit('rothfusz')}; sotto 80 °F si usa la formula semplice di Steadman {cit('steadman79')}, con le correzioni NWS per umidità molto bassa o molto alta")}
+{formula(r"\text{HI}_{\text{semplice}} = 0.5\,\left[T + 61 + 1.2\,(T - 68) + 0.094\,R\right]", [r"\(T\) in °F, \(R\) in %"], f"NWS {cit('rothfusz')}")}
+Esempio. Con 32 °C (89,6 °F) e 60 % di umidità l'Heat Index vale circa 105 °F, cioè circa 41 °C: si percepisce un caldo molto più forte
+della temperatura dell'aria.
+
+### Humidex
+
+{formula(r"\begin{aligned} e &= 6.11\, \exp\!\left[5417.753 \left(\frac{1}{273.16} - \frac{1}{273.15 + T_d}\right)\right] \\ \text{Humidex} &= T + 0.5555\,(e - 10) \end{aligned}",
+          [r"\(e\): pressione di vapore [hPa]", r"\(T, T_d\): temperatura dell'aria e di rugiada [°C]"],
+          f"Masterton e Richardson 1979, Environment Canada {cit('humidex')}")}
+### Temperatura apparente
+
+{formula(r"\text{AT} = T + 0.33\,e - 0.70\,v - 4.00 \qquad e = \frac{\text{RH}}{100}\, 6.105\, \exp\!\left(\frac{17.27\,T}{237.7 + T}\right)",
+          [r"\(v\): velocità del vento a 10 m [m/s]", r"\(e\): pressione di vapore [hPa]"],
+          f"Steadman 1984, Australian Bureau of Meteorology {cit('steadman84', 'bom_at')}")}
+## 6.6 Temperatura di bulbo umido e WBGT
+
+La temperatura di bulbo umido Tw si calcola con la formula empirica di Stull {cit('stull')}, valida per umidità tra 5 e 99 %.
+
+{formula(r"\begin{aligned} T_w = {} & T\,\arctan\!\left[0.151977\,(\text{RH} + 8.313659)^{1/2}\right] + \arctan(T + \text{RH}) - \arctan(\text{RH} - 1.676331) \\ & + 0.00391838\,\text{RH}^{3/2}\arctan(0.023101\,\text{RH}) - 4.686035 \end{aligned}",
+          [r"\(T\) [°C]", r"\(\text{RH}\) [%], limitata a 5–99", r"arcotangenti in radianti"], f"Stull 2011 {cit('stull')}")}
+Il Wet Bulb Globe Temperature (WBGT) misura lo stress da caldo per chi lavora o fa attività fisica, secondo la norma ISO 7243
+{cit('iso7243')}. All'ombra si usa la forma senza radiazione; al sole si aggiunge la temperatura di globo Tg (paragrafo 6.8).
+
+{formula(r"\text{WBGT}_{\text{ombra}} = 0.7\,T_w + 0.3\,T \qquad \text{WBGT}_{\text{sole}} = 0.7\,T_w + 0.2\,T_g + 0.1\,T",
+          [r"\(T_w\): bulbo umido naturale, approssimato con la formula di Stull [°C]", r"\(T_g\): temperatura di globo [°C]"],
+          f"ISO 7243:2017 {cit('iso7243')}; Liljegren et al. 2008 {cit('liljegren')}")}
+Esempio. Con T = 34 °C e Tw = 25 °C il WBGT all'ombra vale 0,7 · 25 + 0,3 · 34 = 27,7 °C, appena sotto la soglia di 28 °C usata per le
+ore di stress.
+
+## 6.7 Posizione del sole e radiazione
+
+Per le ore di sole il software calcola la posizione del sole con le serie di Fourier di Spencer e della NOAA {cit('spencer', 'noaa_solar')}.
+
+{formula(r"\Gamma = \frac{2\pi}{365}\left(n - 1 + \frac{h - 12}{24}\right)", [r"\(n\): giorno dell'anno", r"\(h\): ora UTC"], f"Spencer 1971 {cit('spencer')}")}
+{formula(r"\begin{aligned} \delta = {} & 0.006918 - 0.399912\cos\Gamma + 0.070257\sin\Gamma - 0.006758\cos 2\Gamma \\ & + 0.000907\sin 2\Gamma - 0.002697\cos 3\Gamma + 0.00148\sin 3\Gamma \end{aligned}",
+          [r"\(\delta\): declinazione solare [rad]"], f"Spencer 1971 {cit('spencer')}")}
+{formula(r"\begin{aligned} E_t = {} & 229.18\,(0.000075 + 0.001868\cos\Gamma - 0.032077\sin\Gamma \\ & - 0.014615\cos 2\Gamma - 0.040849\sin 2\Gamma) \end{aligned}",
+          [r"\(E_t\): equazione del tempo [min]"], f"NOAA {cit('noaa_solar')}")}
+{formula(r"\begin{aligned} t_s &= 60\,h + E_t + 4\,\lambda \qquad \omega = \left(\frac{t_s}{4} - 180\right)^{\circ} \\ \cos z &= \sin\varphi\sin\delta + \cos\varphi\cos\delta\cos\omega \end{aligned}",
+          [r"\(t_s\): tempo solare vero [min]", r"\(\lambda\): longitudine [°]", r"\(\varphi\): latitudine", r"\(\omega\): angolo orario",
+           r"\(z\): angolo zenitale"], f"NOAA {cit('noaa_solar')}")}
+I dati orari del Climate DT sono medie o cumulate sull'ora: per questo la posizione del sole si calcola a metà ora, con uno scarto di
++30 minuti (−30 per ERA5). La scelta dello scarto è stata verificata solo su Roma, 1–5 luglio 2010 ({stato('reale')}).
+
+La radiazione extraterrestre su piano orizzontale e l'indice di serenità kt sono:
+
+{formula(r"I_{0h} = S_0\,\left[1 + 0.033\cos\!\left(\frac{2\pi n}{365}\right)\right]\cos z \qquad k_t = \frac{\text{GHI}}{I_{0h}}",
+          [r"\(S_0 = 1361\) W/m²: costante solare", r"\(\text{GHI}\): radiazione globale orizzontale [W/m²]", r"\(k_t\) limitato a 0–1,2; ora di giorno se \(\cos z > 0.05\)"],
+          f"Duffie e Beckman 2013; Kopp e Lean 2011 {cit('duffie', 'kopp')}")}
+La frazione diffusa kd = DHI / GHI si stima con la correlazione di Erbs {cit('erbs')}:
+
+{formula(r"k_d = \begin{{cases}} 1 - 0.09\,k_t & k_t \le 0.22 \\ 0.9511 - 0.1604\,k_t + 4.388\,k_t^2 - 16.638\,k_t^3 + 12.336\,k_t^4 & 0.22 < k_t \le 0.80 \\ 0.165 & k_t > 0.80 \end{{cases}}".replace("{{", "{").replace("}}", "}"),
+          [r"\(k_d\): frazione diffusa della radiazione globale"], f"Erbs, Klein e Duffie 1982 {cit('erbs')}")}
+Con la chiave ADS la sezione 5g sostituisce la curva di Erbs con una curva locale: per ogni classe di kt larga 0,05 prende la mediana di
+kd osservata da CAMS, se la classe ha almeno 30 ore con radiazione extraterrestre di almeno 100 W/m² {cit('schroedter2022', 'qu2017')}.
+La radiazione diretta normale è BNI = (GHI − DHI) / cos z, limitata a 1,2 · S0.
+
+{figura('cams_curva_kd_kt.png', "Esempio di curva locale della frazione diffusa kd in funzione dell'indice di serenità kt (sezione 5g), confrontata con Erbs. Dati sintetici.", 14)}
+## 6.8 Temperatura media radiante e temperatura di globo
+
+La temperatura media radiante Tmr riassume il calore radiante che arriva al corpo da sole, cielo e superfici. Il software usa il metodo
+a sei direzioni semplificato per una persona in piedi {cit('thorsson', 'lindberg')}.
+
+{formula(r"\begin{aligned} S_{\text{str}} &= 0.7\left[0.5\,(D + R) + f_p\,\text{BNI}\right] + 0.97 \cdot 0.5\,(L_d + L_u) \\ T_{mr} &= \left(\frac{S_{\text{str}}}{0.97\,\sigma}\right)^{1/4} - 273.15 \end{aligned}",
+          [r"\(D\): radiazione diffusa [W/m²]", r"\(R\): radiazione riflessa dal suolo [W/m²], se manca \(0.2 \cdot \text{GHI}\)",
+           r"\(L_d, L_u\): radiazione a onde lunghe dal cielo e dal suolo [W/m²]", r"\(f_p = 0.308 \cos[\beta(0.998 - \beta^2/50000)]\): fattore di proiezione, \(\beta\) elevazione solare [°]",
+           r"\(\sigma = 5.67 \cdot 10^{-8}\) W/(m²K⁴)", r"0,7 e 0,97: assorbimento delle onde corte e lunghe del corpo"],
+          f"Thorsson et al. 2007; Lindberg et al. 2008 {cit('thorsson', 'lindberg')}")}
+All'ombra (sky view factor svf = 0,5) la radiazione diretta è zero, la diffusa è ridotta a D · svf e la radiazione dal cielo si mescola con
+quella delle pareti: Ld,ombra = svf · Ld + (1 − svf) · 0,95 σ T⁴. La radiazione riflessa e quella del suolo non sono ridotte.
+
+La temperatura di globo Tg, che serve per il WBGT al sole, si ricava dal bilancio del globo nero di 15 cm {cit('iso7726')}, risolto con
+12 passi del metodo di Newton:
+
+{formula(r"T_g^4 + c\,(T_g - T_a) = T_{mr}^4 \qquad c = \frac{1.1 \cdot 10^8\, v^{0.6}}{0.95 \cdot 0.15^{0.4}}",
+          [r"temperature in kelvin", r"\(v\): velocità del vento [m/s], almeno 0,3"], f"ISO 7726 {cit('iso7726')}")}
+## 6.9 UTCI
+
+L'Universal Thermal Climate Index (UTCI) è la temperatura dell'aria che, in condizioni di riferimento, darebbe al corpo lo stesso stress
+termico delle condizioni reali. Dipende da temperatura, umidità, vento e Tmr. Il software usa l'approssimazione polinomiale ufficiale
+{cit('utci')} implementata nella libreria pythermalcomfort {cit('pytc')}, con il vento limitato a 0,5–17 m/s.
+
+{H.tabella_utci()}
+Esempio. Un'ora con UTCI = 35 °C cade nella classe «caldo forte» e conta nell'indicatore «ore con UTCI ≥ 32 °C».
+
+## 6.10 Ondate di calore: EHF e Lancet
+
+L'Excess Heat Factor (EHF) di Nairn e Fawcett {cit('nairn')} combina un'anomalia rispetto al clima del luogo e una rispetto ai 30 giorni
+precedenti (acclimatazione).
+
+{formula(r"\begin{aligned} \text{DMT}_d &= \frac{T_{\max,d} + T_{\min,d+1}}{2} \\ \text{EHI}_{\text{sig}} &= \overline{\text{DMT}}_{d \ldots d+2} - T_{95} \\ \text{EHI}_{\text{acc}} &= \overline{\text{DMT}}_{d \ldots d+2} - \overline{\text{DMT}}_{d-30 \ldots d-1} \end{aligned}",
+          [r"\(\text{DMT}\): temperatura media giornaliera secondo Nairn [°C]", r"\(T_{95}\): 95° percentile di DMT nel periodo di riferimento"],
+          f"Nairn e Fawcett 2015 {cit('nairn')}")}
+{formula(r"\text{EHF} = \text{EHI}_{\text{sig}} \cdot \max(1,\, \text{EHI}_{\text{acc}})",
+          ["un giorno è in ondata di calore se EHF > 0", "severa se EHF ≥ EHF85 (85° percentile degli EHF positivi), estrema se EHF ≥ 3 · EHF85"],
+          f"Nairn e Fawcett 2015 {cit('nairn')}", "°C²")}
+L'ondata di calore secondo il Lancet Countdown {cit('lancet')} è una sequenza di almeno 2 giorni (parametro {codice('INDICI_LANCET_MIN_GIORNI')}
+nella cella «Avanzate – sezione 6c») con temperatura minima e massima entrambe sopra il 95° percentile.
+
+I percentili di calendario (TX90p, TN90p e simili) usano una finestra di ±2 giorni attorno a ogni giorno dell'anno e il quantile di tipo 8
+di Hyndman e Fan {cit('hyndman')}; il periodo di base sono gli ultimi 30 anni dello storico, o tutto lo storico se è più corto
+{cit('etccdi', 'climdex')}.
+
+## 6.11 Siccità, aridità e viticoltura
+
+L'evapotraspirazione di riferimento si stima con Hargreaves e Samani {cit('hargreaves')} e la radiazione extraterrestre della FAO-56 {cit('fao56')}:
+
+{formula(r"\text{ET}_0 = 0.0023 \cdot 0.408\, R_a\, (T_m + 17.8)\, \sqrt{T_{\max} - T_{\min}}",
+          [r"\(R_a\): radiazione extraterrestre giornaliera [MJ/(m²·giorno)]", r"0,408: conversione da MJ/m² a mm di acqua evaporata", r"\(T_m, T_{\max}, T_{\min}\) [°C]"],
+          f"Hargreaves e Samani 1985; FAO-56 {cit('hargreaves', 'fao56')}", "mm/giorno")}
+{formula(r"\begin{aligned} R_a &= \frac{24 \cdot 60}{\pi} G_{sc}\, d_r \left[\omega_s \sin\varphi \sin\delta + \cos\varphi \cos\delta \sin\omega_s\right] \\ \delta &= 0.409 \sin\!\left(\frac{2\pi J}{365} - 1.39\right) \end{aligned}",
+          [r"\(G_{sc} = 0.0820\) MJ/(m²·min)", r"\(d_r = 1 + 0.033\cos(2\pi J/365)\)", r"\(\omega_s = \arccos(-\tan\varphi\tan\delta)\)", r"\(J\): giorno dell'anno"],
+          f"FAO-56, equazioni 21–25 {cit('fao56')}", "MJ/(m²·giorno)")}
+{formula(r"\text{AI} = \frac{P}{\text{ET}_0} \qquad \text{CWB} = P - \text{ET}_0",
+          [r"\(P\): precipitazione annua [mm]", r"\(\text{AI}\): indice di aridità; classi UNEP: iperarido < 0,05, arido < 0,20, semiarido < 0,50, subumido secco < 0,65",
+           r"\(\text{CWB}\): bilancio idrico climatico [mm]"], f"UNCCD 2024 {cit('unccd')}")}
+Esempio. Con 700 mm di pioggia e 1.100 mm di evapotraspirazione l'indice vale 700 / 1.100 ≈ 0,64: zona subumida secca, appena sotto la
+soglia di 0,65; il bilancio idrico è 700 − 1.100 = −400 mm.
+
+Gli indici viticoli sono descrittivi: Winkler (gradi-giorno base 10 °C da aprile a ottobre, regioni con limiti 1.389, 1.667, 1.944 e
+2.222 °C·giorno) e Huglin (aprile–settembre, coefficiente di lunghezza del giorno da 1,00 a 1,06 secondo la latitudine, non definito oltre 50°)
+{cit('winkler', 'nmsu', 'huglin', 'oiv')}.
+
+## 6.12 Correzione di quota
+
+La cella del modello ha una quota media che può differire molto da quella della zona (per esempio una cella che comprende colline e
+pianura). Il software corregge temperatura dell'aria e di rugiada con un gradiente verticale costante, dopo l'eventuale correzione QDM.
+
+{formula(r"\Delta T = -\gamma\, (z_{\text{zona}} - z_{\text{cella}})",
+          [r"\(\gamma = 6.5\) K/km: gradiente dell'atmosfera standard (parametro QUOTA_GRADIENTE_K_KM)", r"\(z_{\text{zona}}\): quota media della zona dal TINITALY [m]",
+           r"\(z_{\text{cella}}\): quota della cella del modello [m] (orografia; geopotenziale diviso 9,80665)"],
+          f"atmosfera standard ICAO {cit('isa')}; discussione dei gradienti reali {cit('minder2010', 'rolland2003', 'dutra2020')}", "K")}
+Esempio. Zona a 120 m, cella a 280 m: ΔT = −6,5 · (0,120 − 0,280) = +1,04 K. La zona è più bassa della cella, quindi più calda di circa
+1 °C. La correzione si applica solo se la quota della cella è nota; altrimenti la sezione lo dichiara e non corregge.
+
+## 6.13 Correzione statistica QDM (facoltativa)
+
+Con {codice('ERA5_COMPLETA')} la sezione 13 corregge le distribuzioni del modello con il Quantile Delta Mapping (QDM) di Cannon
+{cit('cannon')}: ogni valore futuro prende il quantile corrispondente di ERA5 e conserva il cambiamento del modello, in forma additiva per
+la temperatura e moltiplicativa per la precipitazione (rapporto massimo 10). Servono almeno 200 valori. La correzione non è applicata
+agli indicatori del rischio predefinito.
+
+{formula(r"\tau = \frac{\text{rango} - 0.5}{n} \qquad x^{*}_{\text{fut}} = F^{-1}_{\text{oss}}(\tau) + \left[x_{\text{fut}} - F^{-1}_{\text{mod,stor}}(\tau)\right]",
+          [r"\(F^{-1}\): funzione quantile", r"forma additiva; per la precipitazione il termine tra parentesi è un rapporto"], f"Cannon et al. 2015 {cit('cannon')}")}
+## 6.14 Indici da satellite (descrittivi)
+
+{formula(r"\text{NDVI} = \frac{B_{08} - B_{04}}{B_{08} + B_{04}} \qquad \text{verde}_{\text{NDVI}} = 100\, \left[\operatorname{clip}\!\left(\frac{\text{NDVI} - 0.2}{0.6}, 0, 1\right)\right]^2",
+          [r"\(B_{08}, B_{04}\): riflettanza Sentinel-2 nel vicino infrarosso e nel rosso", "solo pixel con classe di scena 2, 4, 5 o 7 (senza nuvole)"],
+          f"Rouse et al. 1974; Carlson e Ripley 1997 {cit('rouse', 'carlson')}", "%")}
+{formula(r"\text{LST} = \frac{\text{BT}}{1 + \left(\lambda\, \text{BT} / \rho\right) \ln \varepsilon}",
+          [r"\(\text{BT}\): temperatura di brillanza Landsat [K]", r"\(\lambda = 10.895\) µm", r"\(\rho = 14380\) µm·K",
+           r"\(\varepsilon\): emissività da NDVI (Sobrino 2004: 0,97 suolo nudo, 0,99 vegetazione; acqua 0,991)"],
+          f"Sobrino et al. 2004; Avdan e Jovanovska 2016 {cit('sobrino2004', 'avdan')}", "K")}
+La temperatura superficiale e l'isola di calore superficiale non entrano nel rischio: sono istantanee, dipendono dall'emissività stimata
+e misurano il suolo, non l'aria.
+
+## 6.15 Terreno
+
+La pendenza si calcola con il metodo di Horn {cit('horn1981')} sul modello del terreno a 10 m. La quota della zona è la media delle celle
+del modello del terreno; la quota media serve alla correzione del paragrafo 6.12. La quota di esposizione a sud è la percentuale di
+superficie con pendenza oltre 5° ({codice('SOGLIA_PENDENZA_DEG')}) e orientamento tra 157,5° e 247,5°.
+
+{figura('terreno_quota_media.png', "Esempio di mappa della quota media per zona (sezione 5b2). Dati sintetici.", 11)}
+"""
+
+
+def testo():
+    import manuale_testo_b as TB
+    parti = [premessa(), cap1(), cap2(), cap3(), cap4(), cap5(), cap6()] + TB.capitoli()
+    return "".join(parti)
