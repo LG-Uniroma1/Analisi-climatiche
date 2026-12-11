@@ -181,17 +181,71 @@ def test_indicatori_mancanti_esclusi_con_avviso(dati):
     assert g.attrs["sottoindici"]["siccita"]["usati"].keys() == {"cdd_dry", "prcptot_etccdi"}
 
 
-def test_servizi_relativi_e_conteggi_separati(rischio):
-    # funzioni pesate = 1,5 x ospedali + 1,0 x scuole + 1,5 x strutture: [0; 2,5; 5; 3; 1,5; 4]; normalizzazione relativa (x - min)/(max - min)
-    assert rischio["funzioni_sensibili_pesate"].tolist() == [0.0, 2.5, 5.0, 3.0, 1.5, 4.0]
-    assert rischio["Z_funzioni_sensibili"].round(6).tolist() == [0.0, 0.5, 1.0, 0.6, 0.3, 0.8]
-    assert rischio["n_ospedale"].tolist() == [0, 1, 2, 0, 1, 2] and rischio["n_scuola"].tolist() == [0, 1, 2, 3, 0, 1] and rischio["n_struttura_anziani"].tolist() == [0] * 6
-    # E = 0,5 densita/10000 + 0,5 servizi relativi (zona 1: densita 2500)
-    assert rischio.loc[0, "E"] == pytest.approx(0.5 * 0.25 + 0.5 * 0.0) and rischio.loc[2, "E"] == pytest.approx(0.5 * 0.51 + 0.5 * 1.0)
-    # V: 0,35 anziani/40 + 0,35 impermeabilizzazione/100 + 0,30 (1 - verde/100)
+def _area_km2(z):
+    return z.to_crs(z.estimate_utm_crs()).area / 1e6
+
+
+def test_servizi_assoluti_per_km2_e_conteggi_separati(rischio):
+    # funzioni pesate = 1,5 x ospedali + 1,0 x scuole + 1,5 x strutture: [0; 2,5; 5; 3; 1,5; 4]; scala assoluta: (pesate / km2 della zona) / 16,5, saturata a 1
     z = sint_zone()
+    area = _area_km2(z).to_numpy()
+    assert rischio["funzioni_sensibili_pesate"].tolist() == [0.0, 2.5, 5.0, 3.0, 1.5, 4.0]
+    attese = np.clip(np.array([0.0, 2.5, 5.0, 3.0, 1.5, 4.0]) / area / 16.5, 0, 1)
+    assert rischio["Z_funzioni_sensibili"].to_numpy() == pytest.approx(attese)
+    assert rischio["funzioni_sensibili_km2"].to_numpy() == pytest.approx(np.array([0.0, 2.5, 5.0, 3.0, 1.5, 4.0]) / area)
+    assert rischio["n_ospedale"].tolist() == [0, 1, 2, 0, 1, 2] and rischio["n_scuola"].tolist() == [0, 1, 2, 3, 0, 1] and rischio["n_struttura_anziani"].tolist() == [0] * 6
+    # E = 0,5 densita/10000 + 0,5 servizi assoluti (zona 1: densita 2500)
+    assert rischio.loc[0, "E"] == pytest.approx(0.5 * 0.25 + 0.5 * 0.0) and rischio.loc[2, "E"] == pytest.approx(0.5 * 0.51 + 0.5 * attese[2])
+    # V: 0,35 anziani/40 + 0,35 impermeabilizzazione/100 + 0,30 (1 - verde/100)
     v0 = 0.35 * z.anziani_pct[0] / 40 + 0.35 * z.impermeabilizzazione_pct[0] / 100 + 0.30 * (1 - z.verde_pct[0] / 100)
     assert rischio.loc[0, "V"] == pytest.approx(v0)
+
+
+def test_servizi_indipendenti_dalle_altre_zone(dati):
+    # la stessa zona ha lo stesso punteggio con 6 zone, con 3 o con una sola (scala assoluta: nessun minimo-massimo tra zone)
+    r, n, z = dati
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        g6 = M.calcola_rischio_multi(z, r, n)
+        g1 = M.calcola_rischio_multi(z.iloc[[2]].reset_index(drop=True), r, n)
+    assert g1.loc[0, "Z_funzioni_sensibili"] == pytest.approx(g6.loc[2, "Z_funzioni_sensibili"])
+    assert g1.loc[0, "E_n"] == 2 and g1.loc[0, "E"] == pytest.approx(g6.loc[2, "E"])
+
+
+def test_servizi_range_da_namespace_e_saturazione(dati):
+    r, n, z = dati
+    cfg = M.da_namespace({"RANGE_FUNZIONI_SENSIBILI": (0.0, 0.2)})
+    assert (cfg["ev"]["funzioni_sensibili"]["lo"], cfg["ev"]["funzioni_sensibili"]["hi"]) == (0.0, 0.2)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        g = M.calcola_rischio_multi(z, r, n, config=cfg)
+    area = _area_km2(z).to_numpy()
+    assert g["Z_funzioni_sensibili"].to_numpy() == pytest.approx(np.clip(np.array([0.0, 2.5, 5.0, 3.0, 1.5, 4.0]) / area / 0.2, 0, 1))
+    assert M.config_predefinita()["ev"]["funzioni_sensibili"]["hi"] == 16.5 and M.config_predefinita()["ev"]["funzioni_sensibili"]["norm"] == "absolute"
+    for r_ in ((1.0, 1.0), (5.0, 1.0), (0.0,), "ab"):
+        with pytest.raises(ValueError, match="RANGE_FUNZIONI_SENSIBILI"):
+            M.da_namespace({"RANGE_FUNZIONI_SENSIBILI": r_})
+
+
+def test_servizi_zona_piccola_avviso_e_area_mancante(dati):
+    r, n, z = dati
+    # zona molto piccola: avviso, valore non modificato (saturato)
+    zp = z.iloc[[2]].copy().reset_index(drop=True)
+    c = zp.geometry.iloc[0].centroid
+    zp["geometry"] = [box(c.x - 0.001, c.y - 0.001, c.x + 0.001, c.y + 0.001)]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        gp = M.calcola_rischio_multi(zp, r, n)
+    assert gp.loc[0, "Z_funzioni_sensibili"] == 1.0 and any("sotto 0,1 km2" in a or "sotto 0.1 km2" in a for a in gp.attrs["avvisi"])
+    # senza area (colonna area_km2 non utilizzabile e geometria senza CRS): componente esclusa, dichiarata, il conteggio grezzo non entra nella scala per km2
+    ctx = M.prepara_contesto(z, r, n)
+    ctx2 = dict(ctx, crs=None, area_km2=None, attrs=pd.DataFrame(ctx["attrs"].drop(columns="geometry")))
+    ctx2["attrs"]["funzioni_sensibili"] = 99.0      # conteggio grezzo: non deve finire nella scala per km2
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        v = M.valuta(ctx2)
+    assert any("area delle zone non disponibile" in a for a in v["avvisi"])
+    assert "funzioni_sensibili" not in v["attrs_ev"].columns and v["tab"]["SI_servizi"].isna().all() and (v["tab"]["E_n"] == 1).all()
 
 
 def test_category_weights_cambiano_solo_e(dati, rischio):
@@ -375,24 +429,14 @@ def _una_zona(modo=None):
     return g, [str(x.message) for x in w]
 
 
-def test_una_zona_servizi_non_calcolabili_dichiarati():
+def test_una_zona_servizi_calcolabili_con_scala_assoluta():
+    # dall'11/12/2026 i servizi hanno scala assoluta: una sola zona non e piu un caso degenere (E_n = 2, SI_servizi definito)
     g, w = _una_zona()
-    assert len(g) == 1 and np.isnan(g.loc[0, "SI_servizi"]) and g.loc[0, "E_n"] == 1
-    assert g.loc[0, "E"] == pytest.approx(0.25)      # E = solo densita 2500/10000 (peso rinormalizzato): numeri invariati, ma l'esclusione e dichiarata
-    assert any("SI_servizi non calcolabile" in m for m in w)                       # non piu un NaN silenzioso
-    assert any("funzioni_sensibili: normalizzazione relativa tra zone non calcolabile" in m and "esclusa" in m for m in w)
-    assert any("SI_servizi non calcolabile" in a for a in g.attrs["avvisi"])        # l'avviso arriva al notebook e al report
-    assert g.attrs["ev_diag"]["quality_flags"][("Z1", "funzioni_sensibili")] == "normalizzazione_non_calcolabile"
-
-
-def test_una_zona_modalita_neutro_dichiarata():
-    g_e, _ = _una_zona("esclusa")
-    g_n, w = _una_zona("neutro")
-    assert g_n.loc[0, "E_n"] == 2 and g_n.loc[0, "E"] != pytest.approx(g_e.loc[0, "E"])
-    assert g_n.attrs["ev_diag"]["quality_flags"][("Z1", "funzioni_sensibili")] == "neutro_dichiarato"
-    assert any("neutro" in m and "funzioni_sensibili" in m for m in w)
-    # E con neutro = 0,5 densita + 0,5 punteggio neutro 0,5
-    assert g_n.loc[0, "E"] == pytest.approx(0.5 * 0.25 + 0.5 * 0.5)
+    assert len(g) == 1 and g.loc[0, "E_n"] == 2
+    area = _area_km2(sint_zone(1)).iloc[0]
+    # zona Z1 senza funzioni sensibili (0 pesate): punteggio 0, non NaN
+    assert g.loc[0, "SI_servizi"] == pytest.approx(0.0) and g.loc[0, "E"] == pytest.approx(0.5 * 0.25 + 0.5 * 0.0) and area > 1
+    assert not any("non calcolabile" in m for m in w) and not any("non calcolabile" in a for a in g.attrs["avvisi"])
 
 
 def test_norm_relativa_degenere_non_valido_e_da_namespace():
@@ -404,8 +448,92 @@ def test_norm_relativa_degenere_non_valido_e_da_namespace():
     assert M.da_namespace({"NORM_RELATIVA_DEGENERE": "neutro"})["norm_relativa_degenere"] == "neutro"
 
 
-def test_report_avviso_una_zona():
+def test_report_nessun_avviso_una_zona():
     import edh_report_sottoindici as RS
     g, _ = _una_zona()
-    av = RS.avvisi_normalizzazione(g)
-    assert av and any("una sola zona" in a or "non calcolabile" in a for a in av)
+    assert RS.avvisi_normalizzazione(g) == []    # scala assoluta: nessun avviso di normalizzazione con una sola zona
+
+
+# ---------------------------------------------------------------------------------------------------- indicatori sempre nulli (11/12/2026)
+def _res_zero(chiavi, storico=True, futuro=True, n=6):
+    """Come sint_res ma con gli indicatori `chiavi` uguali a 0 in tutte le zone nel periodo storico e/o futuro."""
+    def ds(anni, vals, zero):
+        v = {k: ((0.0, 0.0) if (k in chiavi and zero) else x) for k, x in vals.items()}
+        return _ds(anni, v)
+    r = {"ind_h": ds(range(2000, 2005), CLIMA, storico), "ind_f": ds(range(2030, 2035), CLIMA, futuro), "windows": ((2000, 2004), (2030, 2034))}
+    nn = {"ind_h": ds(range(2000, 2005), NUOVI, storico), "ind_f": ds(range(2030, 2035), NUOVI, futuro)}
+    if futuro:
+        r["ind_f"] = r["ind_f"] * FUT
+        nn["ind_f"] = nn["ind_f"] * FUT
+    return r, nn
+
+
+def _calcola(r, n, z=None, config=None):
+    with warnings.catch_warnings(record=True) as w:
+        warnings.simplefilter("always")
+        g = M.calcola_rischio_multi(z if z is not None else sint_zone(), r, n, config=config)
+    return g, [str(x.message) for x in w]
+
+
+def test_indicatore_sempre_nullo_escluso_da_h_con_pesi_rinormalizzati():
+    r, n = _res_zero({"tropical_nights", "EHF_giorni"})
+    g, w = _calcola(r, n)
+    inf = g.attrs["sottoindici"]["caldo_notturno"]
+    assert inf["esclusi"]["tropical_nights"] == "sempre nullo nell'area" and inf["esclusi"]["EHF_giorni"] == "sempre nullo nell'area"
+    assert "tropical_nights" not in inf["usati"] and abs(sum(inf["usati"].values()) - 1.0) < 1e-12
+    # equivale ad avere peso 0 su quegli indicatori (pesi rinormalizzati sugli altri)
+    r0, n0 = sint_res()
+    cfg = M.config_predefinita()
+    for k in ("tropical_nights", "EHF_giorni"):
+        cfg["indicatori"]["caldo_notturno"][k]["peso"] = 0.0
+    g0, _ = _calcola(r0, n0, config=cfg)
+    assert g["SI_caldo_notturno_futuro"].to_numpy() == pytest.approx(g0["SI_caldo_notturno_futuro"].to_numpy())
+    assert g["H_futuro"].to_numpy() == pytest.approx(g0["H_futuro"].to_numpy())
+    # dichiarato: avviso nel notebook (warnings e attrs), riga nella tabella dei pesi e nel JSON
+    assert any("sempre nullo nell'area" in a and "tropical_nights" in a for a in g.attrs["avvisi"]) and any("sempre nullo nell'area" in m for m in w)
+    t = M.tabella_pesi(g)
+    assert (t.loc[t["Voce"] == "tropical_nights", "Stato"] == "escluso: sempre nullo nell'area").all()
+    assert (t.loc[t["Voce"] == "TN90p", "Stato"] == "usato").all()
+    import edh_report_sottoindici as RS
+    import json
+    d = json.loads(json.dumps(RS.pesi_dict(g)))
+    assert d["sottoindici"]["caldo_notturno"]["indicatori"]["tropical_nights"]["stato"] == "escluso: sempre nullo nell'area"
+    assert d["sottoindici"]["caldo_notturno"]["indicatori"]["tropical_nights"]["sempre_nullo"] is True and d["sottoindici"]["caldo_notturno"]["indicatori"]["TN90p"]["sempre_nullo"] is False
+
+
+def test_indicatore_nullo_solo_in_un_periodo_o_costante_non_nullo_non_e_escluso():
+    r, n = _res_zero({"tropical_nights"}, futuro=False)          # 0 solo nello storico: nel futuro c'e il pericolo
+    g, _ = _calcola(r, n)
+    assert "tropical_nights" in g.attrs["sottoindici"]["caldo_notturno"]["usati"]
+    r, n = _res_zero({"tropical_nights"}, storico=False)         # 0 solo nel futuro
+    g, _ = _calcola(r, n)
+    assert "tropical_nights" in g.attrs["sottoindici"]["caldo_notturno"]["usati"]
+    # costante ma diverso da zero tra le zone: non escluso (la scala e assoluta)
+    r, n = sint_res()
+    for ds in (r["ind_h"], r["ind_f"]):
+        ds["tropical_nights"] = ds["tropical_nights"] * 0 + 25.0
+    g, _ = _calcola(r, n)
+    assert "tropical_nights" in g.attrs["sottoindici"]["caldo_notturno"]["usati"]
+    # una sola zona con valori non nulli: ogni indicatore e costante tra le zone ma nessuno e escluso
+    r, n = sint_res()
+    g, _ = _calcola(r, n, z=sint_zone(1))
+    assert all(not m == "sempre nullo nell'area" for s in g.attrs["sottoindici"].values() for m in s["esclusi"].values())
+
+
+def test_sottoindice_interamente_nullo_h_n_d_e_gli_altri_sotto_indici_restano():
+    notturni = {"tropical_nights", "heatwave_days", "EHF_giorni", "lancet_giorni", "TN90p"}
+    r, n = _res_zero(notturni)
+    g, w = _calcola(r, n)
+    inf = g.attrs["sottoindici"]["caldo_notturno"]
+    assert inf["usati"] == {} and set(inf["esclusi"].values()) == {"sempre nullo nell'area"}
+    assert g["SI_caldo_notturno_futuro"].isna().all()                      # n.d., non zero
+    assert g.attrs["pesi_H_caldo_usati"].get("caldo_notturno", 0) == 0 and g["H_futuro"].notna().all()
+    assert any("tutti gli indicatori disponibili sono sempre nulli" in a and "n.d., non zero" in a for a in g.attrs["avvisi"])
+    # H = solo caldo diurno (pesi rinormalizzati)
+    assert g["H_futuro"].to_numpy() == pytest.approx(g["SI_caldo_diurno_futuro"].to_numpy())
+
+
+def test_tutto_il_caldo_nullo_errore_chiaro():
+    r, n = _res_zero(set(CLIMA) | set(NUOVI))
+    with pytest.raises(ValueError, match="sempre nullo nell'area"):
+        _calcola(r, n)

@@ -3,7 +3,7 @@
 """Normalizzazione assoluta di esposizione e vulnerabilita (E/V) per zona o punto.
 
 Ogni componente E/V ha la propria normalizzazione: 'absolute' (lo, hi fissi, indipendente dalle altre zone) oppure 'relative'
-(minimo-massimo tra le zone, solo con almeno due zone distinte). I massimi 'segnaposto' sono configurabili e NON verificati:
+(minimo-massimo tra le zone, solo con almeno due zone distinte; dall'11/12/2026 nessuna componente predefinita la usa). I massimi 'segnaposto' sono configurabili e NON verificati:
 vanno confermati con fonti ufficiali prima di usare i punteggi in assoluto. Il calcolo del rischio e in edh_rischio_sottoindici (che usa ev_scores);
 le funzioni del vecchio rischio a pericolo unico (compute_risk_abs, shade_scenarios_abs, sensitivity_abs) sono state rimosse il 10/12/2026.
 """
@@ -12,9 +12,16 @@ import numpy as np
 import pandas as pd
 import edh_windows_ranges as WR
 
+# Scala assoluta delle funzioni sensibili (scelta del 11/12/2026): somma di n_categoria x peso_categoria (ospedale 1,5, scuola 1,0, struttura per anziani 1,5) divisa per l'area
+# della zona in km2. lo = 0; hi (valore di saturazione) = 95 percentile della stessa grandezza nelle celle di 1 km2 entro 6 km dal centro di Roma, Milano e Napoli
+# (336 celle; Overture Maps Places release 2026-11-18.0 per scuole e strutture per anziani, elenco del Ministero della Salute al 01/10/2026 per gli ospedali):
+# 16,5. Dettagli, fonti e limiti in docs/FORMULE.md. Non e un limite di legge: e un riferimento empirico, configurabile (RANGE_FUNZIONI_SENSIBILI).
+RANGE_FUNZIONI_KM2 = (0.0, 16.5)
+
 EV_SPEC = {
     "densita_ab_km2": dict(group="E", weight=0.5, direction=1, norm="absolute", lo=0.0, hi=10000.0, note="massimo segnaposto configurabile"),
-    "funzioni_sensibili": dict(group="E", weight=0.5, direction=1, norm="relative", note="conteggio: relativo tra zone"),
+    "funzioni_sensibili": dict(group="E", weight=0.5, direction=1, norm="absolute", lo=RANGE_FUNZIONI_KM2[0], hi=RANGE_FUNZIONI_KM2[1],
+                               note="funzioni sensibili pesate per km2 della zona; hi = 95 percentile delle celle di 1 km2 dei centri di Roma, Milano e Napoli (docs/FORMULE.md)"),
     "anziani_pct": dict(group="V", weight=0.35, direction=1, norm="absolute", lo=0.0, hi=40.0, note="massimo segnaposto configurabile"),
     "impermeabilizzazione_pct": dict(group="V", weight=0.35, direction=1, norm="absolute", lo=0.0, hi=100.0, note="limite naturale"),
     "verde_pct": dict(group="V", weight=0.30, direction=-1, norm="absolute", lo=0.0, hi=100.0, note="limite naturale (copertura arborea)"),

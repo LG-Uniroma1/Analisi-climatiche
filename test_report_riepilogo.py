@@ -71,7 +71,8 @@ def test_riepilogo_multi_tabella_testo_e_critici(ctx):
             v = val.loc[z, c["chiave"]]
             atteso = RR.livello_relativo(v, d["tagli"][c["chiave"]]) if c["modo"] == "relativa" else RR.livello_assoluto(v)
             assert liv.loc[z, c["chiave"]] == atteso
-    assert any(c["modo"] == "relativa" for c in cols) and any(c["modo"] == "assoluta" for c in cols)
+    # dall'11/12/2026 le funzioni sensibili hanno scala assoluta: nessuna colonna e relativa per le specifiche predefinite
+    assert any(c["modo"] == "assoluta" for c in cols) and not any(c["modo"] == "relativa" for c in cols)
     # i tre parametri critici sono i tre punteggi piu alti della zona, in ordine decrescente
     cr = d["critici"]
     assert cr.shape == (6, 3)

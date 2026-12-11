@@ -107,7 +107,7 @@ def pesi_dict(risk):
     for s, info in a["sottoindici"].items():
         d["sottoindici"][s] = {"nome": (M.SOTTOINDICI.get(s) or M.INFO[s])[0], "ruolo": (M.SOTTOINDICI.get(s) or M.INFO[s])[1],
                                "indicatori": {k: {"configurato": float(v["peso"]), "usato": float(info["usati"].get(k, 0.0)), "range": [float(v["lo"]), float(v["hi"])],
-                                                  "stato": "usato" if k in info["usati"] else f"escluso ({info['esclusi'].get(k, 'n.d.')})",
+                                                  "stato": M.stato_indicatore(info, k), "sempre_nullo": info["esclusi"].get(k) == M.MOTIVO_NULLO,
                                                   **_range_cal(a.get("calibrazione"), s, k)}
                                               for k, v in cfg["indicatori"][s].items()}}
     mb = a.get("mobilita")
@@ -207,9 +207,8 @@ def add_section(doc, state, n, risk, files=None, sens=None):
     for note in (pm.get("note") or []) + (pm.get("avvisi") or []):
         doc.add_paragraph(str(note)).runs[0].font.size = Pt(9)
     if len(risk) == 1:
-        doc.add_paragraph("Una sola zona: le componenti con normalizzazione relativa tra zone (per esempio le funzioni sensibili) non sono calcolabili e sono escluse, con i pesi del gruppo "
-                          "rinormalizzati (l'esposizione E dipende dalle componenti assolute, in pratica la densità di popolazione). Classifiche e confronti tra zone non hanno senso: "
-                          "il rischio è un valore assoluto della zona, letto rispetto al range dei punteggi.").runs[0].font.size = Pt(9)
+        doc.add_paragraph("Una sola zona: tutte le componenti di E e V hanno una scala assoluta (range fissi, indipendenti dalle altre zone), quindi E e V sono calcolati per intero. "
+                          "Classifiche e confronti tra zone non hanno senso: il rischio è un valore assoluto della zona, letto rispetto al range dei punteggi.").runs[0].font.size = Pt(9)
     cfg_pesi = risk.attrs.get("config_preimpostata") or risk.attrs.get("config")
     if cfg_pesi:   # stessa tabella della sezione «Pesi» del notebook (edh_pesi_modello): pesi impostati e quota normalizzata dentro il gruppo
         import edh_pesi_modello as PW
@@ -252,8 +251,12 @@ def add_section(doc, state, n, risk, files=None, sens=None):
         doc.add_paragraph("Indicatori esclusi (pesi rinormalizzati sugli altri): " + "; ".join(f"{k} ({s}: {st})" for s, k, st in esclusi) + ".")
     for w in d["avvisi"]:
         doc.add_paragraph(str(w)).runs[0].font.size = Pt(9)
-    doc.add_paragraph("Funzioni sensibili: conteggio per categoria ({}) per il peso della categoria ({}), poi normalizzazione relativa tra le zone. Capacita e occupazione delle strutture non sono note e non sono state "
-                      "stimate; un conteggio mancante non vuol dire zero strutture.".format(", ".join(d["conteggi_per_categoria"]) or "assenti", ", ".join(f"{k} {_f(v, 1)}" for k, v in d["category_weights"].items())))
+    fsr = ((risk.attrs.get("config") or {}).get("ev") or {}).get("funzioni_sensibili") or {}
+    rng = f"[{_f(fsr.get('lo', 0.0), 1)}, {_f(fsr.get('hi', 16.5), 1)}]" if fsr.get("norm", "absolute") == "absolute" else "relativa tra le zone"
+    doc.add_paragraph("Funzioni sensibili: conteggio per categoria ({}) per il peso della categoria ({}), diviso per l'area della zona in km2; punteggio con scala assoluta {} funzioni pesate per km2 "
+                      "(0 = nessuna, 1 = saturazione; il limite alto è il 95° percentile delle celle di 1 km2 dei centri di Roma, Milano e Napoli, scelta empirica di progetto non validata: docs/FORMULE.md), "
+                      "quindi non dipende dalle altre zone. Capacita e occupazione delle strutture non sono note e non sono state stimate; un conteggio mancante non vuol dire zero strutture.".format(
+                          ", ".join(d["conteggi_per_categoria"]) or "assenti", ", ".join(f"{k} {_f(v, 1)}" for k, v in d["category_weights"].items()), rng))
     p = doc.add_paragraph(NOTA_DOPPIO); p.runs[0].font.size = Pt(9)
     if d.get("mobilita"):
         mb = d["mobilita"]

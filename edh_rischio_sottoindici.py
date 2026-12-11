@@ -264,7 +264,7 @@ def applica_override(cfg, pesi_sottoindici=None, pesi_indicatori=None, range_ind
 def da_namespace(ns):
     """Configurazione dalle variabili del notebook (come edh_weights.from_namespace). Variabili usate (tutte facoltative, se assenti vale il predefinito):
     PESO_SI_CALDO_DIURNO, PESO_SI_CALDO_NOTTURNO, PESO_E_DENSITA, PESO_E_FUNZIONI_SENSIBILI, PESO_V_ANZIANI, PESO_V_IMPERMEABILIZZAZIONE, PESO_V_VERDE,
-    PESO_CAT_OSPEDALE, PESO_CAT_SCUOLA, PESO_CAT_STRUTTURA_ANZIANI, PESI_INDICATORI (dict), RANGE_INDICATORI (dict), RISK_METHOD, NORM_RELATIVA_DEGENERE,
+    PESO_CAT_OSPEDALE, PESO_CAT_SCUOLA, PESO_CAT_STRUTTURA_ANZIANI, PESI_INDICATORI (dict), RANGE_INDICATORI (dict), RISK_METHOD, RANGE_FUNZIONI_SENSIBILI (lo, hi in funzioni pesate per km2), NORM_RELATIVA_DEGENERE (solo per compatibilita: nessuna componente predefinita e piu relativa),
     e per il sotto-indice di mobilita (MOBILITA_NEL_RISCHIO, nel notebook True per default): MOBILITA_NEL_RISCHIO (bool), PESI_MOBILITA (dict), RANGE_MOBILITA (dict), MOBILITA_PESO_E, MOBILITA_PESO_V."""
     g = lambda n, d: ns[n] if n in ns else d
     pi = {"caldo_diurno": g("PESO_SI_CALDO_DIURNO", None), "caldo_notturno": g("PESO_SI_CALDO_NOTTURNO", None)}
@@ -276,6 +276,14 @@ def da_namespace(ns):
                            range_indicatori=g("RANGE_INDICATORI", None) or None, pesi_ev=drop(ev), category_weights=drop(cat),
                            metodo=g("RISK_METHOD", None), mobilita_attiva=g("MOBILITA_NEL_RISCHIO", None), pesi_mobilita=g("PESI_MOBILITA", None) or None,
                            range_mobilita=g("RANGE_MOBILITA", None) or None, peso_mob_E=g("MOBILITA_PESO_E", None), peso_mob_V=g("MOBILITA_PESO_V", None))
+    if "RANGE_FUNZIONI_SENSIBILI" in ns:   # scala assoluta delle funzioni sensibili pesate per km2: (lo, hi), predefinito edh_risk_norm.RANGE_FUNZIONI_KM2
+        r = ns["RANGE_FUNZIONI_SENSIBILI"]
+        if not isinstance(r, (tuple, list)) or len(r) != 2:
+            raise ValueError("RANGE_FUNZIONI_SENSIBILI: servono (lo, hi)")
+        cfg["ev"]["funzioni_sensibili"]["lo"], cfg["ev"]["funzioni_sensibili"]["hi"] = _num(r[0], "lo di RANGE_FUNZIONI_SENSIBILI"), _num(r[1], "hi di RANGE_FUNZIONI_SENSIBILI")
+        if cfg["ev"]["funzioni_sensibili"]["hi"] <= cfg["ev"]["funzioni_sensibili"]["lo"]:
+            raise ValueError("RANGE_FUNZIONI_SENSIBILI: hi deve essere maggiore di lo")
+        valida_config(cfg)
     if "NORM_RELATIVA_DEGENERE" in ns:   # componenti relative tra zone con una sola zona o valori uguali (predefinito: esclusa e dichiarata)
         cfg["norm_relativa_degenere"] = ns["NORM_RELATIVA_DEGENERE"]
         valida_config(cfg)
@@ -305,10 +313,44 @@ def media_pesata(Z, w):
     return (Z.fillna(0.0) * w).sum(axis=1) / den.where(den > 0)
 
 
-def punteggio_sottoindice(tab, indicatori, pericolo=False):
+MOTIVO_NULLO = "sempre nullo nell'area"   # indicatore con valore 0 in tutte le zone, nello storico e nel futuro (11/12/2026): non entra in H, pesi rinormalizzati
+STATO_NULLO = "escluso: " + MOTIVO_NULLO
+
+
+def indicatori_sempre_nulli(tabelle, indicatori):
+    """Chiavi degli indicatori con peso > 0 che valgono 0 in tutte le zone (valori disponibili) sia nello storico sia nel futuro. Un valore diverso da zero in almeno una zona o un periodo,
+    anche costante, NON e nullo: le scale sono assolute e, con una sola zona, ogni indicatore e costante tra le zone. Indicatori senza valori disponibili non sono nulli (restano «senza valori»)."""
+    out = set()
+    for k, v in indicatori.items():
+        if v["peso"] <= 0:
+            continue
+        ok = True
+        for sc in ("storico", "futuro"):
+            t = tabelle.get(sc)
+            if t is None or k not in t.columns:
+                ok = False
+                break
+            x = pd.to_numeric(t[k], errors="coerce").dropna()
+            if len(x) == 0 or not (x.abs() <= 1e-12).all():
+                ok = False
+                break
+        if ok:
+            out.add(k)
+    return out
+
+
+def stato_indicatore(info, k):
+    """Stato di un indicatore in un sotto-indice: «usato», «escluso: sempre nullo nell'area» oppure «escluso (motivo)»."""
+    if k in info["usati"]:
+        return "usato"
+    m = info["esclusi"].get(k, "n.d.")
+    return STATO_NULLO if m == MOTIVO_NULLO else f"escluso ({m})"
+
+
+def punteggio_sottoindice(tab, indicatori, pericolo=False, nulli=None):
     """tab: DataFrame zone x indicatori; indicatori: {nome: {peso, lo, hi}}. Ritorna (punteggio Series, Z DataFrame, usati {nome: peso normalizzato}, esclusi {nome: motivo}).
     pericolo=True: indicatori di pericolo, punteggio oltre 1 sopra il limite alto del range (edh_scala_pericolo, tetto PERICOLO_CAP) se la scala oltre la saturazione e attiva;
-    pericolo=False (mobilita): punteggio sempre in [0, 1]."""
+    pericolo=False (mobilita): punteggio sempre in [0, 1]. nulli: chiavi degli indicatori sempre nulli nell'area (indicatori_sempre_nulli): esclusi con motivo MOTIVO_NULLO, pesi rinormalizzati."""
     Z, w, esclusi = {}, {}, {}
     for k, v in indicatori.items():
         if v["peso"] <= 0:
@@ -317,6 +359,8 @@ def punteggio_sottoindice(tab, indicatori, pericolo=False):
             esclusi[k] = "non disponibile"
         elif tab[k].notna().sum() == 0:
             esclusi[k] = "senza valori nelle zone"
+        elif nulli and k in nulli:
+            esclusi[k] = MOTIVO_NULLO
         else:
             Z[k] = SP.norma_pericolo(tab[k], v["lo"], v["hi"]) if pericolo else norma(tab[k], v["lo"], v["hi"])
             w[k] = v["peso"]
@@ -325,6 +369,22 @@ def punteggio_sottoindice(tab, indicatori, pericolo=False):
     Z = pd.DataFrame(Z, index=tab.index)
     tot = sum(w.values())
     return media_pesata(Z, pd.Series(w)), Z, {k: v / tot for k, v in w.items()}, esclusi
+
+
+AREA_MIN_KM2 = 0.1   # sotto questa area la densita per km2 e instabile (un solo punto basta a saturare): avviso, valore invariato
+
+
+def area_zone_km2(zones_or_attrs, crs=None):
+    """Area delle zone in km2 (geometrie proiettate in UTM). Serie indicizzata come l'ingresso; None se non ci sono geometrie. Se esiste la colonna area_km2 la usa."""
+    d = zones_or_attrs
+    if "area_km2" in getattr(d, "columns", ()):
+        return pd.to_numeric(d["area_km2"], errors="coerce").astype(float)
+    if not hasattr(d, "geometry") or getattr(d, "_geometry_column_name", None) not in getattr(d, "columns", ()):
+        return None
+    g = gpd.GeoSeries(d.geometry.values, index=d.index, crs=crs or getattr(d, "crs", None))
+    if g.crs is None:
+        return None
+    return g.to_crs(g.estimate_utm_crs()).area / 1e6
 
 
 def valore_funzioni(attrs, category_weights, avvisi=None):
@@ -416,7 +476,8 @@ def prepara_contesto(zones, res, indici_nuovi=None, shade_col="ombra_pct", shade
             if k not in t.columns and ombra in t.columns:
                 t[k] = t[ombra]
                 sostituiti[k] = f"solo all'ombra ({ombra}): indicatore al sole non disponibile"
-    return {"tabelle": tabs, "ombra": s, "attrs": zones.set_index("zone_id"), "crs": zones.crs, "sostituiti": sostituiti,
+    attrs_z = zones.set_index("zone_id")
+    return {"tabelle": tabs, "ombra": s, "attrs": attrs_z, "crs": zones.crs, "sostituiti": sostituiti, "area_km2": area_zone_km2(attrs_z, zones.crs),
             "windows": res["windows"], "indici_nuovi": indici_nuovi is not None, "correzione_quota": corr}
 
 
@@ -466,16 +527,22 @@ def _valuta(ctx, cfg=None, method=None, ridotto=False):
     idx = ctx["attrs"].index
     Zi = {}
     for sub in (list(CALDO) if ridotto else list(SOTTOINDICI) + list(INFO)):
+        nulli = indicatori_sempre_nulli(ctx["tabelle"], cfg["indicatori"][sub])
         for sc in ("storico", "futuro"):
-            sco, Z, usati, esclusi = punteggio_sottoindice(ctx["tabelle"][sc], cfg["indicatori"][sub], pericolo=sub in SOTTOINDICI)
+            sco, Z, usati, esclusi = punteggio_sottoindice(ctx["tabelle"][sc], cfg["indicatori"][sub], pericolo=sub in SOTTOINDICI, nulli=nulli)
             si[(sub, sc)] = sco.reindex(idx)
             Zi[(sub, sc)] = Z
             if sc == "futuro":
                 info[sub] = {"usati": usati, "esclusi": esclusi}
+        nul = sorted(k for k, m in info[sub]["esclusi"].items() if m == MOTIVO_NULLO)
+        altri = {k: m for k, m in info[sub]["esclusi"].items() if m != MOTIVO_NULLO}
+        if nul:
+            avvisi.append(f"sotto-indice {sub}: indicatori {MOTIVO_NULLO} (valore 0 in tutte le zone, storico e futuro), esclusi da H e pesi rinormalizzati: {', '.join(nul)}")
         if not info[sub]["usati"]:
-            avvisi.append(f"sotto-indice {sub}: nessun indicatore disponibile, punteggio non calcolato")
-        elif info[sub]["esclusi"]:
-            avvisi.append(f"sotto-indice {sub}: indicatori esclusi, pesi rinormalizzati: {info[sub]['esclusi']}")
+            avvisi.append(f"sotto-indice {sub}: " + ("tutti gli indicatori disponibili sono sempre nulli nell'area (e gli altri non disponibili): H del sotto-indice n.d., non zero"
+                                                    if nul else "nessun indicatore disponibile, punteggio non calcolato"))
+        elif altri:
+            avvisi.append(f"sotto-indice {sub}: indicatori esclusi, pesi rinormalizzati: {altri}")
     for k, m in ctx["sostituiti"].items():
         avvisi.append(f"{k}: {m}")
     if not ridotto:   # indicatori con valori oltre il limite alto del range (quota di zone con punteggio > 1)
@@ -488,7 +555,9 @@ def _valuta(ctx, cfg=None, method=None, ridotto=False):
     if assenti:
         avvisi.append(f"H del caldo: sotto-indici senza dati {assenti}, esclusi e pesi rinormalizzati")
     if not attive:
-        raise ValueError("Nessun sotto-indice del caldo calcolabile: controlla gli indicatori disponibili")
+        nul_c = [k for sub in CALDO for k, m in info[sub]["esclusi"].items() if m == MOTIVO_NULLO]
+        raise ValueError("Nessun sotto-indice del caldo calcolabile: controlla gli indicatori disponibili" +
+                         (f" (indicatori {MOTIVO_NULLO}, esclusi da H: {', '.join(nul_c)}; H n.d., non zero)" if nul_c else ""))
     tab = pd.DataFrame(index=idx)
     for sc in ("storico", "futuro"):
         tab[f"H_{sc}"] = media_pesata(pd.DataFrame({s: si[(s, sc)] for s in attive}), pd.Series(attive))
@@ -498,8 +567,22 @@ def _valuta(ctx, cfg=None, method=None, ridotto=False):
     if "verde_pct" not in attrs.columns and "tree_canopy_pct" in attrs.columns:   # alias retrocompatibile: verde_pct e la copertura arborea (chioma), non il verde urbano in senso lato
         attrs["verde_pct"] = attrs["tree_canopy_pct"]
     fs, prov_cat = valore_funzioni(attrs, cfg["category_weights"], avvisi)
+    fs_km2 = None
     if fs.notna().any():
-        attrs["funzioni_sensibili"] = fs
+        area = ctx.get("area_km2")
+        area = area_zone_km2(attrs, ctx.get("crs")) if area is None else area.reindex(attrs.index)
+        if area is None or not area.notna().any():
+            avvisi.append("funzioni sensibili: area delle zone non disponibile (geometrie senza CRS o colonna area_km2 assente): densita per km2 non calcolabile, componente esclusa da E")
+        else:
+            area = area.where(area > 0)
+            fs_km2 = (fs / area).rename("funzioni_sensibili")
+            piccole = area[area < AREA_MIN_KM2]
+            if len(piccole):
+                avvisi.append(f"funzioni sensibili per km2: {len(piccole)} zone con area sotto {AREA_MIN_KM2:g} km2 ({', '.join(map(str, list(piccole.index)[:5]))}): "
+                              f"un solo punto basta a saturare il punteggio (valori non modificati)")
+            attrs["funzioni_sensibili"] = fs_km2
+    if fs_km2 is None and "funzioni_sensibili" in attrs.columns:
+        attrs = attrs.drop(columns="funzioni_sensibili")   # il conteggio grezzo non e confrontabile con la scala per km2
     ev_spec = cfg["ev"]
     degenere = cfg.get("norm_relativa_degenere", "esclusa")
     if sn["peso_ndvi_in_V"] > 0 and "sat_verde_ndvi_pct" in attrs.columns and attrs["sat_verde_ndvi_pct"].notna().any():   # opt-in: verde da NDVI anche in V (predefinito 0)
@@ -556,8 +639,7 @@ def _valuta(ctx, cfg=None, method=None, ridotto=False):
     tab["SI_popolazione"] = media_pesata(pd.DataFrame({k: Z[k] for k in pop}), pd.Series(1.0, index=pop)) if pop else np.nan   # pesi uguali (descrittivo)
     tab["SI_servizi"] = Z.get("funzioni_sensibili", pd.Series(np.nan, index=idx))
     if "funzioni_sensibili" in Z and tab["SI_servizi"].isna().any() and attrs["funzioni_sensibili"].notna().any():
-        avvisi.append("SI_servizi non calcolabile (n.d.): i servizi sensibili sono un conteggio con normalizzazione relativa tra zone, che con una sola zona o valori tutti uguali non e definita; "
-                      "nessun valore sostitutivo. Con la modalita «neutro» vale 0,5 (non informativo)")
+        avvisi.append("SI_servizi non calcolabile (n.d.) per alcune zone: funzioni sensibili o area della zona mancanti; nessun valore sostitutivo")
     sv = {k: cfg["ev"][k]["weight"] for k in ("impermeabilizzazione_pct", "verde_pct") if k in Z}
     if sn["peso_ndvi_suolo_verde"] > 0 and "sat_verde_ndvi_pct" in attrs.columns and attrs["sat_verde_ndvi_pct"].notna().any():   # descrittivo: affianca copertura arborea
         Z["sat_verde_ndvi_pct"] = Z.get("sat_verde_ndvi_pct", N.norm_component(attrs["sat_verde_ndvi_pct"], dict(group="V", weight=1.0, direction=-1, norm="absolute", lo=0.0, hi=100.0))[0].reindex(idx))
@@ -573,6 +655,8 @@ def _valuta(ctx, cfg=None, method=None, ridotto=False):
     if "ombra_frac" not in tab:
         tab["ombra_frac"] = ctx["ombra"].reindex(idx).values
     tab["funzioni_sensibili_pesate"] = fs
+    if fs_km2 is not None:
+        tab["funzioni_sensibili_km2"] = fs_km2.reindex(idx)
     return {"tab": tab, "info": info, "avvisi": avvisi, "ev_prov": prov, "ev_spec": ev_spec, "cfg": cfg, "metodo": method, "prov_categorie": prov_cat,
             "attive": attive, "attrs_ev": attrs, "Zind": Zi, "ev_diag": ev.attrs.get("ev_diag"), "mobilita": mob}
 
@@ -634,7 +718,7 @@ def tabella_pesi(risk):
         info = a["sottoindici"][s]
         grp = {"caldo": "Nel rischio complessivo", "pericolo": "Rischio per pericolo (a parte)", "info": "Solo informativo"}[(SOTTOINDICI.get(s) or INFO[s])[1]]
         for k, v in cfg["indicatori"][s].items():
-            stato = "usato" if k in info["usati"] else f"escluso ({info['esclusi'].get(k, 'n.d.')})"
+            stato = stato_indicatore(info, k)
             righe.append((f"{(SOTTOINDICI.get(s) or INFO[s])[0]} [{grp}]", s, k, v["peso"], info["usati"].get(k, 0.0), f"[{v['lo']:g}, {v['hi']:g}]", stato))
     for k, v in cfg["ev"].items():
         tot = sum(x["weight"] for x in cfg["ev"].values() if x["group"] == v["group"])

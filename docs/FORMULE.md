@@ -210,11 +210,11 @@ Funzioni sensibili (merge_sensitive, sensitive_counts):
 
 Normalizzazione di una componente (norm_component), punteggio z in [0, 1]:
   assoluta:   z = clip((x - lo) / (hi - lo), 0, 1)
-  relativa:   z = (x - min) / (max - min)      richiede almeno 2 zone con valori distinti, altrimenti la componente e esclusa
+  relativa:   z = (x - min) / (max - min)      richiede almeno 2 zone con valori distinti, altrimenti la componente e esclusa (nessuna componente predefinita la usa dall'11/12/2026)
   direzione -1:  z -> 1 - z
 
 E e V (ev_scores):   G = Sum_k w_k z_k / Sum_k w_k      sulle componenti k del gruppo con z valido
-  E: densita_ab_km2 (peso 0,5; assoluta 0-10000), funzioni_sensibili (peso 0,5; relativa)
+  E: densita_ab_km2 (peso 0,5; assoluta 0-10000), funzioni_sensibili (peso 0,5; assoluta 0-16,5 funzioni pesate per km2, vedi sezione 9 e docs/RANGE_FUNZIONI_SENSIBILI.md)
   V: anziani_pct (0,35; 0-40), impermeabilizzazione_pct (0,35; 0-100), verde_pct (0,30; 0-100; direzione -1)
   I massimi 10000 e 40 sono segnaposto configurabili (EV_SPEC); le componenti sono costanti nel tempo.
 ```
@@ -292,11 +292,13 @@ Moduli `edh_rischio_sottoindici.py`, `edh_pesi_ottimizzazione.py`, `edh_report_s
 ```
 n_i = min(c, max(0, (x_i - lo_i) / (hi_i - lo_i)))          c come sopra (solo indicatori di pericolo; mobilita e informativi in [0, 1]); lo > hi: "valore basso e peggio" (prcptot_etccdi, aridity_index, cwb)
 S_k = somma_i( w_ki * n_i ) / somma_i( w_ki )                somma sugli indicatori presenti e con valore; gli altri sono esclusi e i pesi rinormalizzati (avviso)
+                                                              esclusi anche gli indicatori «sempre nulli nell'area»: valore 0 in tutte le zone, nello storico e nel futuro (11/12/2026); sotto-indice tutto nullo = n.d., non 0
 H_caldo = (0,60 * S_diurno + 0,40 * S_notturno) / somma dei pesi presenti
 R = combina(H_caldo, E, V)    metodo geometric | product | sum, come nella sezione 9
 R_k = combina(S_k, E, V)      per precipitazioni intense, siccita e aridita, vento: a parte, NON nel rischio complessivo, nessuna media tra pericoli
 E = 0,50 * densita + 0,50 * funzioni sensibili;   V = 0,35 * anziani + 0,35 * impermeabilizzazione + 0,30 * (1 - verde)
-funzioni = min-max tra le zone di somma_c( n_c * p_c )       p: ospedali 1,5, strutture per anziani 1,5, scuole 1,0 (n_c conteggi separati per categoria)
+funzioni_km2 = somma_c( n_c * p_c ) / area_zona_km2          p: ospedali 1,5, strutture per anziani 1,5, scuole 1,0 (n_c conteggi separati per categoria)
+z_funzioni = clip( funzioni_km2 / 16,5 , 0 , 1 )              scala assoluta [0; 16,5]: 16,5 = 95 percentile delle celle di 1 km2 dei centri di Roma, Milano e Napoli (docs/RANGE_FUNZIONI_SENSIBILI.md); RANGE_FUNZIONI_SENSIBILI
 ```
 Pesi preimpostati (proposta del proprietario, 8/12/2026): caldo diurno `h_utci_ge32` 0,25, `h_utci_ge38` 0,15, `h_wbgt_ge28` 0,20, `h_wbgt_ge31` 0,10, `heat_index_ge32` 0,10, `h_tmr_sun_ge55` 0,06 e `h_tmr_sun_ge60` 0,04 (somma 0,10 come il solo `h_tmr_sun_ge60` precedente; soglie 55 e 60 degC, segnaposto), `heat_index_max` e `wbgt_shade_max` 0,05 ciascuno se disponibili; caldo notturno `tropical_nights` 0,30, `heatwave_days` 0,25, `EHF_giorni` 0,15, `lancet_giorni` 0,15, `TN90p` 0,15; precipitazioni `rx1day` 0,30, `rx5day` 0,20, `heavy_rain_days` 0,25, `R95pTOT` 0,25; siccita `cdd_dry` 0,40, `prcptot_etccdi` 0,20, `aridity_index` 0,25, `cwb` 0,15; vento `wind_max` 1,0. Range legacy dove esistono (sezione 9); segnaposto: `h_tmr_sun_ge55` 0-900, `h_tmr_sun_ge60` 0-600, `heat_index_max` 30-55, `wbgt_shade_max` 22-34, `EHF_giorni` e `lancet_giorni` 0-60, `TN90p` 10-60, `R95pTOT` 0-400, `aridity_index` 0,65 -> 0,05, `cwb` 0 -> -800, `prcptot_etccdi` 1200 -> 300, CDD 0-700, HDD 0-3000. Energia (HDD/CDD), agroclimatici e freddo sono descrittivi e fuori dal rischio.
 

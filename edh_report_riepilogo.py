@@ -8,7 +8,7 @@ nelle tabelle (riepilogo() ritorna sia le tabelle sia le frasi, cosi i test conf
 Semaforo (soglie dichiarate nel report):
 - soglie ASSOLUTE sui punteggi 0-1 dei sotto-indici di pericolo, di H, di R e di E e V quando tutte le componenti hanno normalizzazione assoluta: verde fino a 0,4 (classi molto basso e basso),
   giallo fino a 0,6 (medio), rosso fino a 1 (alto, molto alto); oltre 1 (pericolo oltre il range) alto (oltre il range), severo, estremo, critico (edh_scala_pericolo);
-- soglie RELATIVE all'area per E e V quando almeno una componente e relativa (min-max tra zone, per esempio le funzioni sensibili): terzili dei valori tra le zone (basso terzile verde, medio giallo,
+- soglie RELATIVE all'area per E e V quando almeno una componente e relativa (min-max tra zone, solo per specifiche esplicite: le funzioni sensibili sono assolute dall'11/12/2026): terzili dei valori tra le zone (basso terzile verde, medio giallo,
   alto rosso); con meno di 3 zone o valori tutti uguali la cella non e colorata (n.d.).
 I tre parametri piu critici di ogni zona sono i tre punteggi piu alti (periodo futuro) tra gli indicatori di pericolo e le componenti di E e V.
 Soglie e colori sono scelte di progetto, non soglie di legge."""
