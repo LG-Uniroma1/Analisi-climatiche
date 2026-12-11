@@ -34,7 +34,7 @@ Dal 10/12/2026 tutti i pesi del modello stanno in un solo blocco «Pesi del mode
 | 5e | osservazioni satellitari | `SENTINEL_ANNI`, `SENTINEL_INDICATORI`, `SENTINEL_PU_MAX`, `SOGLIE_NDVI_DA_ISTOGRAMMA` |
 | 5g | radiazione solare CAMS (frazione diretta e confronto con il modello) | `CAMS_PERIODO`, `CAMS_MAX_PUNTI`, `CAMS_SCOMPOSIZIONE`, `CAMS_TIMEOUT_MIN`; Secret di Colab `ADS_API_KEY` (senza chiave la sezione salta con un messaggio e resta Erbs); vedere `docs/CAMS.md` |
 | 5f | copertura erbacea e corpi idrici | `ERBA_ANNO`, `ACQUA_ANNO`, `RAGGIO_ACQUA_M`, `ACQUA_TEMPORANEA`, `ACQUA_MARE` (peso erba `ERBA_PESO_SUOLO_VERDE` nel blocco «Pesi del modello»; vedere `docs/ERBA_ACQUA.md`) |
-| 6 | pesi e metodo del rischio | `PAD_CELLS`, `RISK_METHOD`, `SENS_N`, `SENS_SPREAD`, `PESI_SEED`, `PERICOLO_OLTRE_SATURAZIONE`, `PERICOLO_CAP` |
+| 6 | pesi e metodo del rischio | `PAD_CELLS`, `RISK_METHOD`, `NORM_RELATIVA_DEGENERE`, `SENS_N`, `SENS_SPREAD`, `PESI_SEED`, `PERICOLO_OLTRE_SATURAZIONE`, `PERICOLO_CAP` |
 | 6b | campione ampio e calibrazione dei range | `CAL_BUFFER_KM`, `CAL_MODE`, `APPLY_CALIBRATED`, `CAL_SOTTOINDICI`, `CAL_PARZIALI`, `CAL_QUOTA_MAX_M` |
 | 6c | nuovi indici giornalieri | `INDICI_BASE_INIZIO`, `INDICI_BASE_FINE`, `INDICI_LANCET_MIN_GIORNI`, `INDICI_NEL_REPORT` |
 | 6d | rischio a sotto-indici | `PESI_N_MIN_ZONE`, `PESI_MC_N`, `PESI_MC_LIMITE`, `RANGE_INDICATORI` |
@@ -52,6 +52,16 @@ Dal 10/12/2026 tutti i pesi del modello stanno in un solo blocco «Pesi del mode
 - Report Word (11), Excel (8), PNG (9), grafici CMCC (10), ZIP (12).
 - Scala grafica: ogni mappa statica (PNG e report) ha in un angolo libero la barra di scala in m o km (circa 1/5 della larghezza, numero tondo 1-2-5) e il nord, su un riquadro chiaro; le mappe interattive (7b, 7c, mobilita, rischio, AoiPicker) hanno la scala metrica di Leaflet in basso a sinistra (`edh_scala_grafica`).
 - Mappe per categoria di punti: per scuole, ospedali, strutture per anziani e ogni categoria di mobilita c'e una mappa singola (`poi_<categoria>.png`, nella cartella dei PNG del report e, per le funzioni sensibili, in `OUTDIR/esposizione`). La legenda riporta il conteggio per zona e il totale, il piede la fonte e la nota «un conteggio zero non prova l'assenza». Una categoria senza punti ha nel report una riga di testo invece della mappa. Le mappe combinate restano come panoramica.
+
+## Una sola zona, valori non definiti (11/12/2026)
+
+Dopo la prima prova in Colab (una zona P01 a Roma) il notebook e il report non mostrano più NaN muti:
+
+- **Servizi sensibili con una sola zona.** La normalizzazione minimo-massimo tra zone di `funzioni_sensibili` è 0/0 con una zona (o con valori tutti uguali). Il parametro `NORM_RELATIVA_DEGENERE` (Avanzate, sezione 6) sceglie: `esclusa` (predefinito) esclude la componente da E e rinormalizza i pesi dell'altra componente (numeri invariati rispetto a prima: E uguale alla sola densità, `E_n` = 1), `neutro` usa il punteggio 0,5 dichiarato (E più vicino a 0,5, `E_n` = 2). In entrambi i casi la cella 6d stampa un AVVISO, `SI_servizi` resta n.d. con un avviso dedicato e il report (sezione «Pesi» e sotto-indici) lo dichiara con la tabella dei pesi effettivi (stato `normalizzazione_non_calcolabile` o `neutro_dichiarato`). Altre componenti relative non ce ne sono: tutti gli altri sotto-indici usano range assoluti. Il punteggio neutro è una scelta di progetto, non una misura: non dice nulla sulla posizione della zona. Una scala assoluta di riferimento per i servizi non è stata introdotta perché non c'è una fonte ufficiale da citare.
+- **Correlazioni LST (5e).** Con meno di 5 zone (o valori tutti uguali) la tabella e il report scrivono «non calcolabile: servono almeno 5 zone» (colonna Stato) al posto di rho e p NaN; se nessuna è calcolabile compare una frase sola.
+- **Variazione percentuale con storico 0.** `delta_pct` resta NaN in memoria; nelle tabelle mostrate (cella 6), nel CSV `sintesi_indicatori.csv` e nel foglio Excel `Delta_indicatori` si legge «n.d. (storico = 0)», oppure «—» se l'unità non ammette percentuali (°C, %); nelle tabelle strette del report «n.d.» con la nota sotto la tabella.
+- **Statistiche tra celle degli indici nuovi (6c).** Nel CSV e nella tabella del notebook le statistiche non sensate per il tipo di indice sono «non applicabile» e le colonne vuote in tutte le righe (p25 e p75 nella prova) non sono scritte.
+- **Secret.** Le celle 1b, 5, 5b2, 5e e 5f non lasciano più i valori dei Secret (`v`, `GH_TOKEN`, `EDH`, `_cred`, `_token`) in variabili globali: un dump delle variabili non li mostra più. Chi ha già incollato un dump con i valori deve ruotare i Secret.
 
 ## EPW
 

@@ -1,12 +1,12 @@
 # Stato di avanzamento
 
-Aggiornato al 10/12/2026 (notte). `main` è a `f7f96ec`; `sviluppo` lo precede con le modifiche CAMS e le pulizie documentali. In sandbox la suite completa dà 1353 passati e 3 saltati (Python 3.14, pandas 3.1, dati sintetici, nessuna rete); non provato in Colab né con dati EDH reali. Gli aggiornamenti precedenti sono nella sezione finale «Storico degli aggiornamenti».
+Aggiornato all'11/12/2026. `main` è a `f7f96ec`; `sviluppo` lo precede con CAMS, pulizie documentali, manuale e le correzioni dopo la prima prova in Colab (zona P01 a Roma; `docs/SAL_2026-12-11_prima_prova_colab.md`). In sandbox la suite completa dà 1380 passati e 3 saltati (Python 3.14, pandas 3.1, dati sintetici, nessuna rete); la prima prova reale in Colab ha rivelato i problemi corretti l'11/12 (erba e acqua senza pixel, NaN con una zona), da riprovare in Colab; dati EDH reali non provati dopo le correzioni. Gli aggiornamenti precedenti sono nella sezione finale «Storico degli aggiornamenti».
 
 ## Cosa manca
 
 Elenco corto e attuale (10/12/2026); i dettagli sono in «Piano in cinque fasi», «Lavori da fare» e «Rischi e punti aperti».
 
-1. Prova in Colab con dati EDH reali e servizi reali (CDSE, ISTAT, Nominatim, Overture, Ministero); finora solo sandbox con dati sintetici.
+1. Prova in Colab con dati EDH reali e servizi reali (CDSE, ISTAT, Nominatim, Overture, Ministero): la prima prova (11/12/2026, una zona a Roma) ha funzionato per Sentinel, ISTAT, Overture, Ministero, PUN e OSM; da riprovare erba e acqua (CDSE HER/HRWL), la mobilità con gli specchi Overpass e il report completo dopo le correzioni dell'11/12.
 2. Taratura di pesi e range del rischio (oggi scelte di progetto non validate).
 3. CMIP6 oltre il 2049, con la decisione su come trattare gli indici orari (CMIP6 è giornaliero).
 4. Altri modelli del Climate DT oltre IFS-NEMO.
