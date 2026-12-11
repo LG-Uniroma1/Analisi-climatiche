@@ -77,7 +77,8 @@ def test_report_elenca_la_stessa_tabella_della_configurazione(ctx):  # noqa: F81
     righe = ["\t".join(c.text for c in r.cells) for tb in Document(ctx["pm"]).tables for r in tb.rows]
     celle = {c.text for tb in Document(ctx["pm"]).tables for r in tb.rows for c in r.cells}
     for _, r in atteso.iterrows():
-        assert str(r["Parametro"]) in celle, r["Parametro"]
+        assert str(r["Voce"]) in celle, r["Voce"]
+        assert str(r["Parametro"]) not in celle, r["Parametro"]   # i nomi grezzi dei parametri restano solo nel notebook e in Excel (11/12/2026)
         if str(r["Quota normalizzata"]).strip():
             assert str(r["Quota normalizzata"]) in celle, r["Quota normalizzata"]
     assert righe

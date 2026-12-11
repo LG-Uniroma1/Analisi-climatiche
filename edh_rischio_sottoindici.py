@@ -71,7 +71,7 @@ INDICATORI_PREDEFINITI = {
     "caldo_diurno": {   # h_utci/h_wbgt: miscela sole/ombra con ombra_pct (edh_risk_sun.BLEND_PAIRS); range del vecchio modello a pericolo unico (rimosso)
         "h_utci_ge32": (0.25, 0, 900), "h_utci_ge38": (0.15, 0, 300), "h_wbgt_ge28": (0.20, 0, 400), "h_wbgt_ge31": (0.10, 0, 100),
         "h_heat_index_ge32": (0.10, 0, 600),            # range ripreso dal vecchio HAZARD_CFG (rimosso)
-        "h_tmr_sun_ge55": (0.06, 0, 900), "h_tmr_sun_ge60": (0.04, 0, 400),   # SEGNAPOSTO: ore/anno con Tmr al sole >= 55 e >= 60 degC (soglie 55/60 dall'11/12/2026; stessa quota complessiva 0,10 del vecchio solo >= 60)
+        "h_tmr_sun_ge55": (0.06, 0, 900), "h_tmr_sun_ge60": (0.04, 0, 600),   # SEGNAPOSTO: ore/anno con Tmr al sole >= 55 e >= 60 degC (soglie 55/60 dall'11/12/2026; stessa quota complessiva 0,10 del vecchio solo >= 60)
         "heat_index_max": (0.05, 30, 55),               # SEGNAPOSTO: degC
         "wbgt_shade_max": (0.05, 22, 34),               # SEGNAPOSTO: degC
     },

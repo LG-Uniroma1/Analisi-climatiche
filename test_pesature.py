@@ -276,6 +276,6 @@ def test_sezione_report_dichiara_le_regole_e_le_tre_pesature(tmp_path):
     cards = RN.schede(clim, res, None, outdir=tmp_path / "png", basemap=False, dpi=50)
     doc = Document(); RN.add_section(doc, {"fig": 0}, 3, clim, res, cards)
     testo = "\n".join(p.text for p in doc.paragraphs) + "\n" + "\n".join(c.text for t in doc.tables for r in t.rows for c in r.cells)
-    assert "Regola di selezione delle celle" in testo and "map_selection_rule e aggregation_rule sono distinte" in testo
+    assert "Regola di selezione delle celle" in testo and "distinta dalla selezione delle celle" in testo and "map_selection_rule" not in testo
     assert "area_intersezione" in testo and "popolazione_ripartita" in testo and "celle_contate" in testo
     assert "Tre pesature distinte" in testo
