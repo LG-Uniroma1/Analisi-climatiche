@@ -493,16 +493,23 @@ def figura_architettura(path):
     box(68, 52, 31, 20, "4. Mappe e grafici", ["sez. 7, 7b, 7c: mappe del rischio,", "mappa interattiva per cella", "sez. 9: immagini PNG", "sez. 10: grafici CMCC"], fc=ver, ec="#548235")
     box(68, 27, 31, 21, "5. Tabelle e report", ["sez. 8: Excel dati_climatici.xlsx", "sez. 11: report Word con", "metodo, formule, limiti,", "normativa e bibliografia", "sez. 13: validazione ERA5 (opz.)"], fc=ver, ec="#548235")
     box(68, 2, 31, 21, "6. Consegna", ["sez. 12: ZIP con tutti gli output", "pipeline_manifest.json,", "pesi_rischio.json, CSV, GPKG", "sez. 14: test (opzionale)"], fc=ver, ec="#548235")
-    freccia((23.5, 62), (29.5, 62))
-    freccia((23.5, 37), (29.5, 55), rad=0.15)
-    freccia((23.5, 34), (29.5, 36))
-    freccia((23.5, 11), (29.5, 30), rad=-0.15)
-    freccia((45.5, 51.5), (45.5, 48.6))
-    freccia((45.5, 26.5), (45.5, 23.6))
-    freccia((61.5, 14), (67.5, 58), rad=0.2)
-    freccia((61.5, 12), (67.5, 34), rad=0.1)
-    freccia((61.5, 10), (67.5, 10))
-    freccia((61.5, 37), (67.5, 40))
+    # connettori ortogonali: una barra verticale raccoglie gli ingressi, una distribuisce le uscite
+    linea = dict(color="#404040", lw=1.0, solid_capstyle="butt")
+    xi, xu = 26.5, 64.5
+    for y in (62, 37.5, 12.5):                      # configurazione, fonti, cache -> barra degli ingressi
+        ax.plot([23.6, xi], [y, y], **linea)
+    ax.plot([xi, xi], [12.5, 62], **linea)
+    for y in (62, 37.5):                            # barra -> blocchi 1 e 2
+        freccia((xi, y), (29.4, y))
+    freccia((45.5, 51.5), (45.5, 48.6))             # 1 -> 2
+    freccia((45.5, 26.5), (45.5, 23.6))             # 2 -> 3
+    for y in (37.5, 12.5):                          # blocchi 2 e 3 -> barra delle uscite
+        ax.plot([61.6, xu], [y, y], **linea)
+    ax.plot([xu, xu], [12.5, 62], **linea)
+    for y in (62, 37.5, 12.5):                      # barra -> 4, 5, 6
+        freccia((xu, y), (67.4, y))
+    ax.text(xi, 64.2, "ingressi", ha="center", fontsize=6.8, color="#404040")
+    ax.text(xu, 64.2, "uscite", ha="center", fontsize=6.8, color="#404040")
     ax.text(50, 73.6, "Flusso del notebook pipeline_unica_edh.ipynb (moduli edh_*.py)", ha="center", fontsize=10, weight="bold", color=blu)
     fig.savefig(path, bbox_inches="tight", facecolor="white")
     plt.close(fig)
