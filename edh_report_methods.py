@@ -16,7 +16,7 @@ import edh_bibliografia as B
 REFS = {k: B.formatta(k) for k in B.chiavi("L")}     # derivato dal registro unico (edh_bibliografia.REG): una sola fonte di verita
 GEN = ["Cella del modello di circa 5 km (0,044 gradi), media di cella: non rappresenta il microclima del sito (edifici, alberi, superfici).",
        "Un solo modello (IFS-NEMO, Climate DT) e un solo scenario (SSP3-7.0): la differenza futuro-storico non include l'incertezza tra modelli e scenari.",
-       "Finestre di 20 anni: la variabilità interna del clima è solo parzialmente campionata; non è calcolata alcuna significatività statistica (si segnala solo se la variazione è entro la deviazione standard interannua storica).",
+       "Finestre di {ANNI}: la variabilità interna del clima è solo parzialmente campionata; non è calcolata alcuna significatività statistica (si segnala solo se la variazione è entro la deviazione standard interannua storica).",
        "Dati del modello non corretti con osservazioni: valori assoluti e conteggi sopra soglia sono sensibili al bias; le differenze futuro-storico sono più robuste.",
        None]   # ultimo limite generato da edh_report_stato.limite_dati (dipende dall'esito reale della validazione ERA5)
 DAILY = ["Massimi e minimi giornalieri derivano da 24 valori istantanei orari: sottostimano gli estremi reali.",
@@ -124,7 +124,7 @@ GROUPS = [
        ["ET0 = 0,0023 · 0,408 Ra · (Tm + 17,8) · (Tx − Tn)^0,5  [mm/giorno];  Tm = (Tx + Tn)/2;  sommata sull'anno  (Ra in MJ m⁻² giorno⁻¹)", "Ra = (24·60/π) Gsc dr (ωs sin φ sin δ + cos φ cos δ sin ωs);  Gsc = 0,0820 MJ m⁻² min⁻¹;  dr = 1 + 0,033 cos(2π J/365);  δ = 0,409 sin(2π J/365 − 1,39);  ωs = arccos(−tan φ tan δ)",
         "cwb = P − ET0;  aridity_index = P / ET0",
         "Classi UNEP: iperarido < 0,05; arido < 0,20; semiarido < 0,50; subumido secco < 0,65; umido ≥ 0,65"],
-       ["fao56", "unccd", "xclim"], ["La classificazione UNEP è definita su medie di 30 anni: il report la applica alle finestre di 20 anni (media di finestra del cwb e di ET0), quindi è indicativa.", "ET0 di Hargreaves-Samani è stimata dalle sole temperature e in clima umido o ventoso differisce da Penman-Monteith."], daily=True),
+       ["fao56", "unccd", "xclim"], ["La classificazione UNEP è definita su medie di 30 anni: il report la applica alle finestre di {ANNI} (media di finestra del cwb e di ET0), quindi è indicativa.", "ET0 di Hargreaves-Samani è stimata dalle sole temperature e in clima umido o ventoso differisce da Penman-Monteith."], daily=True),
     _g("Accumulo termico stagionale: gradi-giorno di Winkler e indice di Huglin", ("GDD_winkler", "winkler_class", "huglin"), (),
        ["GDD_winkler = Σ_apr-ott max(Tmedia − 10 °C, 0)  con Tmedia = (Tmax + Tmin)/2;  regioni I-V: limiti 1389, 1667, 1944, 2222 °C giorno (2500, 3000, 3500, 4000 °F giorno)",
         "huglin = k · Σ_apr-set max([(Tmedia − 10) + (Tmax − 10)]/2, 0);  k = 1,00 fino a 40° di latitudine, 1,02 (42°), 1,03 (44°), 1,04 (46°), 1,05 (48°), 1,06 (50°), non calcolato oltre 50°"],
@@ -196,12 +196,12 @@ GROUPS = [
        [], ["La correzione assume stazionarietà della relazione modello-osservazioni; ERA5 non è un'osservazione diretta.", "Non corregge la dipendenza tra variabili: gli indici composti calcolati dopo la correzione ereditano questa limitazione.",
             "Non provata su dati EDH reali nell'ambiente di sviluppo."], ctx_key="qdm"),
     _g("Statistiche spaziali degli indici aggiuntivi", ("ID", "GSL", "TXn", "TX10p", "TN10p", "TX90p", "TN90p", "WSDI", "CSDI", "DTR", "R10mm", "SDII", "CWD", "R95pTOT", "R99pTOT", "EHF_max", "EHF_giorni", "EHF_severi", "EHF_estremi", "lancet_giorni", "lancet_eventi", "et0_hargreaves", "aridity_index", "cwb", "GDD_winkler", "winkler_class", "huglin"), (),
-       ["Per ogni cella c: x_c = media di finestra dell'indice (20 anni);  peso w_c = cos(lat_c);  celle = quelle della maschera dei centri",
+       ["Per ogni cella c: x_c = media di finestra dell'indice ({ANNI});  peso w_c = cos(lat_c);  celle = quelle della maschera dei centri",
         "Media d'area = Σ w_c x_c / Σ w_c;  quantile pesato q: celle ordinate per valore, posizione p_c = (Σ_{k≤c} w_k − w_c/2)/Σ w, interpolazione lineare di p_c su x_c (a pesi uguali la mediana coincide con quella semplice)",
         "Statistiche mostrate per tipo: conteggi/durate, estremi annui e continui = minimo, mediana, media, massimo;  percentuali e quantità su percentile = 1° quartile, mediana, media, 3° quartile (nessun minimo/massimo come picco assoluto);  classi = classe della media e frequenza (% area) delle classi tra le celle, mai la media delle classi"],
        [], ["Le statistiche spaziali descrivono la dispersione tra celle della media di finestra; le statistiche per cella della mappa interattiva (minimo, massimo, mediana, media tra gli anni) sono temporali e non pesate: sono due cose diverse.", "La maschera dei centri (come la media d'area esistente) può includere celle che toccano poco l'area o escluderne alcune che la intersecano."]),
     _g("Aggregazioni e differenze", (), (),
-       ["Media d'area: (Σ_c cos(lat_c) x_c)/(Σ_c cos(lat_c)) sulle celle della maschera", "Statistiche per periodo: minimo, massimo, mediana, media e deviazione standard tra gli anni della finestra (storico 20 anni, futuro 20 anni)", "Δ = media_futuro − media_storico;  Δ% = 100 Δ/media_storico (solo per unità in rapporto);  'entro la variabilità' se |Δ| < σ_storico"],
+       ["Media d'area: (Σ_c cos(lat_c) x_c)/(Σ_c cos(lat_c)) sulle celle della maschera", "Statistiche per periodo: minimo, massimo, mediana, media e deviazione standard tra gli anni della finestra (storico {NH} anni, futuro {NF} anni)", "Δ = media_futuro − media_storico;  Δ% = 100 Δ/media_storico (solo per unità in rapporto);  'entro la variabilità' se |Δ| < σ_storico"],
        [], ["La variazione percentuale con base prossima a zero è instabile.", "Nessuna significatività statistica oltre il confronto con la deviazione standard interannua."], always=True),
 ]
 
@@ -296,6 +296,33 @@ def etichetta_formula(tag, num):
     return "[" + "; ".join(parti) + "]"
 
 
+_ANNI = {"h": None, "f": None}      # anni reali delle finestre (storico, futuro), impostati dal report; senza impostazione i testi dicono 20 come prima
+
+
+def imposta_anni(h0, h1, f0, f1):
+    """Memorizza il numero di anni delle due finestre: i testi fissi con «{ANNI}», «{NH}», «{NF}» lo riportano (non piu 20 anni fissi)."""
+    try:
+        _ANNI["h"], _ANNI["f"] = int(h1) - int(h0) + 1, int(f1) - int(f0) + 1
+    except (TypeError, ValueError):
+        _ANNI["h"] = _ANNI["f"] = None
+
+
+def anni_finestre():
+    """(anni storico, anni futuro) delle finestre in uso."""
+    return _ANNI["h"] or 20, _ANNI["f"] or 20
+
+
+def testo_anni():
+    """«6 anni» se le due finestre hanno la stessa durata, altrimenti «6 e 8 anni»."""
+    nh, nf = anni_finestre()
+    return f"{nh} anni" if nh == nf else f"{nh} e {nf} anni"
+
+
+def sost_anni(s):
+    nh, nf = anni_finestre()
+    return s.replace("{ANNI}", testo_anni()).replace("{NH}", str(nh)).replace("{NF}", str(nf))
+
+
 def add_formulas(doc, groups, names, num, n):
     for i, g in enumerate(groups, 1):
         doc.add_heading(f"{n}.{i} {g['name']}", 2)
@@ -303,7 +330,7 @@ def add_formulas(doc, groups, names, num, n):
         if ind:
             _small(doc, "Indicatori nel report (identificativo tecnico tra parentesi): " + ", ".join(f"{LB.indicator_label(k)} ({k})" for k in ind[:14]) + (f" e altri {len(ind) - 14}" if len(ind) > 14 else "") + ".")
         for f, t in zip(g["formulas"], g["tags"]):
-            _mono(doc, f + "   " + etichetta_formula(t, num))
+            _mono(doc, sost_anni(f) + "   " + etichetta_formula(t, num))
         if g["refs"]:
             _small(doc, "Riferimenti: " + ", ".join(f"[{num[r]}]" for r in g["refs"]) + ".", italic=True)
 
@@ -325,17 +352,17 @@ def add_limits(doc, groups, risk, validazione=None):
     import edh_report_stato as ST
     doc.add_paragraph("Limiti comuni a tutti gli indicatori:")
     for s in GEN:
-        doc.add_paragraph(s if s is not None else ST.limite_dati(validazione), style="List Bullet")
+        doc.add_paragraph(sost_anni(s) if s is not None else ST.limite_dati(validazione), style="List Bullet")
     if any(g["daily"] for g in groups):
         doc.add_paragraph("Limiti degli indicatori giornalieri di temperatura e precipitazione:")
         for s in DAILY:
-            doc.add_paragraph(s, style="List Bullet")
+            doc.add_paragraph(sost_anni(s), style="List Bullet")
     for g in groups:
         if not g["limits"]:
             continue
         p = doc.add_paragraph(); r = p.add_run(g["name"]); r.bold = True
         for s in g["limits"]:
-            doc.add_paragraph(s, style="List Bullet")
+            doc.add_paragraph(sost_anni(s), style="List Bullet")
 
 
 DATA = {"dati_climatici.xlsx": "Statistiche degli indicatori per periodo (min, max, mediana, media), differenze futuro-storico e statistiche orarie per periodo, mese e stagione",

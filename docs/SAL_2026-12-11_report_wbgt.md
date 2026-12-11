@@ -31,3 +31,7 @@ Dati EDH reali, Colab, confronto con misure di campo (il porting è verificato s
 
 ## In attesa del proprietario
 Esclusione degli indicatori a varianza nulla e `NORM_RELATIVA_DEGENERE` (resta `esclusa`): non toccati.
+
+## Aggiornamento 11/12/2026 (pomeriggio)
+- Variazione percentuale con un decimale e zero senza segno («0,0», mai «-0») nelle tabelle del report, nel testo e nelle tabelle Excel/CSV/notebook (`edh_nd.zero_senza_segno`, `testo_pct`); basi piccole, «n.d.» e «—» invariati.
+- Anni delle finestre: i testi che dicevano «20 anni» (assunzioni, limiti, formule, radar, classificazione UNEP) riportano ora gli anni reali di storico e futuro (`edh_report_methods.imposta_anni`, token `{ANNI}`, `{NH}`, `{NF}`). Restano fissi solo i «30 anni» della definizione WMO e UNEP. Provato con `test_report_anni_pct.py` (finestre di 6 anni, layout compatto e completo).

@@ -391,7 +391,7 @@ def _scheda_classe(clim, res, d, v, zones, outdir, dpi, basemap=True, basemap_so
     else:
         txt = (f"Classe UNEP di aridità calcolata sul rapporto P/ET0 delle medie di finestra di ogni cella ({hw[0]}-{hw[1]} e {fw[0]}-{fw[1]}); sulla media d'area: {nh} (storico) e {nf} (futuro), "
                f"P/ET0 d'area {_f(d['valore_medio_h'], 2)} → {_f(d['valore_medio_f'], 2)}. La classe è di cella o d'area: non si media tra classi. "
-               "La classificazione UNEP è definita su medie di 30 anni: qui si usano le finestre di 20 anni, quindi è indicativa.")
+               f"La classificazione UNEP è definita su medie di 30 anni: qui si usano finestre di {hw[1] - hw[0] + 1} e {fw[1] - fw[0] + 1} anni, quindi è indicativa.")
     import edh_labels as LB
     return dict(var=v, kind="annuale", label=IN.NOMI_BREVI.get(v) or LB.indicator_label(v), unit=IN.UNITA.get(v, ""), unit_d="", d=None, table=d["tabella"], text=txt,
                 map_png=png, series_png=None, map_src="generata", series_src="", nuovo=True, gruppo=_gruppo_di(v), tipo="classe",
@@ -467,8 +467,10 @@ def _scheda_doc(doc, c, state, numero, con_figure=True):
         cl = c.get("classi")
         if cl is not None:
             kh, kf = cl["classe_media_h"], cl["classe_media_f"]
+            import edh_report_methods as _M
+            _nh, _nf = _M.anni_finestre()
             doc.add_paragraph(f"Classe UNEP sul rapporto delle medie di finestra: area {cl['nomi'][kh].split(' (')[0] if kh is not None else '-'} (storico), {cl['nomi'][kf].split(' (')[0] if kf is not None else '-'} (futuro). "
-                              "Frequenza delle classi tra le celle (% di area, pesi cos lat); finestre di 20 anni, non 30: classificazione indicativa.").runs[0].font.size = Pt(9)
+                              f"Frequenza delle classi tra le celle (% di area, pesi cos lat); finestre di {_nh} e {_nf} anni, non 30: classificazione indicativa.").runs[0].font.size = Pt(9)
             t = cl["tabella"].copy()
             for col in t.columns[1:]:
                 t[col] = t[col].map(lambda x: _f(x, 0))

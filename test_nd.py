@@ -28,7 +28,7 @@ def test_colonna_var_pct_non_cambia_i_dati():
 
 def test_cella_e_nota_report():
     tab = pd.DataFrame({"unita": ["ore", "ore", "degC"], "h_mean": [0.0, 4.0, 15.0], "delta_pct": [np.nan, 25.0, np.nan]}, index=["a", "b", "c"])
-    assert [ND.cella_report(tab.loc[k, "delta_pct"], tab.loc[k, "h_mean"], tab.loc[k, "unita"], R.fnum) for k in tab.index] == ["n.d.", "25", "—"]
+    assert [ND.cella_report(tab.loc[k, "delta_pct"], tab.loc[k, "h_mean"], tab.loc[k, "unita"], R.fnum) for k in tab.index] == ["n.d.", "25,0", "—"]
     assert ND.serve_nota(tab)
     assert not ND.serve_nota(tab.loc[["b"]])
     assert "storico è 0" in ND.NOTA_BREVE
@@ -41,7 +41,7 @@ def test_tabella_metodi_con_storico_zero():
     doc = Document()
     RM.add_data_outputs(doc, [], tab, None, None)
     celle = [c.text for t in doc.tables for row in t.rows for c in row.cells]
-    assert "n.d." in celle and "25" in celle and "nan" not in " ".join(celle).lower()
+    assert "n.d." in celle and "25,0" in celle and "nan" not in " ".join(celle).lower()
     assert any("storico è 0" in p.text for p in doc.paragraphs)
 
 

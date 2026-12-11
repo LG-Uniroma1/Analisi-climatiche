@@ -474,6 +474,8 @@ def build_report(out, path, location="Area di studio", figures=None, title="Anal
     has_risk = risk is not None and len(risk) > 0
     ctx = dict(h0=h0, h1=h1, f0=f0, f1=f1, risk=has_risk, prov=S.provenance(zones),
                sentinel=sentinel is not None and sentinel is not False, erba_acqua=erba_acqua is not None and erba_acqua is not False, terreno=terreno is not None and terreno is not False, mobilita=mobilita is not None and mobilita is not False, qdm=bool(out.get("qdm")), cams=bool(cams) and cams.get("stato") == "ok")   # gruppi di formule opzionali
+    import edh_report_methods as _MM
+    _MM.imposta_anni(h0, h1, f0, f1)   # i testi fissi riportano gli anni reali delle finestre
     doc = Document(template) if template else Document()
     st = doc.styles["Normal"]; st.font.name = "Calibri"; st.font.size = Pt(10.5)
     sec = doc.sections[0]

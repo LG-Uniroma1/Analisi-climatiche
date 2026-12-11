@@ -43,8 +43,17 @@ def testo_var_pct(pct, storico=None, unita=None, breve=False, no_pct_units=NO_PC
     return ND_BREVE
 
 
-def colonna_var_pct(df, col_pct, col_storico, col_unita=None, no_pct_units=NO_PCT_UNITS, base_piccola=False):
-    """Copia di df con col_pct di tipo object: i numeri restano numeri, i non definiti diventano testo (testo_var_pct). Per notebook, Excel e CSV; i dati in memoria non cambiano."""
+DECIMALI_PCT = 1      # variazione percentuale mostrata con un decimale; lo zero non ha segno (nessun «-0»)
+
+
+def zero_senza_segno(x, nd=DECIMALI_PCT):
+    """x arrotondato a nd decimali; se l'arrotondamento da zero (anche -0,04 o -0.0) restituisce 0.0 senza segno."""
+    r = round(float(x), nd)
+    return 0.0 if r == 0 else r
+
+
+def colonna_var_pct(df, col_pct, col_storico, col_unita=None, no_pct_units=NO_PCT_UNITS, base_piccola=False, decimali=DECIMALI_PCT):
+    """Copia di df con col_pct di tipo object: i numeri restano numeri (arrotondati a `decimali`, zero senza segno), i non definiti diventano testo (testo_var_pct). Per notebook, Excel e CSV; i dati in memoria non cambiano."""
     out = df.copy()
     if col_pct not in out.columns:
         return out
@@ -53,15 +62,15 @@ def colonna_var_pct(df, col_pct, col_storico, col_unita=None, no_pct_units=NO_PC
         p = out[col_pct].iloc[i]
         t = testo_var_pct(p, out[col_storico].iloc[i] if col_storico in out.columns else None, out[col_unita].iloc[i] if col_unita and col_unita in out.columns else None,
                           no_pct_units=no_pct_units, base_piccola=base_piccola)
-        vals.append(p if t is None else t)
+        vals.append((p if decimali is None or _nd(p) else zero_senza_segno(p, decimali)) if t is None else t)
     out[col_pct] = pd.Series(vals, index=out.index, dtype=object)
     return out
 
 
-def cella_report(pct, storico, unita, fnum, nd=0):
+def cella_report(pct, storico, unita, fnum, nd=DECIMALI_PCT):
     """Testo della cella «Var. %» di una tabella stretta del report (forma breve); fnum = formattatore dei numeri."""
     t = testo_var_pct(pct, storico, unita, breve=True)
-    return fnum(pct, nd) if t is None else t
+    return fnum(zero_senza_segno(pct, nd), nd) if t is None else t
 
 
 def serve_nota(tab, col_pct="delta_pct", col_storico="h_mean", col_unita="unita"):
@@ -70,3 +79,9 @@ def serve_nota(tab, col_pct="delta_pct", col_storico="h_mean", col_unita="unita"
         if testo_var_pct(tab[col_pct].iloc[i], tab[col_storico].iloc[i] if col_storico in tab.columns else None, tab[col_unita].iloc[i] if col_unita in tab.columns else None):
             return True
     return False
+
+
+def testo_pct(x, nd=DECIMALI_PCT):
+    """Percentuale nel testo corrente: un decimale, segno solo se non nulla («0,0%», «+80,9%», «-0,1%»)."""
+    v = zero_senza_segno(x, nd)
+    return (f"{v:.{nd}f}%" if v == 0 else f"{v:+.{nd}f}%").replace(".", ",")

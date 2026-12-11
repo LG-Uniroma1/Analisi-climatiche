@@ -303,6 +303,10 @@ def add_provenance_limits(doc, ctx):
 
 def assumptions(key, ctx):
     h0, h1, f0, f1 = ctx.get("h0", "?"), ctx.get("h1", "?"), ctx.get("f0", "?"), ctx.get("f1", "?")
+    try:
+        _nh, _nf = int(h1) - int(h0) + 1, int(f1) - int(f0) + 1      # anni reali di ciascuna finestra (non 20 fissi)
+    except (TypeError, ValueError):
+        _nh = _nf = "?"
     A = {
         "sintesi": ["Le frasi sono generate con regole fisse sui valori (nessun modello linguistico); gli indicatori citati sono un sottoinsieme scelto dal progetto.",
                     "Una variazione minore della deviazione standard interannua storica è segnalata come entro la variabilità: non è un test statistico.",
@@ -315,7 +319,7 @@ def assumptions(key, ctx):
         "base": ["Variabili orarie istantanee del modello (temperatura a 2 m, temperatura di rugiada, componenti del vento a 10 m, precipitazione come flusso): nessuna correzione del bias.",
                  "Conversioni: kelvin in °C; precipitazione in mm/h = flusso × 3600 (unità del flusso non verificata sui dati).",
                  "Ciclo mensile: media del periodo per mese, sulla media d'area; fascia min-max tra celle.",
-                 "Radar: media per giorno del calendario di Tmin e Tmax giornaliere su 20 anni; il 29 febbraio è interpolato tra 28 febbraio e 1 marzo.",
+                 "Radar: media per giorno del calendario di Tmin e Tmax giornaliere su {NH} anni (storico) e {NF} anni (futuro); il 29 febbraio è interpolato tra 28 febbraio e 1 marzo.",
                  "Warming stripes: anomalia = (media annua − media degli anni dal 11° in poi della serie) / (3 × deviazione standard dei primi 10 anni): non è un periodo di riferimento climatologico standard.",
                  "Rosa dei venti: direzione di provenienza, 16 settori, velocità in km/h (m/s × 3,6); le 4 classi di velocità sono derivate dalla mediana dei dati e quindi cambiano da un'area all'altra.",
                  "Precipitazione mensile = somma mensile mediata sugli anni; intensità = somme orarie in classi logaritmiche da 0,01 mm/h, massimo escluso oltre ±3 σ.",
@@ -326,7 +330,7 @@ def assumptions(key, ctx):
                        "Nel grafico delle soglie mensili 'giorni caldi' indica Tmax > 25 °C (come nel notebook CMCC), diversa dall'indicatore «Giorni caldi (Tmax > 30 °C)».",
                        "Ondata di calore (definizione del progetto): almeno 3 giorni consecutivi con Tmax > 35 °C; le sequenze non attraversano il 31 dicembre. Non coincide con le definizioni del Lancet Countdown, dell'Excess Heat Factor (EHF) né con il WSDI ETCCDI (indici basati su percentili).",
                        "Precipitazione annua, due definizioni: la precipitazione totale annua (progetto) somma tutti i giorni; la precipitazione annua nei giorni piovosi (ETCCDI PRCPTOT) somma solo i giorni con almeno 1 mm. Estremi di temperatura e precipitazione annuali (ETCCDI: mensili).",
-                       f"Statistiche min, max, mediana, media e deviazione standard tra i 20 anni di ciascuna finestra ({h0}-{h1}, {f0}-{f1})."],
+                       f"Statistiche min, max, mediana, media e deviazione standard tra gli anni di ciascuna finestra (storico {h0}-{h1}: {_nh} anni; futuro {f0}-{f1}: {_nf} anni)."],
         "composti": ["Indici calcolati ora per ora da temperatura, umidità, vento a 10 m e, dove indicato, radiazione; poi riassunti in ore o giorni all'anno sopra soglia.",
                      "All'ombra senza radiazione si assume Tmr = temperatura dell'aria; con il sole la Tmr deriva dalla radiazione (persona in piedi, assorbimento 0,7, emissività 0,97).",
                      "L'ombra è un fattore di vista del cielo uniforme (svf = 0,5) con riflessa e radiazione lunga non ridotte; negli indicatori combinati la quota di ombra s è unica per zona.",
@@ -364,7 +368,7 @@ def add_assumptions(doc, key, ctx=None):
     t = doc.add_table(rows=1, cols=1); t.style = "Table Grid"; c = t.rows[0].cells[0]; R._shade(c, "EDEDED"); c.text = ""
     r = c.paragraphs[0].add_run("Assunzioni di questa sezione"); r.bold = True; r.font.size = Pt(9)
     for s in assumptions(key, ctx or {}):
-        q = c.add_paragraph("• " + s); q.runs[0].font.size = Pt(8.5)
+        q = c.add_paragraph("• " + M.sost_anni(s)); q.runs[0].font.size = Pt(8.5)
     doc.add_paragraph()
 
 

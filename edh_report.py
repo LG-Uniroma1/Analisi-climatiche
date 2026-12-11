@@ -48,7 +48,7 @@ def ud(u):
 
 
 def pct_txt(x):
-    return "0%" if abs(x) < 0.5 else f"{x:+.0f}%"
+    return ND.testo_pct(x)
 
 
 def fnum(x, nd=1):
@@ -232,6 +232,8 @@ def build_report(out, path, location="Area di studio", figures=None, title="Anal
     tab = indicator_table(clim)
     has_risk = risk is not None and len(risk) > 0
     ctx = dict(h0=h0, h1=h1, f0=f0, f1=f1, risk=has_risk, prov=S.provenance(zones), qdm=bool(out.get("qdm")))
+    import edh_report_methods as _MM
+    _MM.imposta_anni(h0, h1, f0, f1)   # i testi fissi riportano gli anni reali delle finestre
     doc = Document(template) if template else Document()
     st = doc.styles["Normal"]; st.font.name = "Calibri"; st.font.size = Pt(10.5)
     sec = doc.sections[0]; F.imposta_a4(doc)
