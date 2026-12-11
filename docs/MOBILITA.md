@@ -47,7 +47,7 @@ Dal 10/12/2026 `MOBILITA_PESO_E`, `MOBILITA_PESO_V` e `PESI_MOBILITA` si imposta
 | `MOBILITA_PESO_V` | 0,0 | 0,10 | anziani 0,35, impermeabilizzazione 0,35, verde 0,30: circa il 9 % di V |
 | `MOBILITA_NEL_RISCHIO` (notebook) | False | True | richiesta del proprietario (09/12/2026): calcolo della mobilita sempre attivo |
 
-Doppio conteggio: l'impermeabilizzazione resta solo in V. Resta una correlazione spaziale tra densita stradale e impermeabilizzazione (le strade sono superficie impermeabile), dichiarata ma non eliminabile senza un dato separato; con circa il 5 % di E l'effetto e ancora piu contenuto. I pesi si cambiano con `PESI_MOBILITA` e `RANGE_MOBILITA` (Avanzate – sezione 5d) e si possono ottimizzare con i metodi dei pesi (uguali, entropia, Monte Carlo). Sono scelte motivate ma non validate con dati reali.
+Doppio conteggio: l'impermeabilizzazione resta solo in V. Resta una correlazione spaziale tra densita stradale e impermeabilizzazione (le strade sono superficie impermeabile), dichiarata ma non eliminabile senza un dato separato; con circa il 5 % di E l'effetto e ancora piu contenuto. I pesi si cambiano con `PESI_MOBILITA` (sezione «Pesi» della cella di configurazione), i range con `RANGE_MOBILITA` (Avanzate – sezione 5d); i pesi si possono ottimizzare con i metodi dei pesi (uguali, entropia, Monte Carlo). Sono scelte motivate ma non validate con dati reali.
 
 ## Mappa e report
 La 7c mostra le categorie (fermate bus/tram/metro/ferrovia, taxi, parcheggi, stalli, colonnine OSM, stalli di ricarica, PUN) nel gruppo «Mobilita», con filtri per tipo e distanza. Il report ha la sezione «Accessibilita e mobilita» con tabella, fonti e limiti.

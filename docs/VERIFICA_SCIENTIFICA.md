@@ -44,7 +44,7 @@ Data: 28/11/2026. Codice di riferimento: branch `main`, commit `16f0b23`. La ver
 - **Estremi giornalieri da valori orari istantanei:** sottostimano Tmax e sovrastimano Tmin, quindi i conteggi sopra soglia (SU, hot_days, TR) sono biasati in un verso non quantificato.
 - **Giorno UTC:** non il giorno locale.
 - **Vento a 10 m nel globo (WBGT al sole):** ISO 7726 usa il vento all'altezza del globo. Con Ta 32 degC e Tmr 55.6 degC, Tg vale 42.6, 38.1 e 35.9 degC per 0.5, 2, 5 m/s; l'effetto su WBGT (0.2 Tg) arriva a circa 1.3 K.
-- **Tmr:** nessun ostacolo, ombra uniforme (`svf_shade` 0.5) con `refl` e `lu` non ridotti all'ombra, radiazione di cella interpolata da 0.35-0.44 gradi, convenzione temporale non verificata.
+- **Tmr:** nessun ostacolo, ombra uniforme (`svf_shade` 0.5: diretta nulla, diffusa e `ld` ridotte con svf, `ld` mescolata con 0.95 sigma Ta^4) con `refl` e `lu` non ridotti all'ombra, radiazione di cella interpolata da 0.35-0.44 gradi, convenzione temporale non verificata.
 - **UTCI:** `limit_inputs=False`, quindi le ore fuori dominio non sono segnalate.
 - **Rischio:** pesi, range e normalizzazioni segnaposto; E e V costanti nel tempo; indice di screening, non probabilita.
 - **Generali:** un modello e uno scenario, finestre di 20 anni senza significativita, nessuna correzione del bias, nessun dato Earth Data Hub reale.

@@ -1,5 +1,5 @@
 <!-- SPDX-FileCopyrightText: 2026 Luca Gugliermetti -->
-<!-- SPDX-License-Identifier: EUPL-1.2 -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Radiazione solare CAMS (sezione 5g del notebook)
 
 Stato al 10/12/2026, ramo `sviluppo`. Moduli: `edh_cams.py` (scarico, cache, curva, confronto), `edh_radiation.py` (ganci `KD_FN` e `kd_personalizzata`), `edh_pipeline.py` (`cams=`), `edh_report_cams.py` (sezione del report). Test: `test_cams.py`, `test_report_cams.py`. Banco di prova: `tools/bench_cams.py`.

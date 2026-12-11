@@ -92,7 +92,7 @@ SEZIONI = {
         ("PUN_TIMEOUT_S", 120, '{type:"number"}', "tempo complessivo massimo della raccolta PUN in secondi; allo scadere la raccolta si ferma senza errore («PUN parziale: N comuni su M» o «PUN non disponibile»)"),
         ("PUN_TIMEOUT_RICHIESTA_S", 20, '{type:"number"}', "attesa massima per una singola richiesta PUN in secondi (su 429, 5xx e timeout: 3 tentativi, rispettando Retry-After; limiti del servizio 2 richieste al secondo e 3.000 in 10 minuti)"),
         ("MOBILITA_GTFS_ZIP", None, '{type:"raw"}', "percorso di un GTFS (zip) per la frequenza del trasporto pubblico (facoltativo)"),
-        ("MOBILITA_NEL_RISCHIO", True, '{type:"boolean"}', "il sotto-indice (sezione 6d) entra in E e in V con i pesi qui sotto"),
+        ("MOBILITA_NEL_RISCHIO", True, '{type:"boolean"}', "il sotto-indice (sezione 6d) entra in E e in V con i pesi della sezione «Pesi» della configurazione"),
         ("RANGE_MOBILITA", {}, '{type:"raw"}', "range [min, max] per indicatore (min > max = indicatore di capacita); vuoto = preimpostati"),
     ]),
     "5e": dict(titolo="osservazioni satellitari", descrizione=(

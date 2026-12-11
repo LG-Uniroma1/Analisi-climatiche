@@ -1,5 +1,5 @@
 <!-- SPDX-FileCopyrightText: 2026 Luca Gugliermetti -->
-<!-- SPDX-License-Identifier: EUPL-1.2 -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Indagine: albedo ed emissività per classe di superficie
 
 Data: 10/12/2026. Solo indagine: nessun codice è stato scritto o modificato per questa parte. I numeri di sensibilità sono calcolati con le funzioni attuali del progetto su un caso di prova (sintetico); le fonti sono pagine raggiunte il 10/12/2026. Dove una fonte è secondaria lo si dice.

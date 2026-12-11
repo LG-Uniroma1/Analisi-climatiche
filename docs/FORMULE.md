@@ -26,7 +26,8 @@ Modulo: `edh_climate.py`.
 
 ```
 T [degC]       = t2m [K] - 273,15
-RH [%]         = 100 * exp(17,62 Td / (243,12 + Td)) / exp(17,62 T / (243,12 + T))      (T, Td in degC; limitata a 0-100)
+RH [%]         = 100 * es(Td) / es(T),   es(T) = 6,112 exp(17,62 T / (243,12 + T)) [hPa]      (T, Td in degC; limitata a 0-100;
+                 edh_climate._es: il fattore 6,112 si semplifica nel rapporto)
 wind10 [m/s]   = sqrt(u10^2 + v10^2)
 wdir [gradi]   = (270 - atan2(v10, u10)) mod 360        direzione di provenienza
 pr_mm_h        = flusso [kg m^-2 s^-1] * 3600
@@ -130,10 +131,10 @@ Temperatura del globo (convezione forzata, ISO 7726; D = 0,15 m, eps = 0,95, ven
 WBGT al sole:   WBGT = 0,7 Tnwb + 0,2 Tg + 0,1 Ta     (Tnwb sostituito dal bulbo umido psicrometrico)
   h_wbgt_sun_geS: S = 28 e 31 degC
 UTCI al sole / UTCI all'ombra con Tmr ridotta:   UTCI = f(Ta, Tmr - Ta, v10, RH)
-  h_utci_sun_geS, h_utci_shade_tmr_geS: S = 32 e 38 degC
+  h_utci_sun_geS: S = 32, 38 e 46 degC;   h_utci_shade_tmr_geS: S = 32 e 38 degC   (edh_radiation.sun_indicators)
 ```
 
-All'ombra, nei calcoli radiativi, il fattore di vista del cielo e uniforme (svf = 0,5) con radiazione riflessa e lunga non ridotte: `ombra_pct` (sezione 7) non cambia questo modello.
+All'ombra, nei calcoli radiativi (`edh_radiation.mean_radiant_temperature` con `shade=True`), il fattore di vista del cielo e uniforme (svf = 0,5): la diretta e nulla, la diffusa e svf D, la lunga discendente e mescolata con l'emissione dell'intorno, Ld_ombra = svf Ld + (1 - svf) 0,95 sigma Ta^4 (Ta in K); la riflessa R e la lunga ascendente Lu non sono ridotte. `ombra_pct` (sezione 7) non cambia questo modello.
 
 ## 6. Indicatori combinati sole/ombra
 
@@ -218,12 +219,14 @@ Indicatore di zona x_i = media degli indicatori delle celle pesata per l'area de
 Punteggio n_i = min(c, max(0, (x_i - lo_i) / (hi_i - lo_i)))    intervalli fissi [lo_i, hi_i]; c = PERICOLO_CAP = 3,0 se PERICOLO_OLTRE_SATURAZIONE (predefinito), altrimenti c = 1
   (E, V e mobilita restano clip(., 0, 1))
 H = Sum_i w_i n_i / Sum_i w_i          indicatori mancanti esclusi con avviso, pesi rinormalizzati
-  Predefiniti del caldo diurno e notturno (segnaposto, `edh_rischio_sottoindici.INDICATORI_PREDEFINITI`; stessi valori del vecchio `HAZARD_SUN_CFG`): h_utci_ge32 0,25 [0-900 h]; h_utci_ge38 0,15 [0-300];
-  h_wbgt_ge28 0,20 [0-400]; h_wbgt_ge31 0,10 [0-100]; tropical_nights 0,15 [0-60]; heatwave_days 0,15 [0-40]
+  Predefiniti del caldo diurno e notturno (segnaposto, `edh_rischio_sottoindici.INDICATORI_PREDEFINITI`): caldo diurno h_utci_ge32 0,25 [0-900 h]; h_utci_ge38 0,15 [0-300];
+  h_wbgt_ge28 0,20 [0-400]; h_wbgt_ge31 0,10 [0-100]; h_heat_index_ge32 0,10 [0-600]; h_tmr_sun_ge60 0,10 [0-600]; heat_index_max 0,05 [30-55]; wbgt_shade_max 0,05 [22-34];
+  caldo notturno tropical_nights 0,30 [0-60]; heatwave_days 0,25 [0-40]; EHF_giorni 0,15 [0-60]; lancet_giorni 0,15 [0-60]; TN90p 0,15 [10-60]
+  H = (0,60 S_diurno + 0,40 S_notturno) / (0,60 + 0,40)   (PESO_SI_CALDO_DIURNO, PESO_SI_CALDO_NOTTURNO)
 
 R = [ max(0,02; H) * max(0,02; E) * max(0,02; V) ]^(1/3)           media geometrica con pavimento 0,02
 dR = R_futuro - R_storico
-Classi di R (e dei sotto-indici di pericolo): (0; 0,2] molto basso, (0,2; 0,4] basso, (0,4; 0,6] medio, (0,6; 0,8] alto, (0,8; 1] molto alto;
+Classi di R (e dei sotto-indici di pericolo; `edh_scala_pericolo.CLASSI_BINS`, lo 0 e nella prima classe): [0; 0,2] molto basso, (0,2; 0,4] basso, (0,4; 0,6] medio, (0,6; 0,8] alto, (0,8; 1] molto alto;
   oltre 1: (1; 1,25] alto (oltre il range), (1,25; 1,5] severo, (1,5; 2] estremo, > 2 critico
 Coerenza di R = f(H, E, V) con H > 1 (E, V in [0, 1]): geometrico R <= c^(1/3) = 1,44; prodotto R <= c = 3; somma R <= (c + 2)/3 = 1,67 (max H = c)
 
@@ -384,7 +387,7 @@ Discrepanze formula-codice trovate e corrette nel testo del report (il codice no
 - Stull: RH limitata a 5-99 %.
 - EHF: DMT = (Tmax_d + Tmin_{d+1})/2, non la media di 24 ore.
 - GSL: usa la Tmedia di 24 ore; ET0, Winkler e Huglin usano (Tmax + Tmin)/2. Fine stagione = ultimo giorno se manca un periodo freddo.
-- Tmr all'ombra: svf 0,5, diretta 0, riflessione e lunghezza d'onda lunga non ridotte.
+- Tmr all'ombra: svf 0,5, diretta 0, diffusa ridotta a svf D, lunga discendente svf Ld + (1 - svf) 0,95 sigma Ta^4; riflessa e lunga ascendente non ridotte.
 - Mancavano nel testo: cos z, angolo orario, I0h, kt (S0 = 1361), Ra di FAO-56, conteggi SU / giorni caldi / TR-FD separati, wet days >= 1 mm.
 - LST Landsat: la formula usa BT in kelvin (`lst_da_bt`), come la forma originale di Artis e Carnahan; prima BT era in gradi Celsius. Cambia i risultati; funzione opt-in, non eseguita su dati reali.
 
