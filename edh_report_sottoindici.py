@@ -204,8 +204,7 @@ def add_section(doc, state, n, risk, files=None, sens=None):
         doc.add_paragraph("Pesi impostati e quota normalizzata (peso / somma dei pesi del gruppo; stessa tabella della sezione «Pesi» del notebook). I pesi sono scelte non validate; "
                           "il nome del parametro permette di modificarli nel notebook.").runs[0].font.size = Pt(9)
         tp = PW.tabella_testo(PW.tabella_pesi_modello(cfg_pesi, pm.get("metodo", "preimpostati")))
-        tp["Parametro"] = tp["Parametro"].astype(str).str.replace(r'\[".*"\]', '[voce]', regex=True)   # il nome della voce e gia nella colonna Voce
-        R._table(doc, tp, widths=[2.4, 3.4, 3.9, 1.0, 2.6, 3.3], size=7)
+        R._table(doc, tp, widths=[2.3, 3.2, 4.6, 1.0, 2.5, 3.0], size=7)
         doc.add_paragraph("Pesi usati nel calcolo (un indicatore senza dati è escluso e i pesi del gruppo sono rinormalizzati):").runs[0].font.size = Pt(9)
     t = M.tabella_pesi(risk)
     t = t[~t["Gruppo"].isin(["energia_raffrescamento", "energia_riscaldamento"])].copy()
