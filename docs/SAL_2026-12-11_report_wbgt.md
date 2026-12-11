@@ -35,3 +35,7 @@ Esclusione degli indicatori a varianza nulla e `NORM_RELATIVA_DEGENERE` (resta `
 ## Aggiornamento 11/12/2026 (pomeriggio)
 - Variazione percentuale con un decimale e zero senza segno («0,0», mai «-0») nelle tabelle del report, nel testo e nelle tabelle Excel/CSV/notebook (`edh_nd.zero_senza_segno`, `testo_pct`); basi piccole, «n.d.» e «—» invariati.
 - Anni delle finestre: i testi che dicevano «20 anni» (assunzioni, limiti, formule, radar, classificazione UNEP) riportano ora gli anni reali di storico e futuro (`edh_report_methods.imposta_anni`, token `{ANNI}`, `{NH}`, `{NF}`). Restano fissi solo i «30 anni» della definizione WMO e UNEP. Provato con `test_report_anni_pct.py` (finestre di 6 anni, layout compatto e completo).
+
+
+## Nota dell'11/12/2026 (sera)
+Le decisioni aperte su raster satellitari, servizi sensibili con una sola zona (scala assoluta per km², limite alto 16,5) e indicatori sempre nulli sono state risolte: vedi `docs/SAL_2026-12-11_scala_assoluta_e_raster_sentinel.md`. Il testo sopra resta come cronologia.

@@ -26,7 +26,7 @@ Nota: esisteva una vecchia configurazione di pericolo per precipitazione intensa
 | Categoria | Indicatore | Fonte | Nel rischio |
 |---|---|---|---|
 | Popolazione | `densita_ab_km2` (peso 0,5, range assoluto 0-10.000) | ISTAT sezioni di censimento | sì, E |
-| Servizi sensibili | `funzioni_sensibili`: conteggio di ospedali, scuole, strutture per anziani nella zona (peso 0,5, normalizzazione relativa tra zone) | Ministero Salute, MIM, Overture, OSM | sì, E |
+| Servizi sensibili | `funzioni_sensibili`: conteggio di ospedali, scuole, strutture per anziani nella zona (peso 0,5, scala assoluta in funzioni pesate per km², limite alto 16,5: `docs/RANGE_FUNZIONI_SENSIBILI.md`) | Ministero Salute, MIM, Overture, OSM | sì, E |
 
 ## Vulnerabilità (V)
 

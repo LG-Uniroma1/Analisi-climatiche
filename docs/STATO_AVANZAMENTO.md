@@ -2,6 +2,8 @@
 
 Aggiornato all'11/12/2026. `main` è a `f7f96ec`; `sviluppo` lo precede con CAMS, pulizie documentali, manuale e le correzioni dopo la prima prova in Colab (zona P01 a Roma; `docs/SAL_2026-12-11_prima_prova_colab.md`). In sandbox la suite completa dà 1435 passati e 3 saltati (11/12/2026, in due metà dello stesso elenco di file; i quattro test falliti nella prima esecuzione sono stati corretti e riprovati uno per uno) (Python 3.14, pandas 3.1, dati sintetici, nessuna rete); la prima prova reale in Colab ha rivelato i problemi corretti l'11/12 (erba e acqua senza pixel, NaN con una zona), da riprovare in Colab; dati EDH reali non provati dopo le correzioni. Gli aggiornamenti precedenti sono nella sezione finale «Storico degli aggiornamenti».
 
+
+Aggiornamento 11/12/2026 (sera, decisioni del proprietario): raster satellitari NDVI e LST nella 7b con `SENTINEL_RASTER = True` (Process API, un'immagine estiva dell'ultimo anno, cache, stima PU prima della richiesta; `docs/RASTER_NATIVI_7B.md`); servizi sensibili con scala assoluta in funzioni pesate per km² (limite alto 16,5; `docs/RANGE_FUNZIONI_SENSIBILI.md`) al posto del minimo-massimo tra zone, quindi `NORM_RELATIVA_DEGENERE` tolto dal notebook; indicatori sempre nulli nell'area esclusi da H. Dettagli in `docs/SAL_2026-12-11_scala_assoluta_e_raster_sentinel.md`. Non provato: Process API reale, Colab, dati EDH reali.
 ## Cosa manca
 
 Elenco corto e attuale (10/12/2026); i dettagli sono in «Piano in cinque fasi», «Lavori da fare» e «Rischi e punti aperti».

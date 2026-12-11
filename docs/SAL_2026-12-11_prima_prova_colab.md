@@ -21,3 +21,7 @@ Ramo `sviluppo`, partenza da `2eb16ea`. Analisi del dump delle variabili del not
 - Una zona: `esclusa` (E = solo densità) o `neutro` (0,5)? Una scala assoluta di riferimento per i servizi richiede una fonte ufficiale, non individuata.
 - Strutture sanitarie escluse come sospette (`AURELIA HOSPITAL`, `OSPEDALE SAN CARLO DI NANCY`) e non localizzate (2): resta da decidere se recuperarle con un controllo manuale.
 - Overpass: la mobilità usava un solo indirizzo (due tessere su quattro non scaricate, HTTP 502); ora `MOB.esegui(osm_urls=...)` riceve gli specchi `OVERPASS_MIRRORS` della 5b. Non provato in Colab: se lo specchio risponde e con quali tempi.
+
+
+## Nota dell'11/12/2026 (sera)
+Le decisioni aperte su raster satellitari, servizi sensibili con una sola zona (scala assoluta per km², limite alto 16,5) e indicatori sempre nulli sono state risolte: vedi `docs/SAL_2026-12-11_scala_assoluta_e_raster_sentinel.md`. Il testo sopra resta come cronologia.

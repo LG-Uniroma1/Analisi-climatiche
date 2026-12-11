@@ -10,7 +10,7 @@ Data: 28/11/2026. Codice di riferimento: branch `main`, commit `6022693`. Esito 
 |---|---|---|
 | Indice di rischio | Media geometrica con esponenti uguali: R = [max(0,02; H) · max(0,02; E) · max(0,02; V)]^(1/3). **Il report indicava per errore esponenti ponderati: corretto.** | `edh_climate.risk_index` |
 | Pericolo H | Media pesata con pesi normalizzati (w/somma w) di indicatori normalizzati con intervalli fissi [lo, hi] | `edh_climate._hazard_score`, `edh_risk_norm.compute_risk_abs` |
-| Esposizione e vulnerabilita | Media pesata delle componenti disponibili: densita (0-10000 ab/km2), funzioni sensibili (relativa tra zone), anziani (0-40%), impermeabilizzazione (0-100%), verde (0-100%, inversa) | `edh_risk_norm.EV_SPEC` |
+| Esposizione e vulnerabilita | Media pesata delle componenti disponibili: densita (0-10000 ab/km2), funzioni sensibili (assoluta 0-16,5 pesate per km², dall'11/12/2026), anziani (0-40%), impermeabilizzazione (0-100%), verde (0-100%, inversa) | `edh_risk_norm.EV_SPEC` |
 | Classi di rischio | Cinque classi di ampiezza 0,2: molto basso, basso, medio, alto, molto alto | `edh_climate.RISK_CLASSES`, `pd.cut` in `compute_risk_abs` |
 | Sensibilita | Monte Carlo (500 estrazioni, sigma 0,4 lognormale) sui pesi di pericolo **e** di E/V; riporta media, 5° e 95° percentile di R futuro e rango mediano | `edh_risk_norm.sensitivity_abs` |
 | Geometria solare | Il codice include il termine orario in Gamma: Gamma = 2 pi/365 (giorno - 1 + (ora - 12)/24). **Testo del report corretto.** Equazione del tempo e declinazione coincidono | `edh_radiation.solar_geometry` |
