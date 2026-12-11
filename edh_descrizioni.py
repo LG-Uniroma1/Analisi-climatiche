@@ -152,6 +152,7 @@ _INDICI_ORARI = {   # indice: (cosa e, unita, perche conta)
 _COND_TESTO = {"shade": "all'ombra", "sun": "al sole", "shade_tmr": "all'ombra con la radiazione dei dintorni", "sun_tmr": "al sole con la radiazione diretta"}
 
 _HOURS = re.compile(r"h_(.+)_ge([0-9]+(?:[.][0-9]+)?)")
+_MAX = re.compile(r"(.+)_max")
 
 
 def _ore(key):
@@ -339,6 +340,16 @@ def descrizione(chiave):
                 return _d(f"Ore dell'anno in classe di stress termico «{nome}» ({r}); l'UTCI è la temperatura percepita da una persona all'ombra, da temperatura, vento, umidità e radiazione", "",
                           "Per le classi di caldo valori più alti = più ore di stress da caldo; per le classi di freddo e «nessuno stress» sono un termine di confronto.",
                           "La distribuzione delle ore tra le classi mostra come cambia lo stress termico, non solo i picchi.")
+    m = _MAX.fullmatch(k)
+    if m:
+        body = m.group(1)
+        for idx in sorted(_INDICI_ORARI, key=len, reverse=True):
+            if body == idx or body.startswith(idx + "_"):
+                rest = body[len(idx) + 1:]
+                cond = _COND_TESTO.get(rest, rest.replace("_", " ")) if rest else ""
+                cosa, perche = _INDICI_ORARI[idx]
+                return _d(f"Valore massimo dell'anno per {cosa}{(' ' + cond) if cond else ''}", "°C",
+                          "Valori più alti = picchi di caldo più intensi.", "Il massimo mostra l'intensità del picco, non quante ore restano sopra una soglia.")
     return _ore(k)
 
 

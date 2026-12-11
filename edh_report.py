@@ -136,7 +136,31 @@ def _field(par, code):
 _NUMERICO = re.compile(r"^\s*[-+−]?\s*\d|^\s*(n\.d\.|non disponibile|-)\s*$")
 
 
+def collassa_una_zona(df):
+    """Tabelle «Min, Mediana, Media, Max» con una sola zona (nessuna differenza tra le statistiche): una colonna «Valore» e niente colonna del numero di zone.
+    Restituisce (tabella, True) se ha collassato, altrimenti (df, False)."""
+    stat = ["Min", "Mediana", "Media", "Max"]
+    if not set(stat) <= set(df.columns) or not len(df) or "Periodo" in df.columns:   # le tabelle delle schede (Periodo, Dev. std.) hanno un'altra struttura
+        return df, False
+    if not all(df[a].astype(str).eq(df["Max"].astype(str)).all() for a in ("Min", "Mediana", "Media")):
+        return df, False
+    nz = [c for c in ("Zone", "Zone con dato") if c in df.columns]
+    if nz and not all(str(v).strip() in ("0", "1") for c in nz for v in df[c]):
+        return df, False
+    out = df.drop(columns=stat + nz).copy()
+    out["Valore"] = df["Max"].values
+    return out, True
+
+
 def _table(doc, df, widths=None, size=8, header_fill="DDEBF7"):
+    df, _c = collassa_una_zona(df)
+    if _c:
+        widths = None
+        ult = doc.paragraphs[-1] if doc.paragraphs else None
+        if ult is not None and ult.runs and ult.text.startswith("Valori d'area tra le zone"):
+            ult.runs[0].text = "Valore della zona (una sola zona: nessuna differenza tra minimo, mediana, media e massimo)" + (" (n.d. escluso)" if "n.d." in ult.text else "") + ":"
+            for r_ in ult.runs[1:]:
+                r_.text = ""
     t = doc.add_table(rows=1, cols=len(df.columns)); t.style = "Table Grid"
     for j, c in enumerate(df.columns):
         cell = t.rows[0].cells[j]; cell.text = ""; r = cell.paragraphs[0].add_run(str(c)); r.bold = True; r.font.size = Pt(size); _shade(cell, header_fill)

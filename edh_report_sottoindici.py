@@ -206,13 +206,17 @@ def add_section(doc, state, n, risk, files=None, sens=None):
     doc.add_paragraph(f"Metodo di pesatura: {pm.get('metodo', 'preimpostati')}" + (" (applicato)" if pm.get("applicato") else " (pesi preimpostati)") + f". Combinazione di H, E e V: {d['metodo_combinazione']}.")
     for note in (pm.get("note") or []) + (pm.get("avvisi") or []):
         doc.add_paragraph(str(note)).runs[0].font.size = Pt(9)
+    if len(risk) == 1:
+        doc.add_paragraph("Una sola zona: le componenti con normalizzazione relativa tra zone (per esempio le funzioni sensibili) non sono calcolabili e sono escluse, con i pesi del gruppo "
+                          "rinormalizzati (l'esposizione E dipende dalle componenti assolute, in pratica la densità di popolazione). Classifiche e confronti tra zone non hanno senso: "
+                          "il rischio è un valore assoluto della zona, letto rispetto al range dei punteggi.").runs[0].font.size = Pt(9)
     cfg_pesi = risk.attrs.get("config_preimpostata") or risk.attrs.get("config")
     if cfg_pesi:   # stessa tabella della sezione «Pesi» del notebook (edh_pesi_modello): pesi impostati e quota normalizzata dentro il gruppo
         import edh_pesi_modello as PW
         doc.add_paragraph("Pesi impostati e quota normalizzata (peso / somma dei pesi del gruppo; stessa tabella della sezione «Pesi» del notebook). I pesi sono scelte non validate; "
-                          "il nome del parametro permette di modificarli nel notebook.").runs[0].font.size = Pt(9)
-        tp = PW.tabella_testo(PW.tabella_pesi_modello(cfg_pesi, pm.get("metodo", "preimpostati")))
-        R._table(doc, tp, widths=[2.3, 3.2, 4.6, 1.0, 2.5, 3.0], size=7)
+                          "i nomi dei parametri per modificarli sono nella sezione «Pesi» del notebook e nel foglio Pesi del file Excel.").runs[0].font.size = Pt(9)
+        tp = PW.tabella_testo(PW.tabella_pesi_modello(cfg_pesi, pm.get("metodo", "preimpostati"))).drop(columns=["Parametro"])   # nomi grezzi dei parametri solo nel notebook e in Excel
+        R._table(doc, tp, widths=[2.6, 5.4, 1.2, 3.0, 4.4], size=7)
         doc.add_paragraph("Pesi usati nel calcolo (un indicatore senza dati è escluso e i pesi del gruppo sono rinormalizzati):").runs[0].font.size = Pt(9)
     t = M.tabella_pesi(risk)
     t = t[~t["Gruppo"].isin(["energia_raffrescamento", "energia_riscaldamento"])].copy()

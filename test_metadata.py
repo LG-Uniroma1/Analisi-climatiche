@@ -124,3 +124,19 @@ def test_add_to_manifest_aggiorna_senza_perdere_il_resto(pipe, tmp_path):
     p = RW.add_to_manifest(tmp_path, out["risk"]["risk"], 500, 0.4)
     m = _strict(p)
     assert m["run_id"] == out["run_id"] and m["pesi_rischio"]["sensibilita"] == {"estrazioni": 500, "scarto": 0.4}
+
+
+def test_add_to_manifest_porta_risk_status_a_computed_e_la_sensibilita_coerente(pipe, tmp_path):
+    """Il manifest di run_pipeline e scritto prima del rischio (not_requested): dopo add_to_manifest non resta incoerente con pesi_rischio presenti."""
+    import json
+    import edh_report_weights as RW
+    out = _con_rischio(pipe, tmp_path)
+    p0 = tmp_path / "pipeline_manifest.json"
+    m0 = json.loads(p0.read_text(encoding="utf-8")); m0["risk_status"] = "not_requested"; m0["sensibilita"] = {"calcolata": False, "n": None, "spread": None, "seed": None}
+    p0.write_text(json.dumps(m0), encoding="utf-8")
+    (tmp_path / "pesi_rischio.json").write_text("{}", encoding="utf-8")
+    RW.add_to_manifest(tmp_path, out["risk"]["risk"], 500, 0.4, sens=object(), sens_seed=7)
+    m = json.loads(p0.read_text(encoding="utf-8"))
+    assert m["risk_status"] == "computed" and m["sensibilita"] == {"calcolata": True, "n": 500, "spread": 0.4, "seed": 7} and "pesi_rischio.json" in m["artifacts"]
+    RW.add_to_manifest(tmp_path, out["risk"]["risk"], 500, 0.4)           # senza sensibilita: non risulta calcolata
+    assert json.loads(p0.read_text(encoding="utf-8"))["sensibilita"]["calcolata"] is False

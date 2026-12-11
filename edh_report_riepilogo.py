@@ -198,15 +198,21 @@ def testo_riepilogo(risk, zones=None):
     if Rf is not None and Rf.notna().any():
         cl = SP.classifica(Rf).value_counts()
         cl = [f"{int(v)} {k}" for k, v in cl.items() if v > 0]
-        s = f"Zone analizzate: {n}. Rischio R (indice di screening) medio nel periodo futuro {n2(Rf.mean())}"
+        una = int(n) == 1   # una sola zona: frasi al singolare, niente intervalli «da X a X», classifiche e confronti tra zone
+        s = (f"Zona analizzata: {zid.iloc[0] if hasattr(zid, 'iloc') else list(zid)[0]}. Rischio R (indice di screening) nel periodo futuro {n2(Rf.mean())}" if una
+             else f"Zone analizzate: {n}. Rischio R (indice di screening) medio nel periodo futuro {n2(Rf.mean())}")
         if Rs is not None and Rs.notna().any():
             d = float((Rf - Rs).mean())
-            s += f" contro {n2(Rs.mean())} nel periodo storico (variazione media {_segno(d)}, {_verbo(d)}; da {_segno(float((Rf - Rs).min()))} a {_segno(float((Rf - Rs).max()))} tra le zone)"
-        s += "; classi del periodo futuro: " + ", ".join(cl) + "."
+            if una:
+                s += f" contro {n2(Rs.mean())} nel periodo storico (variazione {_segno(d)}, {_verbo(d)})"
+            else:
+                s += f" contro {n2(Rs.mean())} nel periodo storico (variazione media {_segno(d)}, {_verbo(d)}; da {_segno(float((Rf - Rs).min()))} a {_segno(float((Rf - Rs).max()))} tra le zone)"
+        s += ("; classe del periodo futuro: " if una else "; classi del periodo futuro: ") + ", ".join(cl) + "."
         fr.append(s)
         top = Rf.sort_values(ascending=False, kind="stable").head(3)
-        fr.append("Zone più esposte nel periodo futuro (R più alto): " + "; ".join(f"{z} ({n2(v)}, {_classe(v)})" for z, v in top.items()) + ".")
-        if Rs is not None and Rs.notna().any():
+        if not una:
+            fr.append("Zone più esposte nel periodo futuro (R più alto): " + "; ".join(f"{z} ({n2(v)}, {_classe(v)})" for z, v in top.items()) + ".")
+        if Rs is not None and Rs.notna().any() and not una:
             dd = (Rf - Rs).dropna()
             z = dd.idxmax()
             fr.append(f"Maggiore variazione di R tra storico e futuro: zona {z} ({_segno(float(dd[z]))}, da {n2(Rs[z])} a {n2(Rf[z])}).")
@@ -223,7 +229,8 @@ def testo_riepilogo(risk, zones=None):
             t += f" contro {n2(s_.mean())} nello storico ({_segno(float((f - s_).mean()))})"
         n_oltre = int((f > 1.0 + 1e-9).sum())
         if n_oltre:
-            t += f"; {n_oltre} zone su {int(f.notna().sum())} oltre il limite alto del range (punteggio > 1), massimo {n2(f.max())} in {f.idxmax()}"
+            t += (f"; la zona supera il limite alto del range (punteggio {n2(f.max())} > 1)" if int(f.notna().sum()) == 1
+                  else f"; {n_oltre} zone su {int(f.notna().sum())} oltre il limite alto del range (punteggio > 1), massimo {n2(f.max())} in {f.idxmax()}")
         fr.append(t + ".")
     P, nomi = punteggi_indicatori(risk)
     haz = [k for k in P.columns if not str(k).startswith("Z_")]
@@ -244,7 +251,7 @@ def testo_riepilogo(risk, zones=None):
         m = pd.Series(pd.to_numeric(risk["SI_mobilita"], errors="coerce").values, index=zid).dropna()
         mb = a.get("mobilita") or {}
         dest = " e ".join(x for x, f_ in (("E", mb.get("entra_in_E")), ("V", mb.get("entra_in_V"))) if f_)
-        fr.append(f"Mobilità (punteggio diagnostico 0-1, 1 = più esposto o meno capace): media {n2(m.mean())}, massimo in {m.idxmax()} ({n2(m.max())}), minimo in {m.idxmin()} ({n2(m.min())}); "
+        fr.append(f"Mobilità (punteggio diagnostico 0-1, 1 = più esposto o meno capace): " + (f"valore {n2(m.mean())} nella zona {m.index[0]}; " if len(m) == 1 else f"media {n2(m.mean())}, massimo in {m.idxmax()} ({n2(m.max())}), minimo in {m.idxmin()} ({n2(m.min())}); ")
                   + (f"entra in {dest}." if dest else "non entra in E né in V in questa elaborazione."))
     # Sentinel
     if zones is not None and len(zones):

@@ -348,14 +348,15 @@ def sfondo(ax, est, basemap=True, sorgente=ESRI):
     if not basemap:
         return None
     import edh_export as X
-    prima = list(ax.texts)
+    prima, img_prima = list(ax.texts), list(ax.images)
     ok = bool(X._add_basemap(ax, 4326, sorgente))
     for t in list(ax.texts):
         if t not in prima:
             t.remove()
     limiti(ax, est)
     for im in ax.images:
-        im.set_zorder(0)
+        if not any(im is x for x in img_prima):
+            im.set_zorder(0)      # solo lo sfondo scaricato va sotto; i raster gia disegnati (copertura arborea, consumo di suolo) restano sopra
     return ok
 
 
@@ -826,4 +827,7 @@ def testo_valori(path_o_meta, prefisso=", "):
     st = str(m.get("statistiche", ""))
     dove = ("tra le zone" if st.startswith("zone") else "tra le sezioni di censimento" if st.startswith("sezioni")
             else "tra i pixel" if st.startswith("pixel") else "tra le celle")
+    if _n2(m["dati_min"]) == _n2(m["dati_max"]):   # una sola zona (o valori tutti uguali): niente «da X a X», un solo valore
+        sing = {"tra le zone": "della zona", "tra le sezioni di censimento": "di tutte le sezioni", "tra i pixel": "uniforme", "tra le celle": "uniforme"}[dove]
+        return f"{prefisso}valore mostrato {sing}: {_n2(m['dati_min'])}"
     return (f"{prefisso}valori mostrati {dove} da {_n2(m['dati_min'])} a {_n2(m['dati_max'])} (mediana {_n2(m.get('dati_mediana'))}, media {_n2(m.get('dati_media'))})")

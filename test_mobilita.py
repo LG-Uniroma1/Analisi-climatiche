@@ -590,3 +590,10 @@ def test_esegui_passa_gli_specchi_overpass(monkeypatch, tmp_path):
     except Exception:
         pass
     assert visti["urls"] == ("https://a/x", "https://b/y")
+
+
+def test_avviso_errori_overpass_leggibile_senza_eccezioni_grezze():
+    import edh_mobilita as MB
+    err = ["punti tessera (837, 249): RuntimeError: Overpass non raggiungibile dopo 3 tentativi: HTTP 502", "punti tessera (838, 250): RuntimeError: Overpass non raggiungibile dopo 3 tentativi: HTTP 502"]
+    t = MB.avviso_errori("OSM", err, 12, "riquadri")
+    assert t.startswith("OSM: 2 riquadri su 12 non scaricati") and "HTTP 502" in t and "RuntimeError" not in t and "tessera (" not in t

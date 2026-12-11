@@ -100,6 +100,16 @@ def _cap(rep, pre, start):
     return rep
 
 
+_SINGOLARE = re.compile(r"(?<![\d,.])1 (zone|strutture|comuni|celle|anni|punti|sezioni|edifici|richieste|aree)\b")
+_SING = {"zone": "zona", "strutture": "struttura", "comuni": "comune", "celle": "cella", "anni": "anno", "punti": "punto", "sezioni": "sezione", "edifici": "edificio",
+         "richieste": "richiesta", "aree": "area"}
+
+
+def singolare(s):
+    """«1 zone» -> «1 zona» (e gli altri nomi contati nel report): una sola unita al singolare."""
+    return _SINGOLARE.sub(lambda m: "1 " + _SING[m.group(1)], s) if isinstance(s, str) else s
+
+
 def plain(s, start=True):
     """Testo con sigle e codici sostituiti dai nomi in italiano (idempotente). start: il testo inizia una frase (maiuscola iniziale se la sostituzione e all'inizio)."""
     if not isinstance(s, str) or not s:
@@ -107,7 +117,7 @@ def plain(s, start=True):
     t = s.strip()
     if t in EXACT:
         return s.replace(t, EXACT[t])
-    out = _rules(s, start)
+    out = singolare(_rules(s, start))
     rx, labels = _key_re()
 
     def sub_dyn(m):

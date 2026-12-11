@@ -42,6 +42,7 @@ _ZONA = {"zone_id": "Zona", "popolazione": "Popolazione", "densita_ab_km2": "Den
          "R_storico": "Rischio, periodo storico", "R_futuro": "Rischio, periodo futuro", "dR": "Variazione del rischio (futuro − storico)",
          "classe_storico": "Classe di rischio, periodo storico", "classe_futuro": "Classe di rischio, periodo futuro"}
 _HOURS = re.compile(r"h_(.+)_ge([0-9]+(?:[.][0-9]+)?)")
+_MAX = re.compile(r"(.+)_max")
 
 
 MODULI_ZONA = ("edh_erba_acqua", "edh_terreno")   # indicatori per zona con ETICHETTE e UNITA propri (copertura erbacea, corpi idrici, terreno)
@@ -73,6 +74,14 @@ def indicator_label(key):
                 rest = body[len(idx) + 1:]
                 cond = COND.get(rest, rest.replace("_", " ")) if rest else ""
                 return f"Ore con {INDEX[idx]}{(' ' + cond) if cond else ''} ≥ {thr.replace('.', ',')} °C"
+    m = _MAX.fullmatch(key)
+    if m:   # massimo annuo di un indice orario con il sole o la radiazione (utci_sun_max, wbgt_sun_max, tmr_sun_max, utci_shade_tmr_max)
+        body = m.group(1)
+        for idx in sorted(INDEX, key=len, reverse=True):
+            if body == idx or body.startswith(idx + "_"):
+                rest = body[len(idx) + 1:]
+                cond = COND.get(rest, rest.replace("_", " ")) if rest else ""
+                return f"Massimo annuo di {INDEX[idx]}{(' ' + cond) if cond else ''}"
     if key.startswith("utci_h_"):
         return "Ore in classe UTCI: " + key[len("utci_h_"):].replace("_", " ")
     if key.startswith("sat_"):   # osservazioni satellitari per zona (edh_sentinel_analisi.ETICHETTE)

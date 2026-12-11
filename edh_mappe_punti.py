@@ -16,6 +16,7 @@ import pandas as pd
 
 BLU = "#0057b8"
 MAX_ZONE_LEGENDA = 24
+MARGINE_ZONE = 0.30   # margine attorno alle zone (frazione del lato maggiore): le mappe a punti non si allargano ai punti lontani
 NOTA_ZERO = "Un conteggio zero non prova l'assenza: OpenStreetMap e incompleto e gli elenchi ufficiali coprono solo una parte."
 ODBL = "OpenStreetMap (© contributori OpenStreetMap, licenza ODbL)"
 
@@ -69,10 +70,19 @@ def png_categoria(punti, zone, nome, colore, path, fonte=None, nota=None, dpi=15
         return None
     p = punti.to_crs(4326)
     z = zone.to_crs(4326) if zone is not None and len(zone) else None
-    est = F.estensione(*([z.total_bounds] if z is not None else []), p.total_bounds, margine=0.08)
+    tot_punti = len(p)
+    if z is not None:
+        # mappa centrata sulle zone con un margine ampio; i punti piu lontani (per esempio tutto il comune) non allargano l'inquadratura e si contano a parte
+        est = F.estensione(z.total_bounds, margine=MARGINE_ZONE)
+        x0, x1, y0, y1 = est["x0"], est["x1"], est["y0"], est["y1"]
+        p = p[(p.geometry.x >= x0) & (p.geometry.x <= x1) & (p.geometry.y >= y0) & (p.geometry.y <= y1)]
+    else:
+        est = F.estensione(p.total_bounds, margine=0.08)
+    fuori = tot_punti - len(p)
     cz, dentro = conteggi_per_zona(p, z)
     titolo = f"{nome}: punti nell'area di studio"
-    etichetta = f"Totale: {n_punti(len(p))} nella mappa" + (f", {dentro} dentro le zone; punti per zona:" if z is not None else ".")
+    etichetta = (f"Totale: {n_punti(len(p))} nella mappa" + (f" ({n_punti(fuori)} fuori dall'inquadratura non disegnati)" if fuori else "")
+                 + (f", {dentro} dentro le zone; punti per zona:" if z is not None else "."))
     voci = [Line2D([0], [0], marker="o", linestyle="", markerfacecolor=colore, markeredgecolor="#222222", label=nome)]
     if len(cz):
         mostra = cz.head(MAX_ZONE_LEGENDA)
@@ -92,9 +102,9 @@ def png_categoria(punti, zone, nome, colore, path, fonte=None, nota=None, dpi=15
     F.voci(L.legende[0], voci, etichetta=etichetta)
     L.chiudi(ok if basemap else None, basemap_source)
     meta = dict(tipo=tipo_meta, categoria=categoria, gruppo=gruppo, titolo=titolo, legenda="punti", voci=[v.get_label() for v in voci], etichetta_legenda=etichetta, pannelli=1,
-                punti_totale=int(len(p)), punti_nelle_zone=dentro, conteggi_zone={r.Zona: (None if pd.isna(r.Punti) else int(r.Punti)) for r in cz.itertuples()},
+                punti_totale=int(len(p)), punti_fuori_inquadratura=int(fuori), punti_nelle_zone=dentro, conteggi_zone={r.Zona: (None if pd.isna(r.Punti) else int(r.Punti)) for r in cz.itertuples()},
                 fonte=nota_piede, sfondo=basemap_source if basemap else None, sfondo_ok=ok)
-    meta["didascalia"] = (f"{nome}: {n_punti(len(p))} nella mappa" + (f", {dentro} dentro le zone di analisi" if z is not None else "")
+    meta["didascalia"] = (f"{nome}: {n_punti(len(p))} nella mappa" + (f" ({n_punti(fuori)} fuori inquadratura)" if fuori else "") + (f", {dentro} dentro le zone di analisi" if z is not None else "")
                           + " (sfondo satellitare Esri World Imagery; contorni blu: zone).")
     F.salva(L.fig, path, dpi, meta)
     import matplotlib.pyplot as plt

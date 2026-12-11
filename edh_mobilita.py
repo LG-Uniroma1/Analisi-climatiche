@@ -224,6 +224,15 @@ def _centro(el):
     return c.get("lat"), c.get("lon")
 
 
+def avviso_errori(fonte, errori, totale, unita):
+    """Frase leggibile per il report al posto dell'elenco grezzo delle eccezioni («RuntimeError: Overpass non raggiungibile ... HTTP 502»); il dettaglio resta in info['errori']
+    (log e manifest)."""
+    import re
+    codici = sorted({m for e in errori for m in re.findall(r"HTTP (\d{3})", str(e))})
+    motivo = (f" (servizio non raggiungibile, risposta HTTP {', '.join(codici)})" if codici else " (servizio non raggiungibile o richiesta non riuscita)")
+    return f"{fonte}: {len(errori)} {unita} su {totale} non scaricati{motivo}; i conteggi nulli restano mancanti e non valgono zero."
+
+
 def parse_punti(elementi):
     """GeoDataFrame (4326) dei punti di mobilita OSM: categoria, osm_id, nome, capacity (NaN se non nota), cap_ricarica (NaN se non nota),
     tipo (parking=*), accesso, fonte. Gli elementi senza coordinate o senza categoria sono scartati."""
@@ -857,12 +866,12 @@ def esegui(zones, usa_osm=True, pun_csv=None, pun_comuni=False, gtfs_zip=None, c
                                        post=post, con_strade=con_strade, stampa=stampa, urls=tuple(osm_urls) if osm_urls else OVERPASS_URLS)
             meta["osm"] = info
             if info["errori"]:
-                meta["avvisi"].append("OSM: " + "; ".join(info["errori"][:3]) + (" ..." if len(info["errori"]) > 3 else ""))
+                meta["avvisi"].append(avviso_errori("OSM", info["errori"], info["tessere"], "riquadri"))
             if info["scaricate"] + info["da_cache"] > 0 and len(info["errori"]) < 2 * info["tessere"]:
                 punti = parse_punti(ep)
                 strade = parse_strade(es) if con_strade and es is not None else None
                 osm_ok = info["complete"]
-                if not osm_ok:
+                if not osm_ok and not info["errori"]:
                     meta["avvisi"].append("Alcune tessere OSM mancano: i conteggi nulli sono lasciati mancanti.")
                 meta["fonti"].append(FONTE_OSM)
         except Exception as ex:
@@ -891,7 +900,7 @@ def esegui(zones, usa_osm=True, pun_csv=None, pun_comuni=False, gtfs_zip=None, c
                                       timeout_s=pun_timeout_s, timeout_richiesta_s=pun_timeout_richiesta_s, clock=clock, sleep=sleep)
                 meta["pun"] = dict(ip, origine="Cruscotto Italia", origine_comuni=cz["origine"])
                 if ip["errori"]:
-                    meta["avvisi"].append("PUN: " + "; ".join(ip["errori"][:3]) + (" ..." if len(ip["errori"]) > 3 else ""))
+                    meta["avvisi"].append(avviso_errori("PUN", ip["errori"], ip["comuni"], "comuni"))
                 if ip["interrotto"]:
                     meta["avvisi"].append(f"PUN: raccolta interrotta ({ip['interrotto']}); usati i comuni gia ottenuti e la cache, ricarica da OSM per il resto.")
                 if not ip["complete"]:
@@ -982,11 +991,15 @@ def mappa_png(mob, zones, path, dpi=150, basemap=True, basemap_source="Esri.Worl
     if pts is None and (zones is None or not len(zones)):
         return None
     z = zones.to_crs(4326) if zones is not None and len(zones) else None
-    bb = [z.total_bounds] if z is not None else []
-    if pts is not None:
-        bb.append(pts.total_bounds)
     import edh_figure as F
-    est = F.estensione(*bb, margine=0.08)
+    if z is not None:   # inquadratura sulle zone con margine ampio: i punti lontani (tutto il comune) non la allargano e non si disegnano
+        est = F.estensione(z.total_bounds, margine=0.30)
+        if pts is not None:
+            pts = pts.to_crs(4326) if pts.crs is not None and pts.crs.to_epsg() != 4326 else pts
+            pts = pts[(pts.geometry.x >= est["x0"]) & (pts.geometry.x <= est["x1"]) & (pts.geometry.y >= est["y0"]) & (pts.geometry.y <= est["y1"])]
+            pts = pts if len(pts) else None
+    else:
+        est = F.estensione(pts.total_bounds, margine=0.08)
     h, nomi = [], []
     if pts is not None:
         for cat, (nome, col) in CATEGORIE.items():

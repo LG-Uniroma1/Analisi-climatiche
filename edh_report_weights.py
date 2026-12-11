@@ -29,11 +29,19 @@ def _num(x, nd=3):
     return f"{float(x):.{nd}f}".replace(".", ",")
 
 
-def add_to_manifest(outdir, risk, sens_n=None, sens_spread=None, name="pipeline_manifest.json"):
-    """Aggiunge la voce 'pesi_rischio' a pipeline_manifest.json (lo crea se manca; le altre voci restano). Ritorna il percorso."""
+def add_to_manifest(outdir, risk, sens_n=None, sens_spread=None, name="pipeline_manifest.json", sens=None, sens_seed=None, aggiorna_stato=True):
+    """Aggiunge la voce 'pesi_rischio' a pipeline_manifest.json (lo crea se manca; le altre voci restano). Ritorna il percorso.
+    Il manifest di run_pipeline e scritto prima del rischio (risk_status 'not_requested'): qui, dato che il rischio c'e, risk_status passa a 'computed', 'sensibilita'
+    riflette l'analisi Monte Carlo (calcolata solo se `sens` e indicata) e 'artifacts' elenca anche i file scritti dopo (rischio, pesi, report)."""
     p = Path(outdir) / name
     data = json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
     data["pesi_rischio"] = weights_dict(risk, sens_n, sens_spread)
+    if aggiorna_stato:
+        data["risk_status"] = "computed"
+        calcolata = sens is not None
+        data["sensibilita"] = {"calcolata": calcolata, "n": sens_n if calcolata else None, "spread": sens_spread if calcolata else None, "seed": sens_seed if calcolata else None}
+        files = {f.name for f in Path(outdir).iterdir() if f.is_file() and f.name != name and not f.name.endswith(".tmp")} if Path(outdir).is_dir() else set()
+        data["artifacts"] = sorted(set(data.get("artifacts") or []) | files)
     return MD.write_json_atomic(p, data)
 
 

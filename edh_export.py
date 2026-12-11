@@ -303,9 +303,10 @@ def export_images(out, outdir, indicators=None, fmt="png", dpi=200, basemap=True
                 p = outdir / f"rischio_{col}.{fmt}"
                 fig, _ = mappa_rischio(rg, col, p, basemap=basemap, basemap_source=basemap_source, dpi=dpi)
                 _libera(fig); created.append(p)
-        ax = E.plot_risk_ranking(rg, sens=sens)
-        p = salva_grafico(ax, outdir / f"classifica_rischio.{fmt}", dpi, dict(tipo="grafico", indicatore="classifica_rischio"))
-        _libera(ax.figure); created.append(p)
+        if len(rg) >= 2:   # con una sola zona la classifica sarebbe una barra: non si produce
+            ax = E.plot_risk_ranking(rg, sens=sens)
+            p = salva_grafico(ax, outdir / f"classifica_rischio.{fmt}", dpi, dict(tipo="grafico", indicatore="classifica_rischio"))
+            _libera(ax.figure); created.append(p)
         if html:
             f = _try_html(lambda: E.make_risk_map(rg, column="R_futuro", title="Rischio futuro"), outdir / "rischio_futuro.html")
             if f:
