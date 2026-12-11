@@ -309,7 +309,8 @@ def export_excel(out, path, include_annual=True, include_hourly=True, include_ce
         if nomi_leggibili:
             sheets["Zone"] = _colonne(sheets["Zone"])
     sheets["Stat_indicatori"] = stats
-    sheets["Delta_indicatori"] = delta
+    import edh_nd as ND      # variazione % non definita: testo («n.d. (storico = 0)», «—») al posto della cella vuota
+    sheets["Delta_indicatori"] = ND.colonna_var_pct(delta, "delta_media_pct", "media_storico", "unita", NO_PCT_UNITS)
     if include_annual:
         wide = annual.pivot_table(index=["periodo", "tipo", "unita_spaziale", "anno"], columns="indicatore", values="valore", sort=False).reset_index()
         if nomi_leggibili:

@@ -21,6 +21,7 @@ import matplotlib.pyplot as plt
 from docx import Document
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.shared import Cm, Pt
+import edh_nd as ND
 
 IND_ORDER = ("tmean", "TXx", "TNx", "TNn", "summer_days", "hot_days", "very_hot_days", "tropical_nights", "frost_days", "heatwave_events", "heatwave_days",
              "heatwave_maxlen", "HDD", "CDD", "HDD_eurostat", "CDD_eurostat", "rh_mean", "wind_mean", "wind_max", "prcptot", "prcptot_etccdi", "rx1day", "rx5day", "wet_days", "heavy_rain_days", "cdd_dry")
@@ -529,10 +530,11 @@ def build_report(out, path, location="Area di studio", figures=None, title="Anal
         t1 = pd.DataFrame([{"Indicatore": R.label(k), "Unità": R.ud(tab.loc[k, "unita"]),
                             f"Storico {h0}-{h1}: media (min-max)": f"{R.fnum(tab.loc[k, 'h_mean'])} ({R.fnum(tab.loc[k, 'h_min'])}-{R.fnum(tab.loc[k, 'h_max'])})",
                             f"Futuro {f0}-{f1}: media (min-max)": f"{R.fnum(tab.loc[k, 'f_mean'])} ({R.fnum(tab.loc[k, 'f_min'])}-{R.fnum(tab.loc[k, 'f_max'])})",
-                            "Differenza": f"{tab.loc[k, 'delta']:+.1f}".replace(".", ","), "Var. %": R.fnum(tab.loc[k, "delta_pct"], 0) if np.isfinite(tab.loc[k, "delta_pct"]) else "-",
+                            "Differenza": f"{tab.loc[k, 'delta']:+.1f}".replace(".", ","), "Var. %": ND.cella_report(tab.loc[k, "delta_pct"], tab.loc[k, "h_mean"], tab.loc[k, "unita"], R.fnum),
                             "Nota": "entro variabilità" if tab.loc[k, "rumore"] else ""} for k in ks])
         R._table(doc, t1, widths=[4.2, 1.6, 3.4, 3.4, 1.5, 1.2, 2.2], size=8)
-        doc.add_paragraph("Min, max e media sono calcolati tra gli anni di ciascun periodo sulla media d'area. L'elenco completo è nelle appendici (output in forma di dati).").runs[0].font.size = Pt(9)
+        doc.add_paragraph("Min, max e media sono calcolati tra gli anni di ciascun periodo sulla media d'area. L'elenco completo è nelle appendici (output in forma di dati)."
+                          + (" " + ND.NOTA_BREVE if ND.serve_nota(tab.loc[ks]) else "")).runs[0].font.size = Pt(9)
     if cards is not None:
         section_cards(doc, state, [c for c in cards if c["kind"] == "annuale" and not S.is_composite(c["var"])], n, "ind", placement, windows, V)
     else:

@@ -656,6 +656,9 @@ def save_outputs(res, outdir="/content/edh_output"):
     tab = res["table"].copy()
     if "indicatore" in tab.columns:
         tab["indicatore"] = tab["indicatore"].map(_LB.var_label)
+    import edh_nd as _ND      # variazione % con storico 0: «n.d. (storico = 0)» al posto della cella vuota
+    for _c in [c for c in tab.columns if c.startswith("delta_pct")]:
+        tab = _ND.colonna_var_pct(tab, _c, "storico" if "storico" in tab.columns else "h_mean", "unita" if "unita" in tab.columns else None)
     tab.to_csv(out / "sintesi_indicatori.csv", index=False)
     res["ind_h"].to_netcdf(out / "indicatori_annuali_historical.nc")
     res["ind_f"].to_netcdf(out / "indicatori_annuali_ssp370.nc")

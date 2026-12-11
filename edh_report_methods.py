@@ -10,6 +10,7 @@ import numpy as np
 import pandas as pd
 from docx.shared import Cm, Pt
 import edh_labels as LB
+import edh_nd as ND
 import edh_bibliografia as B
 
 REFS = {k: B.formatta(k) for k in B.chiavi("L")}     # derivato dal registro unico (edh_bibliografia.REG): una sola fonte di verita
@@ -365,9 +366,9 @@ def add_data_outputs(doc, dirs, tab, risk, sens):
         doc.add_paragraph("Nessun file di dati trovato nelle cartelle di output al momento della generazione del report.")
     doc.add_heading("Tabella completa degli indicatori", 2)
     t = pd.DataFrame([{"Indicatore": R.label(v), "Unità": R.ud(r["unita"]), "Storico media ± σ": f"{R.fnum(r.h_mean, 2)} ± {R.fnum(r.h_std, 2)}", "Futuro media ± σ": f"{R.fnum(r.f_mean, 2)} ± {R.fnum(r.f_std, 2)}",
-                       "Δ": f"{r.delta:+.2f}".replace(".", ","), "Δ %": R.fnum(r.delta_pct, 0) if np.isfinite(r.delta_pct) else "-", "Nota": "entro variabilità" if r.rumore else ""} for v, r in tab.iterrows()])
+                       "Δ": f"{r.delta:+.2f}".replace(".", ","), "Δ %": ND.cella_report(r.delta_pct, r.h_mean, r["unita"], R.fnum), "Nota": "entro variabilità" if r.rumore else ""} for v, r in tab.iterrows()])
     R._table(doc, t, widths=[4.6, 1.5, 3, 3, 1.4, 1.2, 2.3], size=7)
-    doc.add_paragraph("Media e deviazione standard (σ) tra gli anni di ciascuna finestra, calcolate sulla media d'area.").runs[0].font.size = Pt(9)
+    doc.add_paragraph("Media e deviazione standard (σ) tra gli anni di ciascuna finestra, calcolate sulla media d'area." + (" " + ND.NOTA_BREVE if ND.serve_nota(tab) else "")).runs[0].font.size = Pt(9)
     if risk is not None and len(risk):
         doc.add_heading("Tabella completa del rischio per zona", 2)
         df = pd.DataFrame(risk.drop(columns=[c for c in risk.columns if c == "geometry"])).copy()

@@ -78,7 +78,9 @@ def test_export_excel_fogli_e_delta(out, tmp_path):
     d = x["Delta_indicatori"]
     r = d[(d.tipo == "area") & (d.indicatore == "tmean")].iloc[0]
     assert r["delta_media"] == pytest.approx(r["media_futuro"] - r["media_storico"]) and r["delta_media"] > 1.0
-    assert pd.isna(r["delta_media_pct"])
+    assert r["delta_media_pct"] == "—"      # gradi Celsius: percentuale non applicabile, testo e non cella vuota
+    num = d["delta_media_pct"][d["delta_media_pct"].map(lambda v: not isinstance(v, str))]
+    assert num.notna().all()                 # nessuna cella vuota: o un numero o un testo (n.d. / —)
     assert len(x["Serie_orarie_storico"]) == 17520
     assert list(x["Serie_orarie_storico"].columns) == ["time_utc", "t2m_c", "rh", "wind10", "pr_mm_h"]
     assert len(x["Stat_Tmin_Tmax"]) == 2

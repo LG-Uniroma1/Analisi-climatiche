@@ -23,6 +23,7 @@ import edh_climate as E
 import edh_excel as X
 import edh_maplegend as ML
 import edh_figure as F
+import edh_nd as ND
 
 BS = chr(92)  # backslash per i codici di campo di Word
 KEY = ("tmean", "TXx", "TNn", "summer_days", "hot_days", "very_hot_days", "tropical_nights", "frost_days", "heatwave_days", "HDD", "CDD", "prcptot", "rx1day")
@@ -91,7 +92,11 @@ def highlights(tab, risk=None, windows=None):
         if abs(r.h_mean) < 0.05 and abs(r.f_mean) < 0.05:
             continue
         s = f"{label(v)}: {fnum(r.h_mean)} → {fnum(r.f_mean)} {ud(r['unita'])} (variazione {r.delta:+.1f}".replace(".", ",")
-        s += f", {pct_txt(r.delta_pct)})" if np.isfinite(r.delta_pct) else ")"
+        if np.isfinite(r.delta_pct):
+            s += f", {pct_txt(r.delta_pct)})"
+        else:
+            nd = ND.testo_var_pct(r.delta_pct, r.h_mean, r["unita"])
+            s += f"; variazione percentuale {nd})" if nd == ND.ND_STORICO_ZERO else ")"
         if r.rumore:
             s += ". Variazione entro la variabilità interannua storica: da interpretare con cautela"
         out.append(s + ".")
@@ -261,10 +266,11 @@ def build_report(out, path, location="Area di studio", figures=None, title="Anal
         t1 = pd.DataFrame([{"Indicatore": label(k), "Unità": ud(tab.loc[k, "unita"]),
                             f"Storico {h0}-{h1}: media (min-max)": f"{fnum(tab.loc[k, 'h_mean'])} ({fnum(tab.loc[k, 'h_min'])}-{fnum(tab.loc[k, 'h_max'])})",
                             f"Futuro {f0}-{f1}: media (min-max)": f"{fnum(tab.loc[k, 'f_mean'])} ({fnum(tab.loc[k, 'f_min'])}-{fnum(tab.loc[k, 'f_max'])})",
-                            "Differenza": f"{tab.loc[k, 'delta']:+.1f}".replace(".", ","), "Var. %": fnum(tab.loc[k, "delta_pct"], 0) if np.isfinite(tab.loc[k, "delta_pct"]) else "-",
+                            "Differenza": f"{tab.loc[k, 'delta']:+.1f}".replace(".", ","), "Var. %": ND.cella_report(tab.loc[k, "delta_pct"], tab.loc[k, "h_mean"], tab.loc[k, "unita"], fnum),
                             "Nota": "entro variabilità" if tab.loc[k, "rumore"] else ""} for k in ks])
         _table(doc, t1, widths=[4.2, 1.6, 3.4, 3.4, 1.5, 1.2, 2.2], size=8)
-        doc.add_paragraph("Min, max e media sono calcolati tra gli anni di ciascun periodo sulla media d'area. L'elenco completo è nelle appendici (output in forma di dati).").runs[0].font.size = Pt(9)
+        doc.add_paragraph("Min, max e media sono calcolati tra gli anni di ciascun periodo sulla media d'area. L'elenco completo è nelle appendici (output in forma di dati)."
+                          + (" " + ND.NOTA_BREVE if ND.serve_nota(tab.loc[ks]) else "")).runs[0].font.size = Pt(9)
     if cards is not None:
         V.add_cards(doc, [c for c in cards if c["kind"] == "annuale" and not S.is_composite(c["var"])], state, n)
     _add_figs(doc, state, figs, S.IND_FIGS)
