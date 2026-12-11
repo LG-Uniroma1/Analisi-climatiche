@@ -135,7 +135,7 @@ def parametri_modello(peso_ndvi_suolo_verde=PESO_NDVI_SUOLO_VERDE, peso_ndvi_in_
 # ---------------------------------------------------------------- diagnostica
 def correlazioni(zones, lst=("sat_lst_giorno_c", "sat_lst_notte_c"), con=None, n_min=N_MIN_ZONE):
     """Correlazione di Spearman (rho, p, n) tra la LST di zona e verde, impermeabilizzazione, NDVI e sotto-indici (colonne SI_* e Z_* se presenti in `zones`).
-    Con meno di n_min zone con dati la riga ha rho e p mancanti. Il campione e di zone (non indipendenti): i p-value sono indicativi, non test di ipotesi."""
+    Con meno di n_min zone con dati (o valori costanti) rho e p restano NaN e la colonna Stato lo dichiara («non calcolabile: servono almeno N zone»): niente NaN muti in tabella. Il campione e di zone (non indipendenti): i p-value sono indicativi, non test di ipotesi."""
     from scipy.stats import spearmanr
     di_base = ["verde_pct", "sat_verde_ndvi_pct", "sat_ndvi_estivo", "impermeabilizzazione_pct", "densita_ab_km2", "anziani_pct"]
     if con is None:
@@ -150,10 +150,22 @@ def correlazioni(zones, lst=("sat_lst_giorno_c", "sat_lst_notte_c"), con=None, n
             d = pd.DataFrame({"a": pd.to_numeric(zones[a], errors="coerce"), "b": pd.to_numeric(zones[b], errors="coerce")}).dropna()
             n = int(len(d))
             rho = p = float("nan")
-            if n >= n_min and d["a"].nunique() > 1 and d["b"].nunique() > 1:
+            stato = "ok"
+            if n < n_min:
+                stato = f"non calcolabile: servono almeno {n_min} zone"
+            elif d["a"].nunique() <= 1 or d["b"].nunique() <= 1:
+                stato = "non calcolabile: valori tutti uguali"
+            else:
                 rho, p = (float(x) for x in spearmanr(d["a"], d["b"]))
-            righe.append({"LST": a, "Variabile": b, "Zone": n, "rho": rho, "p": p})
-    return pd.DataFrame(righe, columns=["LST", "Variabile", "Zone", "rho", "p"])
+            righe.append({"LST": a, "Variabile": b, "Zone": n, "rho": rho, "p": p, "Stato": stato})
+    return pd.DataFrame(righe, columns=["LST", "Variabile", "Zone", "rho", "p", "Stato"])
+
+
+def frase_non_calcolabili(df):
+    """Frase unica quando nessuna correlazione e calcolabile (es. una sola zona), None altrimenti."""
+    if df is None or not len(df) or "Stato" not in df.columns or (df["Stato"] == "ok").any():
+        return None
+    return str(df["Stato"].iloc[0]).capitalize() + f" (zone con dati: {int(df['Zone'].max())}); rho e p non sono riportati, nessun valore sostitutivo."
 
 
 def tabella_correlazioni_testo(df):
@@ -163,8 +175,11 @@ def tabella_correlazioni_testo(df):
     def f(x, nd):
         return "n.d." if x is None or not math.isfinite(float(x)) else f"{float(x):.{nd}f}".replace(".", ",")
     nome = lambda k: ETICHETTE.get(k) or LB.indicator_label(k)
+    stato = df["Stato"] if "Stato" in df.columns else pd.Series("ok", index=df.index)
+    rho = [f(x, 2) if st == "ok" else st for x, st in zip(df["rho"], stato)]
+    p = [f(x, 3) if st == "ok" else "—" for x, st in zip(df["p"], stato)]
     return pd.DataFrame({"Temperatura superficiale": df["LST"].map(nome), "Confrontata con": df["Variabile"].map(nome), "Zone": df["Zone"].astype(int).astype(str),
-                         "rho di Spearman": df["rho"].map(lambda x: f(x, 2)), "p": df["p"].map(lambda x: f(x, 3))})
+                         "rho di Spearman": rho, "p": p}, index=df.index)
 
 
 # ---------------------------------------------------------------- strati per la mappa 7b

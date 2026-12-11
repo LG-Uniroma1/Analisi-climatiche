@@ -178,6 +178,7 @@ def test_correlazioni_spearman_e_soglia_n_minima(z_sat):
     piccole = z_sat.iloc[:3]
     c3 = SN.correlazioni(piccole)
     assert c3["rho"].isna().all() and c3["p"].isna().all() and (c3["Zone"] == 3).all()           # meno di 5 zone: nessuna correlazione
+    assert (c3["Stato"] == "non calcolabile: servono almeno 5 zone").all() and (c["Stato"] == "ok").all()
     t = SN.tabella_correlazioni_testo(c)
     assert "Confrontata con" in t.columns and t["rho di Spearman"].str.contains(",").any() and not t["Temperatura superficiale"].str.contains("sat_").any()
 
@@ -187,6 +188,18 @@ def test_correlazioni_senza_variazione_non_calcola():
     zs = SN.aggiungi_a_zone(z, _tab(z, lst=[40.0] * 6))
     c = SN.correlazioni(zs)
     assert c[c["LST"] == "sat_lst_giorno_c"]["rho"].isna().all()
+    assert (c[c["LST"] == "sat_lst_giorno_c"]["Stato"] == "non calcolabile: valori tutti uguali").all()
+
+
+def test_correlazioni_una_zona_nessun_nan_in_tabella(z_sat):
+    c1 = SN.correlazioni(z_sat.iloc[:1])
+    assert c1["rho"].isna().all() and (c1["Stato"] == "non calcolabile: servono almeno 5 zone").all() and (c1["Zone"] == 1).all()
+    t = SN.tabella_correlazioni_testo(c1)
+    assert (t["rho di Spearman"] == "non calcolabile: servono almeno 5 zone").all() and (t["p"] == "—").all()
+    assert "n.d." not in " ".join(t["rho di Spearman"]) and "nan" not in " ".join(t.astype(str).values.ravel()).lower()
+    fr = SN.frase_non_calcolabili(c1)
+    assert fr.startswith("Non calcolabile: servono almeno 5 zone") and "nessun valore sostitutivo" in fr
+    assert SN.frase_non_calcolabili(SN.correlazioni(z_sat)) is None                      # con zone sufficienti nessuna frase
 
 
 def test_strati_zone_per_mappa_7b(z_sat):

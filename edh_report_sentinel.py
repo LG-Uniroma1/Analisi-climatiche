@@ -145,8 +145,12 @@ def add_section(doc, state, n, sentinel, zones, png_dir=None, basemap=True, base
         if len(cor):
             doc.add_heading(f"{n}.{k + 2} Correlazione tra temperatura superficiale e altri indicatori", 2)
             doc.add_paragraph("Correlazione di Spearman tra le zone: e un controllo diagnostico, non una prova di causalita. Le zone non sono campioni indipendenti, "
-                              "quindi i p-value sono indicativi; con meno di cinque zone il valore e n.d.").runs[0].font.size = Pt(9)
-            R._table(doc, SN.tabella_correlazioni_testo(cor), widths=[5.6, 5.6, 1.1, 2.5, 1.8], size=7)
+                              "quindi i p-value sono indicativi; con meno di cinque zone la correlazione non e calcolabile e lo si dichiara.").runs[0].font.size = Pt(9)
+            fr = SN.frase_non_calcolabili(cor)
+            if fr:
+                doc.add_paragraph(fr).runs[0].font.size = Pt(9)
+            else:
+                R._table(doc, SN.tabella_correlazioni_testo(cor), widths=[5.6, 5.6, 1.1, 2.5, 1.8], size=7)
     for fr in SN.LIMITI:
         doc.add_paragraph(fr).runs[0].font.size = Pt(9)
     return n

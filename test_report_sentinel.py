@@ -100,3 +100,16 @@ def test_add_section_documento(tmp_path, monkeypatch):
     assert "7. Osservazioni satellitari" in testo and "non e la temperatura dell'aria" in testo and "non disponibile in questa elaborazione (n.d.)" in testo
     assert (tmp_path / "sentinel_lst_giorno_c.png").exists() and not (tmp_path / "sentinel_lst_notte_c.png").exists()
     assert len(doc.inline_shapes) == 4 and len(doc.tables) >= 5          # 4 mappe (NDVI, verde, LST giorno, SUHI giorno); sintesi, 4 indicatori e per zona
+
+
+def test_add_section_una_zona_correlazioni_non_calcolabili(tmp_path, monkeypatch):
+    monkeypatch.setattr(X, "_add_basemap", lambda ax, crs=4326, source="": True)
+    doc = Document()
+    z = _z(notte=False).iloc[:1]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        RSE.add_section(doc, {"fig": 0}, 7, {"meta": {"stato": "ok", "anni": [2024], "avvisi": []}}, z, png_dir=tmp_path, dpi=50)
+    testo = "\n".join(p.text for p in doc.paragraphs)
+    celle = " ".join(c.text for t in doc.tables for row in t.rows for c in row.cells)
+    assert "Non calcolabile: servono almeno 5 zone" in testo and "nessun valore sostitutivo" in testo
+    assert "nan" not in celle.lower().split() and "rho di Spearman" not in celle
