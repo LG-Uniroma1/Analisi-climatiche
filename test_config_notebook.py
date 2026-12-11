@@ -205,14 +205,19 @@ def test_sezione_5e_senza_credenziali_si_salta_con_un_messaggio(capsys, monkeypa
     se = types.ModuleType("edh_sentinel")
     se.esegui = lambda *a, **k: chiamato.append(k)
     sa = types.ModuleType("edh_sentinel_analisi")
-    monkeypatch.setitem(sys.modules, "edh_sentinel", se)
-    monkeypatch.setitem(sys.modules, "edh_sentinel_analisi", sa)
+    sr = types.ModuleType("edh_sentinel_raster")      # stub anche del raster: il vero modulo legge edh_sentinel.SCL_VALIDE all'import
+    raster = []
+    sr.prepara = lambda zones, **k: raster.append(k) or {"extra": {}, "avvisi": [], "esiti": [], "pu_stimate": 0.0, "anno": None}
+    sr.sintesi = lambda r: []
+    for nome, m in (("edh_sentinel", se), ("edh_sentinel_analisi", sa), ("edh_sentinel_raster", sr)):
+        monkeypatch.setitem(sys.modules, nome, m)
     import os
     g = {"_richiede": lambda *n: None, "_secret": lambda k: None, "RUN_SENTINEL": True, "zones": None, "DATI_DIR": "/tmp", "os": os,
          **CFG.predefiniti("5e")}
     exec(compile(_src("c5e000002"), "cella_5e", "exec"), g)
     out = capsys.readouterr().out
     assert g["SENTINEL"] is None and not chiamato
+    assert len(raster) == 1 and raster[0]["cliente"] is None and g["RASTER_SENTINEL"] is None   # senza credenziali nessuna richiesta di rete: solo cache
     assert "mancano i Secrets CDSE_CLIENT_ID e CDSE_CLIENT_SECRET" in out and "Non è un errore" in out
     # con un solo secret: messaggio con quello mancante, ancora nessuna richiesta
     g2 = dict(g, _secret=lambda k: "x" if k == "CDSE_CLIENT_ID" else None)
