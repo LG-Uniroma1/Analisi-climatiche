@@ -88,7 +88,9 @@ Bulbo umido (Stull 2011), T in degC, RH in %:
 
 Temperatura apparente (Steadman/BoM):   e = (RH/100) 6,105 exp(17,27 T / (237,7 + T));   AT = T + 0,33 e - 0,70 v10 - 4,00
 
-WBGT all'ombra:   WBGT = 0,7 Tnwb + 0,3 Tg   con Tnwb ~ Tw (Stull) e Tg ~ T
+WBGT all'ombra:   WBGT = 0,7 Tnw + 0,3 Tg   con Tg = Ta (nessun carico solare) e Tnw dal bilancio di energia del bulbo umido naturale
+  (Liljegren et al. 2008, https://doi.org/10.1080/15459620802310770; edh_wbgt_liljegren.py, metodo predefinito WBGT_METODO = "liljegren").
+  Con WBGT_METODO = "approssimato": Tnw ~ Tw (Stull), formula delle versioni precedenti al 11/12/2026.
   h_wbgt_shade_geS = #{h : WBGT(h) >= S},  S = 28 e 31 degC
 
 UTCI all'ombra:   UTCI = f(Ta, Tmr - Ta, v10, RH)  (pythermalcomfort, limit_inputs=False) con Tmr = Ta
@@ -120,7 +122,7 @@ Temperatura media radiante (persona in piedi):
   Tmr = (S / (eps_p sigma))^(1/4) - 273,15
   a_k = 0,7;  eps_p = 0,97;  sigma = 5,67e-8 W m^-2 K^-4;  f_p = 0,308 cos[el (0,998 - el^2/50000)]
   (D diffusa, R riflessa, I diretta normale, Ld e Lu radiazione lunga discendente e ascendente, el elevazione solare)
-  h_tmr_sun_geS = #{h : Tmr(h) >= S},  S = 60 e 70 degC
+  h_tmr_sun_geS = #{h : Tmr(h) >= S},  S = 55 e 60 degC (soglie di progetto; decisione del proprietario dell'11/12/2026, sostituiscono 60 e 70)
 
 Temperatura del globo (convezione forzata, ISO 7726; D = 0,15 m, eps = 0,95, vento minimo 0,3 m/s):
   Tg^4 + c (Tg - Ta) = Tmr^4,   c = 1,1e8 v^0,6 / (eps D^0,4)       (temperature in K)
@@ -128,7 +130,14 @@ Temperatura del globo (convezione forzata, ISO 7726; D = 0,15 m, eps = 0,95, ven
   h_libera = 1,4 (|Ta - Tg| / D)^0,25 e h_forzata = 6,3 v^0,6 / D^0,4 (formule indicate nella richiesta del 10/12/2026, non lette sul testo ISO).
   Con vento minimo 0,3 m/s e D = 0,15 m h_forzata = 6,53 W/(m2 K); h_libera la supera solo per |Ta - Tg| > circa 71 K,
   differenza non raggiunta nei casi attesi (esempio: 10 K -> 4,0; 30 K -> 5,3; 50 K -> 6,0): per questo il vento minimo rende la scelta ininfluente nei calcoli del progetto.
-WBGT al sole:   WBGT = 0,7 Tnwb + 0,2 Tg + 0,1 Ta     (Tnwb sostituito dal bulbo umido psicrometrico)
+WBGT al sole (metodo predefinito "liljegren", edh_wbgt_liljegren.py):   WBGT = 0,7 Tnw + 0,2 Tg + 0,1 Ta   (ISO 7243)
+  Tg: Tg^4 = 0,5 (eps_a Ta^4 + eps_s Ta^4) - h_g/(sigma eps_g) (Tg - Ta) + S/(2 sigma eps_g) (1 - alb_g) [f_dir (1/(2 cos z) - 1) + 1 + alb_s]
+  Tnw: Tw = Ta - (L/c_p') (e_w(Tw) - e_a)/(p - e_w) (Pr/Sc)^0,56 + F_rad/h_w   (bilancio di energia dello stoppino, iterazione di punto fisso, tolleranza 0,02 K)
+  S = GHI, f_dir = diretta orizzontale/GHI limitata a [0, 0,9], cos z = coseno dello zenit (f_dir = 0 con cos z < 0,00873), vento a 2 m dal vento a 10 m con
+  profilo di potenza (classi di stabilita di Pasquill, esponenti urbani 0,15-0,30), pressione dalla quota (ISA) o 1013,25 hPa, albedo suolo 0,45, eps_g = 0,95, D_g = 0,0508 m,
+  D_stoppino = 0,007 m, L_stoppino = 0,0254 m. Fonti: Liljegren et al. 2008; Kong e Huber 2022, https://doi.org/10.1029/2021EF002334.
+  Riferimento dei test: thermofeel (ECMWF, Apache-2.0, https://github.com/ecmwf/thermofeel), usato solo nei test; il codice del progetto e scritto dalle equazioni.
+  Con WBGT_METODO = "approssimato": Tg da Tmr (sotto) e Tnw ~ bulbo umido psicrometrico di Stull (sottostima circa 3-4 degC al sole).
   h_wbgt_sun_geS: S = 28 e 31 degC
 UTCI al sole / UTCI all'ombra con Tmr ridotta:   UTCI = f(Ta, Tmr - Ta, v10, RH)
   h_utci_sun_geS: S = 32, 38 e 46 degC;   h_utci_shade_tmr_geS: S = 32 e 38 degC   (edh_radiation.sun_indicators)
@@ -220,7 +229,7 @@ Punteggio n_i = min(c, max(0, (x_i - lo_i) / (hi_i - lo_i)))    intervalli fissi
   (E, V e mobilita restano clip(., 0, 1))
 H = Sum_i w_i n_i / Sum_i w_i          indicatori mancanti esclusi con avviso, pesi rinormalizzati
   Predefiniti del caldo diurno e notturno (segnaposto, `edh_rischio_sottoindici.INDICATORI_PREDEFINITI`): caldo diurno h_utci_ge32 0,25 [0-900 h]; h_utci_ge38 0,15 [0-300];
-  h_wbgt_ge28 0,20 [0-400]; h_wbgt_ge31 0,10 [0-100]; h_heat_index_ge32 0,10 [0-600]; h_tmr_sun_ge60 0,10 [0-600]; heat_index_max 0,05 [30-55]; wbgt_shade_max 0,05 [22-34];
+  h_wbgt_ge28 0,20 [0-400]; h_wbgt_ge31 0,10 [0-100]; h_heat_index_ge32 0,10 [0-600]; h_tmr_sun_ge55 0,06 [0-900]; h_tmr_sun_ge60 0,04 [0-400]; heat_index_max 0,05 [30-55]; wbgt_shade_max 0,05 [22-34];
   caldo notturno tropical_nights 0,30 [0-60]; heatwave_days 0,25 [0-40]; EHF_giorni 0,15 [0-60]; lancet_giorni 0,15 [0-60]; TN90p 0,15 [10-60]
   H = (0,60 S_diurno + 0,40 S_notturno) / (0,60 + 0,40)   (PESO_SI_CALDO_DIURNO, PESO_SI_CALDO_NOTTURNO)
 
@@ -289,7 +298,7 @@ R_k = combina(S_k, E, V)      per precipitazioni intense, siccita e aridita, ven
 E = 0,50 * densita + 0,50 * funzioni sensibili;   V = 0,35 * anziani + 0,35 * impermeabilizzazione + 0,30 * (1 - verde)
 funzioni = min-max tra le zone di somma_c( n_c * p_c )       p: ospedali 1,5, strutture per anziani 1,5, scuole 1,0 (n_c conteggi separati per categoria)
 ```
-Pesi preimpostati (proposta del proprietario, 8/12/2026): caldo diurno `h_utci_ge32` 0,25, `h_utci_ge38` 0,15, `h_wbgt_ge28` 0,20, `h_wbgt_ge31` 0,10, `heat_index_ge32` 0,10, `h_tmr_sun_ge60` 0,10, `heat_index_max` e `wbgt_shade_max` 0,05 ciascuno se disponibili; caldo notturno `tropical_nights` 0,30, `heatwave_days` 0,25, `EHF_giorni` 0,15, `lancet_giorni` 0,15, `TN90p` 0,15; precipitazioni `rx1day` 0,30, `rx5day` 0,20, `heavy_rain_days` 0,25, `R95pTOT` 0,25; siccita `cdd_dry` 0,40, `prcptot_etccdi` 0,20, `aridity_index` 0,25, `cwb` 0,15; vento `wind_max` 1,0. Range legacy dove esistono (sezione 9); segnaposto: `h_tmr_sun_ge60` 0-600, `heat_index_max` 30-55, `wbgt_shade_max` 22-34, `EHF_giorni` e `lancet_giorni` 0-60, `TN90p` 10-60, `R95pTOT` 0-400, `aridity_index` 0,65 -> 0,05, `cwb` 0 -> -800, `prcptot_etccdi` 1200 -> 300, CDD 0-700, HDD 0-3000. Energia (HDD/CDD), agroclimatici e freddo sono descrittivi e fuori dal rischio.
+Pesi preimpostati (proposta del proprietario, 8/12/2026): caldo diurno `h_utci_ge32` 0,25, `h_utci_ge38` 0,15, `h_wbgt_ge28` 0,20, `h_wbgt_ge31` 0,10, `heat_index_ge32` 0,10, `h_tmr_sun_ge55` 0,06 e `h_tmr_sun_ge60` 0,04 (somma 0,10 come il solo `h_tmr_sun_ge60` precedente; soglie 55 e 60 degC, segnaposto), `heat_index_max` e `wbgt_shade_max` 0,05 ciascuno se disponibili; caldo notturno `tropical_nights` 0,30, `heatwave_days` 0,25, `EHF_giorni` 0,15, `lancet_giorni` 0,15, `TN90p` 0,15; precipitazioni `rx1day` 0,30, `rx5day` 0,20, `heavy_rain_days` 0,25, `R95pTOT` 0,25; siccita `cdd_dry` 0,40, `prcptot_etccdi` 0,20, `aridity_index` 0,25, `cwb` 0,15; vento `wind_max` 1,0. Range legacy dove esistono (sezione 9); segnaposto: `h_tmr_sun_ge60` 0-600, `heat_index_max` 30-55, `wbgt_shade_max` 22-34, `EHF_giorni` e `lancet_giorni` 0-60, `TN90p` 10-60, `R95pTOT` 0-400, `aridity_index` 0,65 -> 0,05, `cwb` 0 -> -800, `prcptot_etccdi` 1200 -> 300, CDD 0-700, HDD 0-3000. Energia (HDD/CDD), agroclimatici e freddo sono descrittivi e fuori dal rischio.
 
 Dato mancante non e zero: una categoria di servizi senza dato non vale 0 strutture; se mancano tutte le categorie la zona non ha valore.
 

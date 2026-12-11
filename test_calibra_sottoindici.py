@@ -59,7 +59,7 @@ def test_classificazione_decisa():
     e = {k: v["esito"] for k, v in CS.SPEC.items()}
     for k in ("h_utci_ge32", "h_utci_ge38", "h_wbgt_ge28", "h_wbgt_ge31", "h_heat_index_ge32", "tropical_nights", "heatwave_days", "rx1day", "rx5day", "heavy_rain_days", "cdd_dry"):
         assert e[k] == "calibrabile", k
-    for k in ("EHF_giorni", "lancet_giorni", "wind_max", "h_tmr_sun_ge60"):
+    for k in ("EHF_giorni", "lancet_giorni", "wind_max", "h_tmr_sun_ge55", "h_tmr_sun_ge60"):
         assert e[k] == "parziale", k
     for k in ("TN90p", "R95pTOT", "aridity_index", "cwb", "prcptot_etccdi", "heat_index_max", "wbgt_shade_max", "CDD", "HDD", "CDD_eurostat", "HDD_eurostat"):
         assert e[k] == "no", k

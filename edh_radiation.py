@@ -7,6 +7,7 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 import edh_climate as E
+import edh_wbgt_liljegren as WL
 import edh_cronometri as _CR
 
 SIGMA = 5.670374419e-8
@@ -320,6 +321,14 @@ def wbgt_outdoor_approx(t_c, rh, wind10, tmr):
     return (0.7 * twb + 0.2 * tg + 0.1 * t_c).rename("wbgt_sun")
 
 
+def wbgt_sun(d, f, geo):
+    """WBGT al sole con il metodo di edh_wbgt_liljegren.metodo_corrente(): «liljegren» (predefinito: bilancio di energia di globo e bulbo umido naturale con ghi,
+    diretta orizzontale e coseno dello zenit; pressione dalla quota orog se presente) oppure «approssimato» (wbgt_outdoor_approx, da Tmr)."""
+    if WL.metodo_corrente() == "liljegren":
+        return WL.wbgt_xr(d["t2m_c"], d["rh"], d["wind10"], ghi=f["ghi"], dirh=geo["dirh"], cosz=geo["cosz"], quota=d["orog"] if "orog" in d else None, nome="wbgt_sun")
+    return wbgt_outdoor_approx(d["t2m_c"], d["rh"], d["wind10"], d["tmr_sun"])
+
+
 def add_sun_indices(d, f, offset_min=-30, with_utci=True, svf_shade=0.5):
     """d: Dataset di E.derive(raw) (t2m_c, rh, wind10 ...); f: radiation_fields su griglia di d. Aggiunge tmr_sun, tmr_shade, wbgt_sun,
     utci_sun, utci_shade_tmr (UTCI con Tmr)."""
@@ -327,7 +336,7 @@ def add_sun_indices(d, f, offset_min=-30, with_utci=True, svf_shade=0.5):
     d = d.copy()
     d["tmr_sun"] = mean_radiant_temperature(f, geo, d["t2m_c"], shade=False)
     d["tmr_shade"] = mean_radiant_temperature(f, geo, d["t2m_c"], shade=True, svf=svf_shade)
-    d["wbgt_sun"] = wbgt_outdoor_approx(d["t2m_c"], d["rh"], d["wind10"], d["tmr_sun"])
+    d["wbgt_sun"] = wbgt_sun(d, f, geo)
     if with_utci:
         d["utci_sun"] = E.utci_shade(d["t2m_c"], d["rh"], d["wind10"], d["tmr_sun"]).rename("utci_sun")
         d["utci_shade_tmr"] = E.utci_shade(d["t2m_c"], d["rh"], d["wind10"], d["tmr_shade"]).rename("utci_shade_tmr")
@@ -336,7 +345,7 @@ def add_sun_indices(d, f, offset_min=-30, with_utci=True, svf_shade=0.5):
 
 def sun_indicators(d, thr_hours=None):
     """Indicatori annuali con il sole (ore sopra soglia, massimi) da add_sun_indices, per anno."""
-    thr_hours = thr_hours or {"utci_sun": [32, 38, 46], "utci_shade_tmr": [32, 38], "wbgt_sun": [28, 31], "tmr_sun": [60, 70]}
+    thr_hours = thr_hours or {"utci_sun": [32, 38, 46], "utci_shade_tmr": [32, 38], "wbgt_sun": [28, 31], "tmr_sun": [55, 60]}
     out = []
     for y, g in d.groupby("time.year"):
         o = xr.Dataset()

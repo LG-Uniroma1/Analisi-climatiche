@@ -39,7 +39,7 @@ def _alltext(doc):
 
 
 def test_is_composite():
-    for v in ("humidex", "heat_index_max", "h_utci_sun_ge32", "wbgt_sun", "h_tmr_sun_ge60", "apparent_t", "twb"):
+    for v in ("humidex", "heat_index_max", "h_utci_sun_ge32", "wbgt_sun", "h_tmr_sun_ge55", "h_tmr_sun_ge60", "apparent_t", "twb"):
         assert S.is_composite(v)
     for v in ("tmean", "TXx", "heatwave_days", "prcptot", "summer_days", "HDD"):
         assert not S.is_composite(v)

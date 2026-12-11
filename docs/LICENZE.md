@@ -11,6 +11,7 @@ Verifica del 10/12/2026. Non è un parere legale: le valutazioni vanno confermat
 - `LICENSES/CC-BY-4.0.txt`: [legalcode ufficiale](https://creativecommons.org/licenses/by/4.0/legalcode.txt); rispetto a SPDX differisce solo per titolo, separatore e virgolette tipografiche.
 - `LICENSES/LicenseRef-IODL-2.0.txt`: testo della [Italian Open Data License 2.0](https://www.dati.gov.it/content/italian-open-data-license-v20), per il file `data/salute/*.xlsx` del Ministero della Salute.
 - `LICENSE-IT.txt` (radice): versione italiana ufficiale della EUPL-1.2. Non sta in `LICENSES/` perché `reuse lint` rifiuta nomi non SPDX come `EUPL-1.2-it.txt` (licenza «non valida» e «non usata»). Tutte le versioni linguistiche della EUPL hanno lo stesso valore.
+- `edh_wbgt_liljegren.py` (11/12/2026): scritto dalle equazioni di Liljegren et al. (2008) e Kong e Huber (2022), senza codice di terzi. Il pacchetto thermofeel (ECMWF, Apache-2.0, https://github.com/ecmwf/thermofeel) è usato solo come riferimento nei test (`test_wbgt_liljegren.py`, saltato se non installato) e non è una dipendenza né è distribuito con il progetto.
 - Report Word: colophon dopo la tabella iniziale e riga a piè di pagina con titolare e licenze; autore del file Luca Gugliermetti (`edh_licenza.py`).
 
 ## Dipendenze

@@ -16,7 +16,7 @@ import edh_climate as E
 import edh_radiation as R
 import edh_raw as RAW
 
-SUN_HOURS_THR = {"utci_sun": [32, 38], "utci_shade_tmr": [32, 38], "wbgt_sun": [28, 31], "tmr_sun": [60, 70]}
+SUN_HOURS_THR = {"utci_sun": [32, 38], "utci_shade_tmr": [32, 38], "wbgt_sun": [28, 31], "tmr_sun": [55, 60]}
 
 # chiave combinata -> (indicatore al sole, indicatore all'ombra). L'ombra WBGT proviene da edh_climate (Tg ~ T).
 BLEND_PAIRS = {

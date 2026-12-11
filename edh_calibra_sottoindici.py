@@ -12,7 +12,7 @@ Regole (criteri guida del proprietario, verificati e in parte corretti):
 - calibrabile: conteggio, ore o giorni sopra una soglia fissa fisicamente ancorata (UTCI, WBGT, indice di calore, notti tropicali, giorni di ondata, rx1day, rx5day,
   giorni di pioggia intensa, giorni asciutti consecutivi): range = [0, q95] per i conteggi (zero giorni = nessun pericolo; il limite basso a quantile 5% darebbe punteggio 0
   a valori che esprimono gia un pericolo), [q05, q95] per le grandezze continue (rx1day, rx5day, cdd_dry).
-- parziale: EHF_giorni e lancet_giorni (soglia = percentile di base della cella: il punteggio misura lo scostamento dal clima locale), h_tmr_sun_ge60 (soglia di progetto non ufficiale),
+- parziale: EHF_giorni e lancet_giorni (soglia = percentile di base della cella: il punteggio misura lo scostamento dal clima locale), h_tmr_sun_ge55 e h_tmr_sun_ge60 (soglie di progetto non ufficiali),
   wind_max (il limite alto non scende sotto la soglia fisica di burrasca, 17,2 m/s, forza 8 Beaufort: il quantile locale di un massimo orario a 10 m e molto piu basso del danno).
 - non calibrabile: indici a percentile con base propria (TN90p, R95pTOT: range con significato per costruzione), aridita UNEP (classi a limiti normativi), bilancio idrico,
   precipitazione totale (la scarsita idrica e assoluta), massimi annui con scala fisiologica (indice di calore, WBGT all'ombra), energia (solo informativa, fuori dal rischio).
@@ -58,7 +58,8 @@ SPEC = {
     "h_wbgt_ge28": _s("caldo_diurno", "calibrabile", "conteggio", _ORE + "WBGT >= 28 degC (valore limite ACGIH per lavoro moderato continuo; il limite NIOSH per lo stesso carico e 27,8 degC).", FONTI["wbgt"]),
     "h_wbgt_ge31": _s("caldo_diurno", "calibrabile", "conteggio", _ORE + "WBGT >= 31 degC (valore limite ACGIH per lavoro leggero continuo; NIOSH 30 degC).", FONTI["wbgt"]),
     "h_heat_index_ge32": _s("caldo_diurno", "calibrabile", "conteggio", _ORE + "indice di calore >= 32 degC (inizio della classe di cautela estrema NWS, 90 F).", FONTI["indice_calore"]),
-    "h_tmr_sun_ge60": _s("caldo_diurno", "parziale", "conteggio", _ORE + "Tmr al sole >= 60 degC. La grandezza e fisica ma la soglia e una scelta di progetto senza fonte ufficiale: calibrare il range non la rende validata.", None),
+    "h_tmr_sun_ge55": _s("caldo_diurno", "parziale", "conteggio", _ORE + "Tmr al sole >= 55 degC. La grandezza e fisica ma la soglia (55 e 60 degC, decisione del proprietario dell'11/12/2026, che sostituisce 60 e 70) e una scelta di progetto senza fonte ufficiale: calibrare il range non la rende validata.", None),
+    "h_tmr_sun_ge60": _s("caldo_diurno", "parziale", "conteggio", _ORE + "Tmr al sole >= 60 degC. La grandezza e fisica ma la soglia (55 e 60 degC, decisione del proprietario dell'11/12/2026) e una scelta di progetto senza fonte ufficiale: calibrare il range non la rende validata.", None),
     "heat_index_max": _s("caldo_diurno", "no", "continuo", "Massimo annuo dell'indice di calore: scala fisiologica con classi NWS (pericolo >= 103 F = 39,4 degC, pericolo estremo >= 125 F = 51,7 degC); un quantile locale ne sposterebbe il significato.", FONTI["indice_calore"]),
     "wbgt_shade_max": _s("caldo_diurno", "no", "continuo", "Massimo annuo del WBGT all'ombra: scala fisiologica con limiti NIOSH/ACGIH (da circa 23 a 33 degC secondo il carico di lavoro e l'acclimatazione); un campione locale la distorce.", FONTI["wbgt"]),
     # ------------------------------------------------------------------ caldo notturno e ondate

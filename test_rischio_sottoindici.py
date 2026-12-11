@@ -17,7 +17,7 @@ import edh_socio as SO
 
 CLIMA = {"h_utci_sun_ge32": (100, 50), "h_utci_shade_tmr_ge32": (60, 30), "h_utci_sun_ge38": (10, 10), "h_utci_shade_tmr_ge38": (5, 5),
          "h_wbgt_sun_ge28": (80, 30), "h_wbgt_shade_ge28": (50, 20), "h_wbgt_sun_ge31": (5, 5), "h_wbgt_shade_ge31": (2, 2),
-         "h_heat_index_ge32": (100, 40), "h_tmr_sun_ge60": (150, 40), "heat_index_max": (36, 0.5), "wbgt_shade_max": (27, 0.3),
+         "h_heat_index_ge32": (100, 40), "h_tmr_sun_ge55": (250, 40), "h_tmr_sun_ge60": (150, 40), "heat_index_max": (36, 0.5), "wbgt_shade_max": (27, 0.3),
          "tropical_nights": (10, 5), "heatwave_days": (5, 3),
          "rx1day": (40, 5), "rx5day": (80, 8), "heavy_rain_days": (2, 0.5), "cdd_dry": (40, 6), "prcptot_etccdi": (800, -40), "wind_max": (12, 1),
          "CDD": (100, 40), "HDD": (1500, -50), "CDD_eurostat": (120, 40), "HDD_eurostat": (1400, -50)}

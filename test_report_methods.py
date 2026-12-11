@@ -9,7 +9,7 @@ from docx import Document
 import edh_report_methods as M
 import edh_report_sections as RS
 
-NAMES = ["tmean", "TXx", "summer_days", "heatwave_days", "HDD", "prcptot", "rx1day", "heat_index_max", "h_heat_index_ge32", "wbgt_sun", "h_utci_sun_ge32", "h_tmr_sun_ge60", "h_utci_ge32", "h_utci_shade_ge32", "humidex", "twb", "apparent_t"]
+NAMES = ["tmean", "TXx", "summer_days", "heatwave_days", "HDD", "prcptot", "rx1day", "heat_index_max", "h_heat_index_ge32", "wbgt_sun", "h_utci_sun_ge32", "h_tmr_sun_ge55", "h_tmr_sun_ge60", "h_utci_ge32", "h_utci_shade_ge32", "humidex", "twb", "apparent_t"]
 
 
 def _inputs():

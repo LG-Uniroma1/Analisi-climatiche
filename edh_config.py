@@ -132,6 +132,8 @@ SEZIONI = {
         _M + "**Scala del pericolo**: con `True` il punteggio di un indicatore di pericolo prosegue linearmente oltre il limite alto del range (tetto tecnico `PERICOLO_CAP`, scelta di progetto) e il report avvisa quanti indicatori lo superano; con `False` e troncato a 1. Esposizione, vulnerabilita e mobilita restano in 0-1.",
         ("PERICOLO_OLTRE_SATURAZIONE", True, '{type:"boolean"}', ""),
         ("PERICOLO_CAP", 3.0, '{type:"number"}', ""),
+        _M + "**WBGT**: `liljegren` (predefinito) = temperatura di globo e di bulbo umido naturale dal bilancio di energia (Liljegren et al. 2008, edh_wbgt_liljegren.py: con il sole usa GHI, diretta, vento e pressione); `approssimato` = formula delle versioni precedenti all'11/12/2026 (bulbo umido psicrometrico di Stull, sottostima circa 3-4 °C al sole), per confronti.",
+        ("WBGT_METODO", "liljegren", '["liljegren", "approssimato"]', ""),
         _M + "**Componenti relative tra zone con una sola zona** (o valori tutti uguali): i servizi sensibili sono normalizzati tra le zone (minimo-massimo), che con una zona e 0/0. `esclusa` = la componente non entra in E (E usa le altre, con avviso nel notebook e nel report e SI_servizi n.d.); `neutro` = punteggio 0,5 dichiarato (non informativo).",
         ("NORM_RELATIVA_DEGENERE", "esclusa", '["esclusa", "neutro"]', ""),
     ]),
@@ -307,6 +309,9 @@ def deriva(ns, sezione=None):
             MG.imposta(ns["MARGINE_RICERCA_KM"])   # valore in vigore per ogni funzione chiamata senza margin_km
         ty = ns.get("TCD_YEAR")
         ns["TCD_YEAR"] = "auto" if (isinstance(ty, str) and ty.strip().lower() == "auto") else int(str(ty).strip())   # menu con testo libero: "auto" oppure l'anno come intero
+    if s in (None, "6") and ns.get("WBGT_METODO") in ("liljegren", "approssimato"):
+        import edh_wbgt_liljegren as WL
+        WL.imposta_metodo(ns["WBGT_METODO"])   # metodo in vigore per tutti i calcoli WBGT (indicatori, mappe, report)
     if s in (None, "7b"):
         ns["SCALA_MAPPE_MODE"] = {"storico e futuro (stessa statistica)": "periodi", "storico, futuro e quattro statistiche": "periodi_e_statistiche",
                                   "una scala per ogni mappa (come prima)": "singola"}[ns["SCALA_MAPPE"]]
@@ -461,6 +466,8 @@ def controlla(ns, sezione):
             e.append("SENS_SPREAD deve essere maggiore di 0 e al massimo 2")
         if not _intero(g("PESI_SEED")):
             e.append("PESI_SEED: numero intero")
+        if g("WBGT_METODO") not in ("liljegren", "approssimato"):
+            e.append("WBGT_METODO: liljegren oppure approssimato")
         if g("NORM_RELATIVA_DEGENERE") not in ("esclusa", "neutro"):
             e.append("NORM_RELATIVA_DEGENERE: esclusa oppure neutro")
         try:

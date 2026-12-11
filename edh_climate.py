@@ -4,6 +4,7 @@ import os, json, hashlib, warnings
 from pathlib import Path
 import edh_cronometri as _CR
 import edh_scala_pericolo as SP
+import edh_wbgt_liljegren as WL
 import numpy as np
 import pandas as pd
 import xarray as xr
@@ -358,8 +359,12 @@ def apparent_temperature(t_c, rh, wind10):
     return (t_c + 0.33 * e - 0.70 * wind10 - 4.00).rename("apparent_t")
 
 
-def wbgt_shade(t_c, rh):
-    """WBGT in condizioni di ombra/indoor: 0.7*Twb + 0.3*Tg con Tg ~ T (APPROSSIMAZIONE, no radiazione)."""
+def wbgt_shade(t_c, rh, wind10=None, quota=None):
+    """WBGT senza carico solare (ombra/indoor, ISO 7243: 0,7 Tnw + 0,3 Tg con Tg = T).
+    Metodo da edh_wbgt_liljegren.metodo_corrente(): «liljegren» (predefinito, bulbo umido naturale dal bilancio di energia; richiede wind10, quota in m opzionale per la pressione)
+    oppure «approssimato» (bulbo umido psicrometrico di Stull al posto di Tnw, e anche il ripiego se manca il vento)."""
+    if WL.metodo_corrente() == "liljegren" and wind10 is not None:
+        return WL.wbgt_xr(t_c, rh, wind10, quota=quota, nome="wbgt_shade")
     return (0.7 * wet_bulb_stull(t_c, rh) + 0.3 * t_c).rename("wbgt_shade")
 
 
@@ -409,7 +414,7 @@ def compute_bio(d, with_utci=False, tr=None):
     d["humidex"] = humidex(d["t2m_c"], d["d2m_c"])
     d["twb"] = wet_bulb_stull(d["t2m_c"], d["rh"])
     d["apparent_t"] = apparent_temperature(d["t2m_c"], d["rh"], d["wind10"])
-    d["wbgt_shade"] = wbgt_shade(d["t2m_c"], d["rh"])
+    d["wbgt_shade"] = wbgt_shade(d["t2m_c"], d["rh"], d["wind10"], d["orog"] if "orog" in d else None)
     if with_utci:
         d["utci"] = utci_shade(d["t2m_c"], d["rh"], d["wind10"], tr)
     return d

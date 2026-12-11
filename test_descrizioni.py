@@ -27,7 +27,7 @@ def _universo():
         chiavi |= {f"h_{pref}_ge{lv}" for lv in livelli}
     for gruppo in M.INDICATORI_PREDEFINITI.values():
         chiavi |= set(gruppo)
-    chiavi |= {"h_utci_sun_ge32", "h_utci_sun_ge38", "h_wbgt_sun_ge28", "h_wbgt_sun_ge31", "h_utci_shade_tmr_ge32", "h_utci_shade_tmr_ge38", "h_tmr_sun_ge60"}
+    chiavi |= {"h_utci_sun_ge32", "h_utci_sun_ge38", "h_wbgt_sun_ge28", "h_wbgt_sun_ge31", "h_utci_shade_tmr_ge32", "h_utci_shade_tmr_ge38", "h_tmr_sun_ge55", "h_tmr_sun_ge60"}
     chiavi |= {"utci_h_" + c[2].replace(" ", "_") for c in E.UTCI_CLASSES}
     chiavi |= {"H", "E", "V", "R", "SI_mobilita"} | {"SI_" + k for k in M.SOTTOINDICI} | {"SI_" + k for k in M.INFO} | {"SI_" + k for k in M.DESCRITTIVI}
     chiavi |= {"Z_densita_ab_km2", "Z_funzioni_sensibili", "Z_anziani_pct", "Z_impermeabilizzazione_pct", "Z_verde_pct"}

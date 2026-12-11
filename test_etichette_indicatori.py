@@ -25,7 +25,7 @@ import geopandas as gpd
 from shapely.geometry import box
 
 SNAKE = re.compile(r"(?<![A-Za-z0-9_])[A-Za-z0-9]+(?:_[A-Za-z0-9]+)+(?![A-Za-z0-9_])")
-EXTRA = ("h_utci_sun_ge32", "h_utci_sun_ge38", "h_utci_shade_tmr_ge32", "h_utci_shade_tmr_ge38", "h_wbgt_sun_ge28", "h_wbgt_sun_ge31", "h_wbgt_shade_tmr_ge28", "h_tmr_sun_ge60")
+EXTRA = ("h_utci_sun_ge32", "h_utci_sun_ge38", "h_utci_shade_tmr_ge32", "h_utci_shade_tmr_ge38", "h_wbgt_sun_ge28", "h_wbgt_sun_ge31", "h_wbgt_shade_tmr_ge28", "h_tmr_sun_ge55", "h_tmr_sun_ge60")
 
 
 @pytest.fixture(scope="module")
@@ -124,3 +124,11 @@ def test_figure_senza_identificativi(out, tmp_path):
     assert any("Ore con UTCI all'ombra ≥ 32 °C" in t for t in visti)
     chiavi = {k for k in _chiavi(out) if "_" in k}
     assert not [t for t in visti if any(m.group(0) in chiavi for m in SNAKE.finditer(t))]
+
+
+def test_massimi_annui_con_il_sole_hanno_un_nome_italiano():
+    import edh_descrizioni as D
+    for k, atteso in (("utci_sun_max", "UTCI al sole"), ("utci_shade_tmr_max", "UTCI all'ombra"), ("wbgt_sun_max", "WBGT al sole"), ("tmr_sun_max", "temperatura media radiante")):
+        assert atteso in LB.indicator_label(k) and "_" not in LB.indicator_label(k)
+        d = D.descrizione(k)
+        assert d and "Valore massimo dell'anno" in d and "_" not in d
