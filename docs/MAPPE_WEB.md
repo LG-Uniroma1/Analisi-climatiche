@@ -23,3 +23,8 @@ Quale di queste sia la causa in Colab non e provato; le correzioni le coprono tu
 
 ## Non provato
 Colab reale (CSP e sandbox del suo output), dati ISTAT, Overture, Overpass o EDH reali, mappe con decine di migliaia di punti (il disegno e su canvas, ma non misurato oltre 2000). Se in Colab il riquadro resta bianco, aprire il file HTML (`esposizione/esposizione.html`, nello ZIP della sezione 12) in una scheda del browser e inviare la console del browser.
+
+## Aggiornamento 11/12/2026
+- Mappa 7c: la legenda ha un cursore per l'opacità dei raster (prima fissa a 0,8).
+- Mappa 7b: raster alla risoluzione nativa con livelli, legenda, cursore e valore al clic: vedi `docs/RASTER_NATIVI_7B.md`.
+

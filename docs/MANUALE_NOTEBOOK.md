@@ -38,7 +38,7 @@ Dal 10/12/2026 tutti i pesi del modello stanno in un solo blocco «Pesi del mode
 | 6b | campione ampio e calibrazione dei range | `CAL_BUFFER_KM`, `CAL_MODE`, `APPLY_CALIBRATED`, `CAL_SOTTOINDICI`, `CAL_PARZIALI`, `CAL_QUOTA_MAX_M` |
 | 6c | nuovi indici giornalieri | `INDICI_BASE_INIZIO`, `INDICI_BASE_FINE`, `INDICI_LANCET_MIN_GIORNI`, `INDICI_NEL_REPORT` |
 | 6d | rischio a sotto-indici | `PESI_N_MIN_ZONE`, `PESI_MC_N`, `PESI_MC_LIMITE`, `RANGE_INDICATORI` |
-| 7b | mappa per cella | `SCALA_MAPPE`, `INDICI_NELLA_MAPPA` |
+| 7b | mappa per cella | `SCALA_MAPPE`, `INDICI_NELLA_MAPPA`, `RASTER_MAPPA`, `RASTER_MARGINE_M`, `RASTER_BILANCIO_MB` |
 | 8 | Excel | `EXCEL_ORARIO` |
 | 9 | immagini PNG | `IMG_MAX_INDICATORI` |
 | 10 | grafici CMCC | `SERIE_CMCC` |
@@ -92,3 +92,6 @@ L'anno usato, l'anno richiesto e la sua origine («catalogo», «ripiego», «ut
 ## Checkbox e menu a tendina (10/12/2026)
 
 Nel notebook ogni booleano è una casella (`#@param {type:"boolean"}`) e ogni scelta tra valori discreti è un menu (`#@param [...]`), Avanzate comprese. Menu: `AOI_MODE`, `SHADE_SOURCE`, `BASEMAP_SOURCE`, `PESI_METODO`, `AOI_BASEMAP`, `TCD_YEAR` (con anno digitabile), `CLMS_RISOLUZIONE` (10m, 100m), `ORDINE_BBOX` (WNES, NESW; nuovo nelle Avanzate 5), `RISK_METHOD`, `CAL_MODE`, `SCALA_MAPPE`, `EXCEL_ORARIO`, `SERIE_CMCC`, `PARALLELO_DOWNLOAD` (1-4), `ADDRESS_PICK` (0-4), `INDICI_LANCET_MIN_GIORNI` (2, 3), `ERA5_WORKERS` (1, 2). Le cinque opzioni fisse in codice (`RISPARMIA_RAM`, `RISCARICA`, `RUN_MOBILITA`, `RUN_SENTINEL`, `RUN_CAMS`, elenco in `edh_config.SEMPRE_ATTIVI`) non sono opzioni del modulo e restano senza casella per scelta precedente. Restano campi liberi i numeri continui (slider o numero), i testi e gli elenchi (`SENTINEL_INDICATORI`, `SENTINEL_ANNI`, `OVERPASS_MIRRORS`): Colab non ha la selezione multipla. Il test `test_config_notebook.py` scansiona il notebook.
+
+## Raster nativi nella mappa 7b (11/12/2026)
+La mappa per cella sovrappone in trasparenza, sull'area d'indagine più un margine, quota, pendenza, erba e acqua alla risoluzione originale (10 m), con legenda, cursore dell'opacità e valore del pixel al clic accanto al valore per zona. Parametri: `RASTER_MAPPA`, `RASTER_MARGINE_M`, `RASTER_BILANCIO_MB`. Per aree grandi i raster sono sottocampionati per tenere la pagina sotto 24 MB e la cella lo dichiara. NDVI e temperatura superficiale restano valori per zona finché non si decide di scaricare le immagini (proposta e costo in `docs/RASTER_NATIVI_7B.md`). Nel notebook l'ordine delle celle è ora 7, 7b, 7c.
