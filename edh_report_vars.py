@@ -168,7 +168,8 @@ def _card(clim, v, kind, zones, outdir, images_dir, reuse, basemap, basemap_sour
     c["table"] = pd.DataFrame(rows, columns=["Periodo", "Min", "Max", "Mediana", "Media", "Dev. std."])
     c["valori"] = valori_celle(d["h"]["map"], d["f"]["map"])      # min, mediana, media e massimo tra le celle (None senza griglia)
     dm = float(sf.mean() - sh.mean()); pct = 100 * dm / sh.mean() if unit not in X.NO_PCT_UNITS and abs(sh.mean()) > 1e-12 else np.nan
-    t = f"Media d'area {R.fnum(sh.mean())} → {R.fnum(sf.mean())} {c['unit_d']} (variazione {dm:+.1f}".replace(".", ",") + (f", {R.pct_txt(pct)})" if np.isfinite(pct) else (f"; variazione percentuale {ND.ND_STORICO_ZERO})" if unit not in X.NO_PCT_UNITS and abs(sh.mean()) <= 1e-12 else ")"))
+    _nd_pct = ND.testo_var_pct(pct, float(sh.mean()), unit)
+    t = f"Media d'area {R.fnum(sh.mean())} → {R.fnum(sf.mean())} {c['unit_d']} (variazione {dm:+.1f}".replace(".", ",") + (f"; variazione percentuale {_nd_pct})" if _nd_pct in (ND.ND_STORICO_ZERO, ND.ND_BASE_PICCOLA) else (f", {R.pct_txt(pct)})" if np.isfinite(pct) else ")"))
     dl = (d["f"]["map"] - d["h"]["map"]).values if d["h"]["map"] is not None else None
     con_valori = dl is not None and bool(np.isfinite(dl).any())   # mappa tutta NaN (indice non definito nell'area): niente mappa né intervallo
     if con_valori:

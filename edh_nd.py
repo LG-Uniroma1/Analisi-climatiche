@@ -4,7 +4,8 @@
 
 La variazione percentuale (futuro - storico) / storico non e definita se lo storico e 0: nei dati in memoria resta NaN (nessun valore inventato), nelle tabelle mostrate
 e scritte si legge «n.d. (storico = 0)»; se l'unita non ammette percentuali (gradi Celsius, percentuali) si legge «—». Nelle tabelle strette del report si usa la forma breve
-«n.d.» con la nota di NOTA_BREVE.
+«n.d.» con la nota di NOTA_BREVE. Nel report (non in CSV/Excel, dove restano i numeri) la percentuale di un conteggio (giorni, notti, eventi, ore all'anno) con storico sotto SOGLIA_BASE_PICCOLA = 5 non si mostra
+(«n.d. (storico < 5)»): su basi piccole la percentuale e instabile (es. 0,04 -> 1,26 = +3051 %), il confronto resta nella differenza assoluta.
 """
 import math
 
@@ -14,8 +15,12 @@ import pandas as pd
 ND_STORICO_ZERO = "n.d. (storico = 0)"
 ND_BREVE = "n.d."
 NON_APPLICABILE = "—"
-NOTA_BREVE = "n.d. nella variazione percentuale: non definita perché il valore storico è 0 (nessun valore sostitutivo); — = percentuale non applicabile all'unità."
+NOTA_BREVE = ("n.d. nella variazione percentuale: non definita perché il valore storico è 0, oppure non mostrata perché il valore storico di un conteggio è sotto "
+              "5 unità (percentuale instabile su base piccola); nessun valore sostitutivo; — = percentuale non applicabile all'unità.")
+ND_BASE_PICCOLA = "n.d. (storico < 5)"
 SOGLIA_ZERO = 1e-12
+SOGLIA_BASE_PICCOLA = 5.0          # scelta di progetto: sotto 5 giorni, notti, eventi o ore all'anno la variazione percentuale non si mostra (es. 0,04 -> 1,26 = +3051 %)
+UNITA_CONTEGGIO = ("giorni/anno", "ore/anno", "notti/anno", "eventi/anno", "giorni")
 NO_PCT_UNITS = ("degC", "%")
 
 
@@ -23,10 +28,13 @@ def _nd(x):
     return x is None or (isinstance(x, (float, np.floating)) and not math.isfinite(float(x))) or (not isinstance(x, (str, int, float, np.number)) and pd.isna(x))
 
 
-def testo_var_pct(pct, storico=None, unita=None, breve=False, no_pct_units=NO_PCT_UNITS):
+def testo_var_pct(pct, storico=None, unita=None, breve=False, no_pct_units=NO_PCT_UNITS, base_piccola=True):
     """Testo di una variazione percentuale non numerica: None se pct e un numero finito (da formattare a parte), altrimenti «—» (unita senza percentuale), «n.d. (storico = 0)»
-    (storico zero; «n.d.» con breve=True) oppure «n.d.» (altro motivo)."""
+    (storico zero; «n.d.» con breve=True), «n.d. (storico < 5)» (conteggio con storico sotto SOGLIA_BASE_PICCOLA, anche se la percentuale e un numero) oppure «n.d.» (altro motivo)."""
     if not _nd(pct):
+        if (base_piccola and unita is not None and not _nd(unita) and str(unita) in UNITA_CONTEGGIO and storico is not None and not _nd(storico)
+                and SOGLIA_ZERO < abs(float(storico)) < SOGLIA_BASE_PICCOLA):
+            return ND_BREVE if breve else ND_BASE_PICCOLA
         return None
     if unita is not None and not _nd(unita) and str(unita) in no_pct_units:
         return NON_APPLICABILE
@@ -35,7 +43,7 @@ def testo_var_pct(pct, storico=None, unita=None, breve=False, no_pct_units=NO_PC
     return ND_BREVE
 
 
-def colonna_var_pct(df, col_pct, col_storico, col_unita=None, no_pct_units=NO_PCT_UNITS):
+def colonna_var_pct(df, col_pct, col_storico, col_unita=None, no_pct_units=NO_PCT_UNITS, base_piccola=False):
     """Copia di df con col_pct di tipo object: i numeri restano numeri, i non definiti diventano testo (testo_var_pct). Per notebook, Excel e CSV; i dati in memoria non cambiano."""
     out = df.copy()
     if col_pct not in out.columns:
@@ -44,7 +52,7 @@ def colonna_var_pct(df, col_pct, col_storico, col_unita=None, no_pct_units=NO_PC
     for i in range(len(out)):
         p = out[col_pct].iloc[i]
         t = testo_var_pct(p, out[col_storico].iloc[i] if col_storico in out.columns else None, out[col_unita].iloc[i] if col_unita and col_unita in out.columns else None,
-                          no_pct_units=no_pct_units)
+                          no_pct_units=no_pct_units, base_piccola=base_piccola)
         vals.append(p if t is None else t)
     out[col_pct] = pd.Series(vals, index=out.index, dtype=object)
     return out

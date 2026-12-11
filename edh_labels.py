@@ -35,7 +35,7 @@ HOURLY = {"t2m_c": "Temperatura dell'aria a 2 m (valori orari)", "rh": "Umidità
 INDEX = {"t2m_c": "temperatura dell'aria", "heat_index": "Heat Index", "humidex": "Humidex", "wbgt": "WBGT", "utci": "UTCI", "tmr": "temperatura media radiante (Tmr)",
          "apparent_t": "temperatura apparente"}
 COND = {"shade": "all'ombra", "sun": "al sole", "shade_tmr": "all'ombra (Tmr da radiazione)", "sun_tmr": "al sole (Tmr da radiazione)"}
-UNITS = {"degC": "°C", "degC giorno": "°C giorno", "m s-1": "m/s", "mm h-1": "mm/h", "mm": "mm", "%": "%", "giorni/anno": "giorni/anno", "ore/anno": "ore/anno", "deg": "°",
+UNITS = {"degC": "°C", "degC giorno": "°C giorno", "m s-1": "m/s", "mm h-1": "mm/h", "mm": "mm", "%": "%", "giorni/anno": "giorni/anno", "giorni": "giorni", "notti/anno": "notti/anno", "ore/anno": "ore/anno", "deg": "°",
          "degC2": "°C²", "mm/giorno": "mm/giorno", "eventi/anno": "eventi/anno"}
 _ZONA = {"zone_id": "Zona", "popolazione": "Popolazione", "densita_ab_km2": "Densità di popolazione", "anziani_pct": "Popolazione anziana",
          "funzioni_sensibili": "Funzioni sensibili", "ombra_pct": "Spazio aperto in ombra", "verde_pct": "Copertura arborea", "impermeabilizzazione_pct": "Impermeabilizzazione",

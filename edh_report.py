@@ -92,11 +92,13 @@ def highlights(tab, risk=None, windows=None):
         if abs(r.h_mean) < 0.05 and abs(r.f_mean) < 0.05:
             continue
         s = f"{label(v)}: {fnum(r.h_mean)} → {fnum(r.f_mean)} {ud(r['unita'])} (variazione {r.delta:+.1f}".replace(".", ",")
-        if np.isfinite(r.delta_pct):
+        nd = ND.testo_var_pct(r.delta_pct, r.h_mean, r["unita"])
+        if nd in (ND.ND_STORICO_ZERO, ND.ND_BASE_PICCOLA):
+            s += f"; variazione percentuale {nd})"
+        elif np.isfinite(r.delta_pct):
             s += f", {pct_txt(r.delta_pct)})"
         else:
-            nd = ND.testo_var_pct(r.delta_pct, r.h_mean, r["unita"])
-            s += f"; variazione percentuale {nd})" if nd == ND.ND_STORICO_ZERO else ")"
+            s += ")"
         if r.rumore:
             s += ". Variazione entro la variabilità interannua storica: da interpretare con cautela"
         out.append(s + ".")

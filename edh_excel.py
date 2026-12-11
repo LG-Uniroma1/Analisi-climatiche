@@ -42,8 +42,13 @@ def indicator_unit(name):
         return "%"
     if name in {"wind_mean", "wind_max"}:
         return "m s-1"
-    if name in {"summer_days", "hot_days", "very_hot_days", "tropical_nights", "frost_days", "heatwave_days", "heatwave_events",
-                "heatwave_maxlen", "wet_days", "heavy_rain_days", "cdd_dry"}:
+    if name == "heatwave_events":
+        return "eventi/anno"
+    if name in {"heatwave_maxlen", "cdd_dry"}:
+        return "giorni"                       # durata massima di una sequenza (non un conteggio annuo)
+    if name == "tropical_nights":
+        return "notti/anno"
+    if name in {"summer_days", "hot_days", "very_hot_days", "frost_days", "heatwave_days", "wet_days", "heavy_rain_days"}:
         return "giorni/anno"
     return ""
 

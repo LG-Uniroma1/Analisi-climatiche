@@ -114,7 +114,7 @@ NOMI_BREVI = {
 }
 UNITA = {
     "ID": "giorni/anno", "GSL": "giorni/anno", "TXn": "degC", "TX10p": "%", "TN10p": "%", "TX90p": "%", "TN90p": "%",
-    "WSDI": "giorni/anno", "CSDI": "giorni/anno", "DTR": "degC", "R10mm": "giorni/anno", "SDII": "mm/giorno", "CWD": "giorni/anno",
+    "WSDI": "giorni/anno", "CSDI": "giorni/anno", "DTR": "degC", "R10mm": "giorni/anno", "SDII": "mm/giorno", "CWD": "giorni",
     "R95pTOT": "mm", "R99pTOT": "mm", "EHF_max": "degC2", "EHF_giorni": "giorni/anno", "EHF_severi": "giorni/anno",
     "EHF_estremi": "giorni/anno", "lancet_giorni": "giorni/anno", "lancet_eventi": "eventi/anno", "et0_hargreaves": "mm",
     "aridity_index": "", "cwb": "mm", "GDD_winkler": "degC giorno", "winkler_class": "", "huglin": "degC giorno",

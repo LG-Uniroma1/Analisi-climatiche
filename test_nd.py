@@ -10,7 +10,7 @@ import edh_report_methods as RM
 
 
 def test_testo_var_pct():
-    assert ND.testo_var_pct(5.0, 1.0, "giorni/anno") is None
+    assert ND.testo_var_pct(5.0, 10.0, "giorni/anno") is None
     assert ND.testo_var_pct(np.nan, 0.0, "ore") == "n.d. (storico = 0)"
     assert ND.testo_var_pct(np.nan, 0.0, "ore", breve=True) == "n.d."
     assert ND.testo_var_pct(np.nan, 0.0, "degC") == "—"          # l'unita ha la precedenza
@@ -43,3 +43,22 @@ def test_tabella_metodi_con_storico_zero():
     celle = [c.text for t in doc.tables for row in t.rows for c in row.cells]
     assert "n.d." in celle and "25" in celle and "nan" not in " ".join(celle).lower()
     assert any("storico è 0" in p.text for p in doc.paragraphs)
+
+
+def test_base_piccola_conteggi_non_mostrano_la_percentuale_nel_report():
+    assert ND.testo_var_pct(3051.0, 0.04, "giorni/anno") == ND.ND_BASE_PICCOLA
+    assert ND.testo_var_pct(646.0, 2.1, "ore/anno", breve=True) == ND.ND_BREVE
+    assert ND.testo_var_pct(50.0, 16.6, "giorni/anno") is None                  # base sopra 5: si mostra
+    assert ND.testo_var_pct(50.0, 4.9, "mm") is None                            # non e un conteggio
+    assert ND.testo_var_pct(12.0, 0.0, "giorni/anno") is None                   # storico 0 con pct finito (non accade) resta un numero
+    assert ND.testo_var_pct(np.nan, 0.0, "giorni/anno") == ND.ND_STORICO_ZERO   # lo zero ha la precedenza
+
+
+def test_base_piccola_dati_in_memoria_e_file_dati_invariati():
+    df = pd.DataFrame({"p": [3051.0, 20.0], "s": [0.04, 30.0], "u": ["giorni/anno", "giorni/anno"]})
+    out = ND.colonna_var_pct(df, "p", "s", "u")
+    assert out["p"].tolist() == [3051.0, 20.0]                                   # CSV/Excel: i numeri restano
+    out2 = ND.colonna_var_pct(df, "p", "s", "u", base_piccola=True)
+    assert out2["p"].tolist() == [ND.ND_BASE_PICCOLA, 20.0] and df["p"].tolist() == [3051.0, 20.0]
+    tab = pd.DataFrame({"delta_pct": [3051.0], "h_mean": [0.04], "unita": ["giorni/anno"]})
+    assert ND.serve_nota(tab) and ND.cella_report(3051.0, 0.04, "giorni/anno", lambda x, n: str(x)) == "n.d."
