@@ -20,6 +20,8 @@ Elenco corto e attuale (10/12/2026); i dettagli sono in «Piano in cinque fasi»
 
 ## Punto di sviluppo attuale
 
+**Aggiornamento del 11/12/2026 (manuale del software).** Nuovo `docs/MANUALE_SOFTWARE.docx` (70 pagine, 11 capitoli e 5 appendici; struttura in `docs/MANUALE_STRUTTURA.md`), generato dal codice con `tools/genera_manuale.py` (Python ≥ 3.12, pandoc; tabelle di parametri, pesi, range, soglie, catalogo delle formule, test e bibliografia letti dai moduli; equazioni Word native). Rendering controllato solo con LibreOffice, non aperto in Microsoft Word.
+
 **Aggiornamento del 11/12/2026 (nessun download degli HTML).** Su richiesta del proprietario le sezioni 7b e 7c non scaricano più i file HTML delle mappe: `edh_mappa_web.mostra_html` non ha più il parametro `scarica` e mostra solo il riquadro; i file restano in `OUTDIR` e nello ZIP della sezione 12. `SCARICA_FILE` continua a scaricare Excel, report e ZIP.
 
 **Aggiornamento del 10/12/2026 (correzione di quota esatta per coppia).** Nuovo `edh_quota_serie.py`: ΔT = −6,5 K/km × (quota zona − quota cella) sulle serie orarie di t2m e d2m di ogni coppia zona-cella, prima di tutti gli indicatori (soglie, heat index, WBGT, UTCI, indici nuovi con percentili ricalcolati), aggregazione con i pesi d'area, lettura anno per anno e cache per coppia; solo con la quota reale della cella (altrimenti salta con avviso). Correzione dopo la QDM (motivazione in `docs/TERRENO.md`). Rimossa la correzione separata su indice di calore e WBGT massimi. Misura sintetica 20 zone × 50 anni: 31,0 s e 421 MB di picco (17,6 s e 386 MB senza correzione). Non provato con orografia reale, dati EDH reali e Colab. Dettagli in `docs/SAL_2026-12-10_correzione_quota_soglia.md`.

@@ -2,7 +2,7 @@
 
 Analisi climatica e rischio da caldo a scala di zona: pipeline in Python (moduli `edh_*.py`) e notebook per Google Colab con dati Earth Data Hub (DestinE Climate DT), ERA5, dati aperti del territorio (OpenStreetMap, ISTAT, Copernicus, ISPRA, Ministero della Salute, Overture Maps) e osservazioni satellitari. Produce mappe, tabelle Excel e un report Word.
 
-- Notebook di ingresso: `pipeline_unica_edh.ipynb` ([apri in Colab](https://colab.research.google.com/github/LG-Uniroma1/Analisi-climatiche/blob/main/pipeline_unica_edh.ipynb)); manuale in `docs/MANUALE_NOTEBOOK.md`.
+- Notebook di ingresso: `pipeline_unica_edh.ipynb` ([apri in Colab](https://colab.research.google.com/github/LG-Uniroma1/Analisi-climatiche/blob/main/pipeline_unica_edh.ipynb)); manuale in `docs/MANUALE_NOTEBOOK.md`; manuale completo del software in Word in `docs/MANUALE_SOFTWARE.docx` (introduzione, architettura, configurazione, formule, modello di rischio, output, limiti e riferimenti; si rigenera dal codice con `python3 tools/genera_manuale.py`).
 - Documentazione e metodo: cartella `docs/` (formule, bibliografia, margini, calibrazione, stato di avanzamento) e schede degli indicatori in `indicatori/`.
 - Test: `python3 -m pytest -q -p no:cacheprovider` (dati sintetici, nessuna rete).
 
