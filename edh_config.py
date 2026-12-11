@@ -397,8 +397,7 @@ def controlla(ns, sezione):
         if not isinstance(g("OFFICIAL_SOURCES"), (list, tuple)):
             e.append("OFFICIAL_SOURCES: elenco (anche vuoto)")
     elif sezione == "5c":
-        if g("SHADE_SOURCE") == "file" and not (_testo_o_none(g("BUILDINGS_PATH")) or _testo_o_none(g("HEIGHT_RASTER_PATH"))):
-            e.append("SHADE_SOURCE = file: indica BUILDINGS_PATH oppure HEIGHT_RASTER_PATH")
+        # SHADE_SOURCE = file senza percorsi: il file si chiede in applica (edh_caricamento.risolvi_sezione); errore solo se non si ottiene
         for n in ("HEIGHT_FACTOR", "SHADE_RES_M", "GBA_MAX_GB"):
             if not _numero(g(n)) or g(n) <= 0:
                 e.append(f"{n}: maggiore di zero")
@@ -592,6 +591,12 @@ def applica(ns, sezione, mostra=True):
     if err:
         raise ValueError(f"{_titolo_sezione(sezione)}: valori non validi:\n - " + "\n - ".join(err))
     deriva(ns, sezione)
+    if sezione in ("5b", "5c", "5d", "11"):
+        import edh_caricamento as CAR
+        try:
+            CAR.risolvi_sezione(ns, sezione)   # opzione attiva e file mancante: finestra di caricamento (Colab) o domanda da terminale
+        except FileNotFoundError as ex:
+            raise ValueError(f"{_titolo_sezione(sezione)}: valori non validi:\n - {ex}") from None
     if mostra and sezione == "pesi":
         import edh_pesi_modello as PW
         t = tabella(ns, sezione)

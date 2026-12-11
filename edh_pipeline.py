@@ -35,7 +35,9 @@ def check_environment():
 def prepare_zones(zones_or_point, id_col="name", buffer_km=1.0, need_ev=False, ev_cols=None):
     """Normalizza l'input spaziale (GeoDataFrame, percorso file o punto (lat, lon)) in zone valide EPSG:4326 con zone_id."""
     if isinstance(zones_or_point, (str, Path)):
-        z = E.zones_from_file(zones_or_point, id_col=id_col)
+        import edh_caricamento as CAR      # GeoPackage (layer), GeoJSON, Shapefile o ZIP; poligoni validi in EPSG:4326; colonna d'identificativo riconosciuta
+        z = CAR.leggi_zone(zones_or_point, id_col=id_col)
+        z = C.ensure_zone_id(z, id_col="name" if "name" in z.columns else id_col)
     elif isinstance(zones_or_point, tuple) and len(zones_or_point) == 2:
         lat, lon = float(zones_or_point[0]), float(zones_or_point[1])
         pt = gpd.GeoDataFrame({"zone_id": ["P01"]}, geometry=[Point(lon, lat)], crs=C.CRS)

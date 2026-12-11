@@ -14,6 +14,39 @@ Revisione del 09/12/2026 (ramo `sviluppo_notebook`, poi fuso in `sviluppo`; aggi
 - **Nuovi predefiniti**: il modello di rischio è solo quello a sotto-indici (il `legacy` e la sua opzione `MODELLO_RISCHIO` sono stati rimossi il 10/12/2026), `MOBILITA_NEL_RISCHIO = True`, `MOBILITA_PESO_E = 0,05` e `MOBILITA_PESO_V = 0,10` (E ridotto da 0,10 il 10/12/2026). La correzione QDM resta opzionale (`ERA5_COMPLETA = False`).
 - **Avanzate – sezione X**: una cella-form subito prima della cella che esegue la sezione, con descrizione breve; i valori predefiniti sono quelli di `edh_config.SEZIONI` (il test `test_config_notebook.py` verifica che cella e modulo coincidano). Ogni cella chiama `CFG.applica(globals(), "X")`, che controlla i valori (messaggio «⚙️ Avanzate – sezione X: ... valori non validi») e mostra i parametri modificati rispetto ai predefiniti. I pesi sono nella cella di configurazione (sezione «Pesi», errore «Sezione «Pesi» della cella di configurazione: valori non validi»). Se una cella Avanzate non e stata eseguita, la 1b (`CFG.completa(globals())`) imposta i predefiniti mancanti, cosi le sezioni non falliscono per una variabile assente.
 
+## Area di studio da file e altri file d'ingresso
+
+Con `AOI_MODE = "file"` la cella 4a legge le zone con `edh_caricamento.chiedi_zone(FILE_PATH)`.
+
+- Se `FILE_PATH` esiste lo usa senza chiedere e lo scrive nel messaggio.
+- Se `FILE_PATH` è vuoto o non esiste:
+  - in Colab apre la finestra di caricamento (`google.colab.files.upload`) e salva i file in `/content/ingressi`;
+  - in Jupyter o da terminale chiede il percorso con `input()` e lo controlla: deve esistere e avere un'estensione ammessa. Ci sono 3 tentativi; con invio si annulla;
+  - in un'esecuzione non interattiva, o con la variabile d'ambiente `EDH_CARICAMENTO=no`, non chiede nulla e si ferma con un messaggio.
+- Formati ammessi:
+  - GeoPackage: con più layer si sceglie da un elenco;
+  - GeoJSON;
+  - Shapefile sciolto: in Colab si selezionano insieme `.shp`, `.dbf`, `.shx` e `.prj`;
+  - ZIP che contiene uno di questi, anche in una sottocartella. Con più file nello ZIP si sceglie da un elenco; le voci con percorsi pericolosi (`../`, percorsi assoluti, collegamenti) non si estraggono mai.
+- Senza `.prj` si ipotizza EPSG:4326 e lo si dichiara. Se le coordinate non sono in gradi, la lettura si ferma con un errore invece di fare un'ipotesi sbagliata.
+- Le zone vengono riproiettate in EPSG:4326, le geometrie non valide sono riparate con `make_valid`, punti e linee vengono esclusi (con avviso) e l'area totale deve essere maggiore di zero.
+- L'identificativo della zona viene dalla prima colonna con valori univoci tra `zone_id`, `name`, `nome`, `zona`, `id`, `codice`, `cod`, `label` (la stessa regola di `edh_climate.zones_from_file`, `ID_COL_CANDIDATE`). Se non c'è, le zone si numerano Z01, Z02, ...
+- Lo stesso lettore vale per `P.prepare_zones(percorso)`.
+
+Altri ingressi a file: stesso meccanismo quando l'opzione è attiva e il file manca. Un parametro vuoto vuol dire opzione non attiva e non si chiede nulla.
+
+| Parametro | Quando si chiede | Estensioni | Dove |
+|---|---|---|---|
+| `IMPERVIOUS_TIF_PATH` | indicato ma inesistente (vuoto = API CLMS o ripiego ISPRA) | .tif, .tiff | cella 5 |
+| `OFFICIAL_SOURCES` | una voce con `path` inesistente | .csv, .txt, .xls, .xlsx, .ods | Avanzate 5b |
+| `BUILDINGS_PATH` / `HEIGHT_RASTER_PATH` | `SHADE_SOURCE = "file"` e nessuno dei due esiste; uno ZIP di edifici viene estratto | edifici: gpkg, geojson, shp, zip; altezze: .tif | Avanzate 5c |
+| `MOBILITA_PUN_CSV` | indicato ma inesistente | .csv, .txt | Avanzate 5d |
+| `MOBILITA_GTFS_ZIP` | indicato ma inesistente | .zip | Avanzate 5d |
+| `FRAME_PNG_PATH` | indicato ma inesistente | .png, .jpg | Avanzate 11 |
+| `VALIDAZIONE_PERCORSO` | indicato come file `.json` inesistente (una cartella non si chiede) | .json | Avanzate 11 |
+
+Provato in sandbox con file sintetici, con Colab simulato e con il terminale simulato; non provato nel Colab reale.
+
 ## Sezione «Pesi» (cella di configurazione)
 
 Dal 10/12/2026 tutti i pesi del modello stanno in un solo blocco «Pesi del modello» della cella di configurazione (non più sparsi nelle Avanzate 5d, 5e, 6 e 6d): `PESO_SI_CALDO_DIURNO`/`PESO_SI_CALDO_NOTTURNO` (H, 0,60/0,40), `PESI_INDICATORI` (interni dei sotto-indici di H), `PESO_E_DENSITA`, `PESO_E_FUNZIONI_SENSIBILI`, `MOBILITA_PESO_E` (E), `PESO_V_ANZIANI`, `PESO_V_IMPERMEABILIZZAZIONE`, `PESO_V_VERDE`, `MOBILITA_PESO_V`, `NDVI_PESO_IN_V` (V), `PESO_CAT_OSPEDALE`/`PESO_CAT_SCUOLA`/`PESO_CAT_STRUTTURA_ANZIANI` (servizi), `PESI_MOBILITA` (interni della mobilità), `NDVI_PESO_SUOLO_VERDE`, `ERBA_PESO_SUOLO_VERDE` (suolo e verde), `PESI_METODO`. La cella 1b controlla i valori (`CFG.applica(globals(), "pesi")`) e mostra la tabella con la quota normalizzata di ogni voce (esempio: E, densità 0,5 / 1,05 = 47,6 %). La stessa tabella è nel report, sezione «Rischio per sotto-indice», n.1 «Pesi, metodo e indicatori» (`edh_pesi_modello`, `test_pesi_modello.py`). I pesi sono scelte di progetto non validate. Con `MOBILITA_NEL_RISCHIO = False` le voci di mobilità sono escluse dalle quote.
