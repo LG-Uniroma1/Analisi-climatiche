@@ -839,12 +839,13 @@ def aggiungi_a_zone(zones, tab, prefisso="mob_"):
 
 def esegui(zones, usa_osm=True, pun_csv=None, pun_comuni=False, gtfs_zip=None, cache_dir=None, riscarica=None, user_agent=USER_AGENT_PREDEFINITO,
            session=None, post=None, fetch_pun=None, margin_km=None, con_strade=True, stampa=True,
-           pun_timeout_s=PUN_TIMEOUT_S, pun_timeout_richiesta_s=PUN_TIMEOUT_RICHIESTA_S, comuni_query=None, clock=time.monotonic, sleep=time.sleep):
+           pun_timeout_s=PUN_TIMEOUT_S, pun_timeout_richiesta_s=PUN_TIMEOUT_RICHIESTA_S, comuni_query=None, clock=time.monotonic, sleep=time.sleep, osm_urls=None):
     """Orchestrazione: estrae (con cache), calcola gli indicatori e prepara gli strati della mappa. Ritorna dict:
     tab (indicatori per zona), strati (punti per la mappa), meta (fonti, avvisi, stato di cache), strade/punti/pun (dati grezzi).
     pun_csv: CSV utente; pun_comuni=True (predefinito del notebook, MOBILITA_PUN_COMUNI): Cruscotto Italia per i comuni delle zone (da colonna pro_com o dal layer Comuni ISTAT); i due sono alternativi (il CSV ha precedenza).
     PUN con tempo massimo `pun_timeout_s`: allo scadere (o se il servizio non risponde) la raccolta si ferma senza errore; le zone i cui comuni non sono tutti nel PUN ottenuto
     usano OSM per la ricarica; meta['pun']['testo'] dichiara «PUN parziale: N comuni su M» o «PUN non disponibile».
+    osm_urls: indirizzi Overpass provati in ordine a ogni tentativo (il notebook passa OVERPASS_MIRRORS); None = OVERPASS_URLS (un solo indirizzo: con HTTP 502 la tessera fallisce).
     Un errore di rete NON interrompe: l'avviso e nel meta e gli indicatori di quella fonte restano NaN."""
     meta = {"avvisi": [], "fonti": [], "osm": None, "pun": None, "gtfs": None, "offerta_non_domanda": True}
     punti = strade = pun = gtfs = None
@@ -853,7 +854,7 @@ def esegui(zones, usa_osm=True, pun_csv=None, pun_comuni=False, gtfs_zip=None, c
     if usa_osm:
         try:
             ep, es, info = scarica_osm(zones, margin_km=margin_km, cache_dir=cache_dir, riscarica=riscarica, session=session, user_agent=user_agent,
-                                       post=post, con_strade=con_strade, stampa=stampa)
+                                       post=post, con_strade=con_strade, stampa=stampa, urls=tuple(osm_urls) if osm_urls else OVERPASS_URLS)
             meta["osm"] = info
             if info["errori"]:
                 meta["avvisi"].append("OSM: " + "; ".join(info["errori"][:3]) + (" ..." if len(info["errori"]) > 3 else ""))

@@ -569,3 +569,24 @@ def test_pun_di_base_attivo_nel_notebook_con_timeout_configurabili():
     assert p["MOBILITA_PUN_COMUNI"] is True and p["PUN_TIMEOUT_S"] == 120 and p["PUN_TIMEOUT_RICHIESTA_S"] == 20
     ns = dict(p, PUN_TIMEOUT_S=0)
     assert any("PUN_TIMEOUT_S" in e for e in CFG.controlla(ns, "5d"))
+
+
+def test_esegui_passa_gli_specchi_overpass(monkeypatch, tmp_path):
+    visti = {}
+
+    def finto(zones, **kw):
+        visti["urls"] = kw["urls"]
+        return [], [], {"tessere": 0, "da_cache": 0, "scaricate": 0, "errori": [], "osm_base": None, "scaricato_utc": None, "complete": True}
+
+    monkeypatch.setattr(M, "scarica_osm", finto)
+    zone = gpd.GeoDataFrame({"zone_id": ["a"]}, geometry=[box(12.5, 41.9, 12.51, 41.91)], crs=4326)
+    try:
+        M.esegui(zone, usa_osm=True, cache_dir=tmp_path, stampa=False)
+    except Exception:
+        pass                                             # l'analisi su dati vuoti non interessa qui: conta l'argomento passato
+    assert visti["urls"] == M.OVERPASS_URLS
+    try:
+        M.esegui(zone, usa_osm=True, cache_dir=tmp_path, stampa=False, osm_urls=["https://a/x", "https://b/y"])
+    except Exception:
+        pass
+    assert visti["urls"] == ("https://a/x", "https://b/y")
