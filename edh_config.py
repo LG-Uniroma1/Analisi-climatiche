@@ -165,6 +165,10 @@ SEZIONI = {
         ("SCALA_MAPPE", "storico e futuro (stessa statistica)", '["storico e futuro (stessa statistica)", "storico, futuro e quattro statistiche", "una scala per ogni mappa (come prima)"]',
          "scala comune tra periodi (e statistiche) o una scala per mappa"),
         ("INDICI_NELLA_MAPPA", True, '{type:"boolean"}', "la mappa per cella mostra anche gli indici aggiuntivi (se mancano li calcola; saltati se la stima supera 15 minuti)"),
+        _M + "**Raster alla risoluzione nativa** (NDVI e LST satellitari, quota, pendenza, erba e acqua): sovrapposti in trasparenza sull'area, attivabili nel selettore; i valori per zona restano nel popup",
+        ("RASTER_MAPPA", True, '{type:"boolean"}', "sovrappone i raster alla risoluzione nativa sull'area d'indagine (con False restano i soli valori per zona)"),
+        ("RASTER_MARGINE_M", 200, '{type:"number"}', "margine in metri attorno alle zone per il ritaglio dei raster (0-2000)"),
+        ("RASTER_BILANCIO_MB", 10, '{type:"number"}', "peso massimo dei raster nella pagina HTML in MB (0,5-20); oltre, i raster sono sottocampionati e l'avviso lo dichiara; la pagina resta sotto 24 MB"),
     ]),
     "8": dict(titolo="Excel", descrizione="Fogli con le serie orarie.", parametri=[
         ("EXCEL_ORARIO", "automatico", '["automatico", "sì", "no"]', "automatico = omessi (con avviso) se superano 100000 righe"),
@@ -498,6 +502,12 @@ def controlla(ns, sezione):
     elif sezione == "7b":
         if g("SCALA_MAPPE") not in ("storico e futuro (stessa statistica)", "storico, futuro e quattro statistiche", "una scala per ogni mappa (come prima)"):
             e.append("SCALA_MAPPE: una delle tre scelte del menu")
+        if not isinstance(g("RASTER_MAPPA"), bool):
+            e.append("RASTER_MAPPA: vero o falso")
+        if not _numero(g("RASTER_MARGINE_M")) or not 0 <= g("RASTER_MARGINE_M") <= 2000:
+            e.append("RASTER_MARGINE_M: numero da 0 a 2000 (metri)")
+        if not _numero(g("RASTER_BILANCIO_MB")) or not 0.5 <= g("RASTER_BILANCIO_MB") <= 20:
+            e.append("RASTER_BILANCIO_MB: numero da 0,5 a 20 (MB)")
     elif sezione == "8":
         if g("EXCEL_ORARIO") not in ("automatico", "sì", "no"):
             e.append("EXCEL_ORARIO: automatico, sì oppure no")

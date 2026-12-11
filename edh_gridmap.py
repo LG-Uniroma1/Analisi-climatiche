@@ -262,6 +262,7 @@ _JS = r"""
 (function () {
   var DATA = __DATA__, CELLS = __CELLS__, USER = __USER__, DEF = __DEF__;
   var SEQ = __SEQ__, DIV = __DIV__, SHOT = __SHOT__, ZL = __ZL__;
+  var RL = __RL__;
   var map = L.map('map', {zoomControl: true});
   map.fitBounds(DATA.bounds);
   __SCALA__.addTo(map);
@@ -327,6 +328,77 @@ _JS = r"""
         zoneLegend._div.style.display = 'block';
       });
       gl.on('remove', function () { zoneLegend._div.style.display = 'none'; });
+    });
+  }
+  var RLY = (RL && RL.layers) || [];
+  if (RLY.length) {   // raster alla risoluzione nativa (PNG a tavolozza) con opacita regolabile e valore del pixel al clic
+    map.createPane('raster'); map.getPane('raster').style.zIndex = 450; map.getPane('raster').style.pointerEvents = 'none';
+    var rPanel = L.control({position: 'bottomleft'});
+    rPanel.onAdd = function () { this._div = L.DomUtil.create('div', 'legend rlegend'); this._div.style.display = 'none'; L.DomEvent.disableClickPropagation(this._div); return this._div; };
+    rPanel.addTo(map);
+    var rOn = {};
+    function nf(x, d) { return (x === null || x === undefined || !isFinite(x)) ? 'n.d.' : x.toFixed(d).replace('.', ','); }
+    function resTxt(m) { return m >= 1000 ? nf(m / 1000, 1) + ' km' : Math.round(m) + ' m'; }
+    function grid(r) {
+      if (!r.arr) { var s = atob(r.grid.b64), u = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) { u[i] = s.charCodeAt(i); } r.arr = new Uint16Array(u.buffer); }
+      return r.arr;
+    }
+    function rasterValue(r, ll) {
+      var b = r.bounds, g = r.grid;
+      if (ll.lat > b[1][0] || ll.lat < b[0][0] || ll.lng < b[0][1] || ll.lng > b[1][1]) { return null; }
+      var i = Math.min(g.w - 1, Math.floor((ll.lng - b[0][1]) / (b[1][1] - b[0][1]) * g.w)), j = Math.min(g.h - 1, Math.floor((b[1][0] - ll.lat) / (b[1][0] - b[0][0]) * g.h));
+      var q = grid(r)[j * g.w + i];
+      return q === 65535 ? null : g.v0 + q / 65534 * (g.v1 - g.v0);
+    }
+    function inRing(pt, ring) { var c = false; for (var i = 0, j = ring.length - 1; i < ring.length; j = i++) { var a = ring[i], b = ring[j]; if (((a[1] > pt[1]) !== (b[1] > pt[1])) && (pt[0] < (b[0] - a[0]) * (pt[1] - a[1]) / (b[1] - a[1]) + a[0])) { c = !c; } } return c; }
+    function zoneAt(ll) {
+      if (!ZL) { return -1; }
+      var pt = [ll.lng, ll.lat], f = ZL.geojson.features;
+      for (var k = 0; k < f.length; k++) {
+        var g = f[k].geometry, polys = g.type === 'Polygon' ? [g.coordinates] : g.coordinates;
+        for (var p = 0; p < polys.length; p++) { if (inRing(pt, polys[p][0])) { return k; } }
+      }
+      return -1;
+    }
+    function zoneLayerOf(r) { if (!ZL) { return null; } for (var i = 0; i < ZL.layers.length; i++) { if (ZL.layers[i].key === r.zone_key) { return ZL.layers[i]; } } return null; }
+    function drawRasterPanel() {
+      var h = '', any = false;
+      RLY.forEach(function (r, ix) {
+        if (!rOn[ix]) { return; }
+        any = true;
+        var stops = [0, 0.25, 0.5, 0.75, 1].map(function (t) { return color(r.pal, t); }).join(','), u = r.unit ? ' ' + r.unit : '';
+        h += '<div style="margin-bottom:8px"><div><b>' + r.label + '</b></div><div style="font-size:11px;color:#555">Raster a ' + resTxt(r.res_mostrata_m) + (r.sottocampionato ? ' (sottocampionato: nativo ' + resTxt(r.res_nativa_m) + ')' : ' (risoluzione nativa)') + ' &mdash; ' + r.fonte + '</div>' +
+          "<div style='height:12px;background:linear-gradient(to right," + stops + ");margin:4px 0;border:1px solid #888'></div>" +
+          "<div style='display:flex;justify-content:space-between'><span>" + nf(r.lo, r.nd) + "</span><span>" + nf((r.lo + r.hi) / 2, r.nd) + "</span><span>" + nf(r.hi, r.nd) + u + "</span></div>" +
+          "<label style='font-size:11px'>Opacit&agrave; <input type='range' class='rop' data-i='" + ix + "' min='10' max='100' value='" + Math.round(r.op * 100) + "' style='width:140px;vertical-align:middle'></label>";
+        var zl = zoneLayerOf(r);
+        if (zl) {
+          h += "<div style='font-size:11px;color:#555;margin-top:3px'>Valore per zona (media della zona):</div><table style='font-size:11px;border-collapse:collapse'>";
+          ZL.geojson.features.slice(0, 12).forEach(function (f) { h += '<tr><td>' + f.properties.zona + '</td><td style="padding-left:8px;text-align:right">' + nf(zl.values[f.properties.k], zl.nd) + u + '</td></tr>'; });
+          h += '</table>' + (ZL.geojson.features.length > 12 ? "<div style='font-size:11px;color:#555'>... altre " + (ZL.geojson.features.length - 12) + " zone nel popup al clic</div>" : '');
+        }
+        h += "<div style='font-size:11px;color:#555;margin-top:3px'>Clic sulla mappa: valore del pixel" + (r.grid.k > 1 ? ' (media di blocchi di ' + r.grid.k + ' x ' + r.grid.k + ' pixel)' : '') + '.</div></div>';
+      });
+      rPanel._div.innerHTML = h; rPanel._div.style.display = any ? 'block' : 'none';
+      Array.prototype.forEach.call(rPanel._div.querySelectorAll('.rop'), function (el) { el.oninput = function () { var r = RLY[+el.getAttribute('data-i')]; r.op = this.value / 100; r.ov.setOpacity(r.op); }; });
+    }
+    RLY.forEach(function (r, ix) {
+      r.op = 0.65;
+      r.ov = L.imageOverlay(r.png, r.bounds, {pane: 'raster', opacity: r.op, interactive: false, className: 'edh-raster'});
+      overlays['Raster ' + resTxt(r.res_mostrata_m) + ': ' + r.label] = r.ov;
+      r.ov.on('add', function () { rOn[ix] = true; drawRasterPanel(); });
+      r.ov.on('remove', function () { delete rOn[ix]; drawRasterPanel(); });
+    });
+    map.on('click', function (ev) {
+      var righe = [], k = zoneAt(ev.latlng), zn = k >= 0 ? ZL.geojson.features[k].properties.zona : null;
+      RLY.forEach(function (r, ix) {
+        if (!rOn[ix]) { return; }
+        var x = rasterValue(r, ev.latlng), u = r.unit ? ' ' + r.unit : '', zl = zoneLayerOf(r);
+        var t = '<b>' + r.label + '</b>: ' + (x === null ? 'n.d. (fuori dal raster o senza dato)' : nf(x, r.nd) + u);
+        if (zl) { t += '<br>' + (zn === null ? 'fuori dalle zone' : 'Zona ' + zn + ' (valore per zona): ' + nf(zl.values[k], zl.nd) + u); }
+        righe.push(t);
+      });
+      if (righe.length) { L.popup({maxWidth: 360}).setLatLng(ev.latlng).setContent(righe.join('<hr style="margin:4px 0">')).openOn(map); }
     });
   }
   L.control.layers({'Stradale (Esri World Street Map)': street, 'Satellite (Esri)': esri, 'Chiaro (Esri Light Gray)': gray, 'OpenStreetMap (puo risultare bloccato)': osm}, overlays, {collapsed: false, position: 'topright'}).addTo(map);
@@ -419,6 +491,7 @@ _JS = r"""
   };
   ctl.addTo(map);
   refresh();
+  window.edhMappa = map; window.edhLivelli = overlays;   // accesso per le prove in browser
 })();
 """
 
@@ -428,7 +501,7 @@ _HTML = """<!DOCTYPE html><html><head><meta charset="utf-8"><title>__TITLE__</ti
 <script src="https://unpkg.com/leaflet-simple-map-screenshoter"></script>
 <style>html,body,#map{height:100%;margin:0}.selector{background:#fff;padding:8px 10px;border-radius:4px;box-shadow:0 0 6px rgba(0,0,0,.3);font:13px Arial,sans-serif}
 .legend,.downloads{background:rgba(255,255,255,0.85);padding:8px 10px;border-radius:4px;box-shadow:0 0 6px rgba(0,0,0,.3);font:13px Arial,sans-serif}
-.selector select{max-width:300px;margin-bottom:4px}.legend{min-width:220px;max-width:320px}.title{position:absolute;z-index:1000;left:50%;top:6px;transform:translateX(-50%);background:#fffc;padding:3px 10px;border-radius:4px;font:bold 14px Arial}
+.selector select{max-width:300px;margin-bottom:4px}.legend{min-width:220px;max-width:320px}.edh-raster{image-rendering:pixelated}.rlegend{max-height:60vh;overflow:auto}.title{position:absolute;z-index:1000;left:50%;top:6px;transform:translateX(-50%);background:#fffc;padding:3px 10px;border-radius:4px;font:bold 14px Arial}
 #edh-err{display:none;position:absolute;z-index:2000;left:8px;bottom:8px;max-width:80%;background:#fff3cd;border:1px solid #c90;padding:6px 10px;border-radius:4px;font:12px Arial}</style>
 </head><body><div class="title">__TITLE__</div><div id="map"></div><div id="edh-err"></div>
 <script>window.addEventListener('error', function (e) { var d = document.getElementById('edh-err'); if (d) { d.style.display = 'block'; d.textContent = 'Errore nella mappa: ' + e.message; } });
@@ -436,8 +509,9 @@ if (typeof L === 'undefined') { var d0 = document.getElementById('edh-err'); d0.
 <script>__JS__</script></body></html>"""
 
 
-def make_stat_map_html(cs, gdf_user=None, title="Statistiche per cella", max_cells=3000, default_var=None, zone_layers=None):
-    """HTML autonomo con selettore variabile/periodo/statistica (nomi completi) e download di PNG, GeoJSON e CSV. Il file cresce con celle x variabili x 12 combinazioni."""
+def make_stat_map_html(cs, gdf_user=None, title="Statistiche per cella", max_cells=3000, default_var=None, zone_layers=None, raster_layers=None):
+    """HTML autonomo con selettore variabile/periodo/statistica (nomi completi) e download di PNG, GeoJSON e CSV. Il file cresce con celle x variabili x 12 combinazioni.
+    raster_layers: strati di edh_raster_nativo.costruisci()["layers"] (PNG a risoluzione nativa, opacita regolabile, valore del pixel al clic), attivabili nel selettore dei livelli."""
     ncell = len(cs["lat"]) * len(cs["lon"])
     if ncell > max_cells:
         raise ValueError(f"{ncell} celle: troppe per il selettore (max {max_cells}); riduci l'area o aumenta max_cells.")
@@ -459,13 +533,31 @@ def make_stat_map_html(cs, gdf_user=None, title="Statistiche per cella", max_cel
     pal = lambda name: [matplotlib.colors.to_hex(plt.get_cmap(name)(x)) for x in np.linspace(0, 1, 9)]
     shot = re.sub(r"[^A-Za-z0-9_-]+", "_", title).strip("_") or "mappa"
     import edh_scala_grafica as SG
-    js = (_JS.replace("__DATA__", json.dumps(data, allow_nan=False)).replace("__CELLS__", json.dumps(cells)).replace("__USER__", json.dumps(user)).replace("__ZL__", json.dumps(zl, allow_nan=False))
+    js = (_JS.replace("__DATA__", json.dumps(data, allow_nan=False)).replace("__CELLS__", json.dumps(cells)).replace("__USER__", json.dumps(user)).replace("__ZL__", json.dumps(zl, allow_nan=False)).replace("__RL__", json.dumps({"layers": raster_layers} if raster_layers else None, allow_nan=False))
           .replace("__DEF__", json.dumps({"v": v0, "p": "differenza", "s": "media"})).replace("__SEQ__", json.dumps(pal("YlOrRd")))
           .replace("__DIV__", json.dumps(pal("RdBu_r"))).replace("__SHOT__", json.dumps(shot)).replace("__SCALA__", SG.JS_SCALA))
     return _HTML.replace("__TITLE__", title).replace("__JS__", js)
 
 
-def save_stat_map(cs, path, gdf_user=None, **kw):
+LIMITE_PAGINA_MB = 24.0     # limite di dimensione della pagina incorporata nel notebook (25 MB, edh_mappa_web.mostra_html), con un margine
+
+
+def save_stat_map(cs, path, gdf_user=None, raster_strati=None, raster_extra=None, raster_margine_m=None, raster_bilancio_mb=None, raster_info=None, **kw):
+    """Scrive la mappa HTML. raster_strati: STRATI_MAPPA (quota, pendenza, erba, acqua) e raster_extra (ndvi, lst_giorno, lst_notte) sono sovrapposti in trasparenza alla risoluzione
+    nativa nel ritaglio dell'area (edh_raster_nativo); il bilancio dei raster e il minore tra raster_bilancio_mb e il limite di pagina meno la mappa senza raster.
+    raster_info (dict, facoltativo) riceve layers (righe di sintesi), avvisi, byte e pagina_byte."""
     p = Path(path); p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(make_stat_map_html(cs, gdf_user, **kw), encoding="utf-8")
+    layers = None
+    if (raster_strati or raster_extra) and gdf_user is not None:
+        import edh_raster_nativo as RN
+        base = len(make_stat_map_html(cs, gdf_user, **kw).encode("utf-8")) / 1e6
+        bil = min(RN.BILANCIO_MB if raster_bilancio_mb is None else float(raster_bilancio_mb), max(LIMITE_PAGINA_MB - base, 0.5))
+        ris = RN.costruisci(raster_strati, gdf_user, margine_m=RN.MARGINE_M if raster_margine_m is None else float(raster_margine_m), bilancio_mb=bil, extra=raster_extra)
+        layers = ris["layers"] or None
+        if raster_info is not None:
+            raster_info.update({"layers": RN.sintesi(ris), "avvisi": list(ris["avvisi"]), "byte": ris["byte"], "bilancio_mb": bil, "mappa_base_mb": base})
+    html = make_stat_map_html(cs, gdf_user, raster_layers=layers, **kw)
+    p.write_text(html, encoding="utf-8")
+    if raster_info is not None:
+        raster_info["pagina_byte"] = len(html.encode("utf-8"))
     return p
