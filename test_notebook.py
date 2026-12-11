@@ -103,3 +103,13 @@ def test_nessun_segreto_scritto_nel_notebook():
     pat = re.compile(r"(SECRET|TOKEN|PASSWORD|API_?KEY)\w*\s*=\s*[\"'][^\"']{8,}[\"']", re.I)
     trovati = [cid for cid, src in _code_cells() if pat.search(src)]
     assert not trovati, f"possibili segreti scritti nelle celle: {trovati}"
+
+
+
+def test_non_lascia_secret_in_variabili_globali():
+    import json
+    from pathlib import Path
+    nb = json.loads((Path(__file__).parent / "pipeline_unica_edh.ipynb").read_text(encoding="utf-8"))
+    codice = "\n".join("".join(c["source"]) for c in nb["cells"] if c["cell_type"] == "code")
+    assert "    v = _secret(k)" not in codice                     # il ciclo che lasciava k e v (Secret CDSE) tra le variabili, visibili in un dump
+    assert "GH_TOKEN = bool(GH_TOKEN)" in codice and "EDH = bool(EDH)" in codice and codice.count("_cred = _token = None") == 3
