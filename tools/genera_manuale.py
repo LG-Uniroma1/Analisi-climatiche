@@ -348,8 +348,9 @@ def copertina_e_indice(doc, pagine=None, info=None):
     par("", after=0, before=90)
     par("Analisi-climatiche", 30, True, ACCENTO, before=0, after=4)
     par("Manuale del software", 20, False, ACCENTO, after=18)
-    par("Pipeline per lo screening del rischio da caldo urbano con i dati climatici di Earth Data Hub (Destination Earth, Climate DT), "
-        "dati ISTAT, funzioni sensibili, mobilità, osservazioni satellitari, terreno e radiazione solare, con report Word.", 12, after=30)
+    par("Elementi per l'adattamento ai cambiamenti climatici a scala di zona: screening delle criticità da caldo urbano con i dati climatici "
+        "di Earth Data Hub (Destination Earth, Climate DT), dati ISTAT, funzioni sensibili, mobilità, osservazioni satellitari, terreno e "
+        "radiazione solare, con riferimenti al PNACC e all'Appendice A della Tassonomia UE e report Word.", 12, after=30)
     righe = [("Versione del codice", info.get("versione", "")), ("Data del manuale", info.get("data", "")),
              ("Titolare", "Luca Gugliermetti"), ("Repository", "LG-Uniroma1/Analisi-climatiche (privato)"),
              ("Licenze", "testo e figure CC BY 4.0; software EUPL-1.2")]
@@ -424,7 +425,7 @@ def proprieta(doc, info):
     cp.title = "Analisi-climatiche — Manuale del software"
     cp.author = "Luca Gugliermetti"
     cp.subject = "Manuale del software: introduzione, configurazione, formule, modello di rischio, output, limiti e riferimenti"
-    cp.keywords = "rischio da caldo, Earth Data Hub, Climate DT, UTCI, WBGT, screening"
+    cp.keywords = "adattamento climatico, rischio da caldo, Earth Data Hub, Climate DT, UTCI, WBGT, PNACC, screening"
     cp.comments = LICENZA_PIEDE
     cp.language = "it-IT"
     cp.revision = 1

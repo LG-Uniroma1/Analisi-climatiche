@@ -274,7 +274,7 @@ def tabella_sottoindici():
 
 def tabella_ev():
     nomi = {"densita_ab_km2": "Densità di popolazione [ab/km²] (ISTAT 2021)",
-            "funzioni_sensibili": "Funzioni sensibili: punti pesati per categoria (ospedali, scuole, strutture per anziani)",
+            "funzioni_sensibili": "Funzioni sensibili pesate per km² della zona (ospedali, scuole, strutture per anziani)",
             "anziani_pct": "Quota di residenti con 65 anni e oltre [%] (ISTAT 2021)",
             "impermeabilizzazione_pct": "Impermeabilizzazione del suolo [%] (Copernicus HRL o ISPRA)",
             "verde_pct": "Copertura arborea [%] (Copernicus Tree Cover Density)"}
@@ -285,6 +285,28 @@ def tabella_ev():
         righe.append((s["group"], nomi.get(k, k), num(s["weight"]), "+" if s["direction"] > 0 else "− (più verde, meno rischio)", norm, rng))
     return tabella("Componenti di esposizione (E) e vulnerabilità (V) (edh_risk_norm.EV_SPEC) con pesi, verso e normalizzazione.",
                    ["Gruppo", "Componente", "Peso", "Verso", "Normalizzazione", "Range"], righe, [1.1, 4.8, 0.8, 2.2, 2.2, 1.2])
+
+
+def tabella_assi_adattamento():
+    """Assi del radar delle criticità e famiglie d'intervento con i codici PNACC (edh_adattamento.ASSI e INTERVENTI)."""
+    import edh_adattamento as AD
+    tipi = {"pericolo": "pericolo (cambia tra i periodi)", "satellite": "osservazione satellitare", "componente": "esposizione o vulnerabilità"}
+    righe = []
+    for a in AD.ASSI:
+        fam, codici, nota_ = AD.INTERVENTI[a["chiave"]]
+        col = a["col"] if isinstance(a["col"], str) else " / ".join(a["col"])
+        righe.append((a["nome"], tipi.get(a["tipo"], a["tipo"]), grezzo(codice(col)), "; ".join(fam), ", ".join(codici) + (f" ({nota_})" if nota_ else "")))
+    return tabella("Assi del radar delle criticità, colonne lette dal risultato del rischio, famiglie d'intervento e codici delle azioni del PNACC, Allegato IV "
+                   "(edh_adattamento.ASSI e INTERVENTI). Indicazioni orientative di screening, non progettuali.",
+                   ["Asse", "Tipo", "Colonna", "Famiglie d'intervento", "Azioni PNACC"], righe, [2.3, 1.6, 3.7, 3.0, 2.2])
+
+
+def tabella_pericoli_ue():
+    """Copertura dei 28 pericoli della sezione II dell'Appendice A (edh_adattamento.PERICOLI_UE)."""
+    import edh_adattamento as AD
+    righe = [(tipo, gruppo, it, cop) for tipo, gruppo, _en, it, cop, _ind in AD.PERICOLI_UE]
+    return tabella("Pericoli dell'elenco UE (regolamento delegato (UE) 2021/2139, Appendice A, sezione II) e copertura nel progetto (edh_adattamento.PERICOLI_UE).",
+                   ["Tipo", "Gruppo", "Pericolo", "Copertura"], righe, [1.6, 2.2, 6.2, 2.2])
 
 
 def tabella_mobilita():
@@ -337,19 +359,19 @@ def tabella_utci():
 CATEGORIE = [
     ("Configurazione e flusso", ["edh_config", "edh_pipeline", "edh_flusso", "edh_stato", "edh_memoria", "edh_performance", "edh_cache", "edh_manifest",
                                  "edh_registro", "edh_servizi", "edh_plain", "edh_colab", "edh_contract",
-                                 "edh_cronometri", "edh_licenza", "edh_metadata", "edh_raw", "edh_qualita_dati", "edh_descrizioni"]),
+                                 "edh_cronometri", "edh_licenza", "edh_metadata", "edh_raw", "edh_qualita_dati", "edh_descrizioni", "edh_caricamento", "edh_nd"]),
     ("Dati climatici e indicatori", ["edh_climate", "edh_core", "edh_download", "edh_indici", "edh_ehf", "edh_lancet", "edh_sun", "edh_solar", "edh_cams",
                                      "edh_quota", "edh_qdm", "edh_era5", "edh_utci", "edh_wbgt", "edh_radiation",
                                      "edh_tmy_sandia", "edh_weather_years", "edh_windows_ranges", "edh_validazione"]),
     ("Dati del territorio", ["edh_open_data", "edh_istat", "edh_soil", "edh_clms", "edh_tcd", "edh_facilities", "edh_salute", "edh_overture", "edh_sensibili",
                              "edh_osm", "edh_mobilita", "edh_gtfs", "edh_sentinel", "edh_lst", "edh_ndvi", "edh_erba", "edh_acqua", "edh_terreno",
                              "edh_tinitaly", "edh_shadow", "edh_gba", "edh_pun", "edh_aoi", "edh_autodata", "edh_socio",
-                             "edh_gridarea", "edh_margini"]),
+                             "edh_gridarea", "edh_margini", "edh_raster_nativo"]),
     ("Mappe, grafici ed esportazioni", ["edh_scala_grafica"]),
     ("Modello di rischio", ["edh_risk", "edh_rischio", "edh_scala_pericolo", "edh_pesi", "edh_calibr", "edh_sensib", "edh_weights", "edh_pesature"]),
     ("Mappe, grafici ed esportazioni", ["edh_gridmap", "edh_map", "edh_mappe", "edh_cmcc", "edh_export", "edh_excel", "edh_maplegend", "edh_fonts",
                                          "edh_labels", "edh_scale", "edh_immagini", "edh_grafic", "edh_figure", "edh_gridscale"]),
-    ("Report Word", ["edh_report", "edh_bibliografia", "edh_docx"]),
+    ("Report Word", ["edh_report", "edh_bibliografia", "edh_docx", "edh_adattamento", "edh_toc"]),
 ]
 
 
@@ -491,7 +513,7 @@ def figura_architettura(path):
     box(30, 2, 31, 21, "3. Modello di rischio", ["sez. 6 e 6d: pericolo H per", "sotto-indici, esposizione E,", "vulnerabilità V, R = (H·E·V)^(1/3)", "6c2: calibrazione dei range (opz.)", "pesi, sensibilità, classi"])
     # colonna 3: uscite
     box(68, 52, 31, 20, "4. Mappe e grafici", ["sez. 7, 7b, 7c: mappe del rischio,", "mappa interattiva per cella", "sez. 9: immagini PNG", "sez. 10: grafici CMCC"], fc=ver, ec="#548235")
-    box(68, 27, 31, 21, "5. Tabelle e report", ["sez. 8: Excel dati_climatici.xlsx", "sez. 11: report Word con", "metodo, formule, limiti,", "normativa e bibliografia", "sez. 13: validazione ERA5 (opz.)"], fc=ver, ec="#548235")
+    box(68, 27, 31, 21, "5. Tabelle e report", ["sez. 8: Excel dati_climatici.xlsx", "sez. 11: report Word per", "l'adattamento: criticità,", "metodo, formule, limiti,", "normativa e bibliografia", "sez. 13: validazione ERA5 (opz.)"], fc=ver, ec="#548235")
     box(68, 2, 31, 21, "6. Consegna", ["sez. 12: ZIP con tutti gli output", "pipeline_manifest.json,", "pesi_rischio.json, CSV, GPKG", "sez. 14: test (opzionale)"], fc=ver, ec="#548235")
     # connettori ortogonali: una barra verticale raccoglie gli ingressi, una distribuisce le uscite
     linea = dict(color="#404040", lw=1.0, solid_capstyle="butt")

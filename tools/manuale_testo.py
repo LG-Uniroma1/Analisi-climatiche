@@ -5,6 +5,7 @@
 Regole di scrittura: frasi brevi, nomi per esteso con la sigla tra parentesi la prima volta, un esempio numerico per le formule
 principali, ogni formula con simboli, unità e fonte; valori predefiniti letti dal codice (funzioni di manuale_capitoli).
 """
+import edh_adattamento as AD
 import edh_climate as CL
 import edh_config as CFG
 import edh_rischio_sottoindici as RS
@@ -54,9 +55,11 @@ def cap1():
 
 ## 1.1 A che cosa serve
 
-Analisi-climatiche è uno strumento di screening del rischio da caldo in ambito urbano. Screening vuol dire primo esame: lo strumento
-confronta zone di una città e indica dove il rischio è più alto e come cambia tra il clima recente e quello dei prossimi decenni. Non
-sostituisce uno studio di dettaglio, una simulazione microclimatica o una valutazione sanitaria.
+Analisi-climatiche raccoglie gli elementi per l'adattamento ai cambiamenti climatici a scala di zona, con il rischio da caldo urbano al
+centro. Lo strumento fa uno screening, cioè un primo esame: confronta le zone di una città e indica dove le criticità sono più alte e come
+cambiano tra il clima recente e quello dei prossimi decenni. Le criticità si calcolano con lo schema del rischio climatico dell'IPCC
+(pericolo × esposizione × vulnerabilità), che resta lo strumento di calcolo. Lo strumento non sostituisce uno studio di dettaglio, una
+simulazione microclimatica o una valutazione sanitaria.
 
 Per ogni zona dell'area di studio lo strumento:
 
@@ -66,7 +69,10 @@ Per ogni zona dell'area di studio lo strumento:
 - raccoglie dati sul territorio: popolazione e anziani (Istituto nazionale di statistica, ISTAT), suolo impermeabilizzato, alberi,
   ospedali, scuole, strutture per anziani, strade, trasporto pubblico, quota e pendenza del terreno, ombra degli edifici;
 - combina tutto in un indice di rischio per zona, con classi da «molto basso» a «critico»;
-- produce mappe, grafici, un file Excel, un report Word completo e un archivio ZIP con tutti i file.
+- riassume le criticità per l'adattamento in un radar a 12 assi e le collega alle famiglie d'intervento e alle azioni del Piano nazionale
+  di adattamento ai cambiamenti climatici (PNACC) {cit('n_pnacc', 'n_pnacc_az')}. Indica anche quali pericoli dell'elenco UE
+  (Appendice A del regolamento delegato (UE) 2021/2139) sono coperti {cit('n_tass_del', 'n_tass_app')};
+- produce mappe, grafici, un file Excel, il report Word «{H.esc(AD.TITOLO_REPORT)}» e un archivio ZIP con tutti i file.
 
 ## 1.2 Il concetto di rischio usato
 
@@ -74,7 +80,7 @@ Lo strumento usa lo schema del Quinto rapporto di valutazione dell'Intergovernme
 rischio nasce dall'incontro di tre fattori.
 
 - Pericolo (H, dall'inglese hazard): quanto caldo fa, di giorno e di notte. Viene dai dati climatici.
-- Esposizione (E): quante persone e quanti servizi sensibili ci sono nella zona.
+- Esposizione (E): quante persone e quante funzioni sensibili (ospedali, scuole, strutture per anziani) per km² ci sono nella zona.
 - Vulnerabilità (V): quanto la zona e chi la abita sono fragili rispetto al caldo: anziani, suolo impermeabilizzato, poca ombra degli
   alberi, scarso accesso ai trasporti.
 
@@ -93,14 +99,16 @@ formule, i limiti e la bibliografia, così si può allegare a una relazione tecn
 - Non simula il microclima strada per strada: la griglia del modello climatico ha celle di circa 5 km (0,05°). L'effetto locale di
   edifici, alberi e superfici entra solo tramite esposizione e vulnerabilità, la correzione di quota e l'ombra degli edifici.
 - Non stima effetti sanitari (ricoveri, mortalità): i pesi del modello sono scelte di progetto, non coefficienti epidemiologici.
-- Non usa la temperatura superficiale da satellite nel rischio: è solo descrittiva (sezione 5e).
+- Non usa la temperatura superficiale da satellite nel rischio: è solo descrittiva (sezione 5e). L'isola di calore che se ne ricava
+  compare come asse del radar delle criticità, su una scala fissa dichiarata, ma non cambia R.
 
 ## 1.5 Stato del software
 
 La batteria di test del repository conta oltre 1.300 test ed è {stato('sandbox')}. Alcuni servizi sono stati provati con dati veri
-scaricati in sandbox (ISTAT, suolo, alberi e funzioni sensibili su Roma; piccoli ritagli TINITALY). Un'esecuzione completa del notebook in
-Colab su dati reali, dopo le ultime modifiche, non risulta documentata nel repository: il capitolo 10 elenca con precisione che cosa è
-verificato e che cosa no.
+scaricati in sandbox (ISTAT, suolo, alberi e funzioni sensibili su Roma; piccoli ritagli TINITALY). Una prima esecuzione reale in Colab,
+con una sola zona a Roma, è documentata in {codice('docs/SAL_2026-12-11_prima_prova_colab.md')}. Le correzioni successive (WBGT di
+Liljegren, scala assoluta delle funzioni sensibili, raster nella mappa 7b, caricamento dei file, cornice dell'adattamento) sono provate
+solo in sandbox. Il capitolo 10 elenca con precisione che cosa è verificato e che cosa no.
 
 """
 
@@ -127,7 +135,8 @@ notebook. Se un Secret facoltativo manca, la sezione relativa si salta con un me
 1. Aprire il notebook {codice('pipeline_unica_edh.ipynb')} in Colab.
 2. Nella cella «Configurazione dell'analisi» scegliere l'area di studio. Il modo più semplice: {codice('AOI_MODE = "coordinate"')},
    latitudine, longitudine e raggio {codice('BUFFER_KM')}. In alternativa un indirizzo, un disegno sulla mappa, un file con le zone
-   (GeoPackage, GeoJSON, Shapefile compresso) o un testo GeoJSON.
+   (GeoPackage, GeoJSON, Shapefile o un archivio ZIP che li contiene) o un testo GeoJSON. Se il file indicato in {codice('FILE_PATH')}
+   manca, il notebook lo chiede: in Colab con una finestra di caricamento, altrove con una domanda da terminale (paragrafo 4.6).
 3. Controllare i periodi (storico e futuro) e, se serve, i pesi del modello nel blocco «Pesi».
 4. Menu Runtime, poi «Esegui tutto». Le celle girano in ordine; le sezioni facoltative si saltano da sole se disattivate.
 5. Alla fine la sezione 12 crea l'archivio {codice('/content/edh_output_completo.zip')} e lo scarica sul computer.
@@ -145,8 +154,8 @@ si leggono un anno alla volta, con gli stessi risultati (verificato da un test d
 ## 2.4 Primo controllo dei risultati
 
 Dopo l'esecuzione conviene guardare, in quest'ordine: la tabella di riepilogo della configurazione e dei pesi (stampata dopo la cella
-1b); l'inquadramento delle zone (sezione 4b); la mappa del rischio futuro e la graduatoria delle zone (sezione 7); la sintesi esecutiva
-del report Word; il capitolo «Limiti dell'approccio» del report. L'Appendice D elenca i problemi più comuni e come risolverli.
+1b); l'inquadramento delle zone (sezione 4b); la mappa del rischio futuro e la graduatoria delle zone (sezione 7); il quadro iniziale per
+l'adattamento (radar delle criticità e tabella delle famiglie d'intervento) e la sintesi esecutiva del report Word; il capitolo «Limiti dell'approccio» del report. L'Appendice D elenca i problemi più comuni e come risolverli.
 
 """
 
@@ -175,26 +184,26 @@ che cosa ha fatto nel manifest {codice('pipeline_manifest.json')}: fonti, parame
           [("Configurazione", "area, periodi, dati del territorio, mappe, pesi, sezioni da eseguire, cartelle", "sempre"),
            ("1a, 1b", "installa le librerie; clona il repository e carica i Secrets", "sempre"),
            ("2", "verifica l'ambiente, attiva cache, nomi in chiaro, scala dei colori", "sempre"),
-           ("4a, 4b", "definisce l'area di studio, crea le zone e mostra l'inquadramento", "sempre"),
+           ("4a, 4b", "definisce l'area di studio (anche da file caricato), crea le zone e mostra l'inquadramento", "sempre"),
            ("5", "dati aperti: ISTAT, consumo di suolo, copertura arborea, impermeabilizzazione", "sempre"),
            ("5b", "funzioni sensibili: ospedali, scuole, strutture per anziani", "sempre"),
            ("5b2", "terreno: quota, pendenza, esposizione a sud (TINITALY)", "sempre"),
            ("5c", "ombreggiamento da edifici (Global Building Atlas o file propri)", "SHADE_SOURCE diverso da «nessuno»"),
            ("5d", "accessibilità e mobilità (strade, sosta, trasporto pubblico, ricarica, taxi)", "sempre"),
-           ("5e", "osservazioni satellitari: NDVI e temperatura superficiale", "sempre; si salta senza Secrets CDSE"),
-           ("5f", "copertura erbacea e corpi idrici", "sempre"),
+           ("5e", "osservazioni satellitari: NDVI e temperatura superficiale, anche come raster per la 7b", "sempre; si salta senza Secrets CDSE"),
+           ("5f", "copertura erbacea e corpi idrici (ultimo anno disponibile)", "sempre"),
            ("5g", "radiazione CAMS: frazione diffusa locale", "sempre; si salta senza ADS_API_KEY"),
            ("6", "scarico Climate DT, correzione di quota, indicatori, rischio di base", "sempre"),
            ("6b-1", "campione su un'area più ampia per calibrare i range", "RUN_CALIBRAZIONE"),
            ("6c", "nuovi indici giornalieri (EHF, Lancet, percentili ETCCDI, aridità)", "RUN_INDICI_NUOVI"),
            ("6c2", "calibrazione dei range dei sotto-indici", "RUN_CALIBRAZIONE"),
-           ("6d", "rischio a sotto-indici (modello predefinito), pesi, sensibilità", "sempre"),
-           ("7, 7b, 7c", "mappe del rischio, mappa interattiva per cella, mappe di E e V", "RUN_MAPPE_RISCHIO, RUN_MAPPA_CELLE, RUN_MAPPE_DATI"),
+           ("6d", "criticità per l'adattamento: rischio a sotto-indici (modello predefinito), pesi, sensibilità", "sempre"),
+           ("7, 7b, 7c", "mappe interattive del rischio; mappa per cella con raster alla risoluzione nativa; mappe di E e V", "RUN_MAPPE_RISCHIO, RUN_MAPPA_CELLE, RUN_MAPPE_DATI"),
            ("8", "file Excel con statistiche per periodo", "RUN_EXCEL"),
            ("9", "immagini PNG con sfondo satellitare", "RUN_IMMAGINI"),
            ("10", "grafici nello stile dei notebook del CMCC", "RUN_CMCC"),
            ("13a, 13", "diagnostica e validazione contro ERA5", "RUN_ERA5 (ERA5_COMPLETA per la correzione QDM)"),
-           ("11", "report Word", "RUN_REPORT"),
+           ("11", "report Word sull'adattamento climatico (impaginazione compatta o completa)", "RUN_REPORT"),
            ("12", "riepilogo dei file e archivio ZIP", "RUN_ZIP, SCARICA_FILE"),
            ("14", "test sintetici del repository", "RUN_TESTS")],
           [1.4, 6, 3.6])}
@@ -243,20 +252,28 @@ osservazioni: per questo la sezione 13 confronta lo storico con la rianalisi ERA
   senza chiave si usa il consumo di suolo dell'Istituto superiore per la protezione e la ricerca ambientale (ISPRA) come approssimazione,
   dichiarata nel report.
 - Copertura arborea: Copernicus Tree Cover Density (TCD), anno scelto in automatico ({codice('TCD_YEAR = "auto"')}).
-- Funzioni sensibili: ospedali (dati aperti del Ministero della Salute), scuole e strutture per anziani (OpenStreetMap e Overture Maps)
-  {cit('d_osm')}. Ogni categoria ha un peso per punto (Tabella dei pesi nel capitolo 5).
+- Funzioni sensibili: ospedali (dati aperti del Ministero della Salute) {cit('d_salute')}, scuole e strutture per anziani (OpenStreetMap
+  e Overture Maps) {cit('d_osm', 'd_overture')}. Ogni categoria ha un peso per punto; la somma pesata si divide per l'area della zona
+  (funzioni pesate per km², paragrafo 7.3).
 - Mobilità: rete stradale e sosta da OpenStreetMap, fermate del trasporto pubblico, punti di ricarica dalla Piattaforma Unica Nazionale
-  (PUN) {cit('d_pun')}, taxi; se è disponibile un feed GTFS, anche le partenze per ora.
+  (PUN) {cit('d_pun')}, taxi; se è disponibile un feed GTFS, anche le partenze per ora. Le richieste a OpenStreetMap (Overpass) usano gli
+  stessi server della sezione 5b ({codice('OVERPASS_MIRRORS')}): se uno risponde con un errore si prova il successivo.
 - Terreno: modello digitale del terreno TINITALY a 10 m dell'Istituto nazionale di geofisica e vulcanologia (INGV) {cit('d_tinitaly', 'tarquini2007', 'tarquini2012')};
   fuori Italia o se il servizio non risponde, Copernicus DEM a 30 m {cit('d_copdem')}, che però è un modello della superficie (include
   edifici e alberi).
-- Edifici e ombra: Global Building Atlas (GBA), edifici con altezza (LoD1), oppure file propri dell'utente.
-- Copertura erbacea e corpi idrici: Copernicus e OpenStreetMap (sezione 5f), solo descrittivi.
+- Edifici e ombra: Global Building Atlas (GBA), edifici con altezza (LoD1) {cit('d_gba')}, oppure file propri dell'utente.
+- Copertura erbacea e corpi idrici: Copernicus (Herbaceous Cover, HER, e High Resolution Water Layer, HRWL) e OpenStreetMap
+  (sezione 5f), solo descrittivi. Con l'anno «auto» si usa l'ultimo anno pubblicato nel catalogo. Se manca, HER prova gli anni precedenti
+  e HRWL le edizioni 2024 e 2021; la sezione dichiara l'anno usato.
 
 ## 4.3 Osservazioni satellitari e radiazione
 
 - Sentinel-2 L2A (indice di vegetazione NDVI) e Landsat 8-9 (temperatura superficiale, LST) dal Copernicus Data Space Ecosystem {cit('cdse_doc', 'd_cdse', 'd_landsat')}.
   Sono descrittivi: non entrano nel rischio, salvo il verde da NDVI se l'utente gli assegna un peso.
+- Con {codice('SENTINEL_RASTER')} (predefinito {codice('True')}) la sezione 5e scarica anche NDVI e temperatura superficiale come raster per
+  la mappa 7b. Usa la Process API: una sola immagine estiva composita dell'ultimo anno concluso (NDVI Sentinel-2 a 10 m, LST Landsat a
+  30 m di giorno, SLSTR a 1 km di notte), salvata in cache. Prima di ogni richiesta stima le Processing Unit (PU) e la salta, dichiarandolo,
+  se il costo supera il tetto {codice('SENTINEL_PU_MAX')}.
 - CAMS solar radiation time-series dall'Atmosphere Data Store {cit('d_cams', 'd_cams_licenza')}: radiazione globale e diffusa osservata
   da satellite, usata per tarare la frazione diffusa locale (sezione 5g).
 
@@ -270,6 +287,29 @@ osservazioni: per questo la sezione 13 confronta lo storico con la rianalisi ERA
 Il software non si ferma per un dato facoltativo mancante. La componente si esclude per le zone senza valore, i pesi del suo gruppo si
 rinormalizzano sulle componenti presenti e il report lo scrive nella tabella dei pesi effettivi ({codice('pesi_effettivi_zone.csv')}). Un
 dato mancante non vale mai zero: per esempio, se mancano i conteggi delle scuole, la zona non ha «zero scuole», ha un dato assente.
+
+## 4.6 Caricamento dei file d'ingresso
+
+Con {codice('AOI_MODE = "file"')} la cella 4a legge le zone con {codice('edh_caricamento.chiedi_zone(FILE_PATH)')}.
+
+- Se {codice('FILE_PATH')} esiste, lo usa senza chiedere e lo scrive nel messaggio.
+- Se è vuoto o non esiste: in Colab si apre la finestra di caricamento e i file vanno in {codice('/content/ingressi')}; in Jupyter o da
+  terminale il notebook chiede il percorso e controlla che esista e abbia un'estensione ammessa (3 tentativi; con invio si annulla). In
+  un'esecuzione non interattiva, o con la variabile d'ambiente {codice('EDH_CARICAMENTO=no')}, non chiede nulla e si ferma con un messaggio.
+- Formati ammessi: GeoPackage (con più layer si sceglie da un elenco), GeoJSON, Shapefile sciolto (in Colab si selezionano insieme
+  {codice('.shp')}, {codice('.dbf')}, {codice('.shx')} e {codice('.prj')}) e ZIP che contiene uno di questi, anche in una sottocartella.
+  Le voci dello ZIP con percorsi pericolosi ({codice('../')}, percorsi assoluti, collegamenti) non si estraggono mai.
+- Senza {codice('.prj')} si ipotizza EPSG:4326 e lo si dichiara; se le coordinate non sono in gradi la lettura si ferma con un errore.
+- Le zone sono riproiettate in EPSG:4326, le geometrie non valide sono riparate, punti e linee sono esclusi con un avviso e l'area totale
+  deve essere maggiore di zero.
+- L'identificativo della zona è la prima colonna con valori univoci tra {", ".join(codice(c) for c in CL.ID_COL_CANDIDATE)}
+  ({codice('edh_climate.ID_COL_CANDIDATE')}); se non c'è, le zone si numerano Z01, Z02, …
+
+Lo stesso meccanismo vale per gli altri file d'ingresso quando l'opzione è attiva e il file manca: impermeabilizzazione
+({codice('IMPERVIOUS_TIF_PATH')}, cella 5), fonti ufficiali delle funzioni sensibili (Avanzate 5b), edifici o raster delle altezze con
+{codice('SHADE_SOURCE = "file"')} (Avanzate 5c), punti di ricarica PUN e feed GTFS (Avanzate 5d), immagine dell'inquadramento e rapporto
+di validazione (Avanzate 11). Un parametro vuoto vuol dire opzione non attiva: non si chiede nulla. Provato in sandbox con file sintetici,
+con Colab e terminale simulati; {stato('no')} nel Colab reale.
 
 """
 
@@ -292,7 +332,7 @@ DESCR = {
     "LON": "longitudine del centro [gradi decimali]",
     "BUFFER_KM": "raggio attorno al punto [km]; il controllo accetta valori fino a 50 km",
     "ADDRESS": "indirizzo da cercare su OpenStreetMap (modo «indirizzo»)",
-    "FILE_PATH": "file con le zone: GeoPackage, GeoJSON o Shapefile compresso (modo «file»)",
+    "FILE_PATH": "file con le zone: GeoPackage, GeoJSON, Shapefile o ZIP (modo «file»); se manca, finestra di caricamento o domanda da terminale",
     "GEOJSON_TEXT": "testo GeoJSON su una riga (modo «geojson»)",
     "HIST_START": "primo anno del periodo storico (1990–2014)",
     "HIST_END": "ultimo anno del periodo storico",
@@ -303,7 +343,8 @@ DESCR = {
     "IMPERVIOUS_TIF_PATH": "GeoTIFF dell'impermeabilizzazione; vuoto = scarico automatico da CLMS o approssimazione ISPRA",
     "SHADE_SOURCE": "fonte degli edifici per l'ombra: GBA, GBA con altezze, file propri, nessuna",
     "LOCATION_NAME": "nome dell'area nei titoli",
-    "REPORT_TITLE": "titolo del report Word",
+    "REPORT_TITLE": "titolo del report Word (predefinito: report sull'adattamento climatico)",
+    "REPORT_LAYOUT": "impaginazione del report: compatto (tabelle e piccoli multipli, schede in appendice) o completo (schede nel corpo)",
     "AUTHOR": "autore nel report",
     "BASEMAP_SOURCE": "sfondo delle mappe (servizi Esri)",
     "IMG_DPI": "risoluzione delle immagini; sopra 150 cresce molto la memoria usata",
@@ -439,18 +480,48 @@ della temperatura dell'aria.
           f"Steadman 1984, Australian Bureau of Meteorology {cit('steadman84', 'bom_at')}")}
 ## 6.6 Temperatura di bulbo umido e WBGT
 
-La temperatura di bulbo umido Tw si calcola con la formula empirica di Stull {cit('stull')}, valida per umidità tra 5 e 99 %.
+La temperatura di bulbo umido psicrometrico Tw si calcola con la formula empirica di Stull {cit('stull')}, valida per umidità tra 5 e 99 %.
+Serve agli indicatori sul bulbo umido e al metodo WBGT «approssimato».
 
 {formula(r"\begin{aligned} T_w = {} & T\,\arctan\!\left[0.151977\,(\text{RH} + 8.313659)^{1/2}\right] + \arctan(T + \text{RH}) - \arctan(\text{RH} - 1.676331) \\ & + 0.00391838\,\text{RH}^{3/2}\arctan(0.023101\,\text{RH}) - 4.686035 \end{aligned}",
           [r"\(T\) [°C]", r"\(\text{RH}\) [%], limitata a 5–99", r"arcotangenti in radianti"], f"Stull 2011 {cit('stull')}")}
 Il Wet Bulb Globe Temperature (WBGT) misura lo stress da caldo per chi lavora o fa attività fisica, secondo la norma ISO 7243
-{cit('iso7243')}. All'ombra si usa la forma senza radiazione; al sole si aggiunge la temperatura di globo Tg (paragrafo 6.8).
+{cit('iso7243')}. Al sole entra la temperatura di globo Tg; all'ombra, cioè senza carico solare, Tg coincide con la temperatura dell'aria.
 
-{formula(r"\text{WBGT}_{\text{ombra}} = 0.7\,T_w + 0.3\,T \qquad \text{WBGT}_{\text{sole}} = 0.7\,T_w + 0.2\,T_g + 0.1\,T",
-          [r"\(T_w\): bulbo umido naturale, approssimato con la formula di Stull [°C]", r"\(T_g\): temperatura di globo [°C]"],
-          f"ISO 7243:2017 {cit('iso7243')}; Liljegren et al. 2008 {cit('liljegren')}")}
-Esempio. Con T = 34 °C e Tw = 25 °C il WBGT all'ombra vale 0,7 · 25 + 0,3 · 34 = 27,7 °C, appena sotto la soglia di 28 °C usata per le
-ore di stress.
+{formula(r"\text{WBGT}_{\text{sole}} = 0.7\,T_{nw} + 0.2\,T_g + 0.1\,T_a \qquad \text{WBGT}_{\text{ombra}} = 0.7\,T_{nw} + 0.3\,T_a",
+          [r"\(T_{nw}\): temperatura di bulbo umido naturale [°C]", r"\(T_g\): temperatura del globo nero [°C]", r"\(T_a\): temperatura dell'aria [°C]"],
+          f"ISO 7243:2017 {cit('iso7243')}")}
+Il metodo si sceglie con {codice('WBGT_METODO')} nella cella «Avanzate – sezione 6» (predefinito {codice(CFG.predefiniti()['WBGT_METODO'])}).
+
+- {codice('liljegren')}: Tnw e Tg vengono dal bilancio di energia dello stoppino bagnato e del globo nero, con radiazione globale e
+  diretta, vento e pressione (modulo {codice('edh_wbgt_liljegren.py')}) {cit('liljegren')}. È il metodo di riferimento usato anche dal KNMI e da Kong e
+  Huber (2022, https://doi.org/10.1029/2021EF002334).
+- {codice('approssimato')}: la formula delle versioni precedenti all'11/12/2026. Tnw è sostituita dal bulbo umido psicrometrico di Stull
+  e Tg viene dalla temperatura media radiante (paragrafo 6.8). Al sole sottostima il WBGT di circa 3–4 °C; resta per i confronti.
+
+Il bilancio del globo nero, risolto per Tg in kelvin, è:
+
+{formula(r"\begin{aligned} T_g^4 = {} & \tfrac{1}{2}\left(\varepsilon_a + \varepsilon_s\right) T_a^4 - \frac{h_g}{\sigma\,\varepsilon_g}\,(T_g - T_a) \\ & + \frac{S}{2\,\sigma\,\varepsilon_g}\,(1 - \alpha_g)\left[f_{\text{dir}}\left(\frac{1}{2\cos z} - 1\right) + 1 + \alpha_s\right] \end{aligned}",
+          [r"\(S\): radiazione globale orizzontale GHI [W/m²]", r"\(f_{\text{dir}}\): quota diretta della radiazione, limitata a 0–0,9 (0 se \(\cos z < 0.00873\))",
+           r"\(z\): angolo zenitale", r"\(\varepsilon_a = 0.575\,e_a^{0.143}\): emissività dell'atmosfera (\(e_a\) in hPa); \(\varepsilon_s = 0.999\): del suolo; \(\varepsilon_g = 0.95\): del globo",
+           r"\(\alpha_g = 0.05\): albedo del globo; \(\alpha_s = 0.45\): albedo del suolo", r"\(h_g\): coefficiente di scambio convettivo di una sfera di 5,08 cm [W/(m²K)]"],
+          f"Liljegren et al. 2008 {cit('liljegren')}")}
+Il bulbo umido naturale segue il bilancio dello stoppino, un cilindro bagnato di 7 mm di diametro e 25,4 mm di lunghezza:
+
+{formula(r"T_{nw} = T_a - \frac{L}{c_p}\,\frac{M_w}{M_a}\,\frac{e_w(T_{nw}) - e_a}{p - e_w(T_{nw})}\left(\frac{\mathrm{Pr}}{\mathrm{Sc}}\right)^{0.56} + \frac{F_{\text{rad}}}{h_w}",
+          [r"\(L\): calore latente di evaporazione [J/kg]", r"\(e_w, e_a\): pressione di vapore saturo alla superficie dello stoppino e pressione di vapore dell'aria [hPa]",
+           r"\(p\): pressione dell'aria [hPa], dalla quota con l'atmosfera standard o 1013,25 hPa", r"\(\mathrm{Pr}, \mathrm{Sc}\): numeri di Prandtl e di Schmidt",
+           r"\(M_w, M_a\): masse molari dell'acqua e dell'aria secca", r"\(F_{\text{rad}}\): radiazione netta assorbita dallo stoppino [W/m²]; \(h_w\): coefficiente di scambio convettivo del cilindro"],
+          f"Liljegren et al. 2008 {cit('liljegren')}")}
+Le due equazioni si risolvono per iterazione di punto fisso, fino a una differenza di 0,02 K tra due passi. Il vento a 10 m del modello si
+porta a 2 m con un profilo di potenza: l'esponente urbano, tra 0,15 e 0,30, dipende dalla classe di stabilità di Pasquill. All'ombra si usa
+il profilo neutro (esponente 0,25). Il codice è scritto dalle equazioni dell'articolo. Il pacchetto thermofeel dell'ECMWF (licenza
+Apache-2.0, https://github.com/ecmwf/thermofeel) serve solo nei test, come riferimento indipendente: su 3.000 campioni la differenza
+massima è di 4 · 10⁻¹³ °C ({stato('sandbox')}). Il modello non conosce edifici e alberi: l'ombra è solo l'assenza di radiazione solare.
+
+Esempio. Con Ta = 34 °C e Tnw = 25 °C il WBGT all'ombra vale 0,7 · 25 + 0,3 · 34 = 27,7 °C, appena sotto la soglia di 28 °C usata per
+le ore di stress. In una serie oraria sintetica di tipo romano (giugno–settembre, 5 anni, clima storico) le ore all'anno con WBGT al sole ≥ 28 °C passano da
+12,6 con il metodo approssimato a 168,2 con Liljegren ({codice('docs/SAL_2026-12-11_report_wbgt.md')}).
 
 ## 6.7 Posizione del sole e radiazione
 
@@ -494,8 +565,8 @@ a sei direzioni semplificato per una persona in piedi {cit('thorsson', 'lindberg
 All'ombra (sky view factor svf = 0,5) la radiazione diretta è zero, la diffusa è ridotta a D · svf e la radiazione dal cielo si mescola con
 quella delle pareti: Ld,ombra = svf · Ld + (1 − svf) · 0,95 σ T⁴. La radiazione riflessa e quella del suolo non sono ridotte.
 
-La temperatura di globo Tg, che serve per il WBGT al sole, si ricava dal bilancio del globo nero di 15 cm {cit('iso7726')}, risolto con
-12 passi del metodo di Newton:
+Con il metodo predefinito di Liljegren la temperatura di globo Tg viene dal bilancio del paragrafo 6.6. Con il metodo WBGT «approssimato»
+si ricava invece da Tmr con il bilancio del globo nero di 15 cm {cit('iso7726')}, risolto con 12 passi del metodo di Newton:
 
 {formula(r"T_g^4 + c\,(T_g - T_a) = T_{mr}^4 \qquad c = \frac{1.1 \cdot 10^8\, v^{0.6}}{0.95 \cdot 0.15^{0.4}}",
           [r"temperature in kelvin", r"\(v\): velocità del vento [m/s], almeno 0,3"], f"ISO 7726 {cit('iso7726')}")}
@@ -578,6 +649,9 @@ agli indicatori del rischio predefinito.
           f"Sobrino et al. 2004; Avdan e Jovanovska 2016 {cit('sobrino2004', 'avdan')}", "K")}
 La temperatura superficiale e l'isola di calore superficiale non entrano nel rischio: sono istantanee, dipendono dall'emissività stimata
 e misurano il suolo, non l'aria.
+
+Nel radar delle criticità (paragrafo 7.9) l'isola di calore superficiale è un asse su scala fissa: un'anomalia di 0 K rispetto alla media
+d'area vale 0, una di {num(AD.SUHI_SCALA_K[1])} K o più vale 1, i valori negativi valgono 0. Si usa il maggiore tra il valore diurno e quello notturno.
 
 ## 6.15 Terreno
 
