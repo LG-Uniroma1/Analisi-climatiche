@@ -681,10 +681,36 @@ def zones_from_file(path, id_col=None, layer=None):
     src = f"zip://{p}" if p.lower().endswith(".zip") else p
     z = gpd.read_file(src, layer=layer) if layer else gpd.read_file(src)
     z = z.set_crs(4326) if z.crs is None else z.to_crs(4326)
-    z["zone_id"] = z[id_col].astype(str) if id_col else [f"Z{i+1:02d}" for i in range(len(z))]
+    col = _colonna_id_zone(z, id_col)
+    if col is None:
+        z["zone_id"] = [f"Z{i+1:02d}" for i in range(len(z))]
+        print(f"Zone: nessuna colonna identificativa univoca trovata (cercate: {', '.join(ID_COL_CANDIDATE)}); uso Z01..Z{len(z):02d}.")
+    else:
+        z["zone_id"] = z[col].astype(str).str.strip()
+        if col != id_col:
+            print(f"Zone: identificativo dalla colonna «{col}».")
     if not z.zone_id.is_unique:
         raise ValueError("zone_id non univoco")
     return z
+
+
+ID_COL_CANDIDATE = ("zone_id", "name", "nome", "zona", "id", "codice", "cod", "label")
+
+
+def _colonna_id_zone(z, id_col=None):
+    """Colonna da usare come zone_id: id_col se presente, altrimenti la prima tra ID_COL_CANDIDATE (senza distinzione di maiuscole)
+    con valori non vuoti e univoci; None se non ce n'e una (allora Z01, Z02, ...)."""
+    def _ok(c):
+        v = z[c]
+        return v.notna().all() and v.astype(str).str.strip().ne("").all() and v.astype(str).str.strip().is_unique
+    if id_col and id_col in z.columns and _ok(id_col):
+        return id_col
+    per_minuscolo = {str(c).lower(): c for c in z.columns if c != z.geometry.name}
+    for cand in ID_COL_CANDIDATE:
+        c = per_minuscolo.get(cand)
+        if c is not None and _ok(c):
+            return c
+    return None
 
 
 def _norm_fixed(x, lo, hi):
