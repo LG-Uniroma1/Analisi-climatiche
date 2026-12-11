@@ -189,7 +189,7 @@ che cosa ha fatto nel manifest {codice('pipeline_manifest.json')}: fonti, parame
            ("6c", "nuovi indici giornalieri (EHF, Lancet, percentili ETCCDI, aridità)", "RUN_INDICI_NUOVI"),
            ("6c2", "calibrazione dei range dei sotto-indici", "RUN_CALIBRAZIONE"),
            ("6d", "rischio a sotto-indici (modello predefinito), pesi, sensibilità", "sempre"),
-           ("7, 7c, 7b", "mappe del rischio, mappe di E e V, mappa interattiva per cella", "RUN_MAPPE_RISCHIO, RUN_MAPPE_DATI, RUN_MAPPA_CELLE"),
+           ("7, 7b, 7c", "mappe del rischio, mappa interattiva per cella, mappe di E e V", "RUN_MAPPE_RISCHIO, RUN_MAPPA_CELLE, RUN_MAPPE_DATI"),
            ("8", "file Excel con statistiche per periodo", "RUN_EXCEL"),
            ("9", "immagini PNG con sfondo satellitare", "RUN_IMMAGINI"),
            ("10", "grafici nello stile dei notebook del CMCC", "RUN_CMCC"),
