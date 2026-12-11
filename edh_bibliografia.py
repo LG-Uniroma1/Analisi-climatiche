@@ -242,6 +242,20 @@ REG = {
                    fonte="Esri", url="https://www.esri.com/en-us/legal/terms/full-master-agreement", metodo=_P),
     "d_pun": dict(sez="D", tipo="dato", autori="Piattaforma Unica Nazionale (PUN)", anno="s.d.", titolo="Punti di ricarica per veicoli elettrici (dati aperti della piattaforma)",
                   fonte="PUN - Piattaforma Unica Nazionale", url="https://www.piattaformaunicanazionale.it", metodo=_P + "; licenza dei dati non riletta: verificare prima del riuso"),
+    "d_destine": dict(sez="D", tipo="dato", autori="Commissione europea", anno="2025", titolo="Terms and Conditions for Destination Earth (DestinE) users granted upgraded access, versione 2.1 (dati dei Digital Twin, tra cui Climate DT: niente ridistribuzione dei dati originali, menzione di DestinE e della Commissione europea)",
+                      fonte="Destination Earth Platform", url="https://platform.destine.eu/wp-content/uploads/2025/12/Terms-and-conditions-for-Destination-Earth-DestinE-v2.1.pdf", metodo="PDF ufficiale letto l'11/12/2026 (versione 2.1, aggiornamento del 03/12/2025)"),
+    "d_edh": dict(sez="D", tipo="dato", autori="Earth Data Hub (Destination Earth)", anno="s.d.", titolo="Catalogo Earth Data Hub: Climate DT generation 2 Zarr mirror, ERA5 Zarr mirror",
+                  fonte="Earth Data Hub", url="https://earthdatahub.destine.eu/", metodo=_P + ", catalogo letto l'11/12/2026"),
+    "d_era5": dict(sez="D", tipo="dato", autori="Copernicus Climate Change Service (ECMWF)", anno="s.d.", titolo="ERA5 hourly data on single levels from 1940 to present (licenza CC BY 4.0 nei Data Store Copernicus dal 2 luglio 2025, al posto della Licence to use Copernicus Products)",
+                   fonte="Climate Data Store", url="https://cds.climate.copernicus.eu/datasets/reanalysis-era5-single-levels",
+                   metodo=_P + "; licenza letta su https://cds.climate.copernicus.eu/licences/cc-by e nell'annuncio ECMWF del 13/06/2025 (forum.ecmwf.int, 11/12/2026)"),
+    "d_gba": dict(sez="D", tipo="dato", autori="Zhu X.X. et al. (TUM, zhu-xlab)", anno="s.d.", titolo="GlobalBuildingAtlas: poligoni ODbL (GBA.ODbLPolygon), poligoni e modelli LoD1 CC BY-NC 4.0 (GBA.Polygon, GBA.LoD1), mappe delle altezze CC BY-NC 4.0 (GBA.Height)",
+                  fonte="GitHub, zhu-xlab/GlobalBuildingAtlas", url="https://github.com/zhu-xlab/GlobalBuildingAtlas", metodo="README del repository letto l'11/12/2026 (avviso di licenza)"),
+    "d_overture": dict(sez="D", tipo="dato", autori="Overture Maps Foundation", anno="s.d.", titolo="Attribution and Licensing (citazione «Overture Maps Foundation, overturemaps.org»; licenze per tema e fornitore)",
+                       fonte="Overture Maps Documentation", url="https://docs.overturemaps.org/attribution/", metodo=_P + ", testo letto l'11/12/2026"),
+    "d_salute": dict(sez="D", tipo="dato", autori="Ministero della Salute", anno="s.d.", titolo="Open Data - Note: contenuti del portale con licenza IODL (Italian Open Data License), salvo materiali indicati come diversamente tutelati",
+                     fonte="Portale open data del Ministero della Salute", url="https://www.dati.salute.gov.it/it/pagina-opendata/note/",
+                     metodo="pagina ufficiale letta l'11/12/2026 (licenza nel piè di pagina); il controllo automatico può ricevere HTTP 502"),
 }
 
 PAT_DOI = re.compile(r"^10\.\d{4,9}/\S+$")
