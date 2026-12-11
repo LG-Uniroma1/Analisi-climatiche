@@ -1,6 +1,6 @@
 # Stato di avanzamento
 
-Aggiornato all'11/12/2026. `main` è a `f7f96ec`; `sviluppo` lo precede con CAMS, pulizie documentali, manuale e le correzioni dopo la prima prova in Colab (zona P01 a Roma; `docs/SAL_2026-12-11_prima_prova_colab.md`). In sandbox la suite completa dà 1380 passati e 3 saltati (Python 3.14, pandas 3.1, dati sintetici, nessuna rete); la prima prova reale in Colab ha rivelato i problemi corretti l'11/12 (erba e acqua senza pixel, NaN con una zona), da riprovare in Colab; dati EDH reali non provati dopo le correzioni. Gli aggiornamenti precedenti sono nella sezione finale «Storico degli aggiornamenti».
+Aggiornato all'11/12/2026. `main` è a `f7f96ec`; `sviluppo` lo precede con CAMS, pulizie documentali, manuale e le correzioni dopo la prima prova in Colab (zona P01 a Roma; `docs/SAL_2026-12-11_prima_prova_colab.md`). In sandbox la suite completa dà 1381 passati e 3 saltati (Python 3.14, pandas 3.1, dati sintetici, nessuna rete); la prima prova reale in Colab ha rivelato i problemi corretti l'11/12 (erba e acqua senza pixel, NaN con una zona), da riprovare in Colab; dati EDH reali non provati dopo le correzioni. Gli aggiornamenti precedenti sono nella sezione finale «Storico degli aggiornamenti».
 
 ## Cosa manca
 
