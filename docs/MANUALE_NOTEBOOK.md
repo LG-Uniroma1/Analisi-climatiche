@@ -53,6 +53,12 @@ Dal 10/12/2026 tutti i pesi del modello stanno in un solo blocco «Pesi del mode
 - Scala grafica: ogni mappa statica (PNG e report) ha in un angolo libero la barra di scala in m o km (circa 1/5 della larghezza, numero tondo 1-2-5) e il nord, su un riquadro chiaro; le mappe interattive (7b, 7c, mobilita, rischio, AoiPicker) hanno la scala metrica di Leaflet in basso a sinistra (`edh_scala_grafica`).
 - Mappe per categoria di punti: per scuole, ospedali, strutture per anziani e ogni categoria di mobilita c'e una mappa singola (`poi_<categoria>.png`, nella cartella dei PNG del report e, per le funzioni sensibili, in `OUTDIR/esposizione`). La legenda riporta il conteggio per zona e il totale, il piede la fonte e la nota «un conteggio zero non prova l'assenza». Una categoria senza punti ha nel report una riga di testo invece della mappa. Le mappe combinate restano come panoramica.
 
+## Impaginazione del report e WBGT (11/12/2026)
+
+- **`REPORT_LAYOUT`** (cella di configurazione, menu a tendina, predefinito `compatto`). `compatto`: nel corpo per ogni famiglia di indicatori una tabella riassuntiva (storico, futuro, differenza, variazione percentuale) e figure a piccoli multipli (nove riquadri per figura: mappe della differenza futuro meno storico e andamenti annui, scala propria per riquadro); le schede complete (descrizione, tabelle tra anni e tra celle, mappa e grafico) stanno nell'appendice «Schede degli indicatori». `completo`: ogni scheda con le sue figure nel corpo, come nelle versioni precedenti. I numeri delle tabelle sono gli stessi nelle due modalità. La funzione `build_report` senza il parametro usa `completo` (compatibilità); il notebook passa `compatto`.
+- **`WBGT_METODO`** (Avanzate, sezione 6; `liljegren` o `approssimato`). `liljegren`: bilancio di energia di globo nero e bulbo umido naturale (modulo `edh_wbgt_liljegren.py`), per sole e per ombra; `approssimato`: Tg da Tmr e Tnw da Stull, come prima. Con il metodo di Liljegren al sole le ore con WBGT ≥ 28 e ≥ 31 °C crescono molto (vedi `docs/SAL_2026-12-11_report_wbgt.md`); all'ombra calano di poco.
+- Soglie Tmr: 55 e 60 °C (non più 60 e 70); il peso interno prima su `h_tmr_sun_ge60` (0,10) è diviso tra `ge55` (0,06) e `ge60` (0,04).
+
 ## Una sola zona, valori non definiti (11/12/2026)
 
 Dopo la prima prova in Colab (una zona P01 a Roma) il notebook e il report non mostrano più NaN muti:
