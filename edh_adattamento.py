@@ -42,18 +42,18 @@ N_EVIDENZA = 3                     # assi evidenziati: i 3 con valore futuro piu
 
 # chiave, etichetta breve (radar), nome completo (tabella), sorgente, colonne
 ASSI = [
-    dict(chiave="caldo_diurno", breve="Caldo diurno", nome="Caldo diurno e comfort termico", tipo="pericolo", col="SI_caldo_diurno"),
-    dict(chiave="caldo_notturno", breve="Caldo notturno", nome="Caldo notturno e ondate di calore", tipo="pericolo", col="SI_caldo_notturno"),
-    dict(chiave="precipitazioni", breve="Piogge intense", nome="Precipitazioni intense", tipo="pericolo", col="SI_precipitazioni"),
-    dict(chiave="siccita", breve="Siccità e aridità", nome="Siccità e aridità", tipo="pericolo", col="SI_siccita"),
-    dict(chiave="vento", breve="Vento", nome="Vento", tipo="pericolo", col="SI_vento"),
-    dict(chiave="raffrescamento", breve="Fabbisogno di raffrescamento", nome="Fabbisogno di raffrescamento (gradi giorno CDD)", tipo="pericolo", col="SI_energia_raffrescamento"),
-    dict(chiave="suhi", breve="Isola di calore (satellite)", nome="Isola di calore da satellite (anomalia LST)", tipo="satellite", col=("sat_suhi_giorno_k", "sat_suhi_notte_k")),
-    dict(chiave="impermeabilizzazione", breve="Suolo impermeabile", nome="Impermeabilizzazione del suolo", tipo="componente", col="Z_impermeabilizzazione_pct"),
-    dict(chiave="verde", breve="Carenza di verde", nome="Carenza di verde (copertura arborea)", tipo="componente", col="Z_verde_pct"),
-    dict(chiave="anziani", breve="Popolazione anziana", nome="Popolazione anziana", tipo="componente", col="Z_anziani_pct"),
-    dict(chiave="funzioni_sensibili", breve="Funzioni sensibili", nome="Funzioni sensibili (scuole, ospedali, strutture per anziani)", tipo="componente", col="Z_funzioni_sensibili"),
-    dict(chiave="mobilita", breve="Accessibilità e mobilità", nome="Accessibilità e mobilità", tipo="componente", col="SI_mobilita"),
+    dict(chiave="caldo_diurno", etichetta="Caldo\ndiurno", breve="Caldo diurno", nome="Caldo diurno e comfort termico", tipo="pericolo", col="SI_caldo_diurno"),
+    dict(chiave="caldo_notturno", etichetta="Caldo\nnotturno", breve="Caldo notturno", nome="Caldo notturno e ondate di calore", tipo="pericolo", col="SI_caldo_notturno"),
+    dict(chiave="precipitazioni", etichetta="Piogge\nintense", breve="Piogge intense", nome="Precipitazioni intense", tipo="pericolo", col="SI_precipitazioni"),
+    dict(chiave="siccita", etichetta="Siccità\ne aridità", breve="Siccità e aridità", nome="Siccità e aridità", tipo="pericolo", col="SI_siccita"),
+    dict(chiave="vento", etichetta="Vento", breve="Vento", nome="Vento", tipo="pericolo", col="SI_vento"),
+    dict(chiave="raffrescamento", etichetta="Fabbisogno di\nraffrescamento", breve="Fabbisogno di raffrescamento", nome="Fabbisogno di raffrescamento (gradi giorno CDD)", tipo="pericolo", col="SI_energia_raffrescamento"),
+    dict(chiave="suhi", etichetta="Isola di calore\n(satellite)", breve="Isola di calore (satellite)", nome="Isola di calore da satellite (anomalia LST)", tipo="satellite", col=("sat_suhi_giorno_k", "sat_suhi_notte_k")),
+    dict(chiave="impermeabilizzazione", etichetta="Suolo\nimpermeabile", breve="Suolo impermeabile", nome="Impermeabilizzazione del suolo", tipo="componente", col="Z_impermeabilizzazione_pct"),
+    dict(chiave="verde", etichetta="Carenza\ndi verde", breve="Carenza di verde", nome="Carenza di verde (copertura arborea)", tipo="componente", col="Z_verde_pct"),
+    dict(chiave="anziani", etichetta="Popolazione\nanziana", breve="Popolazione anziana", nome="Popolazione anziana", tipo="componente", col="Z_anziani_pct"),
+    dict(chiave="funzioni_sensibili", etichetta="Funzioni\nsensibili", breve="Funzioni sensibili", nome="Funzioni sensibili (scuole, ospedali, strutture per anziani)", tipo="componente", col="Z_funzioni_sensibili"),
+    dict(chiave="mobilita", etichetta="Accessibilità\ne mobilità", breve="Accessibilità e mobilità", nome="Accessibilità e mobilità", tipo="componente", col="SI_mobilita"),
 ]
 CHIAVI = [a["chiave"] for a in ASSI]
 PER_PERIODO = {a["chiave"] for a in ASSI if a["tipo"] == "pericolo"}       # solo i pericoli climatici cambiano tra storico e futuro
@@ -308,6 +308,46 @@ def pannelli(risk, sto, fut, sto_a, fut_a, max_zone=MAX_ZONE_RADAR):
     return out
 
 
+GRIGIO_ND = "#4D4D4D"          # etichette degli assi n.d.: grigio scuro (contrasto circa 8,5:1 su bianco, oltre il 4,5:1 WCAG AA)
+DISTANZA_ETICHETTE_PT = 9      # distanza radiale delle etichette dal bordo del radar
+MARGINE_ETICHETTE_PT = 2.0     # spazio minimo tra due etichette (controllo automatico)
+
+
+def _etichetta_radar(ax, ang, testo, nd, ylim, distanza=DISTANZA_ETICHETTE_PT):
+    """Etichetta di un asse del radar fuori dal bordo, allineata secondo l'angolo (a destra dell'asse: ha='left'; a sinistra: 'right';
+    in alto o in basso: 'center'); «n.d.» su una riga propria in grigio scuro. Ritorna il testo (Annotation)."""
+    import edh_figure as F
+    vis = ax.get_theta_direction() * ang + ax.get_theta_offset()      # angolo sullo schermo (0 = destra, antiorario)
+    cx, cy = np.cos(vis), np.sin(vis)
+    ha = "left" if cx > 0.15 else ("right" if cx < -0.15 else "center")
+    va = "bottom" if cy > 0.85 else ("top" if cy < -0.85 else "center")   # solo gli assi vicini alla verticale crescono in alto o in basso
+    t = ax.annotate(testo + ("\nn.d." if nd else ""), (ang, ylim), xytext=(distanza * cx, distanza * cy), textcoords="offset points",
+                    ha=ha, va=va, multialignment=ha if ha != "center" else "center", fontsize=F.FS["tick"],
+                    color=GRIGIO_ND if nd else "#222222", linespacing=1.05, annotation_clip=False)
+    t._edh_nd = nd
+    return t
+
+
+def controlla_etichette(fig, etichette=None, margine_pt=MARGINE_ETICHETTE_PT):
+    """Controllo automatico delle etichette del radar: coppie di testi della figura (etichette, titoli, legenda esclusa) più vicine di
+    margine_pt punti, più i problemi di edh_figure.controlla_testi (sovrapposizioni, testi fuori dalla figura). Lista vuota se nessuno."""
+    import edh_figure as F
+    prob = list(F.controlla_testi(fig))
+    fig.canvas.draw()
+    ren = fig.canvas.get_renderer()
+    m = margine_pt * fig.dpi / 72.0
+    tt = [t for t in (etichette if etichette is not None else []) if t.get_text()]
+    for ax in fig.axes:
+        tt += [ax.title] if ax.title.get_text() else []
+    tt += [t for ax in fig.axes for t in ax.texts if t not in tt]
+    bb = [(t, t.get_window_extent(ren)) for t in tt]
+    for i, (t, b) in enumerate(bb):
+        for t2, b2 in bb[i + 1:]:
+            if b.x0 - m < b2.x1 and b2.x0 - m < b.x1 and b.y0 - m < b2.y1 and b2.y0 - m < b.y1:
+                prob.append(f"troppo vicini: «{t.get_text()[:30]}» e «{t2.get_text()[:30]}»")
+    return prob
+
+
 def figure_radar(pann, dpi=150):
     """Figure radar (2 x 2 pannelli per figura, larghezza utile A4). Assi 0-1 (cerchio tratteggiato a 1; oltre 1 se un pericolo supera il range):
     storico in blu e futuro in arancio sovrapposti; gli assi senza dato non hanno punto (linea interrotta) e l'etichetta riporta «n.d.».
@@ -332,20 +372,22 @@ def figure_radar(pann, dpi=150):
         ncol = 2 if len(gr) > 1 else 1
         nrig = int(np.ceil(len(gr) / ncol))
         h_nota = 0.45 * (nota.count("\n") + 1) + 1.0
-        alt = min(nrig * 7.4 + h_nota + 0.4, F.ALTEZZA_MAX_CM)
+        alt = min(nrig * 8.0 + h_nota + 0.4, F.ALTEZZA_MAX_CM)   # 8 cm per riga: etichette (fino a 3 righe), titolo e sottotitolo
         fig = Figure(figsize=(F.LARGHEZZA_UTILE_CM * F.CM, alt * F.CM), dpi=dpi)
         FigureCanvasAgg(fig)
         corpo = (alt - h_nota) / alt
+        etichette = []
         for i, (tit, s, f) in enumerate(gr):
             r_, c_ = divmod(i, ncol)
             w, h = 1 / ncol, corpo / nrig
-            lato = min(w * F.LARGHEZZA_UTILE_CM - 4.6, 3.9, h * alt - 3.0)
+            lato = min(w * F.LARGHEZZA_UTILE_CM - 4.6, 3.9, h * alt - 4.0)
             x0 = c_ * w + (w - lato / F.LARGHEZZA_UTILE_CM) / 2
-            y0 = (h_nota / alt) + (nrig - r_ - 1) * h + 1.7 / alt   # spazio per le etichette in basso (fino a 4 righe) sopra la legenda
+            y0 = (h_nota / alt) + (nrig - r_ - 1) * h + 1.5 / alt   # spazio per le etichette in basso (fino a 3 righe) sopra la legenda
             ax = fig.add_axes([x0, y0, lato / F.LARGHEZZA_UTILE_CM, lato / alt], projection="polar")
-            ax.set_theta_offset(np.pi / 2)
+            ax.set_theta_offset(np.pi / 2 - np.pi / n_assi)   # asse iniziale ruotato di mezzo passo: nessuna etichetta centrata in alto o in basso
             ax.set_theta_direction(-1)
-            ax.set_ylim(0, vmax * 1.08)          # il cerchio tratteggiato a 1 resta distinto dal bordo
+            ylim = vmax * 1.08
+            ax.set_ylim(0, ylim)                 # il cerchio tratteggiato a 1 resta distinto dal bordo
             ax.set_xticks(ang)
             ax.set_xticklabels([])
             ax.set_yticks([0.5, 1.0] + ([vmax] if vmax > 1.0 else []))
@@ -355,22 +397,23 @@ def figure_radar(pann, dpi=150):
             sv, fv = s.astype(float).values, f.astype(float).values
             for k, (a_, a) in enumerate(zip(ang, ASSI)):
                 nd = not np.isfinite(fv[k]) and not np.isfinite(sv[k])
-                sx, cy = np.sin(a_), np.cos(a_)
-                testo = F.a_capo(a["breve"] + (" (n.d.)" if nd else ""), 2.3, F.FS["tick"], chiaro=False)
-                ax.text(a_, vmax * 1.2, testo, fontsize=F.FS["tick"], color="#777777" if nd else "#222222",
-                        ha="left" if sx > 0.3 else ("right" if sx < -0.3 else "center"), va="bottom" if cy > 0.3 else ("top" if cy < -0.3 else "center"),
-                        clip_on=False, linespacing=1.0)
+                etichette.append(_etichetta_radar(ax, a_, a["etichetta"], nd, ylim))
             for v, col, lw, ms in ((fv, "#D9822B", 2.4, 3.4), (sv, "#3B5F9E", 1.0, 2.0)):   # futuro sotto, storico sopra e piu sottile: sugli assi costanti si vedono entrambi
                 vv = np.r_[v, v[:1]]
                 ax.plot(ang_c, vv, color=col, linewidth=lw, marker="o", markersize=ms)
                 if np.isfinite(v).all():
                     ax.fill(ang_c, vv, color=col, alpha=0.12)
-            ax.set_title(F.a_capo(tit, 7.0, F.FS["pannello"], max_righe=2), fontsize=F.FS["pannello"], pad=34)
+            princ, _, sotto = tit.partition(" (")       # «Area di studio (media pesata per area)» -> titolo breve + sottotitolo piccolo
+            ax.set_title(princ, fontsize=F.FS["pannello"], pad=59 if sotto else 46)   # sopra le etichette degli assi in alto (fino a 3 righe)
+            if sotto:
+                ax.annotate(sotto.rstrip(")"), (0.5, 1.0), xycoords="axes fraction", xytext=(0, 44), textcoords="offset points",
+                            ha="center", va="bottom", fontsize=F.FS["nota"], color=GRIGIO_ND, annotation_clip=False)
         handles = [Line2D([0], [0], color="#3B5F9E", linewidth=1.0), Line2D([0], [0], color="#D9822B", linewidth=2.4), Line2D([0], [0], color="#B03030", linestyle="--", linewidth=1.0)]
         fig.legend(handles, ["Storico", "Futuro", "Punteggio 1 (limite alto del range)"], loc="lower center", bbox_to_anchor=(0.5, (h_nota - 0.8) / alt), ncol=3,
                    fontsize=F.FS["legenda"], frameon=False)
         fig.text(0.5, 0.15 / alt, nota, ha="center", va="bottom", fontsize=F.FS["nota"])
-        fig._edh_meta = dict(tipo="radar_adattamento", titolo="Criticità per l'adattamento: storico e futuro", assi=[a["breve"] for a in ASSI],
+        problemi = controlla_etichette(fig, etichette)
+        fig._edh_meta = dict(problemi_etichette=len(problemi), tipo="radar_adattamento", titolo="Criticità per l'adattamento: storico e futuro", assi=[a["breve"] for a in ASSI],
                              pannelli=[t for t, _, _ in gr], vmax=vmax, pagina=gi + 1, pagine=len(gruppi))
         risultati.append((fig, [t for t, _, _ in gr]))
     return risultati

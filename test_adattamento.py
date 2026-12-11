@@ -114,7 +114,8 @@ def test_radar_con_assi_nd(ctx, tmp_path):
         testi = [t.get_text() for ax in fig.axes for t in ax.texts]
         nd = [t for t in testi if "n.d." in t]
         assert any(t.startswith("Vento") for t in nd) and any(t.startswith("Isola") for t in nd)
-        assert not any(t.startswith("Caldo diurno") for t in nd)
+        assert not any(t.startswith("Caldo") for t in nd)
+        assert all(t.endswith("\nn.d.") for t in nd)                   # «n.d.» su una riga propria
         # nessun punto disegnato a zero per gli assi n.d.: i dati restano NaN nelle linee
         ax = [a for a in fig.axes if a.name == "polar"][0]
         k = AD.CHIAVI.index("vento")
@@ -223,3 +224,47 @@ def test_sintesi_esecutiva_con_e_senza_rischio(ctx):
     assert any(x.startswith("Pericoli dell'elenco UE:") for x in s)
     s0 = AD.sintesi_esecutiva(None)
     assert len(s0) == 2 and "non calcolate" in s0[1]
+
+
+def _contrasto(c1, c2="#FFFFFF"):
+    from matplotlib.colors import to_rgb
+    def lum(c):
+        v = [x / 12.92 if x <= 0.03928 else ((x + 0.055) / 1.055) ** 2.4 for x in to_rgb(c)]
+        return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]
+    a, b = sorted((lum(c1), lum(c2)), reverse=True)
+    return (a + 0.05) / (b + 0.05)
+
+
+@pytest.mark.parametrize("n_zone,nd", [(1, ("mobilita",)), (3, ("suhi", "mobilita")), (7, ("mobilita", "vento", "suhi"))])
+def test_radar_etichette_senza_collisioni(n_zone, nd, tmp_path):
+    """Etichette del radar: nessuna coppia più vicina di MARGINE_ETICHETTE_PT, niente fuori dalla figura, allineamento secondo l'angolo,
+    titolo breve con sottotitolo, grigio n.d. con contrasto >= 4,5:1."""
+    import edh_figure as F
+    saved = matplotlib.rcParams.copy()
+    try:
+        rng = np.random.default_rng(n_zone)
+        def ser():
+            v = pd.Series(rng.uniform(0.1, 1.0, len(AD.CHIAVI)), index=AD.CHIAVI)
+            v[list(nd)] = np.nan
+            return v
+        pann = ([("Area di studio (media pesata per area)", ser(), ser())] if n_zone > 1 else []) + [(f"Zona Z{i}", ser(), ser()) for i in range(min(n_zone, AD.MAX_ZONE_RADAR))]
+        for dpi in (60, 150):
+            for fig, _ in AD.figure_radar(pann, dpi=dpi):
+                assert AD.controlla_etichette(fig) == [] and fig._edh_meta["problemi_etichette"] == 0
+                for ax in [a for a in fig.axes if a.name == "polar"]:
+                    assert "\n" not in ax.title.get_text() and len(ax.title.get_text()) <= 16
+                    et = [t for t in ax.texts if getattr(t, "_edh_nd", None) is not None]
+                    assert len(et) == len(AD.ASSI)
+                    for t in et:
+                        x = t.xy[0]                               # angolo dell'asse (coordinate dati del punto annotato)
+                        vis = ax.get_theta_direction() * x + ax.get_theta_offset()
+                        atteso = "left" if np.cos(vis) > 0.15 else ("right" if np.cos(vis) < -0.15 else "center")
+                        assert t.get_ha() == atteso
+                        assert max(len(r) for r in t.get_text().split("\n")) <= 15
+                        if t._edh_nd:
+                            assert _contrasto(t.get_color()) >= 4.5
+                m = F.leggi_meta(F.salva(fig, tmp_path / "r.png", dpi, fig._edh_meta))
+                assert m["problemi_testo"] == 0
+    finally:
+        matplotlib.rcParams.update(saved)
+        plt.close("all")
