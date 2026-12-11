@@ -96,11 +96,12 @@ SEZIONI = {
         ("RANGE_MOBILITA", {}, '{type:"raw"}', "range [min, max] per indicatore (min > max = indicatore di capacita); vuoto = preimpostati"),
     ]),
     "5e": dict(titolo="osservazioni satellitari", descrizione=(
-        "Estati e osservazioni da richiedere e tetto di Processing Unit (la LST è solo descrittiva e non entra nel rischio; i pesi del verde da NDVI sono nella sezione «Pesi» della configurazione). Fonti e limiti: docs/SENTINEL.md."), parametri=[
+        "Estati e osservazioni da richiedere, raster per la mappa 7b e tetto di Processing Unit (la LST è solo descrittiva e non entra nel rischio; i pesi del verde da NDVI sono nella sezione «Pesi» della configurazione). Fonti e limiti: docs/SENTINEL.md."), parametri=[
         ("SENTINEL_ANNI", [], '{type:"raw"}', "estati (giugno-agosto) su cui prendere la mediana, es. [2023, 2024, 2025]; vuoto = le ultime tre estati concluse"),
         ("SENTINEL_INDICATORI", ["ndvi", "lst_giorno", "lst_notte"], '{type:"raw"}', "osservazioni da richiedere: ndvi, lst_giorno, lst_notte"),
         ("SENTINEL_PU_MAX", 1000, '{type:"number"}', "tetto di Processing Unit per esecuzione (quota mensile 10.000; non si supera comunque il 90 %)"),
         ("SOGLIE_NDVI_DA_ISTOGRAMMA", False, '{type:"boolean"}', "soglie NDVIs/NDVIv dell'emissivita LST dai percentili 5 e 95 dell'NDVI estivo di zona (Sobrino et al. 2008) invece di 0,2 e 0,5 (Sobrino et al. 2004)"),
+        ("SENTINEL_RASTER", True, '{type:"boolean"}', "scarica NDVI e LST come raster (una sola immagine estiva dell'ultimo anno, Process API, in cache) per la mappa 7b; costa Processing Unit dentro il tetto SENTINEL_PU_MAX, stimate prima della richiesta"),
     ]),
     "5f": dict(titolo="copertura erbacea e corpi idrici", descrizione=(
         "Anno dei dati Copernicus (HER e High Resolution Water Layer, 10 m) e parametri dei corpi idrici. L'anno «auto» prende l'ultimo disponibile nel catalogo CDSE (senza credenziali: l'ultimo in cache). "
@@ -134,8 +135,8 @@ SEZIONI = {
         ("PERICOLO_CAP", 3.0, '{type:"number"}', ""),
         _M + "**WBGT**: `liljegren` (predefinito) = temperatura di globo e di bulbo umido naturale dal bilancio di energia (Liljegren et al. 2008, edh_wbgt_liljegren.py: con il sole usa GHI, diretta, vento e pressione); `approssimato` = formula delle versioni precedenti all'11/12/2026 (bulbo umido psicrometrico di Stull, sottostima circa 3-4 °C al sole), per confronti.",
         ("WBGT_METODO", "liljegren", '["liljegren", "approssimato"]', ""),
-        _M + "**Componenti relative tra zone con una sola zona** (o valori tutti uguali): i servizi sensibili sono normalizzati tra le zone (minimo-massimo), che con una zona e 0/0. `esclusa` = la componente non entra in E (E usa le altre, con avviso nel notebook e nel report e SI_servizi n.d.); `neutro` = punteggio 0,5 dichiarato (non informativo).",
-        ("NORM_RELATIVA_DEGENERE", "esclusa", '["esclusa", "neutro"]', ""),
+        _M + "**Scala dei servizi sensibili (esposizione E)**: assoluta, in funzioni sensibili pesate per km2 della zona (ospedali e strutture per anziani 1,5, scuole 1,0, divise per l'area della zona). `(lo, hi)`: `hi` e il valore di saturazione, predefinito 16,5 = 95 percentile delle celle di 1 km2 dei centri di Roma, Milano e Napoli (Overture Maps Places 2026-11-18 e elenco del Ministero della Salute 01/10/2026; docs/FORMULE.md): scelta empirica di progetto, non un limite di legge. Il punteggio non dipende dalle altre zone e funziona con una sola zona.",
+        ("RANGE_FUNZIONI_SENSIBILI", (0.0, 16.5), '{type:"raw"}', ""),
     ]),
     "6b": dict(titolo="campione ampio e calibrazione dei range", descrizione=(
         "Raggio e modalita del campione ampio, applicazione dei range calibrati dei sotto-indici (opt-in) e calibrazione dei range dei sotto-indici (6c2)."), parametri=[
@@ -428,6 +429,8 @@ def controlla(ns, sezione):
             e.append("SOGLIE_NDVI_DA_ISTOGRAMMA: True o False")
         if not _numero(g("SENTINEL_PU_MAX")) or g("SENTINEL_PU_MAX") <= 0:
             e.append("SENTINEL_PU_MAX: maggiore di zero")
+        if not isinstance(g("SENTINEL_RASTER"), bool):
+            e.append("SENTINEL_RASTER: True o False")
     elif sezione == "5g":
         p = g("CAMS_PERIODO")
         if p is not None and (not isinstance(p, (list, tuple)) or len(p) != 2 or any(not _intero(a) for a in p) or p[0] > p[1] or p[0] < 2004):
@@ -471,8 +474,9 @@ def controlla(ns, sezione):
             e.append("PESI_SEED: numero intero")
         if g("WBGT_METODO") not in ("liljegren", "approssimato"):
             e.append("WBGT_METODO: liljegren oppure approssimato")
-        if g("NORM_RELATIVA_DEGENERE") not in ("esclusa", "neutro"):
-            e.append("NORM_RELATIVA_DEGENERE: esclusa oppure neutro")
+        r = g("RANGE_FUNZIONI_SENSIBILI")
+        if not (isinstance(r, (tuple, list)) and len(r) == 2 and all(_numero(x) for x in r) and 0 <= r[0] < r[1]):
+            e.append("RANGE_FUNZIONI_SENSIBILI: (lo, hi) con 0 <= lo < hi, in funzioni sensibili pesate per km2")
         try:
             import edh_scala_pericolo as SP
             SP.valida(g("PERICOLO_OLTRE_SATURAZIONE"), g("PERICOLO_CAP"))

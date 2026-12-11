@@ -222,20 +222,34 @@ def test_sezione_5e_senza_credenziali_si_salta_con_un_messaggio(capsys, monkeypa
 
 def test_sezione_5e_con_credenziali_chiama_sentinel_senza_riscaricare(capsys, monkeypatch):
     import os
-    chiamato = []
+    chiamato, raster = [], []
     se = types.ModuleType("edh_sentinel")
-    se.esegui = lambda zones, **k: chiamato.append(k) or {"meta": {"avvisi": [], "stato": "ok", "quota": {"richieste_esecuzione": 0, "pu_stimate_esecuzione": 0}}, "tab": None}
+    se.nuovo_cliente = lambda **k: types.SimpleNamespace(quota=types.SimpleNamespace(riepilogo=lambda: {"richieste_esecuzione": 3, "pu_stimate_esecuzione": 2.5}))
+    se.esegui = lambda zones, **k: chiamato.append(k) or {"meta": {"avvisi": [], "stato": "ok", "soglie_ndvi": None, "quota": {"richieste_esecuzione": 0, "pu_stimate_esecuzione": 0}}, "tab": None}
     sa = types.ModuleType("edh_sentinel_analisi")
     sa.aggiungi_a_zone = lambda z, t: z
     sa.disponibili = lambda z: []
-    monkeypatch.setitem(sys.modules, "edh_sentinel", se)
-    monkeypatch.setitem(sys.modules, "edh_sentinel_analisi", sa)
-    monkeypatch.delenv("CDSE_CLIENT_ID", raising=False)
-    monkeypatch.delenv("CDSE_CLIENT_SECRET", raising=False)
+    sr = types.ModuleType("edh_sentinel_raster")
+    sr.prepara = lambda zones, **k: raster.append(k) or {"extra": {"ndvi": ("da", "crs")}, "avvisi": ["avviso di prova"], "esiti": [], "pu_stimate": 1.0, "anno": 2026}
+    sr.sintesi = lambda r: ["NDVI prova"]
+    for nome, m in (("edh_sentinel", se), ("edh_sentinel_analisi", sa), ("edh_sentinel_raster", sr)):
+        monkeypatch.setitem(sys.modules, nome, m)
+    for k in ("CDSE_CLIENT_ID", "CDSE_CLIENT_SECRET"):
+        monkeypatch.setenv(k, "x")      # il valore e poi ripristinato: la cella scrive i Secrets in os.environ
+        monkeypatch.delenv(k)
     g = {"_richiede": lambda *n: None, "_secret": lambda k: "finto", "RUN_SENTINEL": True, "zones": "Z", "DATI_DIR": "/tmp", "os": os, **CFG.predefiniti("5e")}
+    assert g["SENTINEL_RASTER"] is True                      # predefinito: raster attivi
     exec(compile(_src("c5e000002"), "cella_5e", "exec"), g)
     assert len(chiamato) == 1 and chiamato[0]["riscarica"] is False and g["SENTINEL"]["meta"]["stato"] == "ok"
-    assert "finto" not in capsys.readouterr().out   # i valori dei Secrets non sono stampati
+    assert len(raster) == 1 and raster[0]["cliente"] is chiamato[0]["cliente"] and chiamato[0]["cliente"] is not None   # una sola Quota condivisa
+    assert g["RASTER_SENTINEL"] == {"ndvi": ("da", "crs")} and g["SENTINEL"]["meta"]["quota"]["richieste_esecuzione"] == 3
+    out = capsys.readouterr().out
+    assert "finto" not in out and "Raster satellitare: NDVI prova" in out and "AVVISO raster satellitare: avviso di prova" in out   # i valori dei Secrets non sono stampati
+    assert g["_cli"] is None and g["_cred"] is None
+    # SENTINEL_RASTER = False: nessuna richiesta di raster e nessun livello
+    g2 = dict(g, SENTINEL_RASTER=False)
+    exec(compile(_src("c5e000002"), "cella_5e", "exec"), g2)
+    assert len(raster) == 1 and g2["RASTER_SENTINEL"] is None
 
 
 def _g_5g(chiave, **extra):
