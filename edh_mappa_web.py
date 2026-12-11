@@ -6,7 +6,7 @@ Perche esiste: la mappa folium della cella 7c in Colab compariva come riquadro b
 `L is not defined` e `L.simpleMapScreenshoter is not a function` (il plugin del PNG era caricato prima di Leaflet: nessun pulsante PNG), i tile con CORS in un iframe srcdoc
 erano in parte bloccati e il file superava 3 MB per 3000 sezioni ISTAT e 2000 punti (geometrie non semplificate, un marcatore Python per punto, immagini in base64).
 Qui la pagina e costruita come quella della 7b: Leaflet da unpkg (ripiego jsdelivr), plugin PNG caricato dopo Leaflet, geometrie semplificate e arrotondate, punti come
-semplici liste in JSON disegnate su canvas, banner d'errore visibile se qualcosa non si carica, e `mostra_html` che usa un iframe srcdoc e il file scaricabile come ripiego.
+semplici liste in JSON disegnate su canvas, banner d'errore visibile se qualcosa non si carica, e `mostra_html` che usa un iframe srcdoc (il file HTML resta in OUTDIR e nello ZIP, senza download automatico).
 
 Contenuto della pagina (descritto da `spec`, vedi `pagina`):
 - selettore dello sfondo: stradale (Esri), satellite (Esri), OpenStreetMap;
@@ -142,14 +142,14 @@ def salva_pagina(spec, path, **kw):
     return p
 
 
-def mostra_html(path, altezza=700, scarica=True, max_mb=DIMENSIONE_MAX_IFRAME_MB):
-    """Mostra la pagina in Colab con un iframe srcdoc (come la 7b) e, se scarica=True, offre il file HTML per il download (ripiego se il riquadro e bianco o blocca i pulsanti).
-    Sopra `max_mb` MB non incorpora l'iframe e lo dice. Ritorna dict(dimensione_mb, incorporata, scaricato). Fuori da Colab non scarica nulla."""
+def mostra_html(path, altezza=700, max_mb=DIMENSIONE_MAX_IFRAME_MB):
+    """Mostra la pagina in Colab con un iframe srcdoc (come la 7b). Nessun download automatico: il file HTML resta in OUTDIR e nello ZIP della sezione 12.
+    Sopra `max_mb` MB non incorpora l'iframe e lo dice. Ritorna dict(dimensione_mb, incorporata)."""
     import html as _h
     p = Path(path)
     page = p.read_text(encoding="utf-8")
     mb = len(page.encode("utf-8")) / 1e6
-    out = {"dimensione_mb": round(mb, 2), "incorporata": False, "scaricato": False}
+    out = {"dimensione_mb": round(mb, 2), "incorporata": False}
     try:
         from IPython.display import HTML, display
     except ImportError:
@@ -158,15 +158,8 @@ def mostra_html(path, altezza=700, scarica=True, max_mb=DIMENSIONE_MAX_IFRAME_MB
         display(HTML('<iframe srcdoc="' + _h.escape(page, quote=True) + f'" width="100%" height="{int(altezza)}" style="border:0"></iframe>'))
         out["incorporata"] = True
     else:
-        print(f"AVVISO: la mappa pesa {mb:.1f} MB (limite per il riquadro {max_mb:.0f} MB): non e incorporata; apri il file HTML scaricato in una scheda del browser.")
-    print("File HTML:", p, "- se il riquadro resta bianco o i pulsanti sono bloccati, apri questo file in una scheda del browser.")
-    if scarica:
-        try:
-            from google.colab import files
-            files.download(str(p))
-            out["scaricato"] = True
-        except Exception:
-            pass
+        print(f"AVVISO: la mappa pesa {mb:.1f} MB (limite per il riquadro {max_mb:.0f} MB): non e incorporata; il file HTML e nello ZIP della sezione 12 (apribile in una scheda del browser).")
+    print("File HTML:", p, "- incluso nello ZIP della sezione 12; se il riquadro resta bianco o i pulsanti sono bloccati, apri il file dallo ZIP in una scheda del browser.")
     return out
 
 

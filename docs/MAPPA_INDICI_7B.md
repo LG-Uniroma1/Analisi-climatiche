@@ -14,7 +14,7 @@ Il selettore mostra il nome breve (`edh_indici_nuovi.NOMI_BREVI`, p.es. «TX90p:
 - Un errore nel calcolo non interrompe la mappa: avviso e mappa senza gli indici aggiuntivi.
 
 ## Dimensione della pagina
-Circa 5,5 KB per cella con 65 variabili e 12 combinazioni periodo-statistica (circa 11 MB con 2000 celle). Sopra 25 MB `mostra_html` non incorpora la pagina e indica il file scaricabile.
+Circa 5,5 KB per cella con 65 variabili e 12 combinazioni periodo-statistica (circa 11 MB con 2000 celle). Sopra 25 MB `mostra_html` non incorpora la pagina e indica il file HTML, che resta nello ZIP della sezione 12 (nessun download automatico).
 
 ## Non provato
 Colab reale e dati EDH reali: i test usano dati sintetici (valori a mano per le statistiche, banco sintetico per i tempi) e Chromium headless con tile sostituiti.

@@ -81,7 +81,7 @@ def test_mostra_html_incorpora_iframe_srcdoc_e_rispetta_il_limite(tmp_path, monk
     monkeypatch.setitem(sys.modules, "IPython.display", disp)
     p = W.salva_pagina(_spec_minimo(), tmp_path / "m.html", titolo="T")
     r = W.mostra_html(p, altezza=500)
-    assert r["incorporata"] and not r["scaricato"] and len(visti) == 1 and "<iframe srcdoc=" in visti[0].data and 'height="500"' in visti[0].data
+    assert r["incorporata"] and "scaricato" not in r and len(visti) == 1 and "<iframe srcdoc=" in visti[0].data and 'height="500"' in visti[0].data
     assert "&lt;!DOCTYPE html&gt;" in visti[0].data and "File HTML:" in capsys.readouterr().out
     visti.clear()
     r = W.mostra_html(p, max_mb=0.0001)

@@ -9,7 +9,7 @@ Non e stato possibile riprodurre il riquadro bianco in Colab (non disponibile qu
 Quale di queste sia la causa in Colab non e provato; le correzioni le coprono tutte.
 
 ## Cosa fa ora (`edh_mappa_web.py`, usato da `edh_mappe_esposizione.salva_mappe`)
-- Pagina Leaflet autonoma, mostrata con un iframe `srcdoc` (come la 7b) e file HTML scaricato come ripiego (`mostra_html`; sopra 25 MB non incorpora e lo dice).
+- Pagina Leaflet autonoma, mostrata con un iframe `srcdoc` (come la 7b) con `mostra_html` (sopra 25 MB non incorpora e lo dice). Dal 11/12/2026 nessun download automatico del file HTML: resta in `OUTDIR` e nello ZIP della sezione 12.
 - Leaflet da unpkg con ripiego su jsdelivr; plugin PNG caricato dopo Leaflet con ripiego; banner giallo visibile con il motivo se qualcosa non si carica.
 - Geometrie semplificate (2 m per le sezioni) e arrotondate a 5 decimali, punti come liste JSON su canvas: 1,5 MB invece di 3,9 MB sullo stesso banco; test: meno del 60% della pagina folium.
 - Sfondo: stradale Esri (predefinito), satellitare Esri, OpenStreetMap.
@@ -22,4 +22,4 @@ Quale di queste sia la causa in Colab non e provato; le correzioni le coprono tu
 `test_mappa_web.py`: struttura della pagina senza browser e, se Chromium (playwright) e la rete verso unpkg.com sono disponibili, prova in un browser reale sia come file sia in un iframe `srcdoc`: rendering, conteggi, filtri per tipo e per distanza, Tutti e Nessuno, legenda come livello, cambio di sfondo, download del PNG (file valido), ripiego su jsdelivr e banner con tutto bloccato. Prova anche in un iframe con `sandbox="allow-scripts allow-same-origin allow-downloads"`. I tile sono sostituiti da un'immagine fissa nei test.
 
 ## Non provato
-Colab reale (CSP e sandbox del suo output), dati ISTAT, Overture, Overpass o EDH reali, mappe con decine di migliaia di punti (il disegno e su canvas, ma non misurato oltre 2000). Se in Colab il riquadro resta bianco, aprire il file HTML scaricato (`esposizione.html`) in una scheda del browser e inviare la console del browser.
+Colab reale (CSP e sandbox del suo output), dati ISTAT, Overture, Overpass o EDH reali, mappe con decine di migliaia di punti (il disegno e su canvas, ma non misurato oltre 2000). Se in Colab il riquadro resta bianco, aprire il file HTML (`esposizione/esposizione.html`, nello ZIP della sezione 12) in una scheda del browser e inviare la console del browser.
