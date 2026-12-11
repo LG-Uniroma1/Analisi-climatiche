@@ -499,6 +499,13 @@ def test_indicatore_sempre_nullo_escluso_da_h_con_pesi_rinormalizzati():
     d = json.loads(json.dumps(RS.pesi_dict(g)))
     assert d["sottoindici"]["caldo_notturno"]["indicatori"]["tropical_nights"]["stato"] == "escluso: sempre nullo nell'area"
     assert d["sottoindici"]["caldo_notturno"]["indicatori"]["tropical_nights"]["sempre_nullo"] is True and d["sottoindici"]["caldo_notturno"]["indicatori"]["TN90p"]["sempre_nullo"] is False
+    # manifesto (edh_metadata): gli indicatori sempre nulli restano elencati con peso inserito, peso usato 0 e stato
+    import edh_metadata as MD
+    pe = MD.weights_dict(g)["pericolo"]
+    for k in ("tropical_nights", "EHF_giorni"):
+        assert pe[k]["peso_usato"] == 0.0 and pe[k]["peso_inserito"] > 0 and pe[k]["stato"] == "escluso: sempre nullo nell'area" and len(pe[k]["intervallo"]) == 2
+    assert "stato" not in pe["TN90p"] and pe["TN90p"]["peso_usato"] > 0
+    assert sum(v["peso_usato"] for v in pe.values()) == pytest.approx(1.0, abs=1e-3)
 
 
 def test_indicatore_nullo_solo_in_un_periodo_o_costante_non_nullo_non_e_escluso():

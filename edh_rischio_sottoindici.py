@@ -672,6 +672,21 @@ def _hazard_cfg_piatto(info, cfg, attive):
     return out
 
 
+def _hazard_nulli(info, cfg):
+    """Indicatori del caldo esclusi perche sempre nulli nell'area: {indicatore: (peso_inserito_in_H, (lo, hi), stato)}; il peso inserito e quello configurato prima dell'esclusione."""
+    tw = sum(float(w) for w in cfg["pesi_H_caldo"].values() if float(w) > 0) or 1.0
+    out = {}
+    for sub in CALDO:
+        if sub not in info:
+            continue
+        ind = cfg["indicatori"][sub]
+        ti = sum(float(x["peso"]) for x in ind.values() if float(x["peso"]) > 0) or 1.0
+        for k, m in info[sub]["esclusi"].items():
+            if m == MOTIVO_NULLO:
+                out[k] = (round(float(cfg["pesi_H_caldo"].get(sub, 0.0)) / tw * float(ind[k]["peso"]) / ti, 6), (ind[k]["lo"], ind[k]["hi"]), STATO_NULLO)
+    return out
+
+
 def calcola_rischio_multi(zones, res, indici_nuovi=None, config=None, method=None, shade_col="ombra_pct", shade_default=0.0, shade_override=None, ctx=None):
     """Rischio del modello multi per zona (GeoDataFrame con le colonne del legacy: E, V, E_n, V_n, H_*, R_*, classe_*, dR, ombra_frac; piu SI_<sotto-indice>_<periodo>,
     R_<sotto-indice>_<periodo>, Z_<colonna>, SI_popolazione/servizi/suolo_verde e i conteggi n_<categoria>). R complessivo = solo caldo (H x E x V).
@@ -688,6 +703,7 @@ def calcola_rischio_multi(zones, res, indici_nuovi=None, config=None, method=Non
     cfg = v["cfg"]
     hz = _hazard_cfg_piatto(v["info"], cfg, v["attive"])
     perdute = [k for s in CALDO for k, m in v["info"][s]["esclusi"].items()]
+    gdf.attrs["hazard_nulli"] = _hazard_nulli(v["info"], cfg)
     gdf.attrs.update(modello="multi", config=cfg, sottoindici=v["info"], hazard_cfg=hz, hazard_used={k: round(x[0], 4) for k, x in hz.items()},
                      hazard_missing=perdute, ev_spec=v["ev_spec"], ev_provenance=v["ev_prov"], method=v["metodo"], tables=C["tabelle"], correzione_quota=C.get("correzione_quota"),
                      avvisi=v["avvisi"], motivazione=MOTIVAZIONE, pesi_H_caldo_usati=v["attive"], ctx=C, attrs_ev=v["attrs_ev"], ev_diag=v.get("ev_diag"),

@@ -153,6 +153,8 @@ def weights_dict(risk, sens_n=None, sens_spread=None):
     out = {"nota": NOTE, "metodo": at.get("method"),
            "pericolo": {k: {"peso_inserito": float(v[0]), "peso_usato": float(used.get(k, 0.0)), "intervallo": [float(v[1][0]), float(v[1][1])]} for k, v in hz.items()},
            "pericolo_esclusi": list(at.get("hazard_missing") or []), "esposizione_vulnerabilita": {}}
+    for k, (w, (lo, hi), stato) in (at.get("hazard_nulli") or {}).items():   # sempre nulli nell'area: restano elencati con peso usato 0 e lo stato
+        out["pericolo"][k] = {"peso_inserito": float(w), "peso_usato": 0.0, "intervallo": [float(lo), float(hi)], "stato": stato}
     for g in ("E", "V"):
         ks = [k for k, v in ev.items() if v.get("group") == g]
         tot = sum(float(ev[k]["weight"]) for k in ks) or 1.0

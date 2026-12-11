@@ -24,6 +24,7 @@ import edh_sentinel as S
 URL = "https://sh.dataspace.copernicus.eu/api/v1/process"   # stesso indirizzo gia usato da edh_autodata ed edh_terreno
 VERSIONE = "1"
 INDICATORI = ("ndvi", "lst_giorno", "lst_notte")
+MARGINE_RASTER_M = 200.0     # predefinito di RASTER_MARGINE_M (sezione 7b): margine di ritaglio dei raster, separato da MARGINE_RICERCA_KM (docs/MARGINI.md)
 LATO_MAX_PX = 2500          # limite della Process API (2500 x 2500 pixel per richiesta)
 MAX_NUVOLE_S2 = 60          # copertura nuvolosa massima della scena Sentinel-2 (filtro a livello di scena; la maschera SCL resta per pixel)
 BANDE = {"ndvi": 3, "lst_giorno": 5, "lst_notte": 3}   # bande lette dall'evalscript (dataMask esclusa); per Landsat B03, B04, B05, B10, BQA (stima prudente: piu del conteggio statistico)
@@ -267,12 +268,13 @@ def _uno(ind, zones, anno, margine_m, cliente, cache_dir, riscarica, soglie_ndvi
     return esito, (da, crs)
 
 
-def prepara(zones, anni=None, indicatori=INDICATORI, margine_m=200.0, cache_dir=None, cliente=None, riscarica=False, soglie_ndvi=None, oggi=None):
+def prepara(zones, anni=None, indicatori=INDICATORI, margine_m=None, cache_dir=None, cliente=None, riscarica=False, soglie_ndvi=None, oggi=None):
     """Raster per la mappa 7b. `cliente`: edh_sentinel.Cliente con la Quota della sezione 5e (None: solo cache). Ritorna dict:
     extra (chiave -> (DataArray, crs), da passare a save_stat_map come raster_extra), avvisi (testo per il notebook), esiti (uno per indicatore), pu_stimate (somma delle richieste fatte), anno.
     Mai eccezioni: indicatori non ottenuti sono negli avvisi."""
     oggi = oggi or date.today()
     anno = anno_raster(anni, oggi)
+    margine_m = MARGINE_RASTER_M if margine_m is None else margine_m
     extra, avvisi, esiti, pu_rete = {}, [], [], 0.0
     if zones is None or len(zones) == 0:
         return {"extra": extra, "avvisi": ["raster saltato: nessuna zona"], "esiti": esiti, "pu_stimate": 0.0, "anno": anno}
