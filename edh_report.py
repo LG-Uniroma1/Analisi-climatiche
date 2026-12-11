@@ -205,12 +205,13 @@ def build_report(out, path, location="Area di studio", figures=None, title="Anal
     png_dir = Path(png_dir) if png_dir else Path(path).parent / "report_png"
     tab = indicator_table(clim)
     has_risk = risk is not None and len(risk) > 0
-    ctx = dict(h0=h0, h1=h1, f0=f0, f1=f1, risk=has_risk, prov=S.provenance(zones))
+    ctx = dict(h0=h0, h1=h1, f0=f0, f1=f1, risk=has_risk, prov=S.provenance(zones), qdm=bool(out.get("qdm")))
     doc = Document(template) if template else Document()
     st = doc.styles["Normal"]; st.font.name = "Calibri"; st.font.size = Pt(10.5)
     sec = doc.sections[0]; F.imposta_a4(doc)
     fp = sec.footer.paragraphs[0]; fp.alignment = WD_ALIGN_PARAGRAPH.CENTER; fp.add_run("Pagina "); _field(fp, "PAGE")
     state = {"fig": 0}
+    import edh_report_stato as ST
     import edh_report_limiti as LIM; ctx["validazione"] = state["validazione"] = LIM.prepara(validazione, [images_dir, png_dir, Path(out.get("outdir")) if out.get("outdir") else None, Path(path).parent], ctx.get("qdm"))   # rapporto di validazione ERA5: avvisi nelle schede e numeri nei limiti
     tmp = Path(path).parent / "report_figure"; tmp.mkdir(parents=True, exist_ok=True)
     cards, V = None, None
@@ -226,7 +227,7 @@ def build_report(out, path, location="Area di studio", figures=None, title="Anal
                          ("Data", datetime.now().strftime("%d/%m/%Y")), ("Autore", author or "")], columns=["Voce", "Valore"])
     _table(doc, meta, widths=[4, 10], size=9)
     box = doc.add_table(rows=1, cols=1); box.style = "Table Grid"; c = box.rows[0].cells[0]; _shade(c, "FFF2CC")
-    c.text = "Stato di validazione: risultati calcolati su un solo modello e scenario, non ancora validati con dati Earth Data Hub reali; unità e convenzioni temporali da verificare. Usare per confronto e screening, non come previsione puntuale."
+    c.text = ST.riquadro_copertina(state["validazione"])
     c.paragraphs[0].runs[0].font.size = Pt(9)
     import edh_licenza as LI; LI.applica(doc)   # colophon, piede di pagina e autore del file: © titolare, CC BY 4.0 per testo e figure, EUPL-1.2 per il software
     doc.add_paragraph(); _field(doc.add_paragraph(), " ".join(["TOC", BS + "o", '"1-2"', BS + "h", BS + "z", BS + "u"])); doc.add_page_break()
@@ -235,6 +236,7 @@ def build_report(out, path, location="Area di studio", figures=None, title="Anal
 
     n = 1
     doc.add_heading(f"{n}. Sintesi esecutiva", 1); S.add_assumptions(doc, "sintesi", ctx)
+    ST.aggiungi_avvertenza_sintesi(doc, state["validazione"])
     for s in highlights(tab, risk):
         doc.add_paragraph(s, style="List Bullet")
 
@@ -321,6 +323,7 @@ def build_report(out, path, location="Area di studio", figures=None, title="Anal
     doc.add_paragraph(f"Generato il {datetime.now().strftime('%d/%m/%Y %H:%M')}. File collegati: dati_climatici.xlsx (statistiche), mappa_statistiche_per_cella.html (selettore per cella), cartelle immagini, cmcc e report_png (PNG).")
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     import edh_report_layout as _RL
+    import edh_toc as _TOC; _TOC.popola_indice(doc)
     _RL.finalizza_tabelle(doc)
     doc.save(path)
     return Path(path)

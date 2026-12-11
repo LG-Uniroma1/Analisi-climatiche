@@ -50,15 +50,22 @@ LIMITI = (
     "La quota della zona è la media del terreno della zona (non per punto) e la quota della cella è quella dell'orografia del modello: l'errore sulla quota di cella entra "
     "direttamente nella correzione (1 m = 0,0065 K).",
     "L'effetto città e l'isola di calore urbana non sono inclusi: le serie del modello descrivono una cella e la correzione sposta solo per quota. Pressione e vento non sono corretti.",
-    "Le mappe e l'Excel per cella restano i valori della cella del modello; la correzione vale per i valori per zona (tabelle del rischio e del report).",
+    "Le sezioni con valori per cella (schede degli indicatori, mappe, serie e Excel per cella) mostrano i valori della cella del modello, NON corretti per la quota; la correzione vale per i valori per zona e quindi per le tabelle e il punteggio del rischio: un indicatore a soglia può differire tra tabella per cella e rischio.",
 )
 
 
 # ------------------------------------------------------------------------------------------------------------------ coppie
-def ordine_con_qdm():
-    """Testo dell'ordine con la correzione QDM (dichiarato e motivato): prima la QDM, poi la correzione di quota."""
-    return ("La correzione di quota si applica dopo la correzione QDM dei bias: la QDM additiva su t2m e d2m è invariante a uno spostamento uniforme della serie, "
-            "quindi una correzione di quota fatta prima verrebbe annullata; dopo la QDM la serie appartiene al riferimento ERA5 e la quota di cella è l'orografia ERA5.")
+def ordine_con_qdm(qdm=True, origine_quota=None):
+    """Testo dell'ordine con la correzione QDM (dichiarato e motivato). qdm=True (default, testo storico): prima la QDM, poi la correzione di quota, con la quota di cella
+    dell'orografia ERA5. qdm=False: la QDM non e attiva, la correzione di quota si applica alle serie del modello e la quota di cella e quella del dataset del modello
+    (origine_quota, se nota); l'ordine con la QDM resta quello dichiarato per un'elaborazione futura con la QDM attiva."""
+    if qdm:
+        return ("La correzione di quota si applica dopo la correzione QDM dei bias: la QDM additiva su t2m e d2m è invariante a uno spostamento uniforme della serie, "
+                "quindi una correzione di quota fatta prima verrebbe annullata; dopo la QDM la serie appartiene al riferimento ERA5 e la quota di cella è l'orografia ERA5.")
+    q = f" ({origine_quota})" if origine_quota else ""
+    return ("In questa elaborazione la correzione QDM dei bias non è attiva: la correzione di quota si applica alle serie del modello e la quota di riferimento della cella è quella "
+            f"del dataset del modello{q}, non l'orografia ERA5. Con la QDM attiva la correzione di quota si applicherebbe dopo la QDM (la QDM additiva annullerebbe una correzione "
+            "fatta prima) e la quota di cella sarebbe l'orografia ERA5.")
 
 
 def coppie_zona_cella(zones, lat, lon):

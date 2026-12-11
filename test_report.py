@@ -61,4 +61,4 @@ def test_docx_completo(out, tmp_path):
     assert len(d.inline_shapes) >= 2 + 4
     assert len(d.tables) >= 4
     txt = "\n".join(x.text for x in d.paragraphs)
-    assert "non ancora validati" in "".join(c.text for t in d.tables for r in t.rows for c in r.cells) and "Figura 1." in txt
+    assert "Stato di validazione: nessun rapporto di validazione ERA5" in "".join(c.text for t in d.tables for r in t.rows for c in r.cells) and "Figura 1." in txt

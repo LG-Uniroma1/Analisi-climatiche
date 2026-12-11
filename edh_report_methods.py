@@ -18,7 +18,7 @@ GEN = ["Cella del modello di circa 5 km (0,044 gradi), media di cella: non rappr
        "Un solo modello (IFS-NEMO, Climate DT) e un solo scenario (SSP3-7.0): la differenza futuro-storico non include l'incertezza tra modelli e scenari.",
        "Finestre di 20 anni: la variabilità interna del clima è solo parzialmente campionata; non è calcolata alcuna significatività statistica (si segnala solo se la variazione è entro la deviazione standard interannua storica).",
        "Dati del modello non corretti con osservazioni: valori assoluti e conteggi sopra soglia sono sensibili al bias; le differenze futuro-storico sono più robuste.",
-       "Risultati non validati con dati Earth Data Hub reali: unità, nomi delle variabili e convenzione temporale (UTC, fine intervallo) da verificare."]
+       None]   # ultimo limite generato da edh_report_stato.limite_dati (dipende dall'esito reale della validazione ERA5)
 DAILY = ["Massimi e minimi giornalieri derivano da 24 valori istantanei orari: sottostimano gli estremi reali.",
          "Il giorno è il giorno UTC, non quello locale (scarto di 1-2 ore per l'Italia)."]
 
@@ -160,7 +160,7 @@ GROUPS = [
         "Ostacolo per le ombre  H(p) = z(p) + h_edificio(p)  (modello del terreno più altezza degli edifici); la superficie H sostituisce l'altezza dei soli edifici nel calcolo geometrico dell'ombra",
         "Correzione di quota (attiva di default, solo con la quota reale della cella del clima), metodo esatto per coppia (zona, cella):  ΔT = −γ (z_zona − z_cella),  γ = 6,5 K/km;  T'(h) = T(h) + ΔT,  Td'(h) = Td(h) + ΔT  sulle serie orarie, prima di ogni indicatore (UR circa costante)",
         "Per ogni coppia c si calcolano tutti gli indicatori X_c (gradi, soglie, UTCI, WBGT, heat index, indici nuovi con soglie percentili ricalcolate sulla serie corretta);  X_zona = Σ A_c X_c / Σ A_c  sulle coppie con valore valido, A_c = area dell'intersezione zona-cella",
-        "Ordine con la QDM: la correzione di quota segue la QDM additiva, invariante a uno spostamento uniforme  QDM(x + Δ) = QDM(x),  e la quota di riferimento è l'orografia ERA5; correggere prima sarebbe annullato"],
+        "Ordine con la QDM (se attiva): la correzione di quota segue la QDM additiva, invariante a uno spostamento uniforme  QDM(x + Δ) = QDM(x),  e la quota di riferimento è l'orografia ERA5; correggere prima sarebbe annullato. Senza QDM la correzione si applica alle serie del modello e la quota di riferimento è l'orografia del modello"],
        [], ["Il terreno è quello nudo (modello del terreno): TINITALY lo è; Copernicus DEM è un modello della superficie (edifici e alberi inclusi), quindi con il ripiego le ombre dei rilievi non lo usano salvo scelta esplicita (altrimenti gli edifici sarebbero contati due volte).",
             "L'esposizione conta solo i pendii di almeno 5 gradi e gli azimut 157,5-247,5 gradi: scelte di progetto, non soglie di una norma. Le derivate dipendono dalla risoluzione (10 m TINITALY, 30 o 90 m Copernicus DEM).",
             "Le ombre dei rilievi sono calcolate solo entro la distanza massima dell'ombra e il margine di ricerca: i rilievi più lontani non proiettano ombra nel calcolo.",
@@ -321,10 +321,11 @@ def add_references(doc, order, num=None):
     _small(doc, f"Verifica dei riferimenti: {B.VERIFICATO} (DOI risolti con Crossref, pagine ufficiali raggiunte; metodo per voce in docs/BIBLIOGRAFIA.md). Le norme sono citate con estremi e link ufficiale: la sintesi nella Premessa non è un parere giuridico. Le voci senza link (Spencer 1971, Sonntag 1990, Huglin 1978) sono citazioni bibliografiche non disponibili online. Le formule senza fonte sono indicate come «scelta di progetto» (scelta del progetto, non coperta da letteratura) o «definizione elementare». I testi integrali delle norme ISO 7243 e ISO 7726 (a pagamento) non sono stati consultati: ISO 7726:1998 è stata ritirata e sostituita da ISO 7726:2025 (terza edizione, ottobre 2025; secondo il preambolo le modifiche principali sono la distinzione tra grandezze fondamentali e derivate e l'introduzione dell'incertezza di misura). La formula del globo riportata (convezione forzata) è quella dell'edizione 1998: non è stata riverificata sul testo della 2025.", italic=True)
 
 
-def add_limits(doc, groups, risk):
+def add_limits(doc, groups, risk, validazione=None):
+    import edh_report_stato as ST
     doc.add_paragraph("Limiti comuni a tutti gli indicatori:")
     for s in GEN:
-        doc.add_paragraph(s, style="List Bullet")
+        doc.add_paragraph(s if s is not None else ST.limite_dati(validazione), style="List Bullet")
     if any(g["daily"] for g in groups):
         doc.add_paragraph("Limiti degli indicatori giornalieri di temperatura e precipitazione:")
         for s in DAILY:

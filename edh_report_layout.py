@@ -223,7 +223,7 @@ def frame_map(zones, clim, path, wide=False, basemap=True, basemap_source="Esri.
     return Path(path), bool(ok)
 
 
-def _correzione_quota(doc, num, corr):
+def _correzione_quota(doc, num, corr, qdm=None):
     """Sottosezione «Correzione di quota»: stato (attiva, applicata o saltata con il motivo) e, se applicata, tabella per zona (quota della zona, quota media
     della cella del clima, differenza, correzione in K, numero di celle, stato), nota di metodo, ordine con la QDM e limiti. corr: dizionario di edh_quota_serie.prepara."""
     import edh_report as R
@@ -233,7 +233,7 @@ def _correzione_quota(doc, num, corr):
     doc.add_paragraph(corr.get("messaggio") or "Correzione di quota: nessuna informazione.")
     if corr.get("applicata") and corr.get("tabella") is not None:
         g = f"{corr['gradiente_k_km']:g}".replace(".", ",")
-        p = doc.add_paragraph(f"Correzione per zona (media pesata per area delle coppie zona-cella; DT = −{g} K/km × (quota zona − quota cella in km); valori negativi = zona più alta della cella, più fredda):")
+        p = doc.add_paragraph(f"Correzione per zona (media pesata per area delle coppie zona-cella; DT = −{g} K/km × (quota zona − quota cella in km)). Colonna «Differenza»: quota zona meno quota cella, negativa se la zona è più bassa della cella e positiva se è più alta. Colonna «Correzione»: DT sommata alla temperatura della cella, positiva (zona più calda) se la zona è più bassa della cella e negativa (più fredda) se è più alta:")
         p.runs[0].font.size = Pt(9)
         p.paragraph_format.keep_with_next = True
         R._table(doc, QS.tabella_correzione_report(corr["tabella"]), widths=[2.8, 1.9, 1.9, 1.9, 2.0, 1.3, 3.6], size=8)
@@ -241,7 +241,7 @@ def _correzione_quota(doc, num, corr):
                           "(umidità relativa circa costante); poi si calcolano, per ogni coppia, tutti gli indicatori (gradi, giorni e ore sopra soglia, UTCI, WBGT, heat index, "
                           "indici nuovi con soglie percentili ricalcolate sulla serie corretta) e la zona aggrega le coppie con i pesi d'area degli indicatori del clima. "
                           "La quota della cella è quella reale del dataset (mai assunta). Le mappe e l'Excel per cella restano i valori della cella del modello.").runs[0].font.size = Pt(9)
-        doc.add_paragraph("Ordine con la QDM. " + (corr.get("ordine_qdm") or QS.ordine_con_qdm())).runs[0].font.size = Pt(9)
+        doc.add_paragraph("Ordine con la QDM. " + (QS.ordine_con_qdm(bool(qdm), corr.get("origine_quota_cella")) if qdm is not None else (corr.get("ordine_qdm") or QS.ordine_con_qdm()))).runs[0].font.size = Pt(9)
         doc.add_paragraph("Limiti. " + " ".join(corr.get("limiti") or QS.LIMITI)).runs[0].font.size = Pt(9)
 
 
@@ -463,6 +463,7 @@ def build_report(out, path, location="Area di studio", figures=None, title="Anal
     F.imposta_a4(doc)                     # A4 verticale (python-docx crea Letter): area utile 16,6 x 24,7 cm
     fp = sec.footer.paragraphs[0]; fp.alignment = WD_ALIGN_PARAGRAPH.CENTER; fp.add_run("Pagina "); R._field(fp, "PAGE")
     state = {"fig": 0}
+    import edh_report_stato as ST
     import edh_report_limiti as LIM; ctx["validazione"] = state["validazione"] = LIM.prepara(validazione, [images_dir, png_dir, Path(out.get("outdir")) if out.get("outdir") else None, Path(path).parent], ctx.get("qdm"))   # rapporto di validazione ERA5: avvisi nelle schede e numeri nei limiti
     tmp = Path(path).parent / "report_figure"; tmp.mkdir(parents=True, exist_ok=True)
     cards, V = None, None
@@ -480,7 +481,7 @@ def build_report(out, path, location="Area di studio", figures=None, title="Anal
                          ("Data", datetime.now().strftime("%d/%m/%Y")), ("Autore", author or "")], columns=["Voce", "Valore"])
     R._table(doc, meta, widths=[4, 10], size=9)
     box = doc.add_table(rows=1, cols=1); box.style = "Table Grid"; c = box.rows[0].cells[0]; R._shade(c, "FFF2CC")
-    c.text = "Stato di validazione: risultati calcolati su un solo modello e scenario, non ancora validati con dati Earth Data Hub reali; unità e convenzioni temporali da verificare. Usare per confronto e screening, non come previsione puntuale."
+    c.text = ST.riquadro_copertina(state["validazione"])
     c.paragraphs[0].runs[0].font.size = Pt(9)
     import edh_licenza as LI; LI.applica(doc)   # colophon, piede di pagina e autore del file: © titolare, CC BY 4.0 per testo e figure, EUPL-1.2 per il software
     doc.add_paragraph(); R._field(doc.add_paragraph(), " ".join(["TOC", R.BS + "o", '"1-2"', R.BS + "h", R.BS + "z", R.BS + "u"])); doc.add_page_break()
@@ -492,6 +493,7 @@ def build_report(out, path, location="Area di studio", figures=None, title="Anal
 
     n += 1
     doc.add_heading(f"{n}. Sintesi esecutiva", 1); S.add_assumptions(doc, "sintesi", ctx)
+    ST.aggiungi_avvertenza_sintesi(doc, state["validazione"])
     for s in R.highlights(tab, risk):
         doc.add_paragraph(s, style="List Bullet")
 
@@ -596,7 +598,7 @@ def build_report(out, path, location="Area di studio", figures=None, title="Anal
         import edh_report_indicatori as RI
         n += 1
         RI.add_section(doc, state, n, TR, terreno, zones, "Quota, pendenza ed esposizione", TR.INTRO_REPORT, png_dir=png_dir, basemap=basemap, basemap_source=basemap_source,
-                       dpi=min(int(png_dpi), 150), extra=(lambda d, num: _correzione_quota(d, num, correzione_quota)) if correzione_quota else None)
+                       dpi=min(int(png_dpi), 150), extra=(lambda d, num: _correzione_quota(d, num, correzione_quota, bool(ctx.get("qdm")))) if correzione_quota else None)
 
     n += 1
     doc.add_heading(f"{n}. Rischio per zona: analisi finale", 1); S.add_assumptions(doc, "rischio", ctx)
@@ -647,6 +649,7 @@ def build_report(out, path, location="Area di studio", figures=None, title="Anal
     doc.add_heading(f"{n}. Allegati", 1)
     doc.add_paragraph(f"Generato il {datetime.now().strftime('%d/%m/%Y %H:%M')}. File collegati: dati_climatici.xlsx (statistiche), mappa_statistiche_per_cella.html (selettore per cella), cartelle immagini, cmcc e report_png (PNG).")
     Path(path).parent.mkdir(parents=True, exist_ok=True)
+    import edh_toc as _TOC; _TOC.popola_indice(doc)   # sommario con i titoli gia scritti (il PDF da LibreOffice non aggiorna i campi)
     finalizza_tabelle(doc)
     doc.save(path)
     try:
