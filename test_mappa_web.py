@@ -229,6 +229,12 @@ def test_browser_rende_filtri_legenda_sfondo_e_png(tmp_path, modo):
             assert fr.evaluate("Object.values(window.edhStato.cat).filter(c => window.edhMappa.hasLayer(c.g)).length") == 0
             fr.click("button[data-a=tutti]")
             assert fr.evaluate("Object.values(window.edhStato.cat).filter(c => window.edhMappa.hasLayer(c.g)).length") == 2
+            # cursore dell'opacita dei raster: compare quando un raster e attivo e cambia l'opacita dell'immagine
+            if fr.locator("img.leaflet-image-layer").count() == 0:
+                fr.locator(".leaflet-control-layers-overlays label:has-text('mpermeabil')").first.click()
+            assert fr.locator(".edh-op").count() == 1
+            fr.locator(".edh-op").evaluate("e => { e.value = '0.3'; e.dispatchEvent(new Event('input')); }")
+            assert float(fr.evaluate("document.querySelector('img.leaflet-image-layer').style.opacity")) == pytest.approx(0.3)
             # sfondo satellitare
             fr.locator(".leaflet-control-layers-base label").nth(1).click()
             fr.wait_for_function("() => Array.from(document.querySelectorAll('.leaflet-tile-loaded')).some(t => t.src.includes('World_Imagery'))", timeout=15000)

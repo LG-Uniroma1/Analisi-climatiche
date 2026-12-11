@@ -203,7 +203,7 @@ function edhMappa(){
   map.createPane('zone');map.getPane('zone').style.zIndex=450;
   map.createPane('punti');map.getPane('punti').style.zIndex=650;
   var rendP=L.canvas({pane:'punti'});
-  var over={}, ordine=[], info={};
+  var over={}, ordine=[], info={}, opR=0.8;   // opacita dei raster, regolabile dal cursore nella legenda
   function nome(e){return e;}
   // poligoni colorati
   function hex2rgb(h){h=h.replace('#','');return [parseInt(h.substr(0,2),16),parseInt(h.substr(2,2),16),parseInt(h.substr(4,2),16)];}
@@ -219,7 +219,7 @@ function edhMappa(){
     var k=C.nome;over[k]=lay;ordine.push(k);info[k]={tipo:'coropleta',C:C};if(C.show){lay.addTo(map);}
   });
   (D.raster||[]).forEach(function(R){
-    var lay=L.imageOverlay(R.url,R.bounds,{opacity:0.8,interactive:false});
+    var lay=L.imageOverlay(R.url,R.bounds,{opacity:opR,interactive:false});
     var k=R.nome;over[k]=lay;ordine.push(k);info[k]={tipo:'raster',R:R};if(R.show){lay.addTo(map);}
   });
   if(D.zone){
@@ -258,7 +258,11 @@ function edhMappa(){
       else if(i.tipo==='zone'){h+='<div style="margin-top:5px"><span style="display:inline-block;width:14px;height:0;border-top:3px solid #0057b8;margin-right:5px;vertical-align:middle"></span>Zone di analisi</div>';}
       else if(i.tipo==='categoria'){var st=cat[i.c.id];h+='<div style="margin-top:3px"><span class="edh-dot" style="background:'+i.c.colore+'"></span>'+i.c.nome+' ('+st.vis+' visibili su '+i.c.punti.length+')</div>';}
     });
+    var haR=ordine.some(function(k){return info[k].tipo==='raster'&&map.hasLayer(over[k]);});
+    if(haR){h+='<div style=\"margin-top:6px\"><label>Opacit\u00e0 raster <input type=\"range\" class=\"edh-op\" min=\"0.1\" max=\"1\" step=\"0.05\" value=\"'+opR+'\"></label></div>';}
     legCtl.getContainer().innerHTML=h;
+    var sl=legCtl.getContainer().querySelector('.edh-op');
+    if(sl){sl.oninput=function(){opR=parseFloat(this.value);ordine.forEach(function(k){if(info[k].tipo==='raster'){over[k].setOpacity(opR);}});};}
   }
   legG.on('add',function(){legCtl=L.control({position:'bottomleft'});legCtl.onAdd=function(){var d=L.DomUtil.create('div','edh-box edh-leg');L.DomEvent.disableClickPropagation(d);return d;};legCtl.addTo(map);legenda();});
   legG.on('remove',function(){if(legCtl){legCtl.remove();legCtl=null;}});
