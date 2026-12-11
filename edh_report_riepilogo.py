@@ -441,7 +441,7 @@ def _nota(doc, testo, pt=8):
     return p
 
 
-def add_section(doc, risk, zones=None, png_dir=None, dpi=150, state=None):
+def add_section(doc, risk, zones=None, png_dir=None, dpi=150, state=None, radar=True):
     """Aggiunge «Valutazione riassuntiva» (titolo non numerato come la premessa normativa): testo, tabella semaforo, parametri critici e radar. Ritorna il dict di riepilogo()."""
     from docx.shared import Pt, Cm
     import edh_figure as F
@@ -496,7 +496,7 @@ def add_section(doc, risk, zones=None, png_dir=None, dpi=150, state=None):
         row.cells[0].width = Cm(1.6)
         for j in (1, 2, 3):
             row.cells[j].width = Cm(5.0)
-    figs = figure_radar(risk, ordine=d["ordine"], dpi=dpi)
+    figs = figure_radar(risk, ordine=d["ordine"], dpi=dpi) if radar else []   # radar=False: il report usa il radar ampliato di edh_adattamento
     if figs:
         _titoletto(doc, "Sotto-indici per zona: storico e futuro")
         for i, (fig, pz) in enumerate(figs):
@@ -516,13 +516,13 @@ def doc_tmp():
     return tempfile.mkdtemp(prefix="radar_")
 
 
-def aggiungi(doc, risk, zones=None, png_dir=None, dpi=150, state=None):
+def aggiungi(doc, risk, zones=None, png_dir=None, dpi=150, state=None, radar=True):
     """Come add_section ma senza mai interrompere il report: in caso di errore scrive un paragrafo che lo dichiara e avvisa. Ritorna il dict di riepilogo o None."""
     if risk is None or len(risk) == 0:
         return None
     import warnings
     try:
-        return add_section(doc, risk, zones, png_dir=png_dir, dpi=dpi, state=state)
+        return add_section(doc, risk, zones, png_dir=png_dir, dpi=dpi, state=state, radar=radar)
     except Exception as e:      # il report non si ferma per la sintesi: l'errore e dichiarato nel documento
         warnings.warn(f"valutazione riassuntiva non generata: {e}")
         doc.add_paragraph(f"Valutazione riassuntiva non generata ({type(e).__name__}: {e}).")

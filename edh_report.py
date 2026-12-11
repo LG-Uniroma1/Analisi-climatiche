@@ -104,15 +104,15 @@ def highlights(tab, risk=None, windows=None):
         out.append(s + ".")
     if risk is not None and len(risk) and "R_futuro" in risk:
         top = risk.sort_values("R_futuro", ascending=False).iloc[0]
-        out.append(f"Zona con rischio futuro più alto: {top['zone_id']} (indice {fnum(top['R_futuro'], 2)}, classe {top.get('classe_futuro', 'n.d.')}).")
+        out.append(f"Zona con criticità futura più alta (indice di rischio): {top['zone_id']} (indice {fnum(top['R_futuro'], 2)}, classe {top.get('classe_futuro', 'n.d.')}).")
         if "dR" in risk:
             g = risk.sort_values("dR", ascending=False).iloc[0]
-            out.append((f"Maggiore aumento di rischio: zona {g['zone_id']} ({g['dR']:+.2f})").replace(".", ",") + ".")
+            out.append((f"Maggiore aumento della criticità (rischio): zona {g['zone_id']} ({g['dR']:+.2f})").replace(".", ",") + ".")
         if {"classe_storico", "classe_futuro"} <= set(risk.columns):
             ch = risk[risk["classe_storico"].astype(str) != risk["classe_futuro"].astype(str)]
-            out.append(f"Zone che cambiano classe di rischio: {len(ch)} su {len(risk)}.")
+            out.append(f"Zone che cambiano classe di criticità (rischio): {len(ch)} su {len(risk)}.")
     else:
-        out.append("Analisi di rischio non inclusa: non calcolata in questa elaborazione (vedi la sezione Rischio per zona).")
+        out.append("Criticità per l'adattamento (analisi di rischio) non incluse: non calcolate in questa elaborazione (vedi la sezione Criticità per l'adattamento).")
     out.append("I risultati derivano da un solo modello e scenario (SSP3-7.0) e non sono stati validati con dati Earth Data Hub reali.")
     return out
 
@@ -213,7 +213,7 @@ def _add_figs(doc, state, figs, stems):
     return n
 
 
-def build_report(out, path, location="Area di studio", figures=None, title="Analisi climatica e rischio da caldo", template=None,
+def build_report(out, path, location="Area di studio", figures=None, title="Report sull'adattamento climatico: analisi delle criticità e indirizzi per il progetto", template=None,
                  map_vars=("tmean", "tropical_nights"), key_indicators=KEY, author=None, images_dir=None, reuse=True,
                  per_variable=True, variables=None, screens=None, basemap=True, basemap_source="Esri.WorldImagery", png_dir=None, png_dpi=170, validazione=None):
     """Crea il report .docx da out di run_pipeline.
@@ -260,10 +260,14 @@ def build_report(out, path, location="Area di studio", figures=None, title="Anal
     import edh_licenza as LI; LI.applica(doc)   # colophon, piede di pagina e autore del file: © titolare, CC BY 4.0 per testo e figure, EUPL-1.2 per il software
     doc.add_paragraph(); _field(doc.add_paragraph(), " ".join(["TOC", BS + "o", '"1-2"', BS + "h", BS + "z", BS + "u"])); doc.add_page_break()
     import edh_report_normativa as RN; RN.add_premessa(doc)   # premessa normativa non numerata (rimandi [N#] e [D#] alla bibliografia)
-    import edh_report_riepilogo as RP; RP.aggiungi(doc, risk if has_risk else None, zones, png_dir=tmp, dpi=min(int(png_dpi), 150), state=state)   # valutazione riassuntiva dopo la premessa
+    import edh_report_riepilogo as RP; RP.aggiungi(doc, risk if has_risk else None, zones, png_dir=tmp, dpi=min(int(png_dpi), 150), state=state, radar=False)   # valutazione riassuntiva dopo la premessa (il radar e quello ampliato dell'adattamento)
+    import edh_adattamento as AD; AD.aggiungi(doc, risk if has_risk else None, zones, png_dir=tmp, dpi=min(int(png_dpi), 150), state=state)   # radar delle criticità, famiglie d'intervento PNACC, pericoli dell'Appendice A
 
     n = 1
-    doc.add_heading(f"{n}. Sintesi esecutiva", 1); S.add_assumptions(doc, "sintesi", ctx)
+    doc.add_heading(f"{n}. Sintesi esecutiva", 1)
+    for _s in AD.sintesi_esecutiva(risk if has_risk else None, zones, None):
+        doc.add_paragraph(_s)
+    S.add_assumptions(doc, "sintesi", ctx)
     ST.aggiungi_avvertenza_sintesi(doc, state["validazione"])
     for s in highlights(tab, risk):
         doc.add_paragraph(s, style="List Bullet")
@@ -320,7 +324,9 @@ def build_report(out, path, location="Area di studio", figures=None, title="Anal
     _add_figs(doc, state, figs, S.COMP_FIGS)
 
     n += 1
-    doc.add_heading(f"{n}. Rischio per zona: analisi finale", 1); S.add_assumptions(doc, "rischio", ctx)
+    doc.add_heading(f"{n}. {AD.TITOLO_CRITICITA}", 1)
+    doc.add_paragraph(AD.SOTTOTITOLO_CRITICITA).runs[0].italic = True
+    S.add_assumptions(doc, "rischio", ctx)
     if has_risk:
         doc.add_paragraph("Il rischio combina pericolo climatico (H), esposizione (E) e vulnerabilità (V) con media geometrica; i punteggi servono a confrontare le zone, non sono misure assolute: pesi, intervalli e attributi sono ipotesi da verificare. La formula è nelle appendici; la tabella completa con le componenti è nell'appendice sugli output in forma di dati.")
         import edh_descrizioni as DD
@@ -354,4 +360,8 @@ def build_report(out, path, location="Area di studio", figures=None, title="Anal
     import edh_toc as _TOC; _TOC.popola_indice(doc)
     _RL.finalizza_tabelle(doc)
     doc.save(path)
+    try:
+        import edh_adattamento as AD; AD.aggiorna_manifest(out.get("outdir"), title, path)   # titolo e cornice del report nel manifest (chiave «report»; il resto invariato)
+    except Exception:
+        pass
     return Path(path)

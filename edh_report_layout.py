@@ -440,7 +440,7 @@ def finalizza_tabelle(doc):
     return n
 
 
-def build_report(out, path, location="Area di studio", figures=None, title="Analisi climatica e rischio da caldo", template=None,
+def build_report(out, path, location="Area di studio", figures=None, title="Report sull'adattamento climatico: analisi delle criticità e indirizzi per il progetto", template=None,
                  map_vars=("tmean", "tropical_nights"), key_indicators=None, author=None, images_dir=None, reuse=True,
                  per_variable=True, variables=None, screens=None, basemap=True, basemap_source="Esri.WorldImagery", png_dir=None, png_dpi=170, frame_png=None, esposizione_png=None, esposizione_strati=None,
                  indici_nuovi=None, indici_nuovi_kw=None, sottoindici="auto", mobilita=None, sentinel=None, validazione=None, erba_acqua=None, terreno=None, correzione_quota=None, cams=None,
@@ -506,13 +506,17 @@ def build_report(out, path, location="Area di studio", figures=None, title="Anal
     import edh_licenza as LI; LI.applica(doc)   # colophon, piede di pagina e autore del file: © titolare, CC BY 4.0 per testo e figure, EUPL-1.2 per il software
     doc.add_paragraph(); R._field(doc.add_paragraph(), " ".join(["TOC", R.BS + "o", '"1-2"', R.BS + "h", R.BS + "z", R.BS + "u"])); doc.add_page_break()
     import edh_report_normativa as RN; RN.add_premessa(doc)   # premessa normativa non numerata (rimandi [N#] e [D#] alla bibliografia)
-    import edh_report_riepilogo as RP; RP.aggiungi(doc, risk if has_risk else None, zones, png_dir=png_dir, dpi=min(int(png_dpi), 150), state=state)   # valutazione riassuntiva dopo la premessa
+    import edh_report_riepilogo as RP; RP.aggiungi(doc, risk if has_risk else None, zones, png_dir=png_dir, dpi=min(int(png_dpi), 150), state=state, radar=False)   # valutazione riassuntiva dopo la premessa (il radar e quello ampliato dell'adattamento)
+    import edh_adattamento as AD; AD.aggiungi(doc, risk if has_risk else None, zones, png_dir=png_dir, dpi=min(int(png_dpi), 150), state=state, sentinel=sentinel)   # radar delle criticità, famiglie d'intervento PNACC, pericoli dell'Appendice A
 
     n = 1
     add_framing(doc, state, n, zones, clim, tmp, location, screens, frame_png, basemap, basemap_source, png_dpi)
 
     n += 1
-    doc.add_heading(f"{n}. Sintesi esecutiva", 1); S.add_assumptions(doc, "sintesi", ctx)
+    doc.add_heading(f"{n}. Sintesi esecutiva", 1)
+    for _s in AD.sintesi_esecutiva(risk if has_risk else None, zones, sentinel):
+        doc.add_paragraph(_s)
+    S.add_assumptions(doc, "sintesi", ctx)
     ST.aggiungi_avvertenza_sintesi(doc, state["validazione"])
     for s in R.highlights(tab, risk):
         doc.add_paragraph(s, style="List Bullet")
@@ -642,7 +646,9 @@ def build_report(out, path, location="Area di studio", figures=None, title="Anal
                        dpi=min(int(png_dpi), 150), extra=(lambda d, num: _correzione_quota(d, num, correzione_quota, bool(ctx.get("qdm")))) if correzione_quota else None)
 
     n += 1
-    doc.add_heading(f"{n}. Rischio per zona: analisi finale", 1); S.add_assumptions(doc, "rischio", ctx)
+    doc.add_heading(f"{n}. {AD.TITOLO_CRITICITA}", 1)
+    doc.add_paragraph(AD.SOTTOTITOLO_CRITICITA).runs[0].italic = True
+    S.add_assumptions(doc, "rischio", ctx)
     if has_risk:
         doc.add_paragraph("Il rischio combina pericolo climatico (H), esposizione (E) e vulnerabilità (V) con media geometrica; i punteggi servono a confrontare le zone, non sono misure assolute: pesi, intervalli e attributi sono ipotesi da verificare. La formula è nelle appendici; la tabella completa con le componenti è nell'appendice sugli output in forma di dati.")
         import edh_descrizioni as DD
@@ -700,6 +706,10 @@ def build_report(out, path, location="Area di studio", figures=None, title="Anal
     import edh_toc as _TOC; _TOC.popola_indice(doc)   # sommario con i titoli gia scritti (il PDF da LibreOffice non aggiorna i campi)
     finalizza_tabelle(doc)
     doc.save(path)
+    try:
+        import edh_adattamento as AD; AD.aggiorna_manifest(out.get("outdir"), title, path)   # titolo e cornice del report nel manifest (chiave «report»; il resto invariato)
+    except Exception:
+        pass
     try:
         import edh_plain as PL
         if "figure_init" in PL._ORIG:

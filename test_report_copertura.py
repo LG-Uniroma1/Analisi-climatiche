@@ -236,7 +236,7 @@ def test_ogni_indice_aggiuntivo_ha_mappa_e_valori(ctx):
 
 def test_rischio_e_sottoindici_con_mappe_e_valori_d_area(ctx):
     sez, doc = _sezioni(ctx["doc"]), ctx["doc"]
-    ris = _trova(sez, "Rischio per zona: analisi finale", 1)
+    ris = _trova(sez, "Criticità per l'adattamento", 1)
     assert ris["img"] >= 3 and any("Mediana" in h and "Media" in h and "Min" in h and "Max" in h for h in ris["tabelle"])      # R storico, futuro e variazione
     si = next(s for s in sez if s["livello"] == 1 and s["titolo"].startswith("Rischio per sotto-indice"))
     attese = RS.colonne_mappa(ctx["multi"]["risk"])

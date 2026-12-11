@@ -1,0 +1,212 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
+"""edh_adattamento: radar delle criticità con assi n.d., tabella delle famiglie d'intervento PNACC, tabella dei pericoli dell'Appendice A,
+titolo predefinito del report e aggiornamento del manifest. Dati sintetici: nessuna rete, nessun dato EDH reale."""
+import inspect
+import json
+import warnings
+
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+import pytest
+from docx import Document
+
+import edh_adattamento as AD
+import edh_bibliografia as B
+import edh_pipeline as P
+from test_rischio_sottoindici import sint_res, sint_zone
+
+
+@pytest.fixture(scope="module")
+def ctx():
+    saved = matplotlib.rcParams.copy()
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            r, n = sint_res()
+            z = sint_zone()
+            multi = P.run_risk_multi(z, r, n, pesi_metodo="uguali", with_sensitivity=False)
+    finally:
+        matplotlib.rcParams.update(saved)
+        plt.close("all")
+    return dict(risk=multi["risk"], zones=z)
+
+
+def _sezione(risk, zones=None, png_dir=None, sentinel=None):
+    saved = matplotlib.rcParams.copy()
+    try:
+        doc = Document()
+        out = AD.add_section(doc, risk, zones, png_dir=png_dir, dpi=60, sentinel=sentinel)
+    finally:
+        matplotlib.rcParams.update(saved)
+        plt.close("all")
+    return doc, out
+
+
+def test_titolo_predefinito_nei_builder_e_nel_notebook():
+    import edh_report as R
+    import edh_report_layout as RL
+    t = "Report sull'adattamento climatico: analisi delle criticità e indirizzi per il progetto"
+    assert AD.TITOLO_REPORT == t
+    for f in (R.build_report, RL.build_report):
+        assert inspect.signature(f).parameters["title"].default == t
+    nb = json.load(open("pipeline_unica_edh.ipynb", encoding="utf-8"))
+    src = "".join("".join(c["source"]) for c in nb["cells"] if c["cell_type"] == "code")
+    assert f'REPORT_TITLE = "{t}"' in src
+
+
+def test_assi_letti_dalle_colonne_e_nd_senza_zero(ctx):
+    risk = ctx["risk"].copy()
+    sto, fut = AD.valori_assi(risk, ctx["zones"])
+    assert list(sto.columns) == AD.CHIAVI and len(sto) == len(risk)
+    zid = risk["zone_id"].astype(str).values
+    np.testing.assert_allclose(fut["caldo_diurno"].values, risk["SI_caldo_diurno_futuro"].astype(float).values)
+    np.testing.assert_allclose(sto["caldo_diurno"].values, risk["SI_caldo_diurno_storico"].astype(float).values)
+    if "Z_anziani_pct" in risk.columns:
+        np.testing.assert_allclose(sto["anziani"].values, fut["anziani"].values)
+    # senza dati satellitari l'isola di calore e n.d. (NaN), non zero
+    assert sto["suhi"].isna().all() and fut["suhi"].isna().all()
+    # una colonna mancante resta n.d.
+    sto2, fut2 = AD.valori_assi(risk.drop(columns=[c for c in risk.columns if c.startswith("SI_vento")]))
+    assert fut2["vento"].isna().all()
+    assert (sto2.index == zid).all()
+
+
+def test_scala_fissa_suhi_e_lettura_da_zone_o_sentinel(ctx):
+    v = AD.punteggio_suhi([-1.0, 0.0, 1.5, 3.0, 5.0, np.nan]).values
+    np.testing.assert_allclose(v[:5], [0.0, 0.0, 0.5, 1.0, 1.0])
+    assert np.isnan(v[5])
+    risk = ctx["risk"]
+    zid = risk["zone_id"].astype(str).tolist()
+    tab = pd.DataFrame({"sat_suhi_giorno_k": np.linspace(-1, 2.4, len(zid)), "sat_suhi_notte_k": np.nan}, index=zid)
+    tab.iloc[0, 1] = 3.0
+    sto, fut = AD.valori_assi(risk, None, {"tab": tab})
+    att = np.maximum(np.clip(np.linspace(-1, 2.4, len(zid)) / 3, 0, 1), np.r_[1.0, np.full(len(zid) - 1, -np.inf)])
+    np.testing.assert_allclose(fut["suhi"].values, att)
+    # a scala d'area la SUHI resta n.d. (anomalia rispetto alla media d'area)
+    sa, fa = AD.valori_area(sto, fut, AD.pesi_area(risk))
+    assert np.isnan(fa["suhi"]) and np.isfinite(fa["caldo_diurno"])
+
+
+def test_media_d_area_esclude_le_zone_nd():
+    sto = pd.DataFrame({k: [0.2, np.nan] for k in AD.CHIAVI}, index=["a", "b"])
+    sto["vento"] = [np.nan, np.nan]
+    p = pd.Series([0.25, 0.75], index=["a", "b"])
+    sa, fa = AD.valori_area(sto, sto, p)
+    assert sa["caldo_diurno"] == pytest.approx(0.2) and np.isnan(sa["vento"])
+
+
+def test_radar_con_assi_nd(ctx, tmp_path):
+    saved = matplotlib.rcParams.copy()
+    try:
+        risk = ctx["risk"].drop(columns=[c for c in ctx["risk"].columns if c.startswith("SI_vento")])
+        sto, fut = AD.valori_assi(risk)
+        sa, fa = AD.valori_area(sto, fut, AD.pesi_area(risk))
+        pann = AD.pannelli(risk, sto, fut, sa, fa)
+        assert pann[0][0].startswith("Area di studio") and len(pann) == 1 + min(AD.MAX_ZONE_RADAR, len(risk))
+        figs = AD.figure_radar(pann, dpi=60)
+        assert len(figs) == int(np.ceil(len(pann) / AD.PANNELLI_PER_FIGURA))
+        fig = figs[0][0]
+        testi = [t.get_text() for ax in fig.axes for t in ax.texts]
+        nd = [t for t in testi if "n.d." in t]
+        assert any(t.startswith("Vento") for t in nd) and any(t.startswith("Isola") for t in nd)
+        assert not any(t.startswith("Caldo diurno") for t in nd)
+        # nessun punto disegnato a zero per gli assi n.d.: i dati restano NaN nelle linee
+        ax = [a for a in fig.axes if a.name == "polar"][0]
+        k = AD.CHIAVI.index("vento")
+        linee = [l for l in ax.get_lines() if l.get_marker() == "o"]
+        assert linee and all(np.isnan(np.asarray(l.get_ydata(), dtype=float)[k]) for l in linee)
+        assert fig._edh_meta["tipo"] == "radar_adattamento"
+        import edh_figure as F
+        for i, (f_, _) in enumerate(figs):
+            m = F.leggi_meta(F.salva(f_, tmp_path / f"r{i}.png", 60, f_._edh_meta))
+            assert m["problemi_testo"] == 0 and m["font_min_pt"] >= F.FONT_MIN_PT, m.get("problemi")
+    finally:
+        matplotlib.rcParams.update(saved)
+        plt.close("all")
+
+
+def test_tabella_interventi_codici_verificati_ed_evidenze(ctx):
+    sto, fut = AD.valori_assi(ctx["risk"])
+    sa, fa = AD.valori_area(sto, fut, AD.pesi_area(ctx["risk"]))
+    t = AD.tabella_interventi(sa, fa)
+    assert len(t) == len(AD.ASSI) and t["_chiave"].tolist() == AD.CHIAVI
+    for k, (fam, codici, _) in AD.INTERVENTI.items():
+        assert fam and codici and all(c in AD.AZIONI_PNACC for c in codici), k
+    for c, (sett, tipo, tit) in AD.AZIONI_PNACC.items():
+        assert tipo in ("soft", "green", "grey") and len(c) == 5 and tit
+    ev = AD.evidenze(sa, fa)
+    assert 1 <= sum("valore futuro tra i più alti" in m for m in ev.values()) <= AD.N_EVIDENZA
+    riga = t.set_index("_chiave").loc["suhi"]
+    assert riga["Futuro"] == "n.d." and riga["Variazione"] == "costante"
+    assert all(t.set_index("_chiave").loc[k, "Variazione"] != "costante" for k in AD.PER_PERIODO)
+
+
+def test_tabella_pericoli_ue_completa():
+    t = AD.tabella_pericoli_ue()
+    assert len(t) == 28 and set(t["Copertura"]) == {AD.COPERTO, AD.PARZIALE, AD.NON_COPERTO}
+    en = [p[2] for p in AD.PERICOLI_UE]
+    for x in ("Heat stress", "Heat wave", "Sea level rise", "Landslide", "Wildfire", "Avalanche", "Subsidence", "Coastal erosion",
+              "Flood (coastal, fluvial, pluvial, ground water)", "Drought", "Heavy precipitation (rain, hail, snow/ice)", "Permafrost thawing"):
+        assert x in en, x
+    st = dict(zip(en, t["Copertura"]))
+    assert st["Heat stress"] == st["Heat wave"] == AD.COPERTO
+    assert st["Sea level rise"] == st["Landslide"] == st["Wildfire"] == AD.NON_COPERTO
+    assert st["Flood (coastal, fluvial, pluvial, ground water)"] == AD.PARZIALE
+    assert {p[0] for p in AD.PERICOLI_UE} == {"Cronico", "Acuto"} and {p[1] for p in AD.PERICOLI_UE} == {"Temperatura", "Vento", "Acqua", "Massa solida"}
+
+
+def test_sezione_nel_documento(ctx, tmp_path):
+    doc, out = _sezione(ctx["risk"], ctx["zones"], png_dir=tmp_path)
+    h = [p.text for p in doc.paragraphs if p.style.name == "Heading 1"]
+    assert h == [AD.TITOLO_SINTESI]
+    testo = "\n".join(p.text for p in doc.paragraphs)
+    for s in ("Radar delle criticità", "Criticità e famiglie d'intervento", "Pericoli dell'elenco UE: coperti / parzialmente / non coperti", "orientative di screening, non progettuali"):
+        assert s in testo, s
+    assert out["png"] and all(p.exists() for p in out["png"])
+    intest = [[c.text for c in t.rows[0].cells] for t in doc.tables]
+    assert ["Criticità", "Storico", "Futuro", "Variazione", "Evidenza", "Famiglie d'intervento (orientative)", "Azioni PNACC (Allegato IV)"] in intest
+    assert any(r[0] == "Tipo" and r[3] == "Copertura" for r in intest)
+    tp = [t for t in doc.tables if t.rows[0].cells[0].text == "Tipo"][0]
+    assert len(tp.rows) == 1 + 28
+
+
+def test_sezione_senza_rischio_solo_pericoli():
+    doc, out = _sezione(None)
+    testo = "\n".join(p.text for p in doc.paragraphs)
+    assert "Pericoli dell'elenco UE" in testo and "Radar delle criticità" not in testo and out["interventi"] is None
+
+
+def test_riferimenti_nel_registro_e_citati():
+    import edh_report_normativa as RN
+    for k in ("n_pnacc", "n_pnacc_az", "n_tass_del", "n_tass_app"):
+        assert k in B.REG and B.REG[k]["sez"] == "N"
+    assert B.REG["n_pnacc_az"]["url"] == AD.URL_PNACC_AZIONI and B.REG["n_tass_app"]["url"] == AD.URL_APPENDICE_A
+    assert "434" in B.REG["n_pnacc"]["titolo"] and "21 dicembre 2023" in B.REG["n_pnacc"]["titolo"]
+    N = B.numerazione([])
+    testo = " ".join(t for _, t in RN.paragrafi())
+    for k in ("n_pnacc", "n_pnacc_az", "n_tass_app"):
+        assert f"{N[k]}" in testo
+    assert all(f"{N[k]}" in " ".join(AD.paragrafi_sintesi()) for k in ("n_pnacc", "n_pnacc_az", "n_tass_del", "n_tass_app"))
+
+
+def test_manifest_aggiornato_senza_perdere_chiavi(tmp_path):
+    (tmp_path / "pipeline_manifest.json").write_text(json.dumps({"schema_version": 3, "risk_status": "computed"}), encoding="utf-8")
+    assert AD.aggiorna_manifest(tmp_path, AD.TITOLO_REPORT, tmp_path / "report.docx")
+    m = json.loads((tmp_path / "pipeline_manifest.json").read_text(encoding="utf-8"))
+    assert m["schema_version"] == 3 and m["risk_status"] == "computed"
+    assert m["report"]["titolo"] == AD.TITOLO_REPORT and m["report"]["file"] == "report.docx"
+    assert not AD.aggiorna_manifest(tmp_path / "manca", AD.TITOLO_REPORT)
+
+
+def test_sintesi_esecutiva_con_e_senza_rischio(ctx):
+    s = AD.sintesi_esecutiva(ctx["risk"], ctx["zones"])
+    assert "adattamento" in s[0] and "PNACC" in s[0]
+    assert any(x.startswith("Criticità d'area con valore futuro più alto:") for x in s)
+    assert any("orientative di screening, non progettuali" in x for x in s)
+    assert any(x.startswith("Pericoli dell'elenco UE:") for x in s)
+    s0 = AD.sintesi_esecutiva(None)
+    assert len(s0) == 2 and "non calcolate" in s0[1]

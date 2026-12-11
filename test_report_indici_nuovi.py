@@ -227,7 +227,7 @@ def test_report_con_indici_nuovi_sezione_e_schede(ctx):
     schede = [h for h in h1 if any(v in h for v in ("TX90p", "Lancet:", "Regione Winkler", "Indice di Huglin", "ET0 di Hargreaves", "EHF:"))]
     assert len(schede) >= 8
     # la sezione sta dopo gli indici composti e prima del rischio
-    ic = next(k for k, h in enumerate(h1) if "Indici composti" in h); ir = next(k for k, h in enumerate(h1) if "Rischio per zona" in h)
+    ic = next(k for k, h in enumerate(h1) if "Indici composti" in h); ir = next(k for k, h in enumerate(h1) if "Criticità per l'adattamento" in h)
     assert ic < i < ir
     # numerazione: i titoli di primo livello numerati restano consecutivi (1, 2, 3, ...)
     num = [int(x.text.split(".")[0]) for x in Document(ctx["p1"]).paragraphs if x.style.name == "Heading 1" and x.text.split(".")[0].isdigit()]

@@ -57,7 +57,7 @@ def test_docx_completo(out, tmp_path):
     p = R.build_report(out, tmp_path / "report.docx", location="Test", figures=figs, per_variable=False)
     d = Document(p)
     heads = [x.text for x in d.paragraphs if x.style.name.startswith("Heading")]
-    assert any("Sintesi esecutiva" in h for h in heads) and any("Rischio per zona" in h for h in heads) and any("Limiti" in h for h in heads)
+    assert any("Sintesi esecutiva" in h for h in heads) and any("Criticità per l'adattamento" in h for h in heads) and any("Limiti" in h for h in heads)
     assert len(d.inline_shapes) >= 2 + 4
     assert len(d.tables) >= 4
     txt = "\n".join(x.text for x in d.paragraphs)

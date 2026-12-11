@@ -171,7 +171,8 @@ def test_report_completo_ordine_logico(tmp_path, monkeypatch):
     d, seq = _headings_and_captions(path)
     heads = [t for k, t in seq if k == "H"]
     assert heads[0] == "Premessa: quadro normativo e finalità del documento"    # non numerata: la numerazione delle sezioni non cambia
-    assert heads[1] == "1. Inquadramento dell'area" and heads[2] == "2. Sintesi esecutiva"
+    assert heads[1] == "Criticità e indirizzi per l'adattamento: quadro iniziale"    # non numerata (edh_adattamento): senza rischio solo testo e pericoli UE
+    assert heads[2] == "1. Inquadramento dell'area" and heads[3] == "2. Sintesi esecutiva"
     first = seq.index(("H", "1. Inquadramento dell'area"))
     assert seq[first + 1][0] == "F" and "Inquadramento" in seq[first + 1][1] and "Contesto territoriale" in seq[first + 2][1]
 

@@ -237,7 +237,7 @@ def test_titolo_e_unita_della_legenda_corrispondono_all_indicatore(rep):
     import edh_plain as PL
     n = 0
     titoli = [pp.text for pp in rep["doc"].paragraphs if pp.style.name == "Heading 1"]
-    n_rischio = next(int(t.split(".")[0]) for t in titoli if "Rischio per zona" in t)    # la numerazione dipende dalle sezioni opzionali presenti
+    n_rischio = next(int(t.split(".")[0]) for t in titoli if "Criticità per l'adattamento" in t)    # la numerazione dipende dalle sezioni opzionali presenti
     for f in _mappe_continue(rep):
         m = f["meta"]
         if m.get("grandezza") == "differenza" and m.get("indicatore"):

@@ -60,7 +60,7 @@ def test_report_con_schede_numerazione_e_riuso(out, tmp_path):
     d = Document(p)
     heads = [x.text for x in d.paragraphs if x.style.name.startswith("Heading")]
     pos = lambda s: next(i for i, h in enumerate(heads) if s in h)
-    assert pos("Dati di base") < pos("Indicatori derivati") < pos("Indici composti") < pos("Rischio per zona") < pos("Limiti")
+    assert pos("Dati di base") < pos("Indicatori derivati") < pos("Indici composti") < pos("Criticità per l'adattamento") < pos("Limiti")
     top = [int(re.match(r"(\d+)\. ", h).group(1)) for h in heads if re.match(r"\d+\. ", h)]
     assert top == list(range(1, len(top) + 1))
     assert any(re.match(r"\d+\.1 Temperatura media", h) for h in heads)

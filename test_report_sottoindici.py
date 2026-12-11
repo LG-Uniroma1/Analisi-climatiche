@@ -63,7 +63,7 @@ def test_report_legacy_invariato(ctx):
 
 def test_report_multi_ha_la_sezione_dopo_il_rischio(ctx):
     h = _heads(ctx["pm"])
-    i = next(k for k, x in enumerate(h) if "Rischio per zona" in x)
+    i = next(k for k, x in enumerate(h) if "Criticità per l'adattamento" in x)
     j = next(k for k, x in enumerate(h) if "Rischio per sotto-indice" in x)
     assert j > i and any(x.startswith(f"{h[j].split('.')[0]}.1 Pesi") for x in h) and any("Mappe per zona" in x for x in h)
     assert len(Document(ctx["pm"]).tables) > len(Document(ctx["pl"]).tables) + 3
