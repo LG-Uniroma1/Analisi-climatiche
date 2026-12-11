@@ -38,6 +38,8 @@ Scelte per restare nella quota:
 - Se la risposta contiene l'intestazione `x-processingunits-spent` la spesa letta è registrata accanto alla stima.
 - Richieste e PU (stimate e, se lette, reali) vanno in `performance.json` alla voce `sentinel`.
 
+- Raster per la mappa 7b (`SENTINEL_RASTER`, predefinito `True`, dal 11/12/2026): una sola immagine composita dell'ultima estate per indicatore con la Process API (UINT16, GeoTIFF in cache), con stima delle PU prima della richiesta nello stesso tetto `SENTINEL_PU_MAX` e salto dichiarato se lo supera. Dettagli, formato e costi in `docs/RASTER_NATIVI_7B.md`; modulo `edh_sentinel_raster.py`.
+
 Credenziali: Secrets `CDSE_CLIENT_ID` e `CDSE_CLIENT_SECRET` letti dall'ambiente, mai stampati, salvati o inseriti nei messaggi di errore (testo di errore ripulito dei valori noti e di `Bearer ...`).
 
 Ripiego dichiarato: senza credenziali, senza rete, con quota esaurita o con dati non disponibili, la cella non si interrompe; gli indicatori restano `n.d.` (NaN, mai zero), il report lo dichiara e il rischio non cambia.

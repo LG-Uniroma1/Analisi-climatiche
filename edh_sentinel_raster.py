@@ -1,0 +1,303 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
+"""Raster NDVI e LST dell'ultima estate da Copernicus Data Space (Process API) per la mappa 7b (opzione SENTINEL_RASTER).
+
+Una sola immagine composita per indicatore: mediana per pixel delle osservazioni valide di giugno-agosto dell'ultimo anno (mosaicking ORBIT, UINT16 per
+non raddoppiare le Processing Unit). Fonti e maschere come in edh_sentinel (NDVI Sentinel-2 L2A 10 m con SCL; LST Landsat 8-9 30 m di giorno; LST Sentinel-3 SLSTR 1 km di notte).
+L'immagine e salvata in cache come GeoTIFF (`servizi/cdse/`) e riusata: nessun secondo download, e senza credenziali la cache basta.
+
+Costo: la stima in PU (area in pixel / 512^2 x bande / 3 x scene attese, https://documentation.dataspace.copernicus.eu/APIs/SentinelHub/Overview/ProcessingUnit.html)
+e fatta PRIMA della richiesta e confrontata con il tetto dell'esecuzione (lo stesso della sezione 5e, Quota condivisa) e con le quote mensili: se lo supera la richiesta
+non parte e il salto e dichiarato negli avvisi. Senza credenziali e senza cache: salto con messaggio. Nessuna eccezione verso il notebook, nessun segreto nei messaggi.
+
+I valori sono quantizzati in UINT16: NDVI = q * 0,0001 - 1; LST (K) = q * 0,01; q = 0 significa senza dato. I raster sono una sola estate e non sostituiscono
+i valori per zona (mediana di piu estati, Statistical API); servono solo per vedere la struttura spaziale nella mappa.
+"""
+import math
+from datetime import date
+
+import numpy as np
+
+import edh_cache_servizi as CS
+import edh_sentinel as S
+
+URL = "https://sh.dataspace.copernicus.eu/api/v1/process"   # stesso indirizzo gia usato da edh_autodata ed edh_terreno
+VERSIONE = "1"
+INDICATORI = ("ndvi", "lst_giorno", "lst_notte")
+LATO_MAX_PX = 2500          # limite della Process API (2500 x 2500 pixel per richiesta)
+MAX_NUVOLE_S2 = 60          # copertura nuvolosa massima della scena Sentinel-2 (filtro a livello di scena; la maschera SCL resta per pixel)
+BANDE = {"ndvi": 3, "lst_giorno": 5, "lst_notte": 3}   # bande lette dall'evalscript (dataMask esclusa); per Landsat B03, B04, B05, B10, BQA (stima prudente: piu del conteggio statistico)
+# valore = q * moltiplicatore + offset (q = 0: senza dato); per la LST il valore e in kelvin, convertito in gradi Celsius in lettura
+SCALA = {"ndvi": (1e-4, -1.0), "lst_giorno": (0.01, -273.15), "lst_notte": (0.01, -273.15)}
+CHIAVE_STRATO = {"ndvi": "ndvi", "lst_giorno": "lst_giorno", "lst_notte": "lst_notte"}   # chiavi attese da edh_raster_nativo.costruisci(extra=...)
+ETICHETTA = {"ndvi": "NDVI Sentinel-2 10 m", "lst_giorno": "LST diurna Landsat 8-9 30 m", "lst_notte": "LST notturna Sentinel-3 SLSTR 1 km"}
+RISOLUZIONE_M = {"ndvi": 10.0, "lst_giorno": 30.0, "lst_notte": 1000.0}   # passo richiesto (m): nativo di ciascun sensore
+
+
+# ---------------------------------------------------------------- evalscript (compositi per pixel)
+_MEDIANA_JS = (
+    "function mediana(v) {\n"
+    "  v.sort(function (a, b) { return a - b; });\n"
+    "  var n = v.length;\n"
+    "  return n % 2 ? v[(n - 1) / 2] : 0.5 * (v[n / 2 - 1] + v[n / 2]);\n"
+    "}\n")
+
+
+def evalscript_ndvi(scl_valide=S.SCL_VALIDE, min_osservazioni=S.MIN_GIORNI["ndvi"]):
+    """NDVI = (B08 - B04) / (B08 + B04): mediana per pixel delle osservazioni con SCL tra le classi valide (stessa maschera di edh_sentinel). Uscita UINT16: q = round((NDVI + 1) * 10000), 0 = senza dato."""
+    valide = ",".join(str(int(c)) for c in scl_valide)
+    return ("//VERSION=3\n"
+            "function setup() {\n"
+            "  return {input: [{bands: [\"B04\", \"B08\", \"SCL\", \"dataMask\"]}],\n"
+            "          output: {id: \"default\", bands: 1, sampleType: \"UINT16\"}, mosaicking: \"ORBIT\"};\n"
+            "}\n"
+            f"var VALIDE = [{valide}];\nvar MIN_OSS = {int(min_osservazioni)};\n" + _MEDIANA_JS +
+            "function evaluatePixel(samples) {\n"
+            "  var v = [];\n"
+            "  for (var i = 0; i < samples.length; i++) {\n"
+            "    var s = samples[i];\n"
+            "    var den = s.B08 + s.B04;\n"
+            "    if (s.dataMask === 1 && den > 0 && VALIDE.indexOf(s.SCL) >= 0) { v.push((s.B08 - s.B04) / den); }\n"
+            "  }\n"
+            "  if (v.length < MIN_OSS) { return [0]; }\n"
+            "  var m = Math.min(mediana(v), 1);\n"
+            "  return [Math.max(1, Math.round((m + 1) * 10000))];\n"
+            "}\n")
+
+
+def evalscript_lst_landsat(ndvis=None, ndviv=None, min_osservazioni=S.MIN_GIORNI["lst_giorno"]):
+    """LST diurna Landsat 8-9 L1 come edh_sentinel.evalscript_lst_landsat (single-channel, emissivita da NDVI, Sobrino et al. 2004), poi mediana per pixel delle osservazioni valide.
+    Uscita UINT16: q = round(LST in kelvin * 100), 0 = senza dato."""
+    ndvis = S.NDVI_SUOLO if ndvis is None else float(ndvis)
+    ndviv = S.NDVI_VEG if ndviv is None else float(ndviv)
+    if not (ndvis < ndviv):
+        raise ValueError("soglie NDVI incoerenti: NDVIs deve essere minore di NDVIv")
+    return ("//VERSION=3\n"
+            "function setup() {\n"
+            "  return {input: [{bands: [\"B03\", \"B04\", \"B05\", \"B10\", \"BQA\", \"dataMask\"]}],\n"
+            "          output: {id: \"default\", bands: 1, sampleType: \"UINT16\"}, mosaicking: \"ORBIT\"};\n"
+            "}\n"
+            f"var NDVIs = {ndvis}, NDVIv = {ndviv}, EW = {S.EMISS_ACQUA}, ES = {S.EMISS_SUOLO}, EV = {S.EMISS_VEG}, F = {S.FATTORE_F};\n"
+            f"var LAMBDA = {S.LAMBDA_M}, RHO = {S.RHO_MK}, LMIN = {S.LST_MIN_C}, LMAX = {S.LST_MAX_C};\nvar MIN_OSS = {int(min_osservazioni)};\n" + _MEDIANA_JS +
+            "function lstPixel(s) {\n"
+            "  var q = decodeL8C2Qa(s.BQA);\n"
+            "  var ok = s.dataMask === 1 && !q.fill && !q.cloud && !q.dilatedCloud && !q.cirrus && !q.cloudShadow\n"
+            "           && s.B10 > 173 && s.B10 < 65000 && s.B03 > 0 && s.B04 > 0 && s.B05 > 0 && (s.B05 + s.B04) > 0;\n"
+            "  if (!ok) { return null; }\n"
+            "  var ndvi = (s.B05 - s.B04) / (s.B05 + s.B04);\n"
+            "  var ndwi = (s.B03 - s.B05) / (s.B03 + s.B05);\n"
+            "  var e;\n"
+            "  if (ndwi > 0) { e = EW; }\n"
+            "  else if (ndvi < NDVIs) { e = ES; }\n"
+            "  else if (ndvi > NDVIv) { e = EV; }\n"
+            "  else { var pv = Math.pow((ndvi - NDVIs) / (NDVIv - NDVIs), 2); e = EV * pv + ES * (1 - pv) + (1 - ES) * (1 - pv) * F * EV; }\n"
+            "  var bt = s.B10;\n"
+            "  var lst = bt / (1 + (LAMBDA * bt / RHO) * Math.log(e));\n"
+            "  return (isFinite(lst) && lst - 273.15 > LMIN && lst - 273.15 < LMAX) ? lst : null;\n"
+            "}\n"
+            "function evaluatePixel(samples) {\n"
+            "  var v = [];\n"
+            "  for (var i = 0; i < samples.length; i++) { var x = lstPixel(samples[i]); if (x !== null) { v.push(x); } }\n"
+            "  if (v.length < MIN_OSS) { return [0]; }\n"
+            "  return [Math.round(mediana(v) * 100)];\n"
+            "}\n")
+
+
+def evalscript_lst_slstr(min_osservazioni=S.MIN_GIORNI["lst_notte"]):
+    """LST notturna Sentinel-3 SLSTR L2 come edh_sentinel.evalscript_lst_slstr (nuvola, neve, flag giorno), poi mediana per pixel. Uscita UINT16: q = round(LST in kelvin * 100), 0 = senza dato."""
+    return ("//VERSION=3\n"
+            "function setup() {\n"
+            "  return {input: [{bands: [\"LST\", \"BAYES\", \"CONFIDENCE\", \"dataMask\"]}],\n"
+            "          output: {id: \"default\", bands: 1, sampleType: \"UINT16\"}, mosaicking: \"ORBIT\"};\n"
+            "}\n"
+            f"var MIN_OSS = {int(min_osservazioni)};\n" + _MEDIANA_JS +
+            "function evaluatePixel(samples) {\n"
+            "  var v = [];\n"
+            "  for (var i = 0; i < samples.length; i++) {\n"
+            "    var s = samples[i];\n"
+            "    var nuvola = (s.BAYES & 2) !== 0 || (s.CONFIDENCE & 16384) !== 0;\n"
+            "    var neve = (s.CONFIDENCE & 8192) !== 0;\n"
+            "    var giorno = (s.CONFIDENCE & 1024) !== 0;\n"
+            "    if (s.dataMask === 1 && !nuvola && !neve && !giorno && s.LST > 223 && s.LST < 323) { v.push(s.LST); }\n"
+            "  }\n"
+            "  if (v.length < MIN_OSS) { return [0]; }\n"
+            "  return [Math.round(mediana(v) * 100)];\n"
+            "}\n")
+
+
+def _evalscript(ind, soglie_ndvi=None, scl_valide=S.SCL_VALIDE):
+    if ind == "ndvi":
+        return evalscript_ndvi(scl_valide)
+    if ind == "lst_giorno":
+        return evalscript_lst_landsat(*(soglie_ndvi or (None, None)))
+    return evalscript_lst_slstr()
+
+
+# ---------------------------------------------------------------- geometria, anno, stima, richiesta
+def anno_raster(anni=None, oggi=None):
+    """Anno dell'immagine: il piu recente tra gli anni configurati (SENTINEL_ANNI), altrimenti l'ultima estate conclusa (settembre incluso)."""
+    if anni:
+        return int(max(int(a) for a in anni))
+    return S.anni_predefiniti(oggi, 1)[0]
+
+
+def riquadro(zones, margine_m, risoluzione, lato_max=LATO_MAX_PX):
+    """(epsg UTM, (minx, miny, maxx, maxy) allineato alla griglia di `risoluzione`, W, H, risoluzione usata). Il riquadro e quello delle zone piu il margine; se supera
+    `lato_max` pixel per lato il passo e aumentato (il raster resta un'unica richiesta) e la risoluzione usata e maggiore di quella richiesta."""
+    z4 = zones.to_crs(4326)
+    utm = z4.estimate_utm_crs()
+    x0, y0, x1, y1 = z4.to_crs(utm).total_bounds
+    m = float(margine_m)
+    x0, y0, x1, y1 = x0 - m, y0 - m, x1 + m, y1 + m
+    res = float(risoluzione)
+    larg = max(x1 - x0, res)
+    alt = max(y1 - y0, res)
+    res_usata = res
+    if max(larg, alt) / res > lato_max:
+        res_usata = math.ceil(max(larg, alt) / lato_max / res) * res   # multiplo del passo nativo: la media a blocchi resta esatta
+    minx, miny = math.floor(x0 / res_usata) * res_usata, math.floor(y0 / res_usata) * res_usata
+    maxx, maxy = math.ceil(x1 / res_usata) * res_usata, math.ceil(y1 / res_usata) * res_usata
+    w, h = max(int(round((maxx - minx) / res_usata)), 1), max(int(round((maxy - miny) / res_usata)), 1)
+    return utm.to_epsg(), (minx, miny, maxx, maxy), w, h, res_usata
+
+
+def stima_pu(ind, w, h):
+    """PU stimate di una richiesta Process API UINT16 con le scene attese di giugno-agosto (S.SCENE_ATTESE): prudente, non e la spesa letta dal servizio."""
+    return S.stima_pu(w, h, BANDE[ind], n_campioni=S.SCENE_ATTESE[ind], statistica=False, float32=False)
+
+
+def payload(ind, epsg, bounds, w, h, anno, soglie_ndvi=None, scl_valide=S.SCL_VALIDE):
+    """Corpo della richiesta alla Process API: un solo GeoTIFF UINT16 a una banda."""
+    da, a = S.finestra_estate(anno)
+    filtro = {"timeRange": {"from": da, "to": a}}
+    if ind == "ndvi":
+        filtro["maxCloudCoverage"] = MAX_NUVOLE_S2
+    elif ind == "lst_notte":
+        filtro["orbitDirection"] = "ASCENDING"   # passaggio ascendente = notte, come nella sezione 5e
+    return {"input": {"bounds": {"bbox": [float(b) for b in bounds], "properties": {"crs": f"http://www.opengis.net/def/crs/EPSG/0/{int(epsg)}"}},
+                      "data": [{"type": S._TIPO[ind], "dataFilter": filtro}]},
+            "output": {"width": int(w), "height": int(h), "responses": [{"identifier": "default", "format": {"type": "image/tiff"}}]},
+            "evalscript": _evalscript(ind, soglie_ndvi, scl_valide)}
+
+
+def _nome_file(ind, anno, epsg, bounds, res, soglie_ndvi):
+    k = CS.chiave("sentinel_raster", VERSIONE, ind, int(epsg), [round(float(b), 1) for b in bounds], float(res), int(anno),
+                  list(S.SCL_VALIDE) if ind == "ndvi" else None, [round(float(x), 4) for x in soglie_ndvi] if (soglie_ndvi and ind == "lst_giorno") else None,
+                  S.MIN_GIORNI[ind], MAX_NUVOLE_S2 if ind == "ndvi" else None)
+    return f"raster_{ind}_{int(anno)}_{k}.tif"
+
+
+# ---------------------------------------------------------------- lettura del GeoTIFF
+def leggi_geotiff(percorso_o_byte, epsg_ripiego=None, bounds_ripiego=None, ind="ndvi"):
+    """DataArray 2D (dims y, x; centri dei pixel nel CRS del file) con i valori fisici (NDVI; LST in gradi Celsius), NaN dove q = 0. Ritorna (DataArray, crs)."""
+    import rasterio
+    import xarray as xr
+    from rasterio.io import MemoryFile
+    from rasterio.transform import from_bounds
+    if isinstance(percorso_o_byte, (bytes, bytearray)):
+        with MemoryFile(bytes(percorso_o_byte)) as mf, mf.open() as src:
+            q, tr, crs = src.read(1), src.transform, src.crs
+    else:
+        with rasterio.open(percorso_o_byte) as src:
+            q, tr, crs = src.read(1), src.transform, src.crs
+    h, w = q.shape
+    if (crs is None or tr.is_identity) and bounds_ripiego is not None:   # GeoTIFF senza georeferenziazione: si usa quella della richiesta
+        tr, crs = from_bounds(*bounds_ripiego, w, h), (f"EPSG:{int(epsg_ripiego)}" if epsg_ripiego else crs)
+    mol, off = SCALA[ind]
+    qf = q.astype("float64")
+    v = np.where(q > 0, qf * mol + off, np.nan)
+    xs = tr.c + (np.arange(w) + 0.5) * tr.a
+    ys = tr.f + (np.arange(h) + 0.5) * tr.e
+    da = xr.DataArray(v, dims=("y", "x"), coords={"y": ys, "x": xs}, name=ind)
+    return da, crs
+
+
+def _controlla(percorso):
+    import rasterio
+    with rasterio.open(percorso) as src:
+        if src.count < 1 or src.width < 1 or src.height < 1:
+            raise ValueError("GeoTIFF vuoto")
+        src.read(1)
+
+
+# ---------------------------------------------------------------- scarico con cache
+def _uno(ind, zones, anno, margine_m, cliente, cache_dir, riscarica, soglie_ndvi, oggi):
+    """Raster di un indicatore. Ritorna (esito dict, (DataArray, crs) oppure None). Non solleva: ogni problema e nell'esito."""
+    esito = {"indicatore": ind, "etichetta": ETICHETTA[ind], "anno": int(anno), "stato": "saltato", "motivo": "", "pu_stimate": None, "pixel": None, "risoluzione_m": None}
+    if anno < S.ANNO_MIN[ind]:
+        esito["motivo"] = f"anno {anno} prima della disponibilita del dato (dal {S.ANNO_MIN[ind]})"
+        return esito, None
+    if oggi < date(anno, 9, 1):
+        esito["motivo"] = f"estate {anno} non ancora conclusa"
+        return esito, None
+    epsg, bounds, w, h, res = riquadro(zones, margine_m, RISOLUZIONE_M[ind])
+    pu = stima_pu(ind, w, h)
+    esito.update(pu_stimate=round(pu, 2), pixel=[w, h], risoluzione_m=res)
+    nome = _nome_file(ind, anno, epsg, bounds, res, soglie_ndvi)
+    stato = {"rete": False}
+
+    def scarica_in(tmp):
+        if cliente is None:
+            raise S.ErroreCDSE("credenziali CDSE non disponibili (CDSE_CLIENT_ID e CDSE_CLIENT_SECRET) e immagine non in cache")
+        cliente.token()   # senza credenziali o con autenticazione rifiutata: errore subito, nessuna richiesta
+        ok, motivo = cliente.quota.puo_spendere(pu)
+        if not ok:
+            raise S.QuotaEsaurita(f"stima {pu:.1f} PU, {motivo}")
+        stato["rete"] = True
+        r = cliente.post(URL, payload(ind, epsg, bounds, w, h, anno, soglie_ndvi), pu, accept="image/tiff")
+        with open(tmp, "wb") as f:
+            f.write(r.content)
+
+    try:
+        p = CS.ottieni_file("cdse", nome, scarica_in, cache_dir=cache_dir, riscarica=riscarica, scadenza_giorni=365, url=URL, stampa=False, controlla=_controlla)
+        da, crs = leggi_geotiff(p, epsg_ripiego=epsg, bounds_ripiego=bounds, ind=ind)
+    except S.QuotaEsaurita as ex:
+        esito["motivo"] = str(ex)
+        return esito, None
+    except S.ErroreCDSE as ex:
+        esito["motivo"] = str(ex)
+        return esito, None
+    except Exception as ex:   # rete, GeoTIFF illeggibile, disco: il resto del notebook prosegue
+        esito["motivo"] = f"{type(ex).__name__}: {S.pulisci(ex, 120)}"
+        return esito, None
+    if not np.isfinite(da.values).any():
+        esito.update(stato="vuoto", motivo="nessun pixel valido nell'estate (nuvole o area senza copertura)")
+        return esito, None
+    esito.update(stato="rete" if stato["rete"] else "cache", motivo="")
+    return esito, (da, crs)
+
+
+def prepara(zones, anni=None, indicatori=INDICATORI, margine_m=200.0, cache_dir=None, cliente=None, riscarica=False, soglie_ndvi=None, oggi=None):
+    """Raster per la mappa 7b. `cliente`: edh_sentinel.Cliente con la Quota della sezione 5e (None: solo cache). Ritorna dict:
+    extra (chiave -> (DataArray, crs), da passare a save_stat_map come raster_extra), avvisi (testo per il notebook), esiti (uno per indicatore), pu_stimate (somma delle richieste fatte), anno.
+    Mai eccezioni: indicatori non ottenuti sono negli avvisi."""
+    oggi = oggi or date.today()
+    anno = anno_raster(anni, oggi)
+    extra, avvisi, esiti, pu_rete = {}, [], [], 0.0
+    if zones is None or len(zones) == 0:
+        return {"extra": extra, "avvisi": ["raster saltato: nessuna zona"], "esiti": esiti, "pu_stimate": 0.0, "anno": anno}
+    for ind in [i for i in INDICATORI if i in set(indicatori or [])]:
+        esito, ris = _uno(ind, zones, anno, margine_m, cliente, cache_dir, riscarica, soglie_ndvi, oggi)
+        esiti.append(esito)
+        if ris is not None:
+            extra[CHIAVE_STRATO[ind]] = ris
+            if esito["stato"] == "rete":
+                pu_rete += esito["pu_stimate"] or 0.0
+            if esito["risoluzione_m"] and esito["risoluzione_m"] > RISOLUZIONE_M[ind] * 1.001:
+                avvisi.append(f"{ETICHETTA[ind]}: area grande, passo richiesto {esito['risoluzione_m']:g} m invece di {RISOLUZIONE_M[ind]:g} m "
+                              f"(limite di {LATO_MAX_PX} pixel per richiesta)")
+        elif esito["stato"] == "vuoto":
+            avvisi.append(f"{ETICHETTA[ind]} ({anno}): {esito['motivo']}")
+        else:
+            avvisi.append(f"{ETICHETTA[ind]} ({anno}): raster saltato, {esito['motivo']}")
+    return {"extra": extra, "avvisi": avvisi, "esiti": esiti, "pu_stimate": round(pu_rete, 2), "anno": anno}
+
+
+def sintesi(ris):
+    """Righe di testo per il notebook."""
+    righe = []
+    for e in ris["esiti"]:
+        if e["stato"] in ("rete", "cache"):
+            righe.append(f"{e['etichetta']} {e['anno']}: {e['pixel'][0]} x {e['pixel'][1]} pixel a {e['risoluzione_m']:g} m, "
+                         + ("scaricato" if e["stato"] == "rete" else "da cache") + (f" (stima {e['pu_stimate']:g} PU)" if e["stato"] == "rete" else ""))
+    return righe

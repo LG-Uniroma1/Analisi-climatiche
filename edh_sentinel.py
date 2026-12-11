@@ -516,6 +516,14 @@ def serie_zona(cliente, ind, zid, geom, epsg, anno, cache_dir=None, riscarica=No
     return d["giorni"], not stato["rete"]
 
 
+def nuovo_cliente(cache_dir=None, pu_max=PU_MAX_PREDEFINITO, oggi=None, client_id=None, client_secret=None, session=None):
+    """Cliente con la propria Quota (contatori del mese in cache_dir): lo si passa a esegui(cliente=...) e a edh_sentinel_raster.prepara, cosi PU e richieste
+    di sezione 5e e raster 7b sono contate insieme e dentro lo stesso tetto. Credenziali: argomenti oppure CDSE_CLIENT_ID e CDSE_CLIENT_SECRET (mai stampate)."""
+    quota = Quota(cache_dir=cache_dir, pu_max=pu_max, oggi=oggi)
+    cid, sec = (client_id, client_secret) if (client_id or client_secret) else credenziali()
+    return Cliente(cid, sec, session=session, quota=quota)
+
+
 def _non_eseguito(zones, motivo, anni, indicatori, quota=None):
     ids = zones["zone_id"].astype(str).tolist() if "zone_id" in zones.columns else [str(i) for i in zones.index]
     tab = pd.DataFrame(index=pd.Index(ids, name="zone_id"), columns=colonne_tab(), dtype=float)
@@ -559,6 +567,7 @@ def esegui(zones, anni=None, indicatori=INDICATORI_PREDEFINITI, cache_dir=None, 
     tab = pd.DataFrame(index=pd.Index(ids, name="zone_id"), columns=colonne_tab(), dtype=float)
     serie, avvisi, errori, saltati = {}, [], [], []
     n_cache = n_rete = 0
+    soglie_usate = None   # soglie NDVI dell'emissivita LST usate (None = predefinite 0,2 e 0,5): il raster LST 7b usa le stesse
     for ind in indicatori:
         anni_ok = [a for a in anni if a >= ANNO_MIN[ind] and a <= oggi.year]
         for a in sorted(set(anni) - set(anni_ok)):
@@ -571,6 +580,8 @@ def esegui(zones, anni=None, indicatori=INDICATORI_PREDEFINITI, cache_dir=None, 
                 avvisi.append("SOGLIE_NDVI_DA_ISTOGRAMMA: NDVI di zona insufficiente (servono almeno 5 zone con NDVI e NDVIs < NDVIv): soglie predefinite 0,2 e 0,5.")
             else:
                 avvisi.append(f"SOGLIE_NDVI_DA_ISTOGRAMMA: NDVIs = {soglie[0]:.3f} e NDVIv = {soglie[1]:.3f} (percentili 5 e 95 dell'NDVI estivo di zona).")
+        if ind == "lst_giorno":
+            soglie_usate = soglie
         for zid, geom, _area in geoms:
             for a in sorted(anni_ok, reverse=True):
                 try:
@@ -613,7 +624,7 @@ def esegui(zones, anni=None, indicatori=INDICATORI_PREDEFINITI, cache_dir=None, 
     colonna = {"ndvi": "ndvi_estivo", "lst_giorno": "lst_giorno_c", "lst_notte": "lst_notte_c"}
     meta = {"stato": stato, "avvisi": avvisi, "fonti": [FONTI[i] for i in indicatori if tab[colonna[i]].notna().any()],
             "anni": anni, "indicatori": indicatori, "richieste_da_cache": n_cache, "richieste_rete": n_rete, "quota": quota.riepilogo(), "parametri": parametri_meta(anni),
-            "errori": errori[:10]}
+            "errori": errori[:10], "soglie_ndvi": (list(soglie_usate) if soglie_usate else None)}
     if recorder is not None:
         try:
             recorder.nota("sentinel", dict(meta["quota"], stato=stato, da_cache=n_cache, da_rete=n_rete, anni=list(anni), indicatori=list(indicatori)))

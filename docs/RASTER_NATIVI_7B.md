@@ -12,9 +12,9 @@ Ogni raster già in memoria è ritagliato sul riquadro delle zone più un margin
 |---|---|---|
 | Quota, pendenza | 10 m | TINITALY 1.1 (sezione 5b2, `STRATI_MAPPA`) |
 | Erba, acqua | 10 m | sezione 5f (`STRATI_MAPPA`) |
-| NDVI | 10 m | Sentinel-2: non disponibile come raster, vedi sotto |
-| LST giorno, anomalia | 30 m | Landsat 8-9: non disponibile come raster |
-| LST notte, anomalia | 1 km | Sentinel-3 SLSTR: non disponibile come raster |
+| NDVI | 10 m | Sentinel-2 L2A, con `SENTINEL_RASTER` (Process API, vedi sotto) |
+| LST giorno, anomalia | 30 m | Landsat 8-9, con `SENTINEL_RASTER` |
+| LST notte, anomalia | 1 km | Sentinel-3 SLSTR, con `SENTINEL_RASTER` |
 
 Elementi della pagina:
 - legenda con barra colori, unità e fonte, propria di ogni raster (la stessa scala del PNG e della tabella valori per zona);
@@ -46,3 +46,16 @@ Ordine delle celle: la 7c (esposizione) era prima della 7b nel notebook; ora l'o
 
 ## Provato e non provato
 Provato con dati sintetici (griglie 10 m a 8 x 6 km; strati con valori noti): PNG a tavolozza, riquadro, valori del clic, bilancio con sottocampionamento, pagina sotto 24 MB, livello attivabile, cursore, popup con pixel e zona in Chromium headless, nessun errore JavaScript. Non provato: dati EDH reali, Colab, aree grandi reali, Process API di Sentinel Hub.
+
+## SENTINEL_RASTER: NDVI e LST come raster (11/12/2026, deciso dal proprietario, predefinito `True`)
+Modulo `edh_sentinel_raster.py`, prove in `test_sentinel_raster.py` (risposte simulate; nessuna chiamata reale).
+
+- **Cosa si scarica.** Una sola immagine per indicatore, composita: mediana per pixel delle osservazioni valide di giugno-agosto dell'ultimo anno (il più recente di `SENTINEL_ANNI`, altrimenti l'ultima estate conclusa), Process API con mosaicking ORBIT. Maschere come nella 5e: SCL 2, 4, 5, 7 per l'NDVI Sentinel-2 (10 m, almeno 2 osservazioni valide), BQA e emissività da NDVI per Landsat 8-9 (30 m, [Sobrino et al. 2004](https://doi.org/10.1016/j.rse.2004.02.003)), nuvola, neve e giorno per Sentinel-3 SLSTR (1 km, passaggio ascendente). Le soglie NDVI dell'emissività sono quelle della 5e (anche con `SOGLIE_NDVI_DA_ISTOGRAMMA`).
+- **Formato e costo.** Uscita UINT16 (nessun raddoppio delle PU rispetto al float32, [definizione di PU](https://documentation.dataspace.copernicus.eu/APIs/SentinelHub/Overview/ProcessingUnit.html)): NDVI = q x 0,0001 - 1; LST in kelvin = q x 0,01; q = 0 senza dato. La stima è `pixel / 512^2 x bande / 3 x scene attese` (40 per l'NDVI, 14 per Landsat, 50 per SLSTR; valori prudenti della 5e). Esempio: 5 x 5 km più margine a 10 m, circa 1,9 PU per l'NDVI in 126 x 99 pixel di prova e circa 38 PU per 500 x 500 pixel; LST 30 m e SLSTR molto meno.
+- **Tetto.** La stima è fatta prima di ogni richiesta, con la stessa `Quota` della 5e (`SENTINEL_PU_MAX`, 1000 PU, e comunque il 90 % delle quote mensili). Se la richiesta supererebbe il tetto non parte, e la cella stampa «AVVISO raster satellitare: ... raster saltato, stima X PU, tetto di N PU per esecuzione raggiunto». Le richieste riuscite si sommano alle PU della 5e, in `performance.json`.
+- **Cache.** Ogni immagine è un GeoTIFF in `servizi/cdse/raster_<indicatore>_<anno>_<chiave>.tif` (chiave = riquadro, passo, anno, maschere e soglie). Un secondo avvio non scarica nulla, e la cache funziona anche senza credenziali. Un file illeggibile va in quarantena e viene scaricato una volta sola.
+- **Senza credenziali.** Senza `CDSE_CLIENT_ID` e `CDSE_CLIENT_SECRET` e senza cache: nessuna richiesta, avviso «credenziali CDSE non disponibili» e la mappa mostra i valori per zona.
+- **Area grande.** Un solo riquadro per richiesta, al massimo 2500 pixel per lato (limite della Process API): oltre, il passo diventa un multiplo del nativo e la cella lo dichiara.
+- **Differenza con i valori per zona.** I valori per zona della 5e sono la mediana tra più estati delle medie zonali giornaliere; il raster è una sola estate (la più recente). Le due cose possono differire e non si sostituiscono. Le anomalie LST del raster sono pixel meno media dei pixel nelle zone.
+- **Margine.** Il raster usa `RASTER_MARGINE_M` se definito al momento della 5e (altrimenti 200 m): se lo si cambia dopo, il raster resta quello già scaricato.
+- **Non provato.** Process API reale (formato esatto della risposta, spesa reale in PU, disponibilità di Landsat e SLSTR su CDSE per l'area), Colab, aree grandi reali. Le formule delle PU sono stime prudenti; la spesa letta dal servizio, se presente, è registrata in `pu_lette`.
