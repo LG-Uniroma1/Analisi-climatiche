@@ -43,27 +43,48 @@ def mappa_png(alb, zones, path, dpi=150, basemap=True, basemap_source="Esri.Worl
     return Path(path)
 
 
+def titolo(alb):
+    """Titolo della sezione: «Albedo da Sentinel-2», oppure «Albedo del suolo (tabella per classe)» con ALBEDO_FONTE = tabella."""
+    return "Albedo del suolo (tabella per classe)" if (alb or {}).get("fonte") == "tabella" else TITOLO
+
+
+def _uso(alb, zone_id, usata_s2):
+    o = (alb.get("origine") or {}).get(str(zone_id))
+    if o:
+        return {"sentinel2": "Sentinel-2", "tabella": "tabella per classe", "modello": "modello"}.get(o, o)
+    return "Sentinel-2" if usata_s2 else "modello"
+
+
 def tabella_albedo(alb):
-    """Albedo per zona: Zona, Albedo S2, Albedo modello (cella), Differenza, Pixel validi (%), Uso (sentinel2 o modello). DataFrame di testo, o None."""
+    """Albedo per zona: Zona, Albedo S2, Albedo modello (cella), Differenza, Pixel validi (%), Uso (sentinel2, tabella per classe o modello). DataFrame di testo, o None.
+    Con ALBEDO_FONTE = tabella (nessun dato di Sentinel-2) le colonne di Sentinel-2 sono «n.d.»."""
     t = AL.tabella_zone(alb)
     if t is None:
-        return None
+        orig = alb.get("origine") if alb else None
+        if not orig:
+            return None
+        mod = {}
+        e = alb.get("effetto")
+        if e is not None and len(e) and "alpha_cella" in e.columns:
+            mod = dict(zip(e["zone_id"].astype(str), e["alpha_cella"]))
+        righe = [[str(z), "n.d.", _f(mod.get(str(z), np.nan), 3), "n.d.", "n.d.", _uso(alb, z, False)] for z in orig]
+        return pd.DataFrame(righe, columns=["Zona", "Albedo Sentinel-2", "Albedo del modello", "Differenza", "Pixel validi [%]", "Albedo usata"])
     righe = []
     for r in t.itertuples():
-        righe.append([str(r.zone_id), _f(r.albedo_s2, 3), _f(getattr(r, "alpha_cella", np.nan), 3), _f(getattr(r, "d_alpha", np.nan), 3), _f(100 * r.frac_valida, 0),
-                      "Sentinel-2" if r.usata else "modello"])
+        righe.append([str(r.zone_id), _f(r.albedo_s2, 3), _f(getattr(r, "alpha_cella", np.nan), 3), _f(getattr(r, "d_alpha", np.nan), 3), _f(100 * r.frac_valida, 0), _uso(alb, r.zone_id, r.usata)])
     return pd.DataFrame(righe, columns=["Zona", "Albedo Sentinel-2", "Albedo del modello", "Differenza", "Pixel validi [%]", "Albedo usata"])
 
 
 def tabella_effetto(alb):
-    """Tmr, UTCI e WBGT al sole nelle ore di riferimento con albedo del modello e di Sentinel-2, per zona (K o °C). None senza confronto."""
+    """Tmr, UTCI e WBGT al sole nelle ore di riferimento con albedo del modello e con quella usata (Sentinel-2 o tabella per classe), per zona (K o °C). None senza confronto."""
     e = alb.get("effetto")
     if e is None or not len(e):
         return None
     righe = []
     for r in e.itertuples():
         righe.append([str(r.zone_id), _f(r.tmr_modello, 1), _f(r.tmr_s2, 1), _f(r.d_tmr, 2), _f(r.utci_modello, 1), _f(r.utci_s2, 1), _f(r.d_utci, 2), _f(r.wbgt_modello, 1), _f(r.wbgt_s2, 1), _f(r.d_wbgt, 2)])
-    return pd.DataFrame(righe, columns=["Zona", "Tmr modello", "Tmr S2", "Δ Tmr", "UTCI modello", "UTCI S2", "Δ UTCI", "WBGT modello", "WBGT S2", "Δ WBGT"])
+    n = "S2" if (alb.get("fonte") != "tabella" and not any(v == "tabella" for v in (alb.get("origine") or {}).values())) else "usata"
+    return pd.DataFrame(righe, columns=["Zona", "Tmr modello", f"Tmr {n}", "Δ Tmr", "UTCI modello", f"UTCI {n}", "Δ UTCI", "WBGT modello", f"WBGT {n}", "Δ WBGT"])
 
 
 LIMITI = (
@@ -75,15 +96,30 @@ LIMITI = (
     "L'albedo di Sentinel-2 entra negli indicatori per coppia zona-cella: con la correzione di quota applicata (QUOTA_CORREGGI_T) le coppie hanno anche la temperatura corretta, altrimenti hanno DT = 0 (temperature della cella) e cambia solo la radiazione riflessa. Serve la radiazione (WITH_RADIATION).")
 
 
+LIMITI_TABELLA = (
+    "Limiti dell'albedo dalla tabella per classe di superficie. I valori per classe sono ipotesi con una banda larga (la variabilità dentro una classe è maggiore di quella tra le classi); WorldCover ha una sola classe di costruito e "
+    "un'accuratezza globale del 65,9 % (utente) e del 73,2 % (produttore) su di essa (rapporto di validazione v2.0, citato nella sezione dedicata), quindi l'errore di classificazione si somma all'ipotesi di tabella. L'albedo di zona è una media d'area delle classi, "
+    "non una media pesata sulla superficie che irradia la persona. La WBGT con il metodo di Liljegren (predefinito) non usa l'albedo del suolo: la sua differenza è nulla, cambia solo con WBGT_METODO = approssimato. "
+    "L'albedo entra negli indicatori per coppia zona-cella: con la correzione di quota applicata (QUOTA_CORREGGI_T) le coppie hanno anche la temperatura corretta, altrimenti hanno DT = 0. Serve la radiazione (WITH_RADIATION).")
+
+
+def _metodo_s2(doc, Pt):
+    doc.add_paragraph(f"Metodo: albedo a onde corte = {' + '.join(f'{AL.COEFF[b]:.4f} {b}'.replace('.', ',') for b in AL.COEFF)} (riflettanze di superficie Sentinel-2 L2A; nessun termine noto). "
+                      f"Fonte dei coefficienti: {AL.RIFERIMENTO}.").runs[0].font.size = Pt(9)
+
+
 def add_section(doc, state, n, alb, zones, png_dir=None, basemap=True, basemap_source="Esri.WorldImagery", dpi=150):
     """Sezione «Albedo da Sentinel-2» (chiamata da edh_report_layout.build_report con albedo=...). Ritorna n."""
     import edh_report as R
     from docx.shared import Pt
-    doc.add_heading(f"{n}. {TITOLO}", 1)
+    doc.add_heading(f"{n}. {titolo(alb)}", 1)
     for riga in AL.testo_albedo(alb):
         doc.add_paragraph(riga)
-    doc.add_paragraph(f"Metodo: albedo a onde corte = {' + '.join(f'{AL.COEFF[b]:.4f} {b}'.replace('.', ',') for b in AL.COEFF)} (riflettanze di superficie Sentinel-2 L2A; nessun termine noto). "
-                      f"Fonte dei coefficienti: {AL.RIFERIMENTO}.").runs[0].font.size = Pt(9)
+    if alb.get("fonte") == "tabella":
+        doc.add_paragraph("Metodo: albedo di zona = Σ f_c · α_c dalle frazioni di classe WorldCover e dai valori centrali della tabella per classe di superficie (sezione «Albedo e emissività per classe di superficie»); "
+                          "radiazione riflessa R_rifl = α_zona · GHI come con Sentinel-2.").runs[0].font.size = Pt(9)
+    else:
+        _metodo_s2(doc, Pt)
     ta = tabella_albedo(alb)
     if ta is not None:
         doc.add_heading(f"{n}.1 Albedo per zona", 2)
@@ -106,5 +142,5 @@ def add_section(doc, state, n, alb, zones, png_dir=None, basemap=True, basemap_s
         R._table(doc, te, size=7)
     else:
         doc.add_paragraph(alb.get("motivo_effetto") or "Confronto prima/dopo non calcolato in questa elaborazione.").runs[0].font.size = Pt(9)
-    doc.add_paragraph(LIMITI).runs[0].font.size = Pt(9)
+    doc.add_paragraph(LIMITI_TABELLA if alb.get("fonte") == "tabella" else LIMITI).runs[0].font.size = Pt(9)
     return n
