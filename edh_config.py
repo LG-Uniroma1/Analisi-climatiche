@@ -47,9 +47,10 @@ SEZIONI = {
         ("ANTEPRIMA_AREA", True, '{type:"boolean"}', "mostra l'anteprima dell'area con sfondo satellitare (4b)"),
     ]),
     "5": dict(titolo="dati aperti", descrizione=(
-        "Margine unico delle ricerche di dati attorno alle zone, anno della copertura arborea Copernicus HRL Tree Cover Density e download automatico dell'impermeabilizzazione "
+        "Margine unico delle ricerche di dati attorno alle zone, trattamento delle sezioni ISTAT fittizie (senza dimora, zone in contestazione), anno della copertura arborea Copernicus HRL Tree Cover Density e download automatico dell'impermeabilizzazione "
         "Copernicus HRL Imperviousness Density 2024 con l'API CLMS (Secret CLMS_SERVICE_KEY; senza Secret o con un errore si usa il consumo di suolo ISPRA, dichiarato nel report)."), parametri=[
         ("MARGINE_RICERCA_KM", 1.0, '{type:"slider", min:0.5, max:5, step:0.5}', "margine unico attorno alle zone per cercare i dati (km): funzioni sensibili, mobilita e punti di interesse, raster HRL, TCD e ISPRA, CLMS, ISTAT; 1 km = il doppio del raggio massimo di accessibilita (500 m); vedi docs/MARGINI.md"),
+        ("SEZIONI_FITTIZIE", "escludi", '["escludi", "mantieni"]', "sezioni di censimento ISTAT fittizie (88888xx senza dimora, 999999x zone in contestazione, COD_TIPO_S 100): escludi = fuori da popolazione, densita e quota di anziani (predefinito; contate e dichiarate per zona), mantieni = comportamento precedente; vedi docs/FORMULE.md"),
         ("TCD_YEAR", "auto", '["auto", "2025", "2024", "2023", "2022", "2021", "2020", "2019", "2018"] {allow-input: true}', "anno HRL Tree Cover Density: auto = ultimo anno con dati nel catalogo Copernicus Data Space sulle zone (se il catalogo non risponde: anno precedente a quello corrente, dichiarato); oppure un anno dal 2018; se l'anno non ha pixel validi si ripiega sull'anno precedente (dichiarato)"),
         ("CLMS_USA", True, '{type:"boolean"}', "scarica l'impermeabilizzazione HRL Imperviousness Density 2024 dall'API CLMS se manca IMPERVIOUS_TIF_PATH (serve il Secret CLMS_SERVICE_KEY)"),
         ("CLMS_RISOLUZIONE", "10m", '["10m", "100m"]', "risoluzione del raster HRL Imperviousness Density scaricato: 10 m (dettaglio, file piu grande) o 100 m"),
@@ -379,6 +380,8 @@ def controlla(ns, sezione):
         em = _errore_margine(g("MARGINE_RICERCA_KM"))
         if em:
             e.append(em)
+        if g("SEZIONI_FITTIZIE") not in ("escludi", "mantieni"):
+            e.append("SEZIONI_FITTIZIE: escludi oppure mantieni")
         ty = g("TCD_YEAR")
         if not (ty == "auto" or (_intero(ty) and 2018 <= ty <= 2100) or (isinstance(ty, str) and ty.strip().isdigit() and 2018 <= int(ty) <= 2100)):
             e.append('TCD_YEAR: "auto" oppure un anno intero dal 2018')
