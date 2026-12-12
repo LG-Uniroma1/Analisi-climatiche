@@ -14,6 +14,7 @@ Provato con test sintetici (test_config_notebook.py); non eseguito in Colab.
 """
 import json
 import math
+import re
 
 TITOLO_CELLA = "⚙️ Avanzate – sezione {sez}: {titolo}"
 
@@ -65,6 +66,7 @@ SEZIONI = {
         ("OVERPASS_MIRRORS", ("https://overpass.private.coffee/api/interpreter", "https://overpass-api.de/api/interpreter"), '{type:"raw"}', "server Overpass, in ordine"),
         ("OFFICIAL_SOURCES", [], '{type:"raw"}', "elenchi ufficiali aggiuntivi (vedi la descrizione della sezione 5b)"),
         ("OSPEDALI_OSM_NOME", True, '{type:"boolean"}', "ospedali del Ministero non localizzati: ripiego «ricerca per nome su OpenStreetMap» (una piccola richiesta Overpass, cache 30 giorni; anche con USE_OSM = False); le strutture trovate cosi sono «da verificare»"),
+        ("OVERTURE_RELEASE", "auto", '{type:"string"}', "release di Overture Maps Places: auto = l'ultima disponibile, scoperta all'esecuzione dal catalogo STAC ufficiale (esito in cache 7 giorni; se la scoperta fallisce si usa la release predefinita di ripiego, con un avviso); oppure una release fissa AAAA-MM-GG.N (per esempio 2026-11-18.0) per ripetere un'analisi con gli stessi dati: Overture rimuove le release vecchie dal bucket, quindi una release fissa puo smettere di esistere (avviso)"),
         ("OSM_NOME_SOGLIA", 85, '{type:"slider", min:70, max:100, step:1}', "somiglianza minima dei nomi normalizzati (0-100) per il ripiego OSM per nome"),
         ("OSM_NOME_DISTANZA_M", 500, '{type:"number"}', "se l'indirizzo e geocodificato solo in parte (via), distanza massima (m) tra quella posizione e la struttura OSM; il CAP, se presente in OSM (addr:postcode), deve coincidere"),
         ("OSM_NOME_DISTACCO", 5, '{type:"number"}', "con piu candidati OSM si abbina il migliore solo se supera il secondo di almeno questi punti di somiglianza; altrimenti «ambiguo», non abbinato"),
@@ -412,6 +414,9 @@ def controlla(ns, sezione):
             e.append("OSPEDALI_OSM_NOME: True o False")
         elif g("OSPEDALI_OSM_NOME") and not g("USE_OSM") and "INSERISCI-CONTATTO" in str(g("USER_AGENT") or ""):
             e.append("OSPEDALI_OSM_NOME attivo: sostituisci INSERISCI-CONTATTO in USER_AGENT (Avanzate – sezione 4) con un contatto reale")
+        orl = g("OVERTURE_RELEASE")
+        if not isinstance(orl, str) or not (orl.strip().lower() == "auto" or re.fullmatch(r"\d{4}-\d{2}-\d{2}\.\d+", orl.strip())):
+            e.append("OVERTURE_RELEASE: \"auto\" oppure una release nel formato AAAA-MM-GG.N (per esempio 2026-11-18.0)")
         if not _numero(g("OSM_NOME_SOGLIA")) or not 0 < g("OSM_NOME_SOGLIA") <= 100:
             e.append("OSM_NOME_SOGLIA: numero tra 0 (escluso) e 100")
         if not _numero(g("OSM_NOME_DISTANZA_M")) or g("OSM_NOME_DISTANZA_M") <= 0:

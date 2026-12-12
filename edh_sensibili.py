@@ -42,6 +42,7 @@ def comuni_istat(zones, session=None, **kw):
 
 def _stato_overture(st, cat, n, extra_note=None):
     s = {k: st.get(k) for k in ("fonte", "dati_al", "eta_giorni", "datata")}
+    s.update({k: st[k] for k in ("release", "release_richiesta", "release_modo", "release_metodo", "release_da_cache", "release_scoperta_il", "release_avvisi") if k in st})
     s.update(stato="ok" if n else "vuoto", categoria=cat, n=int(n), note=list(st.get("note", [])) + list(extra_note or []))
     if cat == "scuola":
         s["n_generiche_scartate_per_nome"] = st.get("n_generiche_scartate_per_nome", 0)
@@ -51,7 +52,7 @@ def _stato_overture(st, cat, n, extra_note=None):
 
 
 def funzioni_sensibili(zones, istat, overture_reader=None, extra_official=None, exclude_primary=None, generic_name_filter=True,
-                       margin_km=None, ospedali_kwargs=None, oggi=None):
+                       margin_km=None, ospedali_kwargs=None, oggi=None, overture_release="auto", overture_release_get=None):
     """(GeoDataFrame oppure None, stato per fonte, osm_categories). ospedali_kwargs: argomenti di edh_salute.ospedali_ufficiali (user_agent, cache_dir, geocoder, path, max_rows...).
     Senza codici ISTAT (istat vuoto o None) l'elenco del Ministero non e usato: stato errore con la nota, e gli ospedali tornano a OSM."""
     from edh_open_data import SENSITIVE_TAGS
@@ -61,8 +62,8 @@ def funzioni_sensibili(zones, istat, overture_reader=None, extra_official=None, 
         status.update(getattr(extra_official, "attrs", {}).get("stato_fonti", {}))
     if extra is not None:
         layers.append(extra[COLS])
-    ov, st_ov = OV.fetch_places(zones, margin_km=margin_km, exclude_primary=exclude_primary, generic_name_filter=generic_name_filter,
-                                reader=overture_reader, oggi=oggi)
+    ov, st_ov = OV.fetch_places(zones, release=overture_release, margin_km=margin_km, exclude_primary=exclude_primary, generic_name_filter=generic_name_filter,
+                                reader=overture_reader, oggi=oggi, release_get=overture_release_get)
     if not istat:
         osp, st_osp = None, {"stato": "errore", "fonte": SA.FONTE, "categoria": "ospedale", "note": ["codici ISTAT dei comuni non disponibili: elenco del Ministero non usato"]}
     else:
@@ -96,10 +97,11 @@ def funzioni_sensibili(zones, istat, overture_reader=None, extra_official=None, 
 
 def enrich_zones_complete(zones, census, enrich_kwargs=None, istat=None, use_osm=False, official_sources=None, user_agent=None,
                           cache_dir="/content/dati_aperti", overture_reader=None, ospedali_kwargs=None, osm_session=None,
-                          exclude_primary=None, generic_name_filter=True, margin_km=None, oggi=None, strati=None):
+                          exclude_primary=None, generic_name_filter=True, margin_km=None, oggi=None, strati=None, overture_release="auto", overture_release_get=None):
     """Arricchisce le zone in un solo passaggio. Ritorna (zone arricchite, stato per fonte).
     enrich_kwargs: AUTO['enrich_kwargs'] (raster, use_osm...). istat: codici dei comuni; None = ricavati con comuni_istat (se il servizio non risponde, l'elenco del Ministero non e usato).
     strati: dict facoltativo riempito sul posto per le mappe (edh_mappe_esposizione): 'funzioni_ufficiali' (punti ufficiali/Overture, colonne categoria, nome, fonte_dato, geometry) piu le chiavi di edh_open_data.enrich_zones_open. Non cambia i risultati.
+    overture_release: 'auto' (ultima release di Overture con il tema places, scoperta all'esecuzione) o una release fissa AAAA-MM-GG.N (OVERTURE_RELEASE del notebook).
     official_sources: lista per edh_facilities.load_official (per esempio le scuole MIM). use_osm=True aggiunge OSM come ultimo ripiego per le categorie non coperte dall'elenco del Ministero."""
     import edh_open_data as O
     import edh_facilities as FA
@@ -119,7 +121,8 @@ def enrich_zones_complete(zones, census, enrich_kwargs=None, istat=None, use_osm
     ok.setdefault("user_agent", user_agent)
     ok.setdefault("cache_dir", cache_dir)
     off, stato, osm_cats = funzioni_sensibili(zones, istat, overture_reader=overture_reader, extra_official=extra, exclude_primary=exclude_primary,
-                                              generic_name_filter=generic_name_filter, margin_km=margin_km, ospedali_kwargs=ok, oggi=oggi)
+                                              generic_name_filter=generic_name_filter, margin_km=margin_km, ospedali_kwargs=ok, oggi=oggi,
+                                              overture_release=overture_release, overture_release_get=overture_release_get)
     for k, v in {**pre, **st_extra}.items():
         stato.setdefault(k, v)
     if off is not None:

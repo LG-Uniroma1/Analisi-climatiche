@@ -30,7 +30,7 @@ def punti(nome, lat, lon, istat, rv):
     u = c.estimate_utm_crs()
     centro = c.to_crs(u).iloc[0]
     zona = gpd.GeoDataFrame({"zone_id": [nome]}, geometry=[centro.buffer(RAGGIO_M + 1000)], crs=u).to_crs(4326)
-    g, st = OV.fetch_places(zona, margin_km=0)
+    g, st = OV.fetch_places(zona, release="2026-11-18.0", margin_km=0)   # release fissa della calibrazione (docs/RANGE_FUNZIONI_SENSIBILI.md): il risultato resta riproducibile se Overture la tiene nel bucket
     g = g.to_crs(u)
     osp = g[g["categoria"] == "ospedale"]
     sel = set()

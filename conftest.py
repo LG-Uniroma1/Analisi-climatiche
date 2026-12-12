@@ -19,3 +19,17 @@ def _senza_rete_per_lo_sfondo(monkeypatch):
     def _niente_rete(*a, **k):
         raise OSError("rete disabilitata nei test")
     monkeypatch.setattr(cx, "bounds2img", _niente_rete, raising=False)
+
+
+@pytest.fixture(autouse=True)
+def _senza_rete_per_la_release_overture(monkeypatch):
+    """La scoperta della release Overture (STAC, poi elenco S3) non usa la rete nei test: fallisce subito e si usa RELEASE_DEFAULT con un avviso.
+    I test della scoperta passano un finto `release_get` (o sostituiscono http_get)."""
+    try:
+        import edh_overture as ov
+    except Exception:
+        return
+
+    def _niente_rete(*a, **k):
+        raise OSError("rete disabilitata nei test")
+    monkeypatch.setattr(ov, "http_get", _niente_rete, raising=False)
