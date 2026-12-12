@@ -255,7 +255,13 @@ osservazioni: per questo la sezione 13 confronta lo storico con la rianalisi ERA
 - Copertura arborea: Copernicus Tree Cover Density (TCD), anno scelto in automatico ({codice('TCD_YEAR = "auto"')}).
 - Funzioni sensibili: ospedali (dati aperti del Ministero della Salute) {cit('d_salute')}, scuole e strutture per anziani (OpenStreetMap
   e Overture Maps) {cit('d_osm', 'd_overture')}. Ogni categoria ha un peso per punto; la somma pesata si divide per l'area della zona
-  (funzioni pesate per km², paragrafo 7.3).
+  (funzioni pesate per km², paragrafo 7.3). Ogni ospedale dell'elenco è localizzato in quest'ordine: coordinate manuali
+  ({codice('COORDINATE_MANUALI_OSPEDALI')}), indirizzo (Nominatim), Overture per nome, infine ricerca per nome su OpenStreetMap
+  ({codice('OSPEDALI_OSM_NOME')}: una piccola richiesta Overpass con cache sul rettangolo delle zone più il margine). Il nome è
+  normalizzato (minuscole, senza accenti, punteggiatura e parole generiche come «casa di cura» o «fondazione») e confrontato con
+  una somiglianza tra insiemi di parole; si abbina solo con somiglianza ≥ {codice('OSM_NOME_SOGLIA')}, stesso comune, entro
+  {codice('OSM_NOME_DISTANZA_M')} se la via è geocodificata e con un distacco di almeno {codice('OSM_NOME_DISTACCO')} punti sul secondo
+  candidato. Le strutture trovate così sono «da verificare» nel report e nella mappa (simbolo vuoto); le non trovate restano elencate.
 - Mobilità: rete stradale e sosta da OpenStreetMap, fermate del trasporto pubblico, punti di ricarica dalla Piattaforma Unica Nazionale
   (PUN) {cit('d_pun')}, taxi; se è disponibile un feed GTFS, anche le partenze per ora. Le richieste a OpenStreetMap (Overpass) usano gli
   stessi server della sezione 5b ({codice('OVERPASS_MIRRORS')}): se uno risponde con un errore si prova il successivo.

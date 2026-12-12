@@ -22,6 +22,7 @@ import edh_overture as OV
 import edh_salute as SA
 
 COLS = ["categoria", "nome", "fonte_dato", "geometry"]
+COLS_OSPEDALI = ["metodo_localizzazione", "da_verificare"]   # solo per gli ospedali del Ministero (edh_salute)
 
 
 def _codice(x):
@@ -68,7 +69,7 @@ def funzioni_sensibili(zones, istat, overture_reader=None, extra_official=None, 
         osp, st_osp = SA.ospedali_ufficiali(istat, zones=zones, overture=ov, margin_km=margin_km, oggi=oggi, **(ospedali_kwargs or {}))
     status["ospedali_ministero"] = st_osp
     if osp is not None and len(osp):
-        layers.append(osp[COLS])
+        layers.append(osp[COLS + [c for c in COLS_OSPEDALI if c in osp.columns]])   # da_verificare: posizione trovata per nome su OSM (stile diverso nelle mappe)
     if ov is None:
         status["overture"] = st_ov
     else:

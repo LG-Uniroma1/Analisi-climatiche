@@ -83,7 +83,11 @@ def png_categoria(punti, zone, nome, colore, path, fonte=None, nota=None, dpi=15
     titolo = f"{nome}: punti nell'area di studio"
     etichetta = (f"Totale: {n_punti(len(p))} nella mappa" + (f" ({n_punti(fuori)} fuori dall'inquadratura non disegnati)" if fuori else "")
                  + (f", {dentro} dentro le zone; punti per zona:" if z is not None else "."))
+    dv = p["da_verificare"].fillna(False).astype(bool).values if "da_verificare" in p.columns else np.zeros(len(p), dtype=bool)
     voci = [Line2D([0], [0], marker="o", linestyle="", markerfacecolor=colore, markeredgecolor="#222222", label=nome)]
+    if dv.any():          # posizioni trovate per nome su OpenStreetMap: anello senza riempimento, da verificare
+        voci.append(Line2D([0], [0], marker="o", linestyle="", markerfacecolor="white", markeredgecolor=colore, markeredgewidth=1.6,
+                           label=f"da verificare: posizione trovata per nome su OSM ({int(dv.sum())})"))
     if len(cz):
         mostra = cz.head(MAX_ZONE_LEGENDA)
         voci += [Patch(facecolor="none", edgecolor=BLU, linewidth=1.2, label=f"{r.Zona}: {_n(r.Punti)}") for r in mostra.itertuples()]
@@ -96,14 +100,16 @@ def png_categoria(punti, zone, nome, colore, path, fonte=None, nota=None, dpi=15
     ax = L.ax
     if z is not None:
         z.boundary.plot(ax=ax, color=BLU, linewidth=1.4, zorder=4)
-    ax.scatter(p.geometry.x, p.geometry.y, s=30, c=colore, edgecolors="white" if basemap else "#222222", linewidths=0.6, zorder=5)
+    ax.scatter(p.geometry.x[~dv], p.geometry.y[~dv], s=30, c=colore, edgecolors="white" if basemap else "#222222", linewidths=0.6, zorder=5)
+    if dv.any():
+        ax.scatter(p.geometry.x[dv], p.geometry.y[dv], s=42, facecolors="white", edgecolors=colore, linewidths=1.6, zorder=6)
     F.limiti(ax, est)
     ok = F.sfondo(ax, est, basemap, basemap_source)
     F.voci(L.legende[0], voci, etichetta=etichetta)
     L.chiudi(ok if basemap else None, basemap_source)
     meta = dict(tipo=tipo_meta, categoria=categoria, gruppo=gruppo, titolo=titolo, legenda="punti", voci=[v.get_label() for v in voci], etichetta_legenda=etichetta, pannelli=1,
                 punti_totale=int(len(p)), punti_fuori_inquadratura=int(fuori), punti_nelle_zone=dentro, conteggi_zone={r.Zona: (None if pd.isna(r.Punti) else int(r.Punti)) for r in cz.itertuples()},
-                fonte=nota_piede, sfondo=basemap_source if basemap else None, sfondo_ok=ok)
+                fonte=nota_piede, sfondo=basemap_source if basemap else None, sfondo_ok=ok, punti_da_verificare=int(dv.sum()))
     meta["didascalia"] = (f"{nome}: {n_punti(len(p))} nella mappa" + (f" ({n_punti(fuori)} fuori inquadratura)" if fuori else "") + (f", {dentro} dentro le zone di analisi" if z is not None else "")
                           + " (sfondo satellitare Esri World Imagery; contorni blu: zone).")
     F.salva(L.fig, path, dpi, meta)

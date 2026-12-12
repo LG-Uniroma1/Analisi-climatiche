@@ -23,6 +23,7 @@ import pandas as pd
 import geopandas as gpd
 
 CATEGORIE = {"ospedale": ("Ospedali", "#d62728"), "scuola": ("Scuole", "#1f77b4"), "struttura_anziani": ("Strutture per anziani", "#9467bd")}
+COLORE_DA_VERIFICARE = "#ff7f0e"   # punti trovati per nome su OpenStreetMap (da verificare): arancio, distinto dal rosso degli ospedali
 CLASSI_SUOLO = {1: ("Consumo permanente", "#f57a7a"), 2: ("Consumo permanente (viabilita)", "#ffbee8"), 3: ("Consumo reversibile", "#ffd37f")}
 LIMITI = ["Gli elenchi ufficiali possono coprire solo una parte delle strutture; OpenStreetMap è incompleto: un conteggio zero non prova l'assenza di strutture.",
           "Se le coordinate derivano dalla geocodifica degli indirizzi, la posizione è approssimata e può essere sbagliata.",
@@ -58,6 +59,7 @@ def punti_funzioni(ufficiali=None, osm=None, dedupe_m=50):
         d = pd.DataFrame({"categoria": u["categoria"].astype("string"),
                           "nome": u["nome"].astype("string") if "nome" in u.columns else pd.Series([pd.NA] * len(u), dtype="string"),
                           "fonte_dato": u["fonte_dato"].astype("string") if "fonte_dato" in u.columns else pd.Series(["ufficiale"] * len(u), dtype="string")})
+        d["da_verificare"] = (u["da_verificare"].fillna(False).astype(bool).values if "da_verificare" in u.columns else False)   # ospedali trovati per nome su OSM
         parti.append(gpd.GeoDataFrame(d, geometry=u.geometry.values, crs=4326))
     if osm is not None and len(osm):
         o = osm.to_crs(4326) if osm.crs is not None else osm.set_crs(4326)
@@ -70,6 +72,7 @@ def punti_funzioni(ufficiali=None, osm=None, dedupe_m=50):
         d = pd.DataFrame({"categoria": o["categoria"].astype("string"),
                           "nome": o["nome"].astype("string") if "nome" in o.columns else pd.Series([pd.NA] * len(o), dtype="string"),
                           "fonte_dato": pd.Series(["OpenStreetMap"] * len(o), dtype="string")})
+        d["da_verificare"] = False
         parti.append(gpd.GeoDataFrame(d, geometry=o.geometry.values, crs=4326))
     if not parti:
         return None
@@ -350,9 +353,13 @@ def mappa_interattiva(strati, titolo="Esposizione e vulnerabilita", opacita=0.65
             if not len(sub):
                 continue
             fg = folium.FeatureGroup(name=f"{nome} ({len(sub)})", show=True)
-            for nm, fonte, geom in zip(sub["nome"], sub["fonte_dato"], sub.geometry):
-                testo = f"{nome[:-1] if nome.endswith('e') else nome}: {'senza nome' if pd.isna(nm) else nm} (fonte: {'n.d.' if pd.isna(fonte) else fonte})"
-                folium.CircleMarker([geom.y, geom.x], radius=5, color="#222222", weight=1, fill=True, fill_color=col, fill_opacity=0.9, tooltip=testo).add_to(fg)
+            dv = sub["da_verificare"].fillna(False).astype(bool) if "da_verificare" in sub.columns else pd.Series(False, index=sub.index)
+            for nm, fonte, geom, v in zip(sub["nome"], sub["fonte_dato"], sub.geometry, dv):
+                testo = f"{nome[:-1] if nome.endswith('e') else nome}: {'senza nome' if pd.isna(nm) else nm} (fonte: {'n.d.' if pd.isna(fonte) else fonte})" + (" - DA VERIFICARE" if v else "")
+                if v:                                   # trovato per nome su OSM: anello tratteggiato, interno bianco
+                    folium.CircleMarker([geom.y, geom.x], radius=6, color=col, weight=2, dash_array="3", fill=True, fill_color="#ffffff", fill_opacity=0.9, tooltip=testo).add_to(fg)
+                else:
+                    folium.CircleMarker([geom.y, geom.x], radius=5, color="#222222", weight=1, fill=True, fill_color=col, fill_opacity=0.9, tooltip=testo).add_to(fg)
             fg.add_to(m)
     if zone is not None and len(zone):
         cols = [c for c in ("zone_id", "popolazione", "densita_ab_km2", "anziani_pct", "impermeabilizzazione_pct", "verde_pct", "erba_pct", "acqua_pct", "quota_media_m", "pendenza_media_deg", "esposizione_sud_pct", "funzioni_sensibili") if c in zone.columns]
@@ -444,8 +451,11 @@ def spec_mappa(strati, opacita=0.65, semplifica_m=2.0):
             sub = f[f["categoria"] == cat]
             if not len(sub):
                 continue
-            righe = [(g.y, g.x, nm, fonte, fonte, d) for g, nm, fonte, d in zip(sub.geometry, sub["nome"], sub["fonte_dato"], sub["_d"])]
-            spec["categorie"].append(W.categoria_punti(cat, nome, col, righe, gruppo="Funzioni sensibili"))
+            dv = sub["da_verificare"].fillna(False).astype(bool).values if "da_verificare" in sub.columns else np.zeros(len(sub), dtype=bool)
+            for parte, cid, nm_cat, colore in ((sub[~dv], cat, nome, col), (sub[dv], cat + "_da_verificare", f"{nome} da verificare (trovati per nome su OSM)", COLORE_DA_VERIFICARE)):
+                if len(parte):
+                    righe = [(g.y, g.x, nm, fonte, fonte, d) for g, nm, fonte, d in zip(parte.geometry, parte["nome"], parte["fonte_dato"], parte["_d"])]
+                    spec["categorie"].append(W.categoria_punti(cid, nm_cat, colore, righe, gruppo="Funzioni sensibili"))
     mob = strati.get("mobilita")
     if mob is not None and len(mob):
         import edh_mobilita as MOB

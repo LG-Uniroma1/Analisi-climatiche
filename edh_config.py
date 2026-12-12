@@ -59,10 +59,16 @@ SEZIONI = {
         ("CLMS_DATASET_UID", "", '{type:"string"}', "UID del dataset CLMS da usare; vuoto = ricerca automatica per titolo «Imperviousness Density 2024»"),
     ]),
     "5b": dict(titolo="funzioni sensibili", descrizione=(
-        "OpenStreetMap come ultimo ripiego, server Overpass ed elenchi ufficiali aggiuntivi."), parametri=[
+        "OpenStreetMap come ultimo ripiego, server Overpass, elenchi ufficiali aggiuntivi e localizzazione degli ospedali del Ministero: coordinate manuali, poi indirizzo, "
+        "poi Overture per nome, poi ricerca per nome su OpenStreetMap (marcata «da verificare» nel report e nella mappa)."), parametri=[
         ("USE_OSM", True, '{type:"boolean"}', "OpenStreetMap come ultimo ripiego dopo elenchi ufficiali e Overture"),
         ("OVERPASS_MIRRORS", ("https://overpass.private.coffee/api/interpreter", "https://overpass-api.de/api/interpreter"), '{type:"raw"}', "server Overpass, in ordine"),
         ("OFFICIAL_SOURCES", [], '{type:"raw"}', "elenchi ufficiali aggiuntivi (vedi la descrizione della sezione 5b)"),
+        ("OSPEDALI_OSM_NOME", True, '{type:"boolean"}', "ospedali del Ministero non localizzati: ripiego «ricerca per nome su OpenStreetMap» (una piccola richiesta Overpass, cache 30 giorni; anche con USE_OSM = False); le strutture trovate cosi sono «da verificare»"),
+        ("OSM_NOME_SOGLIA", 85, '{type:"slider", min:70, max:100, step:1}', "somiglianza minima dei nomi normalizzati (0-100) per il ripiego OSM per nome"),
+        ("OSM_NOME_DISTANZA_M", 500, '{type:"number"}', "se l'indirizzo e geocodificato solo in parte (via), distanza massima (m) tra quella posizione e la struttura OSM; il CAP, se presente in OSM (addr:postcode), deve coincidere"),
+        ("OSM_NOME_DISTACCO", 5, '{type:"number"}', "con piu candidati OSM si abbina il migliore solo se supera il secondo di almeno questi punti di somiglianza; altrimenti «ambiguo», non abbinato"),
+        ("COORDINATE_MANUALI_OSPEDALI", {}, '{type:"raw"}', "coordinate scelte dall'utente, con la precedenza su tutto: {codice o nome della struttura: (lat, lon)}, per esempio {\"120118\": (41.95, 12.48)}"),
     ]),
     "5b2": dict(titolo="terreno: quota, pendenza ed esposizione", descrizione=(
         "Terreno da TINITALY 1.1 (INGV, 10 m, solo Italia; ritaglio dell'area con il margine di ricerca, senza riscaricare) o, fuori dall'Italia o se l'INGV non risponde, da Copernicus DEM su CDSE (dichiarato). "
@@ -400,6 +406,19 @@ def controlla(ns, sezione):
             e.append("OVERPASS_MIRRORS: elenco di indirizzi")
         if not isinstance(g("OFFICIAL_SOURCES"), (list, tuple)):
             e.append("OFFICIAL_SOURCES: elenco (anche vuoto)")
+        if not isinstance(g("OSPEDALI_OSM_NOME"), bool):
+            e.append("OSPEDALI_OSM_NOME: True o False")
+        elif g("OSPEDALI_OSM_NOME") and not g("USE_OSM") and "INSERISCI-CONTATTO" in str(g("USER_AGENT") or ""):
+            e.append("OSPEDALI_OSM_NOME attivo: sostituisci INSERISCI-CONTATTO in USER_AGENT (Avanzate – sezione 4) con un contatto reale")
+        if not _numero(g("OSM_NOME_SOGLIA")) or not 0 < g("OSM_NOME_SOGLIA") <= 100:
+            e.append("OSM_NOME_SOGLIA: numero tra 0 (escluso) e 100")
+        if not _numero(g("OSM_NOME_DISTANZA_M")) or g("OSM_NOME_DISTANZA_M") <= 0:
+            e.append("OSM_NOME_DISTANZA_M: metri, maggiore di zero")
+        if not _numero(g("OSM_NOME_DISTACCO")) or g("OSM_NOME_DISTACCO") < 0:
+            e.append("OSM_NOME_DISTACCO: numero maggiore o uguale a zero")
+        cm = g("COORDINATE_MANUALI_OSPEDALI")
+        if not isinstance(cm, dict) or not all(isinstance(v, (list, tuple)) and len(v) == 2 and all(_numero(x) for x in v) and -90 <= v[0] <= 90 and -180 <= v[1] <= 180 for v in cm.values()):
+            e.append("COORDINATE_MANUALI_OSPEDALI: dizionario {codice o nome: (lat, lon)} (anche vuoto)")
     elif sezione == "5c":
         # SHADE_SOURCE = file senza percorsi: il file si chiede in applica (edh_caricamento.risolvi_sezione); errore solo se non si ottiene
         for n in ("HEIGHT_FACTOR", "SHADE_RES_M", "GBA_MAX_GB"):

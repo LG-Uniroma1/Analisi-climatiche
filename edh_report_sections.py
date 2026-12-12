@@ -163,6 +163,30 @@ def _split_ufficiali(rep, st):
     return tot - ov, ov
 
 
+def ospedali_localizzazione_lines(st):
+    """Righe sulla localizzazione degli ospedali del Ministero (edh_salute): metodi usati, strutture trovate per nome su OpenStreetMap
+    («da verificare») e strutture non localizzate, elencate per nome. Lista vuota se lo stato non c'e."""
+    o = (st or {}).get("ospedali_ministero") if isinstance(st, dict) else None
+    if not isinstance(o, dict):
+        return []
+    out = []
+    met = o.get("metodi_localizzazione") or {}
+    if met:
+        nomi = {"manuale": "coordinate manuali", "indirizzo": "indirizzo", "nominatim_nome": "nome su Nominatim", "overture": "Overture", "osm_nome": "nome su OpenStreetMap"}
+        out.append("Ospedali del Ministero, metodo di localizzazione: " + ", ".join(f"{nomi.get(k, k)} {v}" for k, v in met.items()) + ".")
+    osm = o.get("localizzate_per_nome_osm") or []
+    if osm:
+        out.append("Da verificare (posizione trovata per nome su OpenStreetMap, stile diverso nelle mappe): "
+                   + "; ".join(f"{d.get('nome')} → «{d.get('osm_nome')}» (somiglianza {d.get('sim')})" for d in osm) + ".")
+    nl = o.get("non_localizzate") or []
+    if nl:
+        out.append(f"Strutture dell'elenco non localizzate ({len(nl)}), escluse dai conteggi: " + "; ".join(str(x) for x in nl) + ".")
+    r = o.get("osm_per_nome") or {}
+    if r.get("stato") == "errore":
+        out.append("Ricerca per nome su OpenStreetMap non riuscita: " + "; ".join(str(x) for x in r.get("note") or [])[:200] + ".")
+    return out
+
+
 def sens_lines(prov):
     s = prov["sens"]
     if not s["presente"]:
@@ -180,6 +204,7 @@ def sens_lines(prov):
         out.append(("Stato per fonte: " if ov else "Stato per fonte ufficiale: ") + "; ".join(_stato_fonte(k, v) for k, v in st.items()) + ".")
     else:
         out.append("Stato per fonte ufficiale non registrato (zones.attrs['funzioni_sensibili_stato']).")
+    out.extend(ospedali_localizzazione_lines(st))
     out.append("Un conteggio pari a zero non prova l'assenza di strutture: gli elenchi ufficiali possono coprire solo una parte (per esempio, le scuole paritarie non risultano nell'elenco MIM delle scuole statali) e OSM è incompleto.")
     return out
 
