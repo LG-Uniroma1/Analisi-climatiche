@@ -724,6 +724,8 @@ def add_section(doc, state, number, zones, png_paths, strati=None, max_rows=20, 
     if prov is not None:
         for ln in S.sens_lines(prov):
             doc.add_paragraph(ln, style="List Bullet")
+        for ln in S.sezioni_lines(prov):
+            doc.add_paragraph(ln, style="List Bullet")
     fonti = (getattr(zones, "attrs", None) or {}).get("fonti_dati_aperti")
     if isinstance(fonti, dict) and fonti:
         voci = [f"{k}: {v}" for k, v in fonti.items() if k in ("demografia", "impermeabilizzazione", "verde") and v]

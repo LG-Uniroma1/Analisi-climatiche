@@ -84,6 +84,7 @@ def provenance(zones):
             "imperm": dict(imp) if isinstance(imp, dict) and imp.get("stato") else None,
             "verde": dict(at["copertura_arborea_stato"]) if isinstance(at.get("copertura_arborea_stato"), dict) and at["copertura_arborea_stato"].get("stato") else None,
             "margine_km": float(at["margine_ricerca_km"]) if isinstance(at.get("margine_ricerca_km"), (int, float)) and not isinstance(at.get("margine_ricerca_km"), bool) else None,
+            "sezioni": at["sezioni_istat"] if isinstance(at.get("sezioni_istat"), dict) and at["sezioni_istat"].get("fittizie") else None,
             "pun": dict(at["mobilita_pun"]) if isinstance(at.get("mobilita_pun"), dict) and at["mobilita_pun"].get("testo") else None,
             "sens": {"presente": "funzioni_sensibili" in zones.columns, "report": at.get("sensitive_report"), "stato": at.get("funzioni_sensibili_stato")}}
 
@@ -229,6 +230,35 @@ def _margine_status(prov):
             "Sentinel-2 senza margine (statistiche dentro le zone); i raggi di accessibilità 300/500 m, il margine dell'ombra e il campione di calibrazione sono separati")
 
 
+def _sezioni_status(prov):
+    """Sezioni ISTAT fittizie (senza dimora 88888xx, zone in contestazione 999999x): escluse o mantenute, con residenti, e anomalie non escluse. None se non registrato."""
+    i = (prov or {}).get("sezioni")
+    if not i:
+        return None
+    fi, an = i["fittizie"], i["anomalie"]
+    n0 = lambda x: f"{x:,.0f}".replace(",", " ")
+    if fi["n_sezioni"]:
+        t = (f"{fi['n_sezioni']} sezioni fittizie " + ("escluse" if i["modo"] == "escludi" else "mantenute (SEZIONI_FITTIZIE = mantieni)") + f" da popolazione, densità e quota di anziani, {n0(fi['residenti'])} residenti"
+             + (f" ({str(fi['quota_residenti_area_%']).replace('.', ',')} % dell'area)" if fi.get("quota_residenti_area_%") is not None else ""))
+    else:
+        t = "nessuna sezione fittizia nell'area"
+    extra = []
+    if an["densita_alta"]["n"]:
+        extra.append(f"{an['densita_alta']['n']} con densità > {n0(an['soglia_densita_ab_km2'])} ab/km² (non escluse)")
+    if an["residenti_senza_edifici_o_abitazioni"]["n"]:
+        extra.append(f"{an['residenti_senza_edifici_o_abitazioni']['n']} con residenti e zero edifici o abitazioni (non escluse)")
+    return t + ("; anomalie: " + "; ".join(extra) if extra else "")
+
+
+def sezioni_lines(prov, max_righe=5):
+    """Righe di testo per la sezione «Dati di esposizione e vulnerabilita» sulle sezioni ISTAT fittizie e sulle anomalie (edh_istat.testo_sezioni). Lista vuota se non registrato."""
+    i = (prov or {}).get("sezioni")
+    if not i:
+        return []
+    import edh_istat as IS
+    return [r.strip() for r in IS.testo_sezioni(i, max_righe=max_righe)]
+
+
 def _pun_status(prov):
     """Stato della raccolta PUN (zones.attrs['mobilita_pun'], da edh_mobilita.registra_stato): «PUN parziale: N comuni su M», «PUN non disponibile» o completo. None se non registrato."""
     p = (prov or {}).get("pun")
@@ -265,9 +295,15 @@ def add_provenance_coverage(doc, ctx):
     R._table(doc, pd.DataFrame([("Ombreggiamento (ombra_pct)", _shade_status(prov)), ("Funzioni sensibili", _sens_status(prov))]
                                 + ([("Impermeabilizzazione", _imperm_status(prov))] if _imperm_status(prov) else [])
                                 + ([("Copertura arborea (TCD)", _verde_status(prov))] if _verde_status(prov) else [])
+                                + ([("Sezioni di censimento ISTAT", _sezioni_status(prov))] if _sezioni_status(prov) else [])
                                 + ([("Punti di ricarica (PUN)", _pun_status(prov))] if _pun_status(prov) else [])
                                 + ([("Margine di ricerca dei dati", _margine_status(prov))] if _margine_status(prov) else []), columns=["Voce", "Esito"]), widths=[6, 10], size=9)
 
+
+SEZIONI_LIMITS = [
+    "Le sezioni fittizie ISTAT collocano le persone senza dimora iscritte in anagrafe (88888xx, COD_TIPO_S 100) e i residenti delle zone in contestazione (999999x) in poligoni convenzionali, spesso piccoli e in un parco vicino al Comune: la popolazione c'è ma non risiede lì, quindi la loro densità (anche milioni di ab/km²) è un artefatto. Con SEZIONI_FITTIZIE = escludi (predefinito) non entrano in popolazione, densità e quota di anziani: la popolazione dell'area è sottostimata del numero di persone escluse, dichiarato sopra (fonte: ISTAT, Nota informativa sezioni di censimento 2021 e metadati COD_TIPO_S).",
+    "Il controllo di plausibilità (densità > 100 000 ab/km², residenti con zero edifici o abitazioni) segnala le sezioni sospette senza escluderle: la soglia è una scelta del progetto e non una definizione ISTAT.",
+    "Le sezioni escluse non compaiono nelle mappe di esposizione; con più zone il conteggio per zona è ripartito per area."]
 
 IMPERM_LIMITS_COPERNICUS = [
     "HRL Imperviousness Density è una stima da satellite del grado di impermeabilizzazione (0-100 % per pixel), non una misura in situ: i pixel 254 (non classificabili) e 255 (fuori area) sono esclusi dalla media; una zona con meno dell'80 % di pixel validi non ha valore.",
@@ -288,6 +324,8 @@ def add_provenance_limits(doc, ctx):
         blocks.append(("Impermeabilizzazione (Copernicus HRL Imperviousness Density 2024)", IMPERM_LIMITS_COPERNICUS))
     elif ist == "ispra":
         blocks.append(("Impermeabilizzazione (ripiego ISPRA)", IMPERM_LIMITS_ISPRA))
+    if prov.get("sezioni"):
+        blocks.append(("Sezioni di censimento ISTAT (popolazione e densità)", SEZIONI_LIMITS))
     if prov["sens"]["presente"]:
         st = prov["sens"]["stato"]
         if _overture_n(st):
