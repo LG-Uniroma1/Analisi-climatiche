@@ -110,6 +110,7 @@ SEZIONI = {
         ("SOGLIE_NDVI_DA_ISTOGRAMMA", False, '{type:"boolean"}', "soglie NDVIs/NDVIv dell'emissivita LST dai percentili 5 e 95 dell'NDVI estivo di zona (Sobrino et al. 2008) invece di 0,2 e 0,5 (Sobrino et al. 2004)"),
         ("SENTINEL_RASTER", True, '{type:"boolean"}', "scarica NDVI e LST come raster (una sola immagine estiva dell'ultimo anno, Process API, in cache) per la mappa 7b; costa Processing Unit dentro il tetto SENTINEL_PU_MAX, stimate prima della richiesta"),
         ("ALBEDO_FONTE", "sentinel2", '["sentinel2", "modello"]', "albedo del suolo nella radiazione riflessa (Tmr, UTCI, WBGT con metodo approssimato): sentinel2 = albedo a onde corte misurata da Sentinel-2 L2A (Bonafoni e Sekertekin 2020; media di zona della stessa composita estiva dell'NDVI, bande B2, B3, B4, B8, B11, B12 nella stessa richiesta, stesso tetto di PU), con credenziali Copernicus e WITH_RADIATION (anche senza correzione di quota: indicatori per coppia zona-cella con DT = 0, più lenti); senza queste resta il modello; modello = albedo implicita del Climate DT (comportamento precedente)"),
+        ("EMISSIVITA_COSTRUITO", "worldcover", '["worldcover", "sobrino"]', "emissività del costruito nella LST diurna Landsat (30 m): worldcover = per ogni pixel la quota di pixel ESA WorldCover 2021 (10 m, classe 50 «Built-up») e emissività = f × 0,964 + (1 − f) × quella di Sobrino (0,956-0,972 da ASTER e MODIS, valore di classe e non di materiale), senza nuove credenziali (tasselli COG pubblici ESA su AWS, in cache); la richiesta Landsat ha una seconda banda (nuova richiesta, stesso costo stimato in PU) e la LST di zona e i livelli 7b sono corretti; la LST notturna SLSTR resta invariata; sobrino = emissività di Sobrino et al. (2004) da NDVI, senza distinguere il costruito (comportamento precedente); se WorldCover non è raggiungibile resta Sobrino, dichiarato"),
     ]),
     "5f": dict(titolo="copertura erbacea e corpi idrici", descrizione=(
         "Anno dei dati Copernicus (HER e High Resolution Water Layer, 10 m) e parametri dei corpi idrici. L'anno «auto» prende l'ultimo disponibile nel catalogo CDSE (senza credenziali: l'ultimo in cache). "
@@ -456,6 +457,8 @@ def controlla(ns, sezione):
             e.append("SENTINEL_RASTER: True o False")
         if g("ALBEDO_FONTE") not in ("sentinel2", "modello"):
             e.append("ALBEDO_FONTE: sentinel2 oppure modello")
+        if g("EMISSIVITA_COSTRUITO") not in ("worldcover", "sobrino"):
+            e.append("EMISSIVITA_COSTRUITO: worldcover oppure sobrino")
     elif sezione == "5g":
         p = g("CAMS_PERIODO")
         if p is not None and (not isinstance(p, (list, tuple)) or len(p) != 2 or any(not _intero(a) for a in p) or p[0] > p[1] or p[0] < 2004):

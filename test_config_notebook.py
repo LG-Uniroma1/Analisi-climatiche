@@ -249,18 +249,23 @@ def test_sezione_5e_con_credenziali_chiama_sentinel_senza_riscaricare(capsys, mo
     assert len(raster) == 1 and raster[0]["cliente"] is chiamato[0]["cliente"] and chiamato[0]["cliente"] is not None   # una sola Quota condivisa
     assert g["RASTER_SENTINEL"] == {"ndvi": ("da", "crs")} and g["SENTINEL"]["meta"]["quota"]["richieste_esecuzione"] == 3
     out = capsys.readouterr().out
-    assert "finto" not in out and "Raster satellitare: NDVI prova" in out and "AVVISO raster satellitare: avviso di prova" in out   # i valori dei Secrets non sono stampati
+    assert "finto" not in out and "Raster satellitare: NDVI prova" in out and "AVVISO raster satellitare: avviso di prova" in out and "Emissività" in out   # i valori dei Secrets non sono stampati
     assert g["_cli"] is None and g["_cred"] is None
     # SENTINEL_RASTER = False: nessuna richiesta di raster e nessun livello
     assert g["ALBEDO_FONTE"] == "sentinel2" and raster[0]["con_albedo"] is True   # albedo Sentinel-2 predefinita: stessa richiesta, banda in più
     assert g["ALBEDO"]["stato"] == "modello"                  # il finto risultato non ha la banda: ripiego dichiarato
-    g2 = dict(g, SENTINEL_RASTER=False, ALBEDO_FONTE="modello")
+    assert g["EMISSIVITA_COSTRUITO"] == "worldcover" and raster[0]["con_emissivita"] is True   # emissività WorldCover predefinita: banda in più nella stessa richiesta Landsat
+    assert g["EMISSIVITA"]["stato"] == "sobrino" and g["EMISSIVITA"]["scelta_usata"] == "sobrino"   # il finto risultato non ha la banda: ripiego dichiarato
+    g2 = dict(g, SENTINEL_RASTER=False, ALBEDO_FONTE="modello", EMISSIVITA_COSTRUITO="sobrino")
     exec(compile(_src("c5e000002"), "cella_5e", "exec"), g2)
-    assert len(raster) == 1 and g2["RASTER_SENTINEL"] is None and g2["ALBEDO"]["stato"] == "non_richiesto"
+    assert len(raster) == 1 and g2["RASTER_SENTINEL"] is None and g2["ALBEDO"]["stato"] == "non_richiesto" and g2["EMISSIVITA"]["stato"] == "non_richiesto"
     # senza raster ma con albedo Sentinel-2: la composita si richiede lo stesso, solo per l'albedo
     g3 = dict(g, SENTINEL_RASTER=False)
     exec(compile(_src("c5e000002"), "cella_5e", "exec"), g3)
     assert len(raster) == 2 and raster[1]["con_albedo"] is True and raster[1]["indicatori"] == []
+    g4 = dict(g, SENTINEL_RASTER=False, ALBEDO_FONTE="modello")           # solo l'emissività: la composita si richiede lo stesso, con la sola LST
+    exec(compile(_src("c5e000002"), "cella_5e", "exec"), g4)
+    assert len(raster) == 3 and raster[2]["con_emissivita"] is True and raster[2]["con_albedo"] is False and raster[2]["indicatori"] == []
 
 
 def _g_5g(chiave, **extra):
