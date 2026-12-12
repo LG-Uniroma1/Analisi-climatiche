@@ -156,6 +156,24 @@ def _overture_n(st):
     return sum(int(v.get("n", 0) or 0) for k, v in st.items() if str(k).startswith("overture") and isinstance(v, dict) and v.get("stato") == "ok")
 
 
+def overture_release_lines(st):
+    """Riga sulla release di Overture Maps Places usata (come e stata scelta e con quale metodo), con gli avvisi della scoperta o della release fissa.
+    Lista vuota se lo stato non ha una voce Overture con il campo release (versioni precedenti)."""
+    if not isinstance(st, dict):
+        return []
+    v = next((x for k, x in st.items() if str(k).startswith("overture") and isinstance(x, dict) and x.get("release")), None)
+    if v is None:
+        return []
+    modo = {"auto": "ultima release scoperta all'esecuzione (OVERTURE_RELEASE = auto)", "fissa": "release fissa scelta dall'utente (OVERTURE_RELEASE)",
+            "predefinita": "release predefinita di ripiego, perché la scoperta dell'ultima non è riuscita"}.get(v.get("release_modo"), "release")
+    met = {"stac": "catalogo STAC di Overture", "s3": "elenco dei prefissi del bucket S3"}.get(v.get("release_metodo"))
+    out = [f"Overture Maps Places, release {v['release']}: {modo}" + (f" (scoperta con il {met})" if met and v.get("release_modo") == "auto" else "") + "."]
+    avv = [str(a) for a in (v.get("release_avvisi") or [])]
+    if avv:
+        out.append("Avvisi sulla release di Overture: " + "; ".join(avv) + ".")
+    return out
+
+
 def _split_ufficiali(rep, st):
     """(strutture da elenchi ufficiali, strutture Overture) dal registro di merge_sensitive: Overture entra come 'ufficiale' e va separata."""
     tot = int(rep.get("ufficiale", 0))
@@ -204,6 +222,7 @@ def sens_lines(prov):
         out.append(("Stato per fonte: " if ov else "Stato per fonte ufficiale: ") + "; ".join(_stato_fonte(k, v) for k, v in st.items()) + ".")
     else:
         out.append("Stato per fonte ufficiale non registrato (zones.attrs['funzioni_sensibili_stato']).")
+    out.extend(overture_release_lines(st))
     out.extend(ospedali_localizzazione_lines(st))
     out.append("Un conteggio pari a zero non prova l'assenza di strutture: gli elenchi ufficiali possono coprire solo una parte (per esempio, le scuole paritarie non risultano nell'elenco MIM delle scuole statali) e OSM è incompleto.")
     return out
