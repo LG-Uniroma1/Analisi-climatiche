@@ -281,6 +281,14 @@ osservazioni: per questo la sezione 13 confronta lo storico con la rianalisi ERA
   la mappa 7b. Usa la Process API: una sola immagine estiva composita dell'ultimo anno concluso (NDVI Sentinel-2 a 10 m, LST Landsat a
   30 m di giorno, SLSTR a 1 km di notte), salvata in cache. Prima di ogni richiesta stima le Processing Unit (PU) e la salta, dichiarandolo,
   se il costo supera il tetto {codice('SENTINEL_PU_MAX')}.
+- Albedo a onde corte da Sentinel-2 ({codice('ALBEDO_FONTE')} = {codice('"sentinel2"')}, predefinito): la stessa richiesta dell'NDVI porta una seconda
+  banda con l'albedo, calcolata con i coefficienti di Bonafoni e Sekertekin {cit('bonafoni2020')} sulle bande B02, B03, B04, B08, B11 e B12
+  (errore quadratico medio dichiarato circa 0,02, superficie lambertiana e cielo sereno). La media d'area dei pixel validi di ogni zona
+  sostituisce l'albedo della cella del modello nella radiazione riflessa dal suolo della temperatura media radiante (circa 4 K ogni 0,1 di
+  albedo al sole di mezzogiorno). Vale solo negli indicatori per coppia zona-cella (serve la correzione di quota) e con la radiazione; senza
+  credenziali, quota o pixel validi resta l'albedo del modello e il report lo dichiara. La WBGT di Liljegren non dipende da questa albedo.
+  Il report ha una sezione con mappa, tabella per zona e confronto prima e dopo; la 7b ha il livello «Albedo (Sentinel-2)». Con
+  {codice('ALBEDO_FONTE = "modello"')} il comportamento è quello precedente. Non provata con dati Sentinel-2 reali.
 - CAMS solar radiation time-series dall'Atmosphere Data Store {cit('d_cams', 'd_cams_licenza')}: radiazione globale e diffusa osservata
   da satellite, usata per tarare la frazione diffusa locale (sezione 5g).
 

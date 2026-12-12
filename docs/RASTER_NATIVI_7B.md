@@ -13,6 +13,7 @@ Ogni raster già in memoria è ritagliato sul riquadro delle zone più un margin
 | Quota, pendenza | 10 m | TINITALY 1.1 (sezione 5b2, `STRATI_MAPPA`) |
 | Erba, acqua | 10 m | sezione 5f (`STRATI_MAPPA`) |
 | NDVI | 10 m | Sentinel-2 L2A, con `SENTINEL_RASTER` (Process API, vedi sotto) |
+| Albedo (Sentinel-2) | 10 m | Sentinel-2 L2A, con `ALBEDO_FONTE = "sentinel2"` (stessa richiesta dell'NDVI, seconda banda; livello «Albedo (Sentinel-2)», valore per zona = media d'area `albedo_s2`) |
 | LST giorno, anomalia | 30 m | Landsat 8-9, con `SENTINEL_RASTER` |
 | LST notte, anomalia | 1 km | Sentinel-3 SLSTR, con `SENTINEL_RASTER` |
 
@@ -59,3 +60,6 @@ Modulo `edh_sentinel_raster.py`, prove in `test_sentinel_raster.py` (risposte si
 - **Differenza con i valori per zona.** I valori per zona della 5e sono la mediana tra più estati delle medie zonali giornaliere; il raster è una sola estate (la più recente). Le due cose possono differire e non si sostituiscono. Le anomalie LST del raster sono pixel meno media dei pixel nelle zone.
 - **Margine.** Il raster usa `RASTER_MARGINE_M` se definito al momento della 5e (altrimenti 200 m): se lo si cambia dopo, il raster resta quello già scaricato.
 - **Non provato.** Process API reale (formato esatto della risposta, spesa reale in PU, disponibilità di Landsat e SLSTR su CDSE per l'area), Colab, aree grandi reali. Le formule delle PU sono stime prudenti; la spesa letta dal servizio, se presente, è registrata in `pu_lette`.
+
+## Albedo (Sentinel-2) come livello (12/12/2026)
+Con `ALBEDO_FONTE = "sentinel2"` la 5e chiede la composita dell'NDVI con la banda dell'albedo (`edh_sentinel_raster.prepara(..., con_albedo=True)`, anche se `SENTINEL_RASTER = False`: in quel caso la mappa mostra solo il livello albedo e non l'NDVI). La mappa 7b ha il livello raster «Albedo (Sentinel-2)» (tavolozza gialla-marrone, scala sui percentili 2 e 98, intervallo valido 0-1) e lo strato per zona `albedo_s2`. Non provato con dati reali.

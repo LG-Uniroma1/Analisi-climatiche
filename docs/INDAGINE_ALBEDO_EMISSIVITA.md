@@ -135,3 +135,24 @@ Decisioni richieste:
 - Disponibilità di WorldCover tramite Sentinel Hub su CDSE (alternativa: tessere COG sul bucket S3 pubblico di WorldCover, non verificata qui).
 - Sensibilità calcolata solo su un'ora sintetica; non su dati EDH reali.
 - Coefficienti numerici di Bonafoni e Sekertekin non letti: da copiare dal testo dell'articolo prima dell'uso.
+
+## Nota del 12/12/2026: albedo da Sentinel-2 realizzata (Fase 2) e proposta per l'emissività
+
+### Albedo da Sentinel-2
+La Fase 2 è realizzata, con `ALBEDO_FONTE = "sentinel2"` come predefinito: albedo misurata al posto della tabella per classe (decisione del proprietario, perché l'errore è minore: RMSE circa 0,02 contro la variabilità entro classe, vedi sopra). Dettagli in `docs/FORMULE.md` (16.1), `docs/SENTINEL.md` e `docs/SAL_2026-12-12_albedo_sentinel2.md`. La tabella per classe WorldCover non è stata implementata. Non provata con dati Sentinel-2 reali.
+
+### Emissività del costruito per la LST Landsat: proposta, NON implementata
+Richiesta: per i pixel impermeabili un valore da letteratura, con intervallo, pesato con la frazione impermeabile `f_imp`: `ε = f_imp · ε_imp + (1 − f_imp) · ε_Sobrino` al posto dello 0,97 di Sobrino. Valori proposti (banda 10 di Landsat 8-9, 10,6-11,19 µm):
+
+| Grandezza | Valore proposto | Intervallo | Fonte |
+| --- | --- | --- | --- |
+| `ε_imp` (costruito, banda 10 Landsat) | 0,964 | 0,956-0,972 (± 1 deviazione standard della classe) | classe «Urban and Built-up» derivata dalla libreria spettrale ASTER: 0,960 ± 0,008 su 10,25-10,95 µm e 0,969 ± 0,006 su 10,95-11,65 µm, riportate in [Wiley, 2024 (mappatura LST da GOES-R)](https://onlinelibrary.wiley.com/doi/10.1029/2024JH000464); media pesata sull'intervallo 10,6-11,19 µm (0,35 µm a 0,960 e 0,24 µm a 0,969) |
+| Controllo indipendente | 0,966-0,970 | | classi «urban and built-up» (verde e secca) del canale 31 di MODIS (10,78-11,28 µm) nella [tabella di Snyder, Wan et al.](https://modis.gsfc.nasa.gov/MODIS/LAND/REPORTS/wan.1997.4.pdf) (Snyder et al. 1998, [doi 10.1080/014311698214497](https://doi.org/10.1080/014311698214497)) |
+| Intervallo della banda | 10,6-11,19 µm | | [descrizione della banda 10 di TIRS](https://iamdonovan.github.io/teaching/egm703/practicals/week1.html) (da confermare sulla pagina USGS) |
+
+Effetto stimato: con `ΔT ≈ (λ T² / c₂) · Δε/ε` (λ = 10,9 µm, T = 305 K, c₂ = 14 388 µm K) uno scarto di 0,006 su 0,97 (da 0,970 a 0,964) vale circa 0,4 K di LST per f_imp = 1; zone con f_imp = 0,6 circa 0,25 K. È molto meno del «circa 1 K» scritto sopra per i valori broadband (0,90-0,95) di Oke, che non sono valori della banda 10.
+
+Non verificato: gli spettri ASTER/ECOSTRESS per singolo materiale (asfalto, calcestruzzo, tegole) non sono stati integrati sulla banda 10; il valore sopra è quello della classe «costruito» delle librerie, che mescola i materiali. I valori broadband 0,90-0,95 (Oke 1987) e 0,71-0,94 (calcestruzzo) restano quelli dell'indagine e non vanno usati per la banda 10. La frazione impermeabile `f_imp` non è nella richiesta Process API della LST: servirebbe in input per zona, dal rilevatore di impermeabilizzazione già nelle zone (`impermeabilizzazione_pct`) o per pixel (WorldCover o HRL Imperviousness), scelta da fare. Nessuna modifica al codice finché il proprietario non conferma valori e metodo.
+
+### Emissività nella Tmr
+Nella Tmr l'emissività del suolo è `lu` (radiazione a onde lunghe emessa) dal modello; `eps_p` = 0,97 è l'emissività della persona. Il valore 0,95 citato per il suolo è quello di SOLWEIG/UMEP, non quello del codice (`edh_radiation.mean_radiant_temperature`). Resta invariato.

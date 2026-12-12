@@ -133,6 +133,8 @@ Formato: Autori (anno), Titolo, Fonte. Link. Nel report le voci sono numerate ne
   - Verifica: Crossref (autori, anno, titolo, rivista, pagine).
 - `montandon`: Montandon L.M., Small E.E. (2008), The impact of soil reflectance on the quantification of the green vegetation fraction from NDVI, Remote Sensing of Environment 112(4), 1835-1845. https://doi.org/10.1016/j.rse.2007.09.007
   - Verifica: Crossref (autori, anno, titolo, rivista, pagine); scheda NASA NTRS letta (NDVI medio del suolo 0,2, deviazione standard 0,1, 2906 campioni).
+- `bonafoni2020`: Bonafoni S., Sekertekin A. (2020), Albedo Retrieval From Sentinel-2 by New Narrow-to-Broadband Conversion Coefficients, IEEE Geoscience and Remote Sensing Letters 17(9), 1618-1622. https://doi.org/10.1109/LGRS.2020.2967085
+  - Verifica: Crossref (autori, anno, titolo, rivista, pagine); abstract letto (Università di Perugia); i sei coefficienti riletti da due fonti secondarie indipendenti che li riportano integralmente (Cheng et al. 2025, ESSD 17, 2147, eq. 2, e tesi Lund University).
 - `sobrino2000`: Sobrino J.A., Raissouni N. (2000), Toward remote sensing methods for land cover dynamic monitoring: application to Morocco, International Journal of Remote Sensing 21(2), 353-366. https://doi.org/10.1080/014311600210876
   - Verifica: Crossref (autori, anno, titolo, rivista, pagine).
 - `sobrino2004`: Sobrino J.A., Jiménez-Muñoz J.C., Paolini L. (2004), Land surface temperature retrieval from LANDSAT TM 5, Remote Sensing of Environment 90(4), 434-440. https://doi.org/10.1016/j.rse.2004.02.003
