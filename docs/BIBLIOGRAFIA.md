@@ -237,6 +237,8 @@ Formato: Autori (anno), Titolo, Fonte. Link. Nel report le voci sono numerate ne
   - Verifica: pagina ufficiale raggiunta (HTTP 200); licenza dei dati non riletta: verificare prima del riuso.
 - `d_worldcover`: Zanaga D., Van De Kerchove R., Daems D., De Keersmaecker W., Brockmann C., Kirches G., Wevers J., Cartus O., Santoro M., Fritz S., Lesiv M., Herold M., Tsendbazar N.E., Xu P., Ramoino F., Arino O. (2022), ESA WorldCover 10 m 2021 v200, licenza CC BY 4.0 (citazione richiesta; i tasselli COG riportano «ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium»), Zenodo (v200). https://doi.org/10.5281/zenodo.7254221
   - Verifica: DOI risolto (DataCite: titolo, autori, anno, versione v200, licenza CC BY 4.0) e tag di un tassello COG del bucket pubblico ESA letti con rasterio (licenza, copyright, legenda delle classi).
+- `d_overture_stac`: Overture Maps Foundation (s.d.), Accessing the Overture Catalog (catalogo STAC con il campo latest) e Releases (conservazione delle release per un massimo di 60 giorni), Overture Maps Documentation. https://docs.overturemaps.org/getting-data/cloud-sources/
+  - Verifica: pagina ufficiale raggiunta (HTTP 200); catalogo https://stac.overturemaps.org/catalog.json e politica di conservazione (https://docs.overturemaps.org/release-calendar/) letti il 12/12/2026.
 
 ## Escluse e non verificate
 

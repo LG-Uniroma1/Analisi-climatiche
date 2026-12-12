@@ -254,7 +254,11 @@ osservazioni: per questo la sezione 13 confronta lo storico con la rianalisi ERA
   dichiarata nel report.
 - Copertura arborea: Copernicus Tree Cover Density (TCD), anno scelto in automatico ({codice('TCD_YEAR = "auto"')}).
 - Funzioni sensibili: ospedali (dati aperti del Ministero della Salute) {cit('d_salute')}, scuole e strutture per anziani (OpenStreetMap
-  e Overture Maps) {cit('d_osm', 'd_overture')}. Ogni categoria ha un peso per punto; la somma pesata si divide per l'area della zona
+  e Overture Maps) {cit('d_osm', 'd_overture')}. La release di Overture Maps Places è scelta all'esecuzione ({codice('OVERTURE_RELEASE = \\"auto\\"')}):
+  l'ultima release con il tema places dal catalogo STAC ufficiale {cit('d_overture_stac')}, con l'esito in cache per 7 giorni e, se il catalogo non risponde,
+  l'elenco anonimo del bucket; se anche questo fallisce si usa una release predefinita di ripiego e il report lo dichiara. Una release fissa (per ripetere
+  un'analisi con gli stessi dati) non viene mai sostituita: se Overture l'ha rimossa dal bucket, il report e il manifest riportano un avviso. Release usata, modo e
+  metodo di scoperta sono nel manifest e nel report. Ogni categoria ha un peso per punto; la somma pesata si divide per l'area della zona
   (funzioni pesate per km², paragrafo 7.3). Ogni ospedale dell'elenco è localizzato in quest'ordine: coordinate manuali
   ({codice('COORDINATE_MANUALI_OSPEDALI')}), indirizzo (Nominatim), Overture per nome, infine ricerca per nome su OpenStreetMap
   ({codice('OSPEDALI_OSM_NOME')}: una piccola richiesta Overpass con cache sul rettangolo delle zone più il margine). Il nome è

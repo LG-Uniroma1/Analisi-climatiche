@@ -29,6 +29,7 @@ Cartella `<DATI_DIR>/servizi/<servizio>/`, registro `registro_servizi.json` (URL
 |---|---|---|
 | istat | 365 | `edh_istat._download` (con ripiego sul file vecchio se il servizio non risponde) |
 | overture | 90 | `edh_overture.fetch_places` (risultato della query in parquet) |
+| overture_release | 7 | `edh_overture.risolvi_release` (JSON con l'ultima release di Overture con il tema places e l'elenco delle release, scoperte dal catalogo STAC o dall'elenco anonimo del bucket; una scoperta fallita non va in cache) |
 | overpass / osm | 30 | `edh_osm_guard` (ha gia la cache JSON; ora rispetta `RISCARICA` e la scadenza) |
 | cdse / copernicus | 30 | `edh_autodata.fetch_cdse_raster` |
 | gba | 365 | `edh_gba.fetch_height` (rispetta `RISCARICA`) |
