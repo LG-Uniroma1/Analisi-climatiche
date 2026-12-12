@@ -12,6 +12,7 @@ Questo modulo e la fonte unica di quei parametri:
 - applica(ns, sezione) controlla i valori della sezione, calcola i derivati e mostra il riepilogo (chiamata in fondo a ogni cella Avanzate).
 Provato con test sintetici (test_config_notebook.py); non eseguito in Colab.
 """
+import os
 import json
 import math
 import re
@@ -111,7 +112,8 @@ SEZIONI = {
         ("SENTINEL_PU_MAX", 1000, '{type:"number"}', "tetto di Processing Unit per esecuzione (quota mensile 10.000; non si supera comunque il 90 %)"),
         ("SOGLIE_NDVI_DA_ISTOGRAMMA", False, '{type:"boolean"}', "soglie NDVIs/NDVIv dell'emissivita LST dai percentili 5 e 95 dell'NDVI estivo di zona (Sobrino et al. 2008) invece di 0,2 e 0,5 (Sobrino et al. 2004)"),
         ("SENTINEL_RASTER", True, '{type:"boolean"}', "scarica NDVI e LST come raster (una sola immagine estiva dell'ultimo anno, Process API, in cache) per la mappa 7b; costa Processing Unit dentro il tetto SENTINEL_PU_MAX, stimate prima della richiesta"),
-        ("ALBEDO_FONTE", "sentinel2", '["sentinel2", "modello"]', "albedo del suolo nella radiazione riflessa (Tmr, UTCI, WBGT con metodo approssimato): sentinel2 = albedo a onde corte misurata da Sentinel-2 L2A (Bonafoni e Sekertekin 2020; media di zona della stessa composita estiva dell'NDVI, bande B2, B3, B4, B8, B11, B12 nella stessa richiesta, stesso tetto di PU), con credenziali Copernicus e WITH_RADIATION (anche senza correzione di quota: indicatori per coppia zona-cella con DT = 0, più lenti); senza queste resta il modello; modello = albedo implicita del Climate DT (comportamento precedente)"),
+        ("ALBEDO_FONTE", "sentinel2", '["sentinel2", "tabella", "modello"]', "albedo del suolo nella radiazione riflessa (Tmr, UTCI, WBGT con metodo approssimato): sentinel2 = albedo a onde corte misurata da Sentinel-2 L2A (Bonafoni e Sekertekin 2020; media di zona della stessa composita estiva dell'NDVI, bande B2, B3, B4, B8, B11, B12 nella stessa richiesta, stesso tetto di PU), con credenziali Copernicus e WITH_RADIATION (anche senza correzione di quota: indicatori per coppia zona-cella con DT = 0, più lenti); senza queste resta il modello; tabella = albedo di zona dalla tabella per classe di superficie (alberi, arbusti, prato e coltivo, costruito, suolo nudo, acqua; valori basso-centro-alto con fonte e nota, frazioni di classe di ESA WorldCover dal ritaglio in cache, senza Sentinel-2); con sentinel2 la tabella è il ripiego dichiarato delle zone senza Sentinel-2, prima del modello; con sentinel2 e tabella il report mostra sempre il confronto Sentinel-2 / tabella / modello e la sensibilità della Tmr alla banda basso-alto della tabella; modello = albedo implicita del Climate DT (comportamento precedente, tabella non usata)"),
+        ("ALBEDO_TABELLA_FILE", "", '{type:"string"}', "file CSV o JSON dell'utente che sostituisce le classi della tabella predefinita (le classi non presenti restano): colonne classe (alberi, arbusti, prato_coltivo, costruito, suolo_nudo, acqua), albedo_basso, albedo_centro, albedo_alto, eps_basso, eps_centro, eps_alto, fonte (obbligatoria), nota; vuoto = tabella predefinita; un file non valido ferma la sezione con un messaggio. L'emissività per classe è solo informativa"),
         ("EMISSIVITA_COSTRUITO", "auto", '["auto", "clms", "ispra", "worldcover", "nessuno"]', "emissività del costruito nella LST diurna Landsat (30 m): per ogni pixel la quota costruita f dà emissività = f × 0,964 + (1 − f) × quella di Sobrino (0,956-0,972 da ASTER e MODIS, valore di classe e non di materiale); la fonte di f: auto = catena in ordine, la prima che copre tutte le zone (1. clms = Copernicus HRL Imperviousness Density 2024, 10 m, f = densità / 100, con la stessa chiave e la stessa cache della sezione 5; 2. ispra = consumo di suolo ISPRA 2024, 10 m, solo Italia, costruito = consumo permanente, dal raster già letto nella sezione 5; 3. worldcover = ESA WorldCover 2021, 10 m, classe Built-up, tasselli COG pubblici in cache, ripiego finale e fuori dall'Italia); clms, ispra, worldcover = solo quella fonte; nessuno = emissività di Sobrino et al. (2004) da NDVI, senza distinguere il costruito (comportamento precedente; «sobrino» è accettato come sinonimo); la richiesta Landsat ha una seconda banda (nuova richiesta, stesso costo stimato in PU), la LST di zona e i livelli 7b sono corretti, la LST notturna SLSTR resta invariata; se una fonte non è disponibile il ripiego è silenzioso e dichiarato nel manifest e nel report (fonte usata e anno)"),
     ]),
     "5f": dict(titolo="copertura erbacea e corpi idrici", descrizione=(
@@ -460,8 +462,13 @@ def controlla(ns, sezione):
             e.append("SENTINEL_PU_MAX: maggiore di zero")
         if not isinstance(g("SENTINEL_RASTER"), bool):
             e.append("SENTINEL_RASTER: True o False")
-        if g("ALBEDO_FONTE") not in ("sentinel2", "modello"):
-            e.append("ALBEDO_FONTE: sentinel2 oppure modello")
+        if g("ALBEDO_FONTE") not in ("sentinel2", "tabella", "modello"):
+            e.append("ALBEDO_FONTE: sentinel2, tabella oppure modello")
+        tf = g("ALBEDO_TABELLA_FILE")
+        if not isinstance(tf, str):
+            e.append("ALBEDO_TABELLA_FILE: testo (percorso di un file .csv o .json) oppure vuoto")
+        elif tf.strip() and (not tf.strip().lower().endswith((".csv", ".json")) or not os.path.isfile(tf.strip())):
+            e.append("ALBEDO_TABELLA_FILE: file .csv o .json esistente, oppure vuoto")
         if g("EMISSIVITA_COSTRUITO") not in ("auto", "clms", "ispra", "worldcover", "nessuno", "sobrino"):
             e.append("EMISSIVITA_COSTRUITO: auto, clms, ispra, worldcover oppure nessuno")
     elif sezione == "5g":

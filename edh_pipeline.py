@@ -109,7 +109,7 @@ def _riassunto_cams(cams, rs_h, rs_f, offset_min):
 
 
 def _attach_radiation(res, bbox, windows, token=None, cache_dir="/content/edh_cache", land_only=False,
-                      with_utci=False, offset_min=None, svf_shade=0.5, ds_std_hist=None, ds_std_fut=None, recorder=None, correzione=None, memoria_quota_mb=400.0, cams=None, albedo_zona=None):
+                      with_utci=False, offset_min=None, svf_shade=0.5, ds_std_hist=None, ds_std_fut=None, recorder=None, correzione=None, memoria_quota_mb=400.0, cams=None, albedo_zona=None, albedo_banda=None):
     """Estrae i campi radiativi dal dataset standard, calcola gli indicatori con il sole ANNO PER ANNO
     (edh_risk_sun.compute_sun_indicators: errore se i dati di radiazione validi sono meno del 99%, nessun NaN contato
     come 'sotto soglia') e li fonde in ind_h/ind_f con allineamento esatto (edh_risk_sun.merge_sun).
@@ -122,7 +122,8 @@ def _attach_radiation(res, bbox, windows, token=None, cache_dir="/content/edh_ca
     nulla cambia (Erbs) e res['cams'] porta solo lo stato e il messaggio.
     albedo_zona (facoltativo: dict zone_id -> albedo 0-1 di Sentinel-2, edh_albedo.prepara_zone): negli indicatori per coppia (con la correzione di quota applicata, oppure con DT = 0 se non lo e) la radiazione riflessa
     e albedo_zona x GHI al posto di quella implicita della cella; res['albedo_effetto'] = {applicata, motivo, tabella prima/dopo per zona (primo anno storico), anno}. Senza correzione di quota
-    applicata si usano comunque le coppie con DT = 0 (edh_quota_serie.prepara_solo_albedo), a un costo in tempo dichiarato nel SAL."""
+    applicata si usano comunque le coppie con DT = 0 (edh_quota_serie.prepara_solo_albedo), a un costo in tempo dichiarato nel SAL.
+    albedo_banda (facoltativo: dict basso/centro/alto -> dict zone_id -> albedo, edh_superfici.componi_albedo): la tabella del confronto prima/dopo ha anche la Tmr con la banda basso-alto della tabella per classe."""
     import edh_radiation as R
     import edh_cams as CA
     kd_fn = CA.funzione_kd(cams["curva"]) if cams and cams.get("stato") == "ok" and cams.get("curva") and cams.get("usa_curva", True) else None
@@ -145,7 +146,7 @@ def _attach_radiation(res, bbox, windows, token=None, cache_dir="/content/edh_ca
                 correzione["ind_f"] = QS.unisci_coppie(correzione["ind_f"], S.compute_sun_indicators(res["raw_f"], rs_f, coppie=cp, memoria_mb=memoria_quota_mb, albedo_zona=albedo_zona, **kw))
             if albedo_zona:
                 with R.kd_personalizzata(kd_fn):
-                    tab, mot = S.effetto_albedo(res["raw_h"], rs_h, cp, albedo_zona, offset_min=offset_min, with_utci=with_utci, svf_shade=svf_shade)
+                    tab, mot = S.effetto_albedo(res["raw_h"], rs_h, cp, albedo_zona, offset_min=offset_min, with_utci=with_utci, svf_shade=svf_shade, albedo_banda=albedo_banda)
                 res["albedo_effetto"] = {"applicata": True, "motivo": mot, "tabella": tab, "anno": (tab.attrs.get("anno") if tab is not None else None)}
         elif albedo_zona:
             res["albedo_effetto"] = {"applicata": False, "tabella": None, "anno": None,
@@ -161,7 +162,7 @@ def run_climate(zones, hist_window=(1995, 2014), fut_window=(2030, 2049), variab
                 token=None, cache_dir="/content/edh_cache", with_utci=False, with_radiation=False,
                 offset_min=None, svf_shade=0.5, thr=E.THR, land_only=False, max_gb=3.0, pad_cells=1,
                 ds_hist=None, ds_fut=None, ds_std_hist=None, ds_std_fut=None, today=None, recorder=None, retain_raw=True,
-                correzione_quota=False, quota_gradiente_k_km=None, memoria_quota_mb=400.0, cams=None, albedo_zona=None):
+                correzione_quota=False, quota_gradiente_k_km=None, memoria_quota_mb=400.0, cams=None, albedo_zona=None, albedo_banda=None):
     """Valida le finestre, estrae su bbox di copertura (AREA), calcola indicatori (e opzionalmente radiazione) e verifica il contratto.
     retain_raw=True (predefinito, contratto legacy): res['raw_h'] e res['raw_f'] sono Dataset in RAM. retain_raw=False (basso consumo, AC-11): sono edh_raw.RawAnnuale,
     riferimenti ai file annuali della cache letti un anno alla volta; gli indicatori sono identici e i consumatori (CMCC, Excel, report, mappe) leggono dal disco.
@@ -179,7 +180,8 @@ def run_climate(zones, hist_window=(1995, 2014), fut_window=(2030, 2049), variab
     cams: None (predefinito: Erbs, risultati invariati) o il risultato di edh_cams.esegui; con stato 'ok' e with_radiation=True la scomposizione diretta/diffusa usa la curva
     kd(kt) locale CAMS (stessa curva per storico e futuro) e res['cams'] ha confronto climatologico ed effetto; senza with_radiation e ignorato con un avviso.
 
-    albedo_zona: None (albedo implicita del modello, invariato) o dict zone_id -> albedo di Sentinel-2 (edh_albedo): con with_radiation la Tmr, UTCI e WBGT per coppia (anche con DT = 0 se la correzione di quota non e applicata) usano la radiazione riflessa albedo_zona x GHI; confronto prima/dopo in res['albedo_effetto']. Senza with_radiation e ignorato con un avviso."""
+    albedo_banda: None o dict basso/centro/alto -> dict zone_id -> albedo (tabella per classe, edh_superfici): solo per la sensibilita della Tmr nel confronto prima/dopo; non cambia gli indicatori.
+    albedo_zona: None (albedo implicita del modello, invariato) o dict zone_id -> albedo di Sentinel-2 o della tabella per classe (edh_albedo): con with_radiation la Tmr, UTCI e WBGT per coppia (anche con DT = 0 se la correzione di quota non e applicata) usano la radiazione riflessa albedo_zona x GHI; confronto prima/dopo in res['albedo_effetto']. Senza with_radiation e ignorato con un avviso."""
     C.check_zones(zones)
     windows, win_info = N.make_windows(hist_window, fut_window, today=today)
     res_deg = E.RES_DEG.get(mode, E.RES_DEG["timeseries"]) if mode in E.RES_DEG else E.RES_DEG["timeseries"]
@@ -212,7 +214,7 @@ def run_climate(zones, hist_window=(1995, 2014), fut_window=(2030, 2049), variab
         res = _attach_radiation(
             res, bbox, windows, token=token, cache_dir=cache_dir, land_only=land_only,
             with_utci=with_utci, offset_min=offset_min, svf_shade=svf_shade,
-            ds_std_hist=ds_std_hist, ds_std_fut=ds_std_fut, correzione=corr, memoria_quota_mb=memoria_quota_mb, cams=cams, albedo_zona=albedo_zona,
+            ds_std_hist=ds_std_hist, ds_std_fut=ds_std_fut, correzione=corr, memoria_quota_mb=memoria_quota_mb, cams=cams, albedo_zona=albedo_zona, albedo_banda=albedo_banda,
             **({"recorder": recorder} if recorder is not None else {}),
         )
     if albedo_zona and not with_radiation:

@@ -95,8 +95,9 @@ def _sun_coppie(g, f, coppie, offset_min, with_utci, svf_shade, thr_hours, y, mi
     return xr.concat(parti, dim="coppia") if len(parti) > 1 else parti[0]
 
 
-def effetto_albedo(raw, rad_raw, coppie, albedo_zona, offset_min=None, kind="climate_dt", with_utci=False, svf_shade=0.5, ghi_min=None):
+def effetto_albedo(raw, rad_raw, coppie, albedo_zona, offset_min=None, kind="climate_dt", with_utci=False, svf_shade=0.5, ghi_min=None, albedo_banda=None):
     """Confronto prima/dopo dell'albedo di Sentinel-2 sulla Tmr, UTCI e WBGT al sole per zona (edh_albedo.effetto_zone) sul PRIMO anno di `raw` (mesi giugno-agosto, ore con GHI alto).
+    albedo_banda (facoltativo: dict basso/centro/alto -> dict zone_id -> albedo, dalla tabella per classe di superficie): aggiunge alla tabella le colonne tmr_tab_* e alpha_tab_* (edh_albedo.aggiungi_banda, senza UTCI).
     Ritorna (DataFrame oppure None, motivo). Non solleva: un problema diventa il motivo (il confronto e informativo, non deve fermare la pipeline)."""
     import edh_albedo as AL
     if offset_min is None:
@@ -113,6 +114,11 @@ def effetto_albedo(raw, rad_raw, coppie, albedo_zona, offset_min=None, kind="cli
             tab = AL.effetto_zone(g, f, coppie, albedo_zona, offset_min, with_utci, svf_shade, **({} if ghi_min is None else {"ghi_min": ghi_min}))
             if tab is None:
                 return None, f"anno {y}: nessuna ora di sole alto con albedo di zona"
+            if albedo_banda:
+                try:
+                    AL.aggiungi_banda(tab, g, f, coppie, albedo_banda, offset_min, svf_shade, **({} if ghi_min is None else {"ghi_min": ghi_min}))
+                except Exception as ex:   # la banda e un'aggiunta: se fallisce resta il confronto principale
+                    tab.attrs["banda_errore"] = f"{type(ex).__name__}: {str(ex)[:120]}"
             tab.attrs["anno"] = int(y)
             return tab, None
     except Exception as ex:   # il confronto non deve fermare la pipeline

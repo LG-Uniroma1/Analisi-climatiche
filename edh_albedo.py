@@ -25,7 +25,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-FONTI = ("sentinel2", "modello")
+FONTI = ("sentinel2", "tabella", "modello")   # tabella = albedo di zona dalla tabella per classe di superficie (edh_superfici); sentinel2 la usa come ripiego prima del modello
 COEFF = {"B02": 0.2266, "B03": 0.1236, "B04": 0.1573, "B08": 0.3417, "B11": 0.1170, "B12": 0.0338}   # Bonafoni e Sekertekin 2020, Sentinel-2 L2A
 DOI = "10.1109/LGRS.2020.2967085"
 RIFERIMENTO = "Bonafoni S., Sekertekin A. (2020), IEEE Geoscience and Remote Sensing Letters 17(9), 1618-1622, DOI 10.1109/LGRS.2020.2967085"
@@ -88,7 +88,7 @@ def media_zone(da, crs, zones, min_frac_valida=MIN_FRAC_VALIDA):
 
 def prepara_zone(ris_raster, zones, fonte="sentinel2", anno=None, esito=None, min_frac_valida=MIN_FRAC_VALIDA, motivo_assente=None):
     """Oggetto ALBEDO del notebook (sezione 5e) dal risultato di edh_sentinel_raster.prepara (ris_raster['extra']['albedo'] = (DataArray, crs)).
-    Ritorna dict: fonte (richiesta), fonte_usata (sentinel2 oppure modello), stato (ok | parziale | modello | non_richiesto), motivo, anno, tab (DataFrame per zona), zona (dict zone_id -> albedo da usare,
+    Ritorna dict: fonte (richiesta), fonte_usata (sentinel2, tabella, misto oppure modello), stato (ok | parziale | modello | non_richiesto), motivo, anno, tab (DataFrame per zona), zona (dict zone_id -> albedo da usare,
     solo zone usate), n_zone, n_zone_usate, raster ((DataArray, crs) o None), coefficienti, riferimento. Mai eccezioni: il fallback e dichiarato."""
     out = dict(fonte=fonte, fonte_usata="modello", stato="modello", motivo="", anno=anno, tab=None, zona={}, n_zone=int(len(zones)) if zones is not None else 0, n_zone_usate=0, raster=None,
                coefficienti=dict(COEFF), riferimento=RIFERIMENTO, esito=esito)
@@ -99,6 +99,9 @@ def prepara_zone(ris_raster, zones, fonte="sentinel2", anno=None, esito=None, mi
         return out
     if fonte == "modello":
         out.update(stato="non_richiesto", motivo="ALBEDO_FONTE = modello: albedo implicita del Climate DT (comportamento precedente)")
+        return out
+    if fonte == "tabella":
+        out.update(motivo="ALBEDO_FONTE = tabella: nessun dato di Sentinel-2 richiesto; l'albedo di zona viene dalla tabella per classe di superficie (edh_superfici.componi_albedo), altrimenti resta il modello")
         return out
     extra = (ris_raster or {}).get("extra") or {}
     if motivo_assente and "albedo" not in extra:
@@ -198,6 +201,27 @@ def effetto_zone(g, f, coppie, albedo_zona, offset_min, with_utci=True, svf_shad
     return tab
 
 
+def aggiungi_banda(tab, g, f, coppie, banda, offset_min, svf_shade=0.5, ghi_min=GHI_RIF_MIN, mesi=MESI_RIF):
+    """Aggiunge a `tab` (effetto_zone) la sensibilità della Tmr alla banda basso-alto della tabella per classe: per ognuno tra basso, centro e alto di `banda` (dict nome -> dict zone_id -> albedo) rifà il calcolo
+    con refl = albedo x GHI (stesse ore, stessi dati, SENZA UTCI: solo Tmr e WBGT approssimata, per contenere il costo) e riporta le colonne alpha_tab_<nome> e tmr_tab_<nome> (media sulle ore di riferimento).
+    Le zone senza tabella restano NaN. Ritorna tab (modificata sul posto)."""
+    if tab is None or not banda:
+        return tab
+    ids = tab["zone_id"].astype(str)
+    for nome in ("basso", "centro", "alto"):
+        d = banda.get(nome)
+        if not d:
+            continue
+        t = effetto_zone(g, f, coppie, d, offset_min, with_utci=False, svf_shade=svf_shade, ghi_min=ghi_min, mesi=mesi)
+        if t is None:
+            continue
+        tid = t["zone_id"].astype(str)
+        tab[f"alpha_tab_{nome}"] = ids.map(dict(zip(tid, t["alpha_s2"]))).to_numpy(float)
+        tab[f"tmr_tab_{nome}"] = ids.map(dict(zip(tid, t["tmr_s2"]))).to_numpy(float)
+    tab.attrs["banda_tabella"] = True
+    return tab
+
+
 # ---------------------------------------------------------------- testo, tabelle, manifest
 def _f(x, nd=3):
     return "n.d." if x is None or not np.isfinite(float(x)) else f"{float(x):.{nd}f}".replace(".", ",")
@@ -210,12 +234,20 @@ def testo_albedo(alb, max_righe=8):
     if alb.get("stato") == "non_richiesto":
         return ["Albedo: ALBEDO_FONTE = modello (albedo implicita del Climate DT); nessun dato di Sentinel-2 richiesto."]
     righe = []
-    if alb.get("fonte_usata") == "sentinel2":
+    orig = alb.get("origine") or {}
+    n_s2 = sum(1 for v in orig.values() if v == "sentinel2") if orig else (alb["n_zone_usate"] if alb.get("fonte_usata") == "sentinel2" else 0)
+    n_tab = sum(1 for v in orig.values() if v == "tabella")
+    if alb.get("fonte") == "tabella" and n_tab:
+        righe.append(f"Albedo: ALBEDO_FONTE = tabella: albedo di zona dalla tabella per classe di superficie (frazioni WorldCover, valore centrale; banda basso-alto nel report), {n_tab} zone su {alb['n_zone']}"
+                     + ("; per le altre resta l'albedo del modello." if n_tab < alb["n_zone"] else "."))
+    elif n_s2:
         righe.append(f"Albedo: Sentinel-2 L2A, composita estiva {alb.get('anno')} (mediana per pixel, maschera SCL), coefficienti di Bonafoni e Sekertekin 2020; media d'area dei pixel validi di ogni zona. "
-                     f"Zone con albedo di Sentinel-2: {alb['n_zone_usate']} su {alb['n_zone']}.")
+                     f"Zone con albedo di Sentinel-2: {n_s2} su {alb['n_zone']}.")
+        if n_tab:
+            righe.append(f"Ripiego dichiarato: {n_tab} zone senza Sentinel-2 usano l'albedo della tabella per classe di superficie (valore centrale)" + (f"; {sum(1 for v in orig.values() if v == 'modello')} restano sul modello." if "modello" in orig.values() else "."))
     else:
         righe.append(f"Albedo: resta quella del modello (Climate DT). Motivo: {alb.get('motivo') or 'non indicato'}.")
-    if alb.get("fonte_usata") == "sentinel2" and alb.get("motivo"):
+    if n_s2 and alb.get("motivo") and not n_tab:
         righe.append(alb["motivo"] + ".")
     tab = alb.get("effetto")
     if tab is not None and len(tab):
@@ -224,7 +256,7 @@ def testo_albedo(alb, max_righe=8):
                      f"{_f(t['alpha_cella'].mean())} del modello (media tra le zone); Tmr al sole {_f(t['d_tmr'].mean(), 2)} K in media (da {_f(t['d_tmr'].min(), 2)} a {_f(t['d_tmr'].max(), 2)})"
                      + (f"; UTCI {_f(t['d_utci'].mean(), 2)} K" if t["d_utci"].notna().any() else "") + f"; WBGT {_f(t['d_wbgt'].mean(), 2)} K"
                      + (" (il metodo di Liljegren non usa l'albedo del suolo)" if t.attrs.get("wbgt_metodo") == "liljegren" else "") + ".")
-    elif alb.get("fonte_usata") == "sentinel2":
+    elif alb.get("fonte_usata") in ("sentinel2", "tabella", "misto"):
         righe.append(alb.get("motivo_effetto") or "Confronto prima/dopo su Tmr, UTCI e WBGT non calcolato (serve la radiazione e le coppie zona-cella).")
     return righe[:max_righe]
 
@@ -246,6 +278,11 @@ def info_json(alb):
         return None
     out = {k: alb.get(k) for k in ("fonte", "fonte_usata", "stato", "motivo", "anno", "n_zone", "n_zone_usate", "riferimento")}
     out["coefficienti"] = dict(alb.get("coefficienti") or COEFF)
+    if alb.get("origine"):
+        out["origine"] = dict(alb["origine"])
+        out["albedo_usata"] = {k: round(float(v), 5) for k, v in (alb.get("zona") or {}).items()}
+    if alb.get("banda"):
+        out["banda_tabella"] = {n: {k: round(float(v), 5) for k, v in d.items()} for n, d in alb["banda"].items()}
     out["fonti_coefficienti"] = list(FONTI_COEFF_SECONDARIE)
     t = tabella_zone(alb)
     if t is not None:
@@ -285,10 +322,10 @@ def metti_effetto(alb, effetto, motivo=None):
 
 def avviso_fallback(alb):
     """Testo di avviso se ALBEDO_FONTE = sentinel2 ma si e ripiegato (del tutto o in parte) sul modello; None altrimenti."""
-    if not alb or alb.get("fonte") != "sentinel2":
+    if not alb or alb.get("fonte") not in ("sentinel2", "tabella"):
         return None
     if alb.get("stato") == "modello":
-        return f"ALBEDO_FONTE = sentinel2 non applicata, resta l'albedo del modello: {alb.get('motivo')}"
+        return f"ALBEDO_FONTE = {alb.get('fonte')} non applicata, resta l'albedo del modello: {alb.get('motivo')}"
     if alb.get("stato") == "parziale":
         return alb.get("motivo")
     return None
