@@ -13,6 +13,7 @@ Ogni raster già in memoria è ritagliato sul riquadro delle zone più un margin
 | Quota, pendenza | 10 m | TINITALY 1.1 (sezione 5b2, `STRATI_MAPPA`) |
 | Erba, acqua | 10 m | sezione 5f (`STRATI_MAPPA`) |
 | NDVI | 10 m | Sentinel-2 L2A, con `SENTINEL_RASTER` (Process API, vedi sotto) |
+| Quota costruita (ESA WorldCover 2021) | 30 m (da 10 m, media 3 x 3) | ESA WorldCover v200, classe 50, con `EMISSIVITA_COSTRUITO = "worldcover"` (tasselli COG pubblici, in cache; livello «Quota costruita (ESA WorldCover 2021)», valore per zona `f_imp_pct`) |
 | Albedo (Sentinel-2) | 10 m | Sentinel-2 L2A, con `ALBEDO_FONTE = "sentinel2"` (stessa richiesta dell'NDVI, seconda banda; livello «Albedo (Sentinel-2)», valore per zona = media d'area `albedo_s2`) |
 | LST giorno, anomalia | 30 m | Landsat 8-9, con `SENTINEL_RASTER` |
 | LST notte, anomalia | 1 km | Sentinel-3 SLSTR, con `SENTINEL_RASTER` |
@@ -60,6 +61,9 @@ Modulo `edh_sentinel_raster.py`, prove in `test_sentinel_raster.py` (risposte si
 - **Differenza con i valori per zona.** I valori per zona della 5e sono la mediana tra più estati delle medie zonali giornaliere; il raster è una sola estate (la più recente). Le due cose possono differire e non si sostituiscono. Le anomalie LST del raster sono pixel meno media dei pixel nelle zone.
 - **Margine.** Il raster usa `RASTER_MARGINE_M` se definito al momento della 5e (altrimenti 200 m): se lo si cambia dopo, il raster resta quello già scaricato.
 - **Non provato.** Process API reale (formato esatto della risposta, spesa reale in PU, disponibilità di Landsat e SLSTR su CDSE per l'area), Colab, aree grandi reali. Le formule delle PU sono stime prudenti; la spesa letta dal servizio, se presente, è registrata in `pu_lette`.
+
+## Emissività del costruito (WorldCover) nella LST e livello «Quota costruita» (12/12/2026)
+Con `EMISSIVITA_COSTRUITO = "worldcover"` (predefinito) e `lst_giorno` tra `SENTINEL_INDICATORI`, la 5e legge i tasselli COG ESA WorldCover 2021 (v200, 10 m, CC BY 4.0) sull'area dei raster, calcola `f_imp` per pixel Landsat (`docs/FORMULE.md` 16.2) e corregge la LST diurna. La mappa 7b mostra: la LST diurna corretta (solo con `SENTINEL_RASTER = True`; con la correzione scompare la differenza con la LST di Sobrino), il livello raster «Quota costruita (ESA WorldCover 2021)» in % (tavolozza grigia, scala 0-100) e lo strato per zona `f_imp_pct`. Con `"sobrino"`, o se WorldCover non è raggiungibile, la LST resta quella di prima e il motivo è dichiarato nel notebook, nel manifest e nel report. Non provato con dati Landsat reali.
 
 ## Albedo (Sentinel-2) come livello (12/12/2026)
 Con `ALBEDO_FONTE = "sentinel2"` la 5e chiede la composita dell'NDVI con la banda dell'albedo (`edh_sentinel_raster.prepara(..., con_albedo=True)`, anche se `SENTINEL_RASTER = False`: in quel caso la mappa mostra solo il livello albedo e non l'NDVI). La mappa 7b ha il livello raster «Albedo (Sentinel-2)» (tavolozza gialla-marrone, scala sui percentili 2 e 98, intervallo valido 0-1) e lo strato per zona `albedo_s2`. Non provato con dati reali.

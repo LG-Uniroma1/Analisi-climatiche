@@ -65,6 +65,7 @@ Sezione «Osservazioni satellitari» del report: per ogni indicatore tabella Voc
 - SLSTR ha risoluzione di 1 km: le zone piccole condividono pixel e le differenze tra zone vicine si attenuano.
 - Poche scene serene in estate: il numero di giorni utili per zona è nei dati (`*_giorni`) ed è basso in alcuni anni.
 - Albedo: non inclusa (punto futuro).
+- Emissività del costruito (`EMISSIVITA_COSTRUITO`, predefinito `worldcover`, dal 12/12/2026): `docs/FORMULE.md` 16.2. Vale per la LST diurna Landsat (30 m); la LST notturna SLSTR resta invariata. La richiesta Landsat ha una seconda banda con la mediana dell'emissività di Sobrino delle stesse osservazioni (UINT16, q x 0,0001): è una richiesta nuova con cache propria (`raster_lst_giorno_emis_<anno>_<chiave>.tif`; la cache a una banda non si riusa), le bande in ingresso sono le stesse e la stima PU non cambia. La quota costruita viene dai tasselli COG pubblici di ESA WorldCover (nessuna credenziale in più), letti a finestra e messi in cache in `servizi/worldcover/`: nessun secondo download.
 
 ## Provato e non provato
 

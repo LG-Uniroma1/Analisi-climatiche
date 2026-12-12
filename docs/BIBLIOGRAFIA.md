@@ -141,6 +141,10 @@ Formato: Autori (anno), Titolo, Fonte. Link. Nel report le voci sono numerate ne
   - Verifica: Crossref (autori, anno, titolo, rivista, pagine).
 - `sobrino2008`: Sobrino J.A., Jiménez-Muñoz J.C., Sòria G., Romaguera M., Guanter L., Moreno J., Plaza A., Martínez P. (2008), Land surface emissivity retrieval from different VNIR and TIR sensors, IEEE Transactions on Geoscience and Remote Sensing 46(2), 316-327. https://doi.org/10.1109/TGRS.2007.904834
   - Verifica: Crossref (autori, anno, titolo, rivista, pagine).
+- `ranjbar2025`: Ranjbar S., Losos D., Hoffman S., Arabi S., Desai A., Stoy P.C. (2025), Near Real-Time Mapping of All-Sky Land Surface Temperature From GOES-R Using Machine Learning, Journal of Geophysical Research: Machine Learning and Computation 2(2), e2024JH000464. https://doi.org/10.1029/2024JH000464
+  - Verifica: Crossref (autori, anno, titolo, rivista, pagine); tabella 1 letta sulla pagina dell'editore (emissività ASTER spectral library per classe IGBP: «Urban and Built-up» 0,960 ± 0,008 a 10,25-10,95 µm e 0,969 ± 0,006 a 10,95-11,65 µm).
+- `snyder1998`: Snyder W.C., Wan Z., Zhang Y., Feng Y.-Z. (1998), Classification-based emissivity for land surface temperature measurement from space, International Journal of Remote Sensing 19(14), 2753-2774. https://doi.org/10.1080/014311698214497
+  - Verifica: Crossref (autori, anno, titolo, rivista, pagine); valori MODIS di banda 31 per classe (urbano 0,966-0,970) letti nel rapporto ATBD di Wan (1997), https://modis.gsfc.nasa.gov/MODIS/LAND/REPORTS/wan.1997.4.pdf.
 - `artis`: Artis D.A., Carnahan W.H. (1982), Survey of emissivity variability in thermography of urban areas, Remote Sensing of Environment 12(4), 313-329. https://doi.org/10.1016/0034-4257(82)90043-8
   - Verifica: Crossref (autori, anno, titolo, rivista, pagine).
 - `avdan`: Avdan U., Jovanovska G. (2016), Algorithm for automated mapping of land surface temperature using Landsat 8 satellite data, Journal of Sensors 2016, 1480307. https://doi.org/10.1155/2016/1480307
@@ -223,6 +227,8 @@ Formato: Autori (anno), Titolo, Fonte. Link. Nel report le voci sono numerate ne
   - Verifica: pagina ufficiale raggiunta (HTTP 200).
 - `d_pun`: Piattaforma Unica Nazionale (PUN) (s.d.), Punti di ricarica per veicoli elettrici (dati aperti della piattaforma), PUN - Piattaforma Unica Nazionale. https://www.piattaformaunicanazionale.it
   - Verifica: pagina ufficiale raggiunta (HTTP 200); licenza dei dati non riletta: verificare prima del riuso.
+- `d_worldcover`: Zanaga D., Van De Kerchove R., Daems D., De Keersmaecker W., Brockmann C., Kirches G., Wevers J., Cartus O., Santoro M., Fritz S., Lesiv M., Herold M., Tsendbazar N.E., Xu P., Ramoino F., Arino O. (2022), ESA WorldCover 10 m 2021 v200, licenza CC BY 4.0 (citazione richiesta; i tasselli COG riportano «ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium»), Zenodo (v200). https://doi.org/10.5281/zenodo.7254221
+  - Verifica: DOI risolto (DataCite: titolo, autori, anno, versione v200, licenza CC BY 4.0) e tag di un tassello COG del bucket pubblico ESA letti con rasterio (licenza, copyright, legenda delle classi).
 
 ## Escluse e non verificate
 
