@@ -252,9 +252,15 @@ def test_sezione_5e_con_credenziali_chiama_sentinel_senza_riscaricare(capsys, mo
     assert "finto" not in out and "Raster satellitare: NDVI prova" in out and "AVVISO raster satellitare: avviso di prova" in out   # i valori dei Secrets non sono stampati
     assert g["_cli"] is None and g["_cred"] is None
     # SENTINEL_RASTER = False: nessuna richiesta di raster e nessun livello
-    g2 = dict(g, SENTINEL_RASTER=False)
+    assert g["ALBEDO_FONTE"] == "sentinel2" and raster[0]["con_albedo"] is True   # albedo Sentinel-2 predefinita: stessa richiesta, banda in più
+    assert g["ALBEDO"]["stato"] == "modello"                  # il finto risultato non ha la banda: ripiego dichiarato
+    g2 = dict(g, SENTINEL_RASTER=False, ALBEDO_FONTE="modello")
     exec(compile(_src("c5e000002"), "cella_5e", "exec"), g2)
-    assert len(raster) == 1 and g2["RASTER_SENTINEL"] is None
+    assert len(raster) == 1 and g2["RASTER_SENTINEL"] is None and g2["ALBEDO"]["stato"] == "non_richiesto"
+    # senza raster ma con albedo Sentinel-2: la composita si richiede lo stesso, solo per l'albedo
+    g3 = dict(g, SENTINEL_RASTER=False)
+    exec(compile(_src("c5e000002"), "cella_5e", "exec"), g3)
+    assert len(raster) == 2 and raster[1]["con_albedo"] is True and raster[1]["indicatori"] == []
 
 
 def _g_5g(chiave, **extra):
