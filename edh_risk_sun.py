@@ -43,7 +43,7 @@ def _check_valid(f, d_t, year, min_frac=0.99):
 
 
 def compute_sun_indicators(raw, rad_raw, thr_hours=None, with_utci=False, offset_min=None, svf_shade=0.5,
-                           kind="climate_dt", min_valid_frac=0.99, coppie=None, memoria_mb=400.0):
+                           kind="climate_dt", min_valid_frac=0.99, coppie=None, memoria_mb=400.0, albedo_zona=None):
     """Indicatori annuali con il sole, anno per anno (limita la memoria).
 
     raw: estrazione fine (E.extract); rad_raw: estrazione 'standard' (R.extract_standard).
@@ -52,6 +52,8 @@ def compute_sun_indicators(raw, rad_raw, thr_hours=None, with_utci=False, offset
     Ore con radiazione mancante NON vengono contate come 'non sopra soglia': se mancano troppi dati, errore.
     coppie (facoltativo): DataFrame delle coppie zona-cella di edh_quota_serie con delta_k_usata: invece della griglia si calcola per coppia, con t2m e d2m della
     cella spostati di DT (la radiazione non e corretta per la quota); il risultato ha dimensioni (year, coppia), a lotti di coppie per la memoria.
+    albedo_zona (facoltativo, dict zone_id -> albedo 0-1, da edh_albedo.prepara_zone): solo con `coppie`, la radiazione riflessa dal suolo diventa albedo_zona x GHI al posto di quella
+    implicita della cella; le zone senza albedo mantengono quella del modello. Senza `coppie` e ignorato (la griglia non ha zone).
     """
     if offset_min is None:
         offset_min = R.OFFSET_CLIMATE_DT if kind == "climate_dt" else R.OFFSET_ERA5
@@ -64,7 +66,7 @@ def compute_sun_indicators(raw, rad_raw, thr_hours=None, with_utci=False, offset
             raise ValueError(f"Anno {y}: nessun dato di radiazione nel periodo richiesto.")
         f = R.radiation_fields(R.to_fine_grid(rs, g), kind)
         if coppie is not None:
-            out.append(_sun_coppie(g, f, coppie, offset_min, with_utci, svf_shade, thr_hours, y, min_valid_frac, memoria_mb))
+            out.append(_sun_coppie(g, f, coppie, offset_min, with_utci, svf_shade, thr_hours, y, min_valid_frac, memoria_mb, albedo_zona))
             continue
         d = R.add_sun_indices(E.compute_bio(E.derive(g)), f, offset_min, with_utci, svf_shade)
         _check_valid(f, d["tmr_sun"], y, min_valid_frac)
@@ -76,7 +78,7 @@ def compute_sun_indicators(raw, rad_raw, thr_hours=None, with_utci=False, offset
     return ris
 
 
-def _sun_coppie(g, f, coppie, offset_min, with_utci, svf_shade, thr_hours, y, min_valid_frac, memoria_mb):
+def _sun_coppie(g, f, coppie, offset_min, with_utci, svf_shade, thr_hours, y, min_valid_frac, memoria_mb, albedo_zona=None):
     """Indicatori con il sole di un anno per le coppie zona-cella (lotti di coppie): serie di t2m e d2m spostate di DT, radiazione della cella."""
     import edh_quota_serie as QS
     lotto = QS._lotto_coppie(int(g.sizes["time"]), memoria_mb)
@@ -84,10 +86,38 @@ def _sun_coppie(g, f, coppie, offset_min, with_utci, svf_shade, thr_hours, y, mi
     for a in range(0, len(coppie), lotto):
         c = coppie.iloc[a:a + lotto]
         gp, fp = QS.serie_coppie(g, c), QS.seleziona_coppie(f, c)
+        if albedo_zona:
+            import edh_albedo as AL
+            fp = AL.applica_albedo(fp, c, albedo_zona)
         d = R.add_sun_indices(E.compute_bio(E.derive(gp)), fp, offset_min, with_utci, svf_shade)
         _check_valid(fp, d["tmr_sun"], y, min_valid_frac)
         parti.append(R.sun_indicators(d, thr_hours).assign_coords(coppia=np.arange(a, a + len(c))))
     return xr.concat(parti, dim="coppia") if len(parti) > 1 else parti[0]
+
+
+def effetto_albedo(raw, rad_raw, coppie, albedo_zona, offset_min=None, kind="climate_dt", with_utci=False, svf_shade=0.5, ghi_min=None):
+    """Confronto prima/dopo dell'albedo di Sentinel-2 sulla Tmr, UTCI e WBGT al sole per zona (edh_albedo.effetto_zone) sul PRIMO anno di `raw` (mesi giugno-agosto, ore con GHI alto).
+    Ritorna (DataFrame oppure None, motivo). Non solleva: un problema diventa il motivo (il confronto e informativo, non deve fermare la pipeline)."""
+    import edh_albedo as AL
+    if offset_min is None:
+        offset_min = R.OFFSET_CLIMATE_DT if kind == "climate_dt" else R.OFFSET_ERA5
+    if coppie is None or not albedo_zona:
+        return None, "senza coppie zona-cella (correzione di quota) o senza albedo di zona il confronto non e calcolabile"
+    try:
+        for y, g in RAW.per_anno(raw):
+            t0, t1 = pd.Timestamp(g.time.values[0]), pd.Timestamp(g.time.values[-1])
+            rs = rad_raw.sel(time=slice(t0 - pd.Timedelta("2h"), t1 + pd.Timedelta("2h")))
+            if rs.sizes.get("time", 0) == 0:
+                return None, f"anno {y}: nessun dato di radiazione"
+            f = R.radiation_fields(R.to_fine_grid(rs, g), kind)
+            tab = AL.effetto_zone(g, f, coppie, albedo_zona, offset_min, with_utci, svf_shade, **({} if ghi_min is None else {"ghi_min": ghi_min}))
+            if tab is None:
+                return None, f"anno {y}: nessuna ora di sole alto con albedo di zona"
+            tab.attrs["anno"] = int(y)
+            return tab, None
+    except Exception as ex:   # il confronto non deve fermare la pipeline
+        return None, f"{type(ex).__name__}: {str(ex)[:120]}"
+    return None, "nessun anno"
 
 
 def merge_sun(res, ind_sun_h, ind_sun_f):

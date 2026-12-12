@@ -12,6 +12,10 @@ non parte e il salto e dichiarato negli avvisi. Senza credenziali e senza cache:
 
 I valori sono quantizzati in UINT16: NDVI = q * 0,0001 - 1; LST (K) = q * 0,01; q = 0 significa senza dato. I raster sono una sola estate e non sostituiscono
 i valori per zona (mediana di piu estati, Statistical API); servono solo per vedere la struttura spaziale nella mappa.
+
+Albedo a onde corte (opzione con_albedo, ALBEDO_FONTE = sentinel2): la STESSA richiesta dell'NDVI (stesse scene, stessa maschera SCL, stessa composita) restituisce una seconda banda,
+l'albedo a banda larga di ogni osservazione valida (combinazione lineare di B02, B03, B04, B08, B11, B12 con i coefficienti di Bonafoni e Sekertekin 2020, edh_albedo.COEFF) e ne prende
+la mediana per pixel. La stima delle PU usa le 7 bande lette (B02, B03, B04, B08, B11, B12, SCL) invece di 3. La richiesta con albedo ha un nome di cache proprio: la cache dell'NDVI senza albedo non e toccata.
 """
 import math
 from datetime import date
@@ -27,11 +31,12 @@ INDICATORI = ("ndvi", "lst_giorno", "lst_notte")
 MARGINE_RASTER_M = 200.0     # predefinito di RASTER_MARGINE_M (sezione 7b): margine di ritaglio dei raster, separato da MARGINE_RICERCA_KM (docs/MARGINI.md)
 LATO_MAX_PX = 2500          # limite della Process API (2500 x 2500 pixel per richiesta)
 MAX_NUVOLE_S2 = 60          # copertura nuvolosa massima della scena Sentinel-2 (filtro a livello di scena; la maschera SCL resta per pixel)
+BANDE_NDVI_ALBEDO = 7   # B02, B03, B04, B08, B11, B12, SCL (dataMask esclusa)
 BANDE = {"ndvi": 3, "lst_giorno": 5, "lst_notte": 3}   # bande lette dall'evalscript (dataMask esclusa); per Landsat B03, B04, B05, B10, BQA (stima prudente: piu del conteggio statistico)
 # valore = q * moltiplicatore + offset (q = 0: senza dato); per la LST il valore e in kelvin, convertito in gradi Celsius in lettura
-SCALA = {"ndvi": (1e-4, -1.0), "lst_giorno": (0.01, -273.15), "lst_notte": (0.01, -273.15)}
-CHIAVE_STRATO = {"ndvi": "ndvi", "lst_giorno": "lst_giorno", "lst_notte": "lst_notte"}   # chiavi attese da edh_raster_nativo.costruisci(extra=...)
-ETICHETTA = {"ndvi": "NDVI Sentinel-2 10 m", "lst_giorno": "LST diurna Landsat 8-9 30 m", "lst_notte": "LST notturna Sentinel-3 SLSTR 1 km"}
+SCALA = {"ndvi": (1e-4, -1.0), "lst_giorno": (0.01, -273.15), "lst_notte": (0.01, -273.15), "albedo": (1e-4, 0.0)}   # albedo = q * 0,0001 (q = 0: senza dato)
+CHIAVE_STRATO = {"ndvi": "ndvi", "lst_giorno": "lst_giorno", "lst_notte": "lst_notte", "albedo": "albedo"}   # chiavi attese da edh_raster_nativo.costruisci(extra=...)
+ETICHETTA = {"albedo": "Albedo Sentinel-2 10 m", "ndvi": "NDVI Sentinel-2 10 m", "lst_giorno": "LST diurna Landsat 8-9 30 m", "lst_notte": "LST notturna Sentinel-3 SLSTR 1 km"}
 RISOLUZIONE_M = {"ndvi": 10.0, "lst_giorno": 30.0, "lst_notte": 1000.0}   # passo richiesto (m): nativo di ciascun sensore
 
 
@@ -44,8 +49,12 @@ _MEDIANA_JS = (
     "}\n")
 
 
-def evalscript_ndvi(scl_valide=S.SCL_VALIDE, min_osservazioni=S.MIN_GIORNI["ndvi"]):
-    """NDVI = (B08 - B04) / (B08 + B04): mediana per pixel delle osservazioni con SCL tra le classi valide (stessa maschera di edh_sentinel). Uscita UINT16: q = round((NDVI + 1) * 10000), 0 = senza dato."""
+def evalscript_ndvi(scl_valide=S.SCL_VALIDE, min_osservazioni=S.MIN_GIORNI["ndvi"], con_albedo=False):
+    """NDVI = (B08 - B04) / (B08 + B04): mediana per pixel delle osservazioni con SCL tra le classi valide (stessa maschera di edh_sentinel). Uscita UINT16: q = round((NDVI + 1) * 10000), 0 = senza dato.
+    con_albedo=True: seconda banda UINT16 con l'albedo a banda larga (edh_albedo.COEFF) mediana delle STESSE osservazioni valide, q = round(albedo * 10000) tra 1 e 10000, 0 = senza dato;
+    l'osservazione e valida solo se tutte e sei le bande sono finite (riflettanza di Sentinel Hub, valori negativi gia portati a zero)."""
+    if con_albedo:
+        return _evalscript_ndvi_albedo(scl_valide, min_osservazioni)
     valide = ",".join(str(int(c)) for c in scl_valide)
     return ("//VERSION=3\n"
             "function setup() {\n"
@@ -63,6 +72,32 @@ def evalscript_ndvi(scl_valide=S.SCL_VALIDE, min_osservazioni=S.MIN_GIORNI["ndvi
             "  if (v.length < MIN_OSS) { return [0]; }\n"
             "  var m = Math.min(mediana(v), 1);\n"
             "  return [Math.max(1, Math.round((m + 1) * 10000))];\n"
+            "}\n")
+
+
+def _evalscript_ndvi_albedo(scl_valide, min_osservazioni):
+    import edh_albedo as AL
+    valide = ",".join(str(int(c)) for c in scl_valide)
+    c = AL.COEFF
+    return ("//VERSION=3\n"
+            "function setup() {\n"
+            "  return {input: [{bands: [\"B02\", \"B03\", \"B04\", \"B08\", \"B11\", \"B12\", \"SCL\", \"dataMask\"]}],\n"
+            "          output: {id: \"default\", bands: 2, sampleType: \"UINT16\"}, mosaicking: \"ORBIT\"};\n"
+            "}\n"
+            f"var VALIDE = [{valide}];\nvar MIN_OSS = {int(min_osservazioni)};\n"
+            f"var W_B02 = {c['B02']}, W_B03 = {c['B03']}, W_B04 = {c['B04']}, W_B08 = {c['B08']}, W_B11 = {c['B11']}, W_B12 = {c['B12']};\n" + _MEDIANA_JS +
+            "function evaluatePixel(samples) {\n"
+            "  var v = [], a = [];\n"
+            "  for (var i = 0; i < samples.length; i++) {\n"
+            "    var s = samples[i];\n"
+            "    var den = s.B08 + s.B04;\n"
+            "    var alb = W_B02 * s.B02 + W_B03 * s.B03 + W_B04 * s.B04 + W_B08 * s.B08 + W_B11 * s.B11 + W_B12 * s.B12;\n"
+            "    if (s.dataMask === 1 && den > 0 && isFinite(alb) && VALIDE.indexOf(s.SCL) >= 0) { v.push((s.B08 - s.B04) / den); a.push(alb); }\n"
+            "  }\n"
+            "  if (v.length < MIN_OSS) { return [0, 0]; }\n"
+            "  var m = Math.min(mediana(v), 1);\n"
+            "  var al = Math.min(Math.max(mediana(a), 0), 1);\n"
+            "  return [Math.max(1, Math.round((m + 1) * 10000)), Math.max(1, Math.round(al * 10000))];\n"
             "}\n")
 
 
@@ -126,9 +161,9 @@ def evalscript_lst_slstr(min_osservazioni=S.MIN_GIORNI["lst_notte"]):
             "}\n")
 
 
-def _evalscript(ind, soglie_ndvi=None, scl_valide=S.SCL_VALIDE):
+def _evalscript(ind, soglie_ndvi=None, scl_valide=S.SCL_VALIDE, con_albedo=False):
     if ind == "ndvi":
-        return evalscript_ndvi(scl_valide)
+        return evalscript_ndvi(scl_valide, con_albedo=con_albedo)
     if ind == "lst_giorno":
         return evalscript_lst_landsat(*(soglie_ndvi or (None, None)))
     return evalscript_lst_slstr()
@@ -162,13 +197,14 @@ def riquadro(zones, margine_m, risoluzione, lato_max=LATO_MAX_PX):
     return utm.to_epsg(), (minx, miny, maxx, maxy), w, h, res_usata
 
 
-def stima_pu(ind, w, h):
-    """PU stimate di una richiesta Process API UINT16 con le scene attese di giugno-agosto (S.SCENE_ATTESE): prudente, non e la spesa letta dal servizio."""
-    return S.stima_pu(w, h, BANDE[ind], n_campioni=S.SCENE_ATTESE[ind], statistica=False, float32=False)
+def stima_pu(ind, w, h, con_albedo=False):
+    """PU stimate di una richiesta Process API UINT16 con le scene attese di giugno-agosto (S.SCENE_ATTESE): prudente, non e la spesa letta dal servizio.
+    con_albedo (solo ind = ndvi): 7 bande lette (B02, B03, B04, B08, B11, B12, SCL) invece di 3."""
+    return S.stima_pu(w, h, BANDE_NDVI_ALBEDO if (con_albedo and ind == "ndvi") else BANDE[ind], n_campioni=S.SCENE_ATTESE[ind], statistica=False, float32=False)
 
 
-def payload(ind, epsg, bounds, w, h, anno, soglie_ndvi=None, scl_valide=S.SCL_VALIDE):
-    """Corpo della richiesta alla Process API: un solo GeoTIFF UINT16 a una banda."""
+def payload(ind, epsg, bounds, w, h, anno, soglie_ndvi=None, scl_valide=S.SCL_VALIDE, con_albedo=False):
+    """Corpo della richiesta alla Process API: un solo GeoTIFF UINT16 a una banda (NDVI con albedo: due bande, NDVI e albedo)."""
     da, a = S.finestra_estate(anno)
     filtro = {"timeRange": {"from": da, "to": a}}
     if ind == "ndvi":
@@ -178,29 +214,31 @@ def payload(ind, epsg, bounds, w, h, anno, soglie_ndvi=None, scl_valide=S.SCL_VA
     return {"input": {"bounds": {"bbox": [float(b) for b in bounds], "properties": {"crs": f"http://www.opengis.net/def/crs/EPSG/0/{int(epsg)}"}},
                       "data": [{"type": S._TIPO[ind], "dataFilter": filtro}]},
             "output": {"width": int(w), "height": int(h), "responses": [{"identifier": "default", "format": {"type": "image/tiff"}}]},
-            "evalscript": _evalscript(ind, soglie_ndvi, scl_valide)}
+            "evalscript": _evalscript(ind, soglie_ndvi, scl_valide, con_albedo)}
 
 
-def _nome_file(ind, anno, epsg, bounds, res, soglie_ndvi):
-    k = CS.chiave("sentinel_raster", VERSIONE, ind, int(epsg), [round(float(b), 1) for b in bounds], float(res), int(anno),
-                  list(S.SCL_VALIDE) if ind == "ndvi" else None, [round(float(x), 4) for x in soglie_ndvi] if (soglie_ndvi and ind == "lst_giorno") else None,
-                  S.MIN_GIORNI[ind], MAX_NUVOLE_S2 if ind == "ndvi" else None)
-    return f"raster_{ind}_{int(anno)}_{k}.tif"
+def _nome_file(ind, anno, epsg, bounds, res, soglie_ndvi, con_albedo=False):
+    parti = ["sentinel_raster", VERSIONE, ind, int(epsg), [round(float(b), 1) for b in bounds], float(res), int(anno),
+             list(S.SCL_VALIDE) if ind == "ndvi" else None, [round(float(x), 4) for x in soglie_ndvi] if (soglie_ndvi and ind == "lst_giorno") else None,
+             S.MIN_GIORNI[ind], MAX_NUVOLE_S2 if ind == "ndvi" else None]
+    if con_albedo and ind == "ndvi":
+        parti.append("albedo_bonafoni2020")   # richiesta a due bande: nome proprio, la cache dell'NDVI senza albedo resta valida
+    return f"raster_{ind}{'_albedo' if (con_albedo and ind == 'ndvi') else ''}_{int(anno)}_{CS.chiave(*parti)}.tif"
 
 
 # ---------------------------------------------------------------- lettura del GeoTIFF
-def leggi_geotiff(percorso_o_byte, epsg_ripiego=None, bounds_ripiego=None, ind="ndvi"):
-    """DataArray 2D (dims y, x; centri dei pixel nel CRS del file) con i valori fisici (NDVI; LST in gradi Celsius), NaN dove q = 0. Ritorna (DataArray, crs)."""
+def leggi_geotiff(percorso_o_byte, epsg_ripiego=None, bounds_ripiego=None, ind="ndvi", banda=1):
+    """DataArray 2D (dims y, x; centri dei pixel nel CRS del file) con i valori fisici (NDVI; LST in gradi Celsius; ind = albedo con banda = 2 per l'albedo dei file a due bande), NaN dove q = 0. Ritorna (DataArray, crs)."""
     import rasterio
     import xarray as xr
     from rasterio.io import MemoryFile
     from rasterio.transform import from_bounds
     if isinstance(percorso_o_byte, (bytes, bytearray)):
         with MemoryFile(bytes(percorso_o_byte)) as mf, mf.open() as src:
-            q, tr, crs = src.read(1), src.transform, src.crs
+            q, tr, crs = src.read(int(banda)), src.transform, src.crs
     else:
         with rasterio.open(percorso_o_byte) as src:
-            q, tr, crs = src.read(1), src.transform, src.crs
+            q, tr, crs = src.read(int(banda)), src.transform, src.crs
     h, w = q.shape
     if (crs is None or tr.is_identity) and bounds_ripiego is not None:   # GeoTIFF senza georeferenziazione: si usa quella della richiesta
         tr, crs = from_bounds(*bounds_ripiego, w, h), (f"EPSG:{int(epsg_ripiego)}" if epsg_ripiego else crs)
@@ -213,28 +251,29 @@ def leggi_geotiff(percorso_o_byte, epsg_ripiego=None, bounds_ripiego=None, ind="
     return da, crs
 
 
-def _controlla(percorso):
+def _controlla(percorso, bande=1):
     import rasterio
     with rasterio.open(percorso) as src:
-        if src.count < 1 or src.width < 1 or src.height < 1:
-            raise ValueError("GeoTIFF vuoto")
+        if src.count < bande or src.width < 1 or src.height < 1:
+            raise ValueError("GeoTIFF vuoto" if src.count >= 1 else f"GeoTIFF con {src.count} bande invece di {bande}")
         src.read(1)
 
 
 # ---------------------------------------------------------------- scarico con cache
-def _uno(ind, zones, anno, margine_m, cliente, cache_dir, riscarica, soglie_ndvi, oggi):
-    """Raster di un indicatore. Ritorna (esito dict, (DataArray, crs) oppure None). Non solleva: ogni problema e nell'esito."""
-    esito = {"indicatore": ind, "etichetta": ETICHETTA[ind], "anno": int(anno), "stato": "saltato", "motivo": "", "pu_stimate": None, "pixel": None, "risoluzione_m": None}
+def _uno(ind, zones, anno, margine_m, cliente, cache_dir, riscarica, soglie_ndvi, oggi, con_albedo=False):
+    """Raster di un indicatore. Ritorna (esito dict, (DataArray, crs) oppure None, (DataArray albedo, crs) oppure None: solo con con_albedo per l'NDVI). Non solleva: ogni problema e nell'esito."""
+    con_albedo = bool(con_albedo) and ind == "ndvi"
+    esito = {"indicatore": ind, "etichetta": ETICHETTA[ind], "anno": int(anno), "stato": "saltato", "motivo": "", "pu_stimate": None, "pixel": None, "risoluzione_m": None, "albedo": con_albedo}
     if anno < S.ANNO_MIN[ind]:
         esito["motivo"] = f"anno {anno} prima della disponibilita del dato (dal {S.ANNO_MIN[ind]})"
-        return esito, None
+        return esito, None, None
     if oggi < date(anno, 9, 1):
         esito["motivo"] = f"estate {anno} non ancora conclusa"
-        return esito, None
+        return esito, None, None
     epsg, bounds, w, h, res = riquadro(zones, margine_m, RISOLUZIONE_M[ind])
-    pu = stima_pu(ind, w, h)
+    pu = stima_pu(ind, w, h, con_albedo)
     esito.update(pu_stimate=round(pu, 2), pixel=[w, h], risoluzione_m=res)
-    nome = _nome_file(ind, anno, epsg, bounds, res, soglie_ndvi)
+    nome = _nome_file(ind, anno, epsg, bounds, res, soglie_ndvi, con_albedo)
     stato = {"rete": False}
 
     def scarica_in(tmp):
@@ -245,32 +284,36 @@ def _uno(ind, zones, anno, margine_m, cliente, cache_dir, riscarica, soglie_ndvi
         if not ok:
             raise S.QuotaEsaurita(f"stima {pu:.1f} PU, {motivo}")
         stato["rete"] = True
-        r = cliente.post(URL, payload(ind, epsg, bounds, w, h, anno, soglie_ndvi), pu, accept="image/tiff")
+        r = cliente.post(URL, payload(ind, epsg, bounds, w, h, anno, soglie_ndvi, con_albedo=con_albedo), pu, accept="image/tiff")
         with open(tmp, "wb") as f:
             f.write(r.content)
 
     try:
-        p = CS.ottieni_file("cdse", nome, scarica_in, cache_dir=cache_dir, riscarica=riscarica, scadenza_giorni=365, url=URL, stampa=False, controlla=_controlla)
+        p = CS.ottieni_file("cdse", nome, scarica_in, cache_dir=cache_dir, riscarica=riscarica, scadenza_giorni=365, url=URL, stampa=False,
+                            controlla=(lambda q: _controlla(q, 2)) if con_albedo else _controlla)
         da, crs = leggi_geotiff(p, epsg_ripiego=epsg, bounds_ripiego=bounds, ind=ind)
+        alb = leggi_geotiff(p, epsg_ripiego=epsg, bounds_ripiego=bounds, ind="albedo", banda=2) if con_albedo else None
     except S.QuotaEsaurita as ex:
         esito["motivo"] = str(ex)
-        return esito, None
+        return esito, None, None
     except S.ErroreCDSE as ex:
         esito["motivo"] = str(ex)
-        return esito, None
+        return esito, None, None
     except Exception as ex:   # rete, GeoTIFF illeggibile, disco: il resto del notebook prosegue
         esito["motivo"] = f"{type(ex).__name__}: {S.pulisci(ex, 120)}"
-        return esito, None
-    if not np.isfinite(da.values).any():
+        return esito, None, None
+    if not np.isfinite(da.values).any() and not (alb is not None and np.isfinite(alb[0].values).any()):
         esito.update(stato="vuoto", motivo="nessun pixel valido nell'estate (nuvole o area senza copertura)")
-        return esito, None
+        return esito, None, None
     esito.update(stato="rete" if stato["rete"] else "cache", motivo="")
-    return esito, (da, crs)
+    return esito, ((da, crs) if np.isfinite(da.values).any() else None), (alb if (alb is not None and np.isfinite(alb[0].values).any()) else None)
 
 
-def prepara(zones, anni=None, indicatori=INDICATORI, margine_m=None, cache_dir=None, cliente=None, riscarica=False, soglie_ndvi=None, oggi=None):
+def prepara(zones, anni=None, indicatori=INDICATORI, margine_m=None, cache_dir=None, cliente=None, riscarica=False, soglie_ndvi=None, oggi=None, con_albedo=False):
     """Raster per la mappa 7b. `cliente`: edh_sentinel.Cliente con la Quota della sezione 5e (None: solo cache). Ritorna dict:
     extra (chiave -> (DataArray, crs), da passare a save_stat_map come raster_extra), avvisi (testo per il notebook), esiti (uno per indicatore), pu_stimate (somma delle richieste fatte), anno.
+    con_albedo=True: la richiesta dell'NDVI (fatta anche se "ndvi" non e tra gli indicatori) ha una seconda banda con l'albedo a banda larga; extra["albedo"] = (DataArray, crs) e ris["albedo"] lo riporta.
+    Con con_albedo=True e "ndvi" non richiesto, extra non contiene "ndvi" (solo "albedo").
     Mai eccezioni: indicatori non ottenuti sono negli avvisi."""
     oggi = oggi or date.today()
     anno = anno_raster(anni, oggi)
@@ -278,11 +321,17 @@ def prepara(zones, anni=None, indicatori=INDICATORI, margine_m=None, cache_dir=N
     extra, avvisi, esiti, pu_rete = {}, [], [], 0.0
     if zones is None or len(zones) == 0:
         return {"extra": extra, "avvisi": ["raster saltato: nessuna zona"], "esiti": esiti, "pu_stimate": 0.0, "anno": anno}
-    for ind in [i for i in INDICATORI if i in set(indicatori or [])]:
-        esito, ris = _uno(ind, zones, anno, margine_m, cliente, cache_dir, riscarica, soglie_ndvi, oggi)
+    chiesti = set(indicatori or [])
+    if con_albedo:
+        chiesti.add("ndvi")   # l'albedo viaggia nella richiesta dell'NDVI
+    for ind in [i for i in INDICATORI if i in chiesti]:
+        esito, ris, alb = _uno(ind, zones, anno, margine_m, cliente, cache_dir, riscarica, soglie_ndvi, oggi, con_albedo=con_albedo)
         esiti.append(esito)
-        if ris is not None:
+        if alb is not None:
+            extra["albedo"] = alb
+        if ris is not None and not (ind == "ndvi" and "ndvi" not in set(indicatori or [])):
             extra[CHIAVE_STRATO[ind]] = ris
+        if ris is not None or alb is not None:
             if esito["stato"] == "rete":
                 pu_rete += esito["pu_stimate"] or 0.0
             if esito["risoluzione_m"] and esito["risoluzione_m"] > RISOLUZIONE_M[ind] * 1.001:
@@ -300,6 +349,6 @@ def sintesi(ris):
     righe = []
     for e in ris["esiti"]:
         if e["stato"] in ("rete", "cache"):
-            righe.append(f"{e['etichetta']} {e['anno']}: {e['pixel'][0]} x {e['pixel'][1]} pixel a {e['risoluzione_m']:g} m, "
+            righe.append(f"{e['etichetta']}{' con albedo (Bonafoni e Sekertekin 2020)' if e.get('albedo') else ''} {e['anno']}: {e['pixel'][0]} x {e['pixel'][1]} pixel a {e['risoluzione_m']:g} m, "
                          + ("scaricato" if e["stato"] == "rete" else "da cache") + (f" (stima {e['pu_stimate']:g} PU)" if e["stato"] == "rete" else ""))
     return righe
