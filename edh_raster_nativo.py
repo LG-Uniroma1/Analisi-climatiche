@@ -21,7 +21,7 @@ import numpy as np
 STRATI = {
     "ndvi": ("NDVI estivo (Sentinel-2)", "", "YlGn", (0.0, 0.9), (-1.0, 1.0), 2, "sat_ndvi_estivo", "Copernicus Sentinel-2 L2A (ESA)"),
     "albedo": ("Albedo (Sentinel-2)", "", "YlOrBr", (None, None), (0.0, 1.0), 3, "albedo_s2", "Copernicus Sentinel-2 L2A (ESA), albedo a banda larga con i coefficienti di Bonafoni e Sekertekin 2020"),
-    "f_costruito": ("Quota costruita (ESA WorldCover 2021)", "%", "Greys", (0.0, 100.0), (0.0, 100.0), 0, "f_imp_pct", "ESA WorldCover 10 m 2021 v200 (CC BY 4.0), classe Built-up, quota per pixel Landsat di 30 m"),
+    "f_costruito": ("Quota costruita (emissività)", "%", "Greys", (0.0, 100.0), (0.0, 100.0), 0, "f_imp_pct", "Quota costruita per pixel Landsat di 30 m da 10 m, dalla prima fonte della catena EMISSIVITA_COSTRUITO che copre le zone: Copernicus HRL Imperviousness Density 2024, consumo di suolo ISPRA 2024 (consumo permanente) o ESA WorldCover 2021 (CC BY 4.0); fonte e anno usati nel manifest"),
     "lst_giorno": ("Temperatura superficiale diurna (Landsat 8-9)", "°C", "YlOrRd", (None, None), (-40.0, 90.0), 1, "sat_lst_giorno_c", "Landsat 8-9 Collection 2 (USGS/NASA)"),
     "lst_notte": ("Temperatura superficiale notturna (Sentinel-3 SLSTR)", "°C", "YlOrRd", (None, None), (-40.0, 70.0), 1, "sat_lst_notte_c", "Copernicus Sentinel-3 SLSTR L2 LST (ESA/EUMETSAT)"),
     "lst_giorno_anomalia": ("Anomalia della temperatura superficiale diurna", "K", "RdBu_r", ("simm", None), None, 2, "sat_suhi_giorno_k", "Landsat 8-9 Collection 2 (USGS/NASA)"),

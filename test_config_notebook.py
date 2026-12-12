@@ -201,6 +201,7 @@ def test_cella_1b_completa_i_parametri_avanzati():
 
 
 def test_sezione_5e_senza_credenziali_si_salta_con_un_messaggio(capsys, monkeypatch):
+    import edh_albedo, edh_emissivita  # noqa: F401  (importati prima dei moduli finti: dipendono dal vero edh_sentinel anche eseguendo il file da solo)
     chiamato = []
     se = types.ModuleType("edh_sentinel")
     se.esegui = lambda *a, **k: chiamato.append(k)
@@ -227,6 +228,7 @@ def test_sezione_5e_senza_credenziali_si_salta_con_un_messaggio(capsys, monkeypa
 
 def test_sezione_5e_con_credenziali_chiama_sentinel_senza_riscaricare(capsys, monkeypatch):
     import os
+    import edh_albedo, edh_emissivita  # noqa: F401  (importati prima dei moduli finti: dipendono dal vero edh_sentinel anche eseguendo il file da solo)
     chiamato, raster = [], []
     se = types.ModuleType("edh_sentinel")
     se.nuovo_cliente = lambda **k: types.SimpleNamespace(quota=types.SimpleNamespace(riepilogo=lambda: {"richieste_esecuzione": 3, "pu_stimate_esecuzione": 2.5}))
@@ -254,9 +256,9 @@ def test_sezione_5e_con_credenziali_chiama_sentinel_senza_riscaricare(capsys, mo
     # SENTINEL_RASTER = False: nessuna richiesta di raster e nessun livello
     assert g["ALBEDO_FONTE"] == "sentinel2" and raster[0]["con_albedo"] is True   # albedo Sentinel-2 predefinita: stessa richiesta, banda in più
     assert g["ALBEDO"]["stato"] == "modello"                  # il finto risultato non ha la banda: ripiego dichiarato
-    assert g["EMISSIVITA_COSTRUITO"] == "worldcover" and raster[0]["con_emissivita"] is True   # emissività WorldCover predefinita: banda in più nella stessa richiesta Landsat
+    assert g["EMISSIVITA_COSTRUITO"] == "auto" and raster[0]["con_emissivita"] is True   # emissività a catena (CLMS, ISPRA, WorldCover) predefinita: banda in più nella stessa richiesta Landsat
     assert g["EMISSIVITA"]["stato"] == "sobrino" and g["EMISSIVITA"]["scelta_usata"] == "sobrino"   # il finto risultato non ha la banda: ripiego dichiarato
-    g2 = dict(g, SENTINEL_RASTER=False, ALBEDO_FONTE="modello", EMISSIVITA_COSTRUITO="sobrino")
+    g2 = dict(g, SENTINEL_RASTER=False, ALBEDO_FONTE="modello", EMISSIVITA_COSTRUITO="nessuno")
     exec(compile(_src("c5e000002"), "cella_5e", "exec"), g2)
     assert len(raster) == 1 and g2["RASTER_SENTINEL"] is None and g2["ALBEDO"]["stato"] == "non_richiesto" and g2["EMISSIVITA"]["stato"] == "non_richiesto"
     # senza raster ma con albedo Sentinel-2: la composita si richiede lo stesso, solo per l'albedo
@@ -266,6 +268,46 @@ def test_sezione_5e_con_credenziali_chiama_sentinel_senza_riscaricare(capsys, mo
     g4 = dict(g, SENTINEL_RASTER=False, ALBEDO_FONTE="modello")           # solo l'emissività: la composita si richiede lo stesso, con la sola LST
     exec(compile(_src("c5e000002"), "cella_5e", "exec"), g4)
     assert len(raster) == 3 and raster[2]["con_emissivita"] is True and raster[2]["con_albedo"] is False and raster[2]["indicatori"] == []
+
+
+def test_sezione_5e_passa_alla_catena_l_esito_clms_il_suolo_ispra_e_l_italia(capsys, monkeypatch):
+    import os
+    import edh_albedo, edh_emissivita as EM  # noqa: F401
+    preso = []
+    sr = types.ModuleType("edh_sentinel_raster")
+    chiamate = []
+    sr.prepara = lambda zones, **k: chiamate.append(k) or {"extra": {}, "avvisi": [], "esiti": [], "pu_stimate": 0.0, "anno": 2026, "emissivita": None}
+    sr.sintesi = lambda r: []
+    se = types.ModuleType("edh_sentinel")
+    se.nuovo_cliente = lambda **k: types.SimpleNamespace(quota=types.SimpleNamespace(riepilogo=lambda: {"richieste_esecuzione": 0, "pu_stimate_esecuzione": 0}))
+    se.esegui = lambda zones, **k: {"meta": {"avvisi": [], "stato": "ok", "soglie_ndvi": None, "quota": {"richieste_esecuzione": 0, "pu_stimate_esecuzione": 0}}, "tab": None}
+    sa = types.ModuleType("edh_sentinel_analisi")
+    sa.aggiungi_a_zone = lambda z, t: z
+    sa.disponibili = lambda z: []
+    for nome, m in (("edh_sentinel", se), ("edh_sentinel_analisi", sa), ("edh_sentinel_raster", sr)):
+        monkeypatch.setitem(sys.modules, nome, m)
+    orig = EM.prepara
+    monkeypatch.setattr(EM, "prepara", lambda *a, **k: preso.append((a, k)) or orig(*a, **k))
+    for k in ("CDSE_CLIENT_ID", "CDSE_CLIENT_SECRET"):
+        monkeypatch.setenv(k, "x")
+        monkeypatch.delenv(k)
+    esito = {"stato": "ispra", "path": None, "dettaglio": "Secret CLMS_SERVICE_KEY assente"}
+    suolo = {"codes": [[1]], "x0": 0.0, "y_top": 0.0, "res": 10.0, "crs": 32632}
+    g = {"_richiede": lambda *n: None, "_secret": lambda k: "finto", "RUN_SENTINEL": True, "zones": "Z", "DATI_DIR": "/tmp", "os": os, **CFG.predefiniti("5e"),
+         "IMPERV_ESITO": esito, "SOIL": {"soil": suolo}, "IST": {"location": {"comune": "Roma"}}}
+    exec(compile(_src("c5e000002"), "cella_5e", "exec"), g)
+    (a, k), = preso
+    assert a[2] == "auto" and k["clms"] is esito and k["suolo"] is suolo and k["in_italia"] is True and g["EMISSIVITA"]["tentativi"] == []   # nessuna fonte letta senza raster LST
+    # senza i risultati della sezione 5 (celle non eseguite) o fuori dall'Italia: nessun errore, in_italia sconosciuto
+    g2 = {key: v for key, v in g.items() if key not in ("IMPERV_ESITO", "SOIL", "IST")}
+    g2["EMISSIVITA_COSTRUITO"] = "clms"
+    exec(compile(_src("c5e000002"), "cella_5e", "exec"), g2)
+    assert preso[1][1]["clms"] is None and preso[1][1]["suolo"] is None and preso[1][1]["in_italia"] is None
+    # «sobrino» (nome precedente) = nessuno: nessuna seconda banda nella richiesta Landsat
+    g3 = dict(g, EMISSIVITA_COSTRUITO="sobrino")
+    exec(compile(_src("c5e000002"), "cella_5e", "exec"), g3)
+    assert chiamate[-1]["con_emissivita"] is False and g3["EMISSIVITA"]["stato"] == "non_richiesto" and g3["EMISSIVITA"]["scelta"] == "nessuno"
+    assert chiamate[0]["con_emissivita"] is True
 
 
 def _g_5g(chiave, **extra):

@@ -17,8 +17,8 @@ Albedo a onde corte (opzione con_albedo, ALBEDO_FONTE = sentinel2): la STESSA ri
 l'albedo a banda larga di ogni osservazione valida (combinazione lineare di B02, B03, B04, B08, B11, B12 con i coefficienti di Bonafoni e Sekertekin 2020, edh_albedo.COEFF) e ne prende
 la mediana per pixel. La stima delle PU usa le 7 bande lette (B02, B03, B04, B08, B11, B12, SCL) invece di 3. La richiesta con albedo ha un nome di cache proprio: la cache dell'NDVI senza albedo non e toccata.
 
-Emissivita del costruito (opzione con_emissivita, EMISSIVITA_COSTRUITO = worldcover): la richiesta della LST diurna Landsat restituisce una seconda banda, la mediana per pixel dell'emissivita
-di Sobrino et al. (2004) usata per ogni osservazione valida (q = round(emissivita * 10000)), cosi che edh_emissivita possa sostituire l'emissivita dove WorldCover indica costruito.
+Emissivita del costruito (opzione con_emissivita, EMISSIVITA_COSTRUITO diverso da nessuno): la richiesta della LST diurna Landsat restituisce una seconda banda, la mediana per pixel dell'emissivita
+di Sobrino et al. (2004) usata per ogni osservazione valida (q = round(emissivita * 10000)), cosi che edh_emissivita possa sostituire l'emissivita dove la fonte della quota costruita (CLMS, ISPRA o WorldCover) indica costruito.
 Le bande lette sono le stesse (le PU dipendono dalle bande in ingresso, non da quelle in uscita): stesso costo stimato; ma e una NUOVA richiesta con nome di cache proprio (la cache a una banda non basta,
 manca l'emissivita). La LST della prima banda e identica a quella a una banda.
 """
@@ -335,7 +335,7 @@ def prepara(zones, anni=None, indicatori=INDICATORI, margine_m=None, cache_dir=N
     con_albedo=True: la richiesta dell'NDVI (fatta anche se "ndvi" non e tra gli indicatori) ha una seconda banda con l'albedo a banda larga; extra["albedo"] = (DataArray, crs) e ris["albedo"] lo riporta.
     Con con_albedo=True e "ndvi" non richiesto, extra non contiene "ndvi" (solo "albedo").
     con_emissivita=True: la richiesta della LST diurna (fatta anche se "lst_giorno" non e tra gli indicatori) ha una seconda banda con l'emissivita di Sobrino; ris["emissivita"] = {"lst": (DataArray, crs), "eps": (DataArray, crs)} (LST e emissivita di Sobrino sulla stessa griglia)
-    e extra["lst_giorno"] resta la LST con l'emissivita di Sobrino (la correzione WorldCover e fatta da edh_emissivita). Con "lst_giorno" non richiesto, extra non lo contiene.
+    e extra["lst_giorno"] resta la LST con l'emissivita di Sobrino (la correzione della quota costruita e fatta da edh_emissivita). Con "lst_giorno" non richiesto, extra non lo contiene.
     Mai eccezioni: indicatori non ottenuti sono negli avvisi."""
     oggi = oggi or date.today()
     anno = anno_raster(anni, oggi)

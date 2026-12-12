@@ -33,7 +33,9 @@ def test_parametri_e_fonti():
     assert any("10.1029/2024JH000464" in f for f in EM.FONTI_EPS) and any("10.1080/014311698214497" in f for f in EM.FONTI_EPS)
     assert "CC BY 4.0" in EM.LICENZA and "10.5281/zenodo.7254221" in EM.CITAZIONE
     assert EM.SLSTR_NOTTE == "invariata"
-    assert EM.controlla_scelta("worldcover") == "worldcover" and EM.controlla_scelta("sobrino") == "sobrino"
+    assert EM.controlla_scelta("worldcover") == "worldcover" and EM.controlla_scelta("sobrino") == "nessuno"
+    assert EM.SCELTE == ("auto", "clms", "ispra", "worldcover", "nessuno") and EM.CATENA == ("clms", "ispra", "worldcover")
+    assert all(EM.controlla_scelta(x) == x for x in EM.SCELTE)
     with pytest.raises(ValueError):
         EM.controlla_scelta("altro")
 
@@ -306,7 +308,7 @@ def test_applica_a_raster_lst_e_livello_f_costruito():
     chiavi = [x["key"] for x in r["layers"]]
     assert "f_costruito" in chiavi and "lst_giorno" in chiavi and chiavi.index("f_costruito") < chiavi.index("lst_giorno")
     lay = [x for x in r["layers"] if x["key"] == "f_costruito"][0]
-    assert lay["unit"] == "%" and lay["zone_key"] == "f_imp_pct" and "WorldCover" in lay["fonte"]
+    assert lay["unit"] == "%" and lay["zone_key"] == "f_imp_pct" and "WorldCover" in lay["fonte"] and "Imperviousness" in lay["fonte"] and "ISPRA" in lay["fonte"]
 
 
 # ---------------------------------------------------------------- testo, manifest, strati per zona
@@ -315,7 +317,7 @@ def test_testo_manifest_e_strato_per_zona(tmp_path):
     righe = EM.testo_emissivita(em)
     assert "WorldCover" in righe[0] and "0,964" in righe[0] and "0,956-0,972" in righe[0] and "2 su 2" in righe[0]
     assert any("SLSTR" in r and "invariata" in r for r in righe)
-    assert "sobrino" in EM.testo_emissivita(EM.prepara(_ris(), _zone_AB(), "sobrino"))[0]
+    assert "nessuno" in EM.testo_emissivita(EM.prepara(_ris(), _zone_AB(), "nessuno"))[0]
     assert "resta quella di Sobrino" in EM.testo_emissivita(EM.prepara(None, _zone_AB(), "worldcover"))[0]
     assert EM.testo_emissivita(None) == []
     info = EM.info_json(em)
@@ -442,3 +444,206 @@ def test_prepara_senza_credenziali_tetto_di_pu_e_risposta_a_una_banda(tmp_path):
     assert r3["emissivita"] is None and r3["avvisi"]                              # GeoTIFF a una banda: scartato, mai un'emissivita inventata
     em = EM.prepara(r3, _zones(), "worldcover")
     assert em["stato"] == "sobrino" and "LST diurna" in em["motivo"]              # il motivo del salto arriva nel ripiego dichiarato
+
+
+# ---------------------------------------------------------------- catena delle fonti (12/12/2026): clms -> ispra -> worldcover, tutto sintetico e senza rete
+def _tif(tmp_path, valori, crs, tr, nome="imd.tif", dtype="uint8"):
+    p = tmp_path / nome
+    with rasterio.open(p, "w", driver="GTiff", height=valori.shape[0], width=valori.shape[1], count=1, dtype=dtype, crs=crs, transform=tr) as dst:
+        dst.write(valori.astype(dtype), 1)
+    return str(p)
+
+
+def _imd_utm(tmp_path, sinistra=60, destra=0, nome="imd.tif"):
+    """HRL Imperviousness Density finta in UTM 33N a 10 m (come la griglia delle zone, con un bordo di 10 pixel): meta sinistra `sinistra`, destra `destra` (255 = fuori area)."""
+    v = np.full((80, 80), destra, dtype="uint8")
+    v[:, :40] = sinistra
+    return _tif(tmp_path, v, "EPSG:32633", Affine(10.0, 0, 499900.0, 0, -10.0, 4640100.0), nome)
+
+
+def _esito_clms(path, stato="copernicus"):
+    return {"stato": stato, "path": path, "risoluzione": "10m", "fonte": "Copernicus", "dettaglio": "", "da_cache": True}
+
+
+def _suolo(sinistra=1, destra=0):
+    """Raster ISPRA finto (codici edh_soil) a 10 m sulla stessa area delle zone, UTM 32N dichiarato ma con le stesse coordinate (basta per il test della mappatura: usa crs 32633)."""
+    c = np.full((60, 60), destra, dtype="uint8")
+    c[:, :30] = sinistra
+    return dict(codes=c, x0=500000.0, y_top=4640000.0, res=10.0, crs=32633)
+
+
+@pytest.fixture
+def senza_rete(monkeypatch):
+    def vietato(*a, **k):
+        raise AssertionError("la rete non va usata nei test della catena")
+    monkeypatch.setattr(EM, "scarica_classi", vietato)
+    monkeypatch.setattr(EM, "_esiste", vietato)
+
+
+def test_codifica_imd_valori_validi_e_non_validi():
+    c = EM.codifica_imd(np.array([0, 1, 50, 100, 101, 254, 255, -1, np.nan]))
+    assert c.tolist() == [1, 2, 51, 101, 0, 0, 0, 0, 0] and c.dtype == np.uint8
+
+
+def test_f_clms_utm_valori_continui_e_non_validi(tmp_path):
+    da = _griglia_lst(20, 20)
+    f, dett = EM.f_clms(da, CRS, _esito_clms(_imd_utm(tmp_path, sinistra=60, destra=255)))
+    v = f.values
+    assert np.allclose(v[:, :10], 0.60) and np.isnan(v[:, 10:]).all()             # f = IMD / 100; 255 = fuori area = senza dato
+    assert dett["anno"] == 2024 and dett["file_utente"] is False
+    f0, _ = EM.f_clms(da, CRS, _esito_clms(_imd_utm(tmp_path, sinistra=0, destra=100, nome="b.tif")))
+    assert np.allclose(f0.values[:, :10], 0.0) and np.allclose(f0.values[:, 10:], 1.0)      # 0 = non impermeabile ma valido
+    v2 = np.full((80, 80), 100, dtype="uint8")
+    v2[:, :40] = 101                                                              # valori oltre 100 non validi
+    f2, _ = EM.f_clms(da, CRS, _esito_clms(_tif(tmp_path, v2, "EPSG:32633", Affine(10.0, 0, 499900.0, 0, -10.0, 4640100.0), "c.tif")))
+    assert np.isnan(f2.values[:, :10]).all() and np.allclose(f2.values[:, 10:], 1.0)
+
+
+def test_f_clms_media_a_blocchi_e_wgs84(tmp_path):
+    da = _griglia_lst(20, 20, x0=290000.0, y1=4640000.0)       # UTM 33N vicino a Roma
+    from rasterio.warp import transform_bounds
+    b = transform_bounds("EPSG:32633", "EPSG:4326", 289900, 4639300, 290700, 4640100)
+    res = 8.3333e-5
+    w, h = int((b[2] - b[0]) / res) + 1, int((b[3] - b[1]) / res) + 1
+    v = np.full((h, w), 20, dtype="uint8")
+    v[:, : w // 2] = 80
+    p = _tif(tmp_path, v, "EPSG:4326", Affine(res, 0, b[0], 0, -res, b[3]), "wgs.tif")
+    f, dett = EM.f_clms(da, "EPSG:32633", _esito_clms(p))
+    assert np.nanmax(f.values) == pytest.approx(0.80) and np.nanmin(f.values) == pytest.approx(0.20) and np.isfinite(f.values).all()
+    assert (np.diff(np.nanmean(f.values, axis=0)) <= 1e-9).all()
+
+
+def test_f_clms_non_disponibile_motivi(tmp_path):
+    da = _griglia_lst(20, 20)
+    with pytest.raises(EM.ErroreFonte, match="non eseguito"):
+        EM.f_clms(da, CRS, None)
+    with pytest.raises(EM.ErroreFonte, match="CLMS_SERVICE_KEY"):
+        EM.f_clms(da, CRS, {"stato": "ispra", "path": None, "dettaglio": "Secret CLMS_SERVICE_KEY assente o vuoto"})
+    with pytest.raises(EM.ErroreFonte, match="assente"):
+        EM.f_clms(da, CRS, _esito_clms(str(tmp_path / "manca.tif")))
+    lontano = _tif(tmp_path, np.full((20, 20), 50, "uint8"), "EPSG:32633", Affine(10.0, 0, 600000.0, 0, -10.0, 4540000.0), "lontano.tif")
+    with pytest.raises(EM.ErroreFonte, match="non copre"):
+        EM.f_clms(da, CRS, _esito_clms(lontano))
+
+
+def test_f_clms_file_dell_utente_senza_anno(tmp_path):
+    em = EM.prepara(_ris(), _zone_AB(), "clms", clms=_esito_clms(_imd_utm(tmp_path, 50, 10), stato="file"))
+    assert em["stato"] == "ok" and em["scelta_usata"] == "clms" and em["anno_fonte"] is None and "utente" in em["nome_fonte"]
+    assert "n.d." in EM.testo_emissivita(em)[0] and "anno non indicato" in EM.etichetta_fonte(em)
+
+
+def test_f_ispra_mappatura_delle_classi():
+    da = _griglia_lst(20, 20)
+    # una colonna di pixel Landsat (3 sotto-pixel) per classe: 1, 2 costruiti; 3, 4, 5, 6, 0 non costruiti; 255 senza dato
+    c = np.zeros((60, 60), dtype="uint8")
+    for i, cod in enumerate([1, 2, 3, 4, 5, 6, 0, 255]):
+        c[:, 3 * i:3 * i + 3] = cod
+    c[:, 30:] = 3                                                                 # almeno un pixel consumato: raster informativo
+    s = dict(codes=c, x0=500000.0, y_top=4640000.0, res=10.0, crs=32633)
+    f, dett = EM.f_ispra(da, CRS, s, in_italia=True)
+    riga = f.values[0]
+    assert riga[0] == pytest.approx(1.0) and riga[1] == pytest.approx(1.0) and riga[2:7].tolist() == [0.0] * 5 and np.isnan(riga[7]) and dett["anno"] == 2024
+    assert np.allclose(riga[10:], 0.0)
+    # la riproiezione verso un'altra zona UTM con crs come stringa
+    s2 = dict(s, crs="EPSG:32633")
+    assert np.allclose(EM.f_ispra(da, CRS, s2)[0].values[0, :2], 1.0)
+
+
+def test_f_ispra_non_disponibile_fuori_italia_o_senza_dato():
+    da = _griglia_lst(20, 20)
+    with pytest.raises(EM.ErroreFonte, match="solo l'Italia"):
+        EM.f_ispra(da, CRS, _suolo(), in_italia=False)
+    with pytest.raises(EM.ErroreFonte, match="nessun raster"):
+        EM.f_ispra(da, CRS, None, in_italia=True)
+    with pytest.raises(EM.ErroreFonte, match="nessun pixel di suolo consumato"):
+        EM.f_ispra(da, CRS, _suolo(0, 0), in_italia=None)
+    with pytest.raises(EM.ErroreFonte, match="nessun pixel di suolo consumato"):
+        EM.f_ispra(da, CRS, dict(_suolo(4, 5)), in_italia=True)                   # solo classi non consumate: stesso risultato di un raster vuoto
+    assert EM.f_ispra(da, CRS, _suolo(), in_italia=None)[0].values[0, 0] == pytest.approx(1.0)     # None: si riconosce dai dati
+
+
+def test_auto_prima_fonte_clms_e_le_altre_non_si_toccano(tmp_path, senza_rete):
+    em = EM.prepara(_ris(), _zone_AB(), "auto", clms=_esito_clms(_imd_utm(tmp_path, 80, 20)), suolo=_suolo(), in_italia=True)
+    assert em["stato"] == "ok" and em["scelta_usata"] == "clms" and em["fonte_usata"] == "clms" and em["anno_fonte"] == 2024 and em["avvisi"] == []
+    t = em["tab"].set_index("zone_id")
+    assert t.loc["A", "f_imp"] == pytest.approx(0.80) and t.loc["B", "f_imp"] == pytest.approx(0.20)
+    atteso = EM.correggi_lst(40.0, 0.97, 0.80) - 40.0                                 # formula invariata: f x 0,964 + (1 - f) x eps_Sobrino
+    assert em["offset"]["A"] == pytest.approx(atteso) and t.loc["A", "eps_nuova"] == pytest.approx(0.8 * 0.964 + 0.2 * 0.97)
+    assert [x["fonte"] for x in em["tentativi"]] == ["clms"] and em["tentativi"][0]["esito"] == "usata"
+    assert "Imperviousness" in em["citazione"] and "10.2909/f0bcb6f0" in em["citazione"] and EM.avviso_fallback(em) is None
+    assert "2024" in EM.testo_emissivita(em)[0] and "Imperviousness Density" in EM.testo_emissivita(em)[0] and EM.etichetta_fonte(em) == "CLMS Imperviousness Density 2024"
+
+
+def test_auto_clms_fuori_linea_ripiega_su_ispra_con_avviso_nel_manifest(tmp_path, senza_rete):
+    off = {"stato": "ispra", "path": None, "dettaglio": "Secret CLMS_SERVICE_KEY assente o vuoto", "risoluzione": "10m", "da_cache": False}
+    em = EM.prepara(_ris(), _zone_AB(), "auto", clms=off, suolo=_suolo(1, 0), in_italia=True)
+    assert em["stato"] == "ok" and em["scelta_usata"] == "ispra" and em["anno_fonte"] == 2024
+    t = em["tab"].set_index("zone_id")
+    assert t.loc["A", "f_imp"] == pytest.approx(1.0) and t.loc["B", "f_imp"] == pytest.approx(0.0)
+    assert [x["fonte"] for x in em["tentativi"]] == ["clms", "ispra"] and em["tentativi"][0]["esito"] == "non_disponibile" and "CLMS_SERVICE_KEY" in em["tentativi"][0]["motivo"]
+    assert len(em["avvisi"]) == 1 and "CLMS" in em["avvisi"][0] and "consumo di suolo ISPRA 2024" in em["avvisi"][0] and EM.avviso_fallback(em)
+    p = EM.aggiungi_al_manifest(str(tmp_path), em)
+    m = json.loads(open(p, encoding="utf-8").read())["emissivita"]
+    assert m["fonte_usata"] == "ispra" and m["anno_fonte"] == 2024 and m["catena"] == ["clms", "ispra", "worldcover"] and m["tentativi"][0]["esito"] == "non_disponibile" and m["avvisi"]
+    assert "CC BY 4.0" in m["licenza"] and "Arpa Piemonte" in m["citazione"]
+    assert EM.applica_a_raster({"lst_giorno": (_griglia_lst(), CRS)}, em)["f_costruito"][0].values[0, 0] == pytest.approx(100.0)
+
+
+def test_auto_ispra_fuori_italia_ripiega_su_worldcover(tmp_path, senza_rete):
+    off = {"stato": "ispra", "path": None, "dettaglio": "servizio non raggiungibile"}
+    em = EM.prepara(_ris(), _zone_AB(), "auto", clms=off, suolo=_suolo(0, 0), in_italia=False, scarica=_scarica_meta())
+    assert em["stato"] == "ok" and em["scelta_usata"] == "worldcover" and em["anno_fonte"] == 2021 and [x["fonte"] for x in em["tentativi"]] == ["clms", "ispra", "worldcover"]
+    assert "Italia" in em["tentativi"][1]["motivo"] and len(em["avvisi"]) == 1 and "ESA WorldCover" in em["avvisi"][0]
+    assert "10.5281/zenodo.7254221" in em["citazione"] and EM.etichetta_fonte(em) == "ESA WorldCover 2021"
+    # senza il dato dell'Italia (None) un raster vuoto equivale a «nessuna informazione»
+    em2 = EM.prepara(_ris(), _zone_AB(), "auto", clms=None, suolo=_suolo(0, 0), in_italia=None, scarica=_scarica_meta())
+    assert em2["scelta_usata"] == "worldcover" and em2["tentativi"][1]["fonte"] == "ispra" and em2["tentativi"][1]["esito"] == "non_disponibile"
+
+
+def test_auto_sceglie_la_prima_fonte_che_copre_tutte_le_zone(tmp_path, senza_rete):
+    parziale = _esito_clms(_imd_utm(tmp_path, 60, 255))                               # CLMS senza dato a destra: B scoperta
+    em = EM.prepara(_ris(), _zone_AB(), "auto", clms=parziale, suolo=_suolo(1, 0), in_italia=True)
+    assert em["scelta_usata"] == "ispra" and em["stato"] == "ok" and em["n_zone_usate"] == 2
+    assert [x["esito"] for x in em["tentativi"]] == ["parziale", "usata"] and "1 zone su 2" in em["tentativi"][0]["motivo"] and em["avvisi"]
+    # nessuna fonte copre tutte le zone: vince la migliore, a parita la prima della catena; le fonti non sono mescolate
+    suolo_a = _suolo(1, 0)
+    suolo_a["codes"][:, 30:] = 0
+    suolo_a["x0"] += 300.0                                                            # raster ISPRA spostato: copre solo la zona B
+    em2 = EM.prepara(_ris(), _zone_AB(), "auto", clms=parziale, suolo=suolo_a, in_italia=True, scarica=_scarica_meta(destra=0))
+    assert em2["stato"] == "parziale" and em2["scelta_usata"] == "clms" and set(em2["offset"]) == {"A"} and em2["n_zone_usate"] == 1
+    assert [x["esito"] for x in em2["tentativi"]].count("usata_parziale") == 1 and "per quelle resta l'emissività di Sobrino" in em2["motivo"]
+    assert np.isfinite(em2["f"][0].values[:, :10]).all() and np.isnan(em2["f"][0].values[:, 10:]).all()
+
+
+def test_scelta_forzata_non_ricade_su_altre_fonti(tmp_path, senza_rete):
+    off = {"stato": "ispra", "path": None, "dettaglio": "chiave assente"}
+    for scelta, kw in (("clms", dict(clms=off, suolo=_suolo(), in_italia=True)), ("ispra", dict(suolo=None, in_italia=True)), ("ispra", dict(suolo=_suolo(), in_italia=False))):
+        em = EM.prepara(_ris(), _zone_AB(), scelta, scarica=_scarica_meta(), **kw)
+        assert em["stato"] == "sobrino" and em["scelta_usata"] == "sobrino" and em["fonte_usata"] is None and em["offset"] == {} and em["lst"] is None
+        assert [x["fonte"] for x in em["tentativi"]] == [scelta] and "resta l'emissività di Sobrino" in em["motivo"] and "non applicata" in EM.avviso_fallback(em)
+        assert em["citazione"] is None
+    forzata = EM.prepara(_ris(), _zone_AB(), "ispra", clms=_esito_clms(_imd_utm(tmp_path)), suolo=_suolo(), in_italia=True)    # CLMS disponibile, ma si e chiesto ISPRA
+    assert forzata["scelta_usata"] == "ispra" and forzata["tentativi"][0]["fonte"] == "ispra" and len(forzata["tentativi"]) == 1 and forzata["avvisi"] == []
+    wc = EM.prepara(_ris(), _zone_AB(), "worldcover", clms=_esito_clms(_imd_utm(tmp_path)), suolo=_suolo(), in_italia=True, scarica=_scarica_meta())
+    assert wc["scelta_usata"] == "worldcover" and wc["anno_fonte"] == 2021 and wc["avvisi"] == []
+
+
+def test_nessuno_e_alias_sobrino_non_leggono_nessuna_fonte(senza_rete):
+    for v in ("nessuno", "sobrino"):
+        em = EM.prepara(_ris(), _zone_AB(), v, clms=_esito_clms("x"), suolo=_suolo(), in_italia=True)
+        assert em["stato"] == "non_richiesto" and em["scelta"] == "nessuno" and em["scelta_usata"] == "sobrino" and em["tentativi"] == [] and EM.avviso_fallback(em) is None
+        assert "nessuno" in EM.testo_emissivita(em)[0] and EM.info_json(em)["catena"] == []
+
+
+def test_auto_senza_raster_lst_non_chiama_nessuna_fonte(senza_rete):
+    em = EM.prepara({"extra": {}, "avvisi": [], "anno": 2024}, _zone_AB(), "auto", clms=_esito_clms("x"), suolo=_suolo(), in_italia=True, motivo_assente="RUN_SENTINEL = False")
+    assert em["stato"] == "sobrino" and em["motivo"].startswith("RUN_SENTINEL = False") and em["tentativi"] == []
+
+
+def test_auto_nessuna_fonte_disponibile_resta_sobrino_con_elenco(senza_rete):
+    def rete_assente(*a):
+        raise EM.ErroreWorldCover("tassello N39E012 non raggiungibile (URLError)")
+    em = EM.prepara(_ris(), _zone_AB(), "auto", clms=None, suolo=None, in_italia=None, scarica=rete_assente)
+    assert em["stato"] == "sobrino" and em["offset"] == {} and [x["fonte"] for x in em["tentativi"]] == ["clms", "ispra", "worldcover"]
+    assert all(x["esito"] == "non_disponibile" for x in em["tentativi"]) and "N39E012" in em["motivo"] and "nessuna fonte" in em["motivo"]
+    assert EM.info_json(em)["tentativi"][2]["fonte"] == "worldcover" and "non applicata" in EM.avviso_fallback(em)
