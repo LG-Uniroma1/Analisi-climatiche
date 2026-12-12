@@ -293,6 +293,16 @@ osservazioni: per questo la sezione 13 confronta lo storico con la rianalisi ERA
   radiazione; senza credenziali, quota o pixel validi resta l'albedo del modello e il report lo dichiara. La WBGT di Liljegren non dipende da questa albedo.
   Il report ha una sezione con mappa, tabella per zona e confronto prima e dopo; la 7b ha il livello «Albedo (Sentinel-2)». Con
   {codice('ALBEDO_FONTE = "modello"')} il comportamento è quello precedente. Non provata con dati Sentinel-2 reali.
+- Tabella per classe di superficie ({codice('ALBEDO_FONTE = \"tabella\"')}, e ripiego di {codice('\"sentinel2\"')}): il modulo {codice('edh_superfici.py')} ha una tabella
+  per sei classi WorldCover (alberi, arbusti, prato e coltivo, costruito, suolo nudo, acqua) con albedo ed emissività basso, centro e alto, ciascuna con
+  fonte e nota. L'albedo viene dalle zone climatiche locali {cit('stewart_oke2012')}, dal rapporto LBL per il costruito {cit('bretz1992')}, da Oke {cit('oke1987')}
+  e dai valori predefiniti di SOLWEIG {cit('umep_solweig')}; l'emissività dalle classi MODIS di banda 31 {cit('snyder1998')}. I centri sono scelte di progetto
+  (punto medio, 0,15 per il costruito); le corrispondenze tra classi WorldCover, LCZ e IGBP sono ipotesi dichiarate nel report. Per ogni zona si leggono le frazioni
+  di classe dal ritaglio WorldCover già in cache (se non c'è, una sola lettura dei tasselli pubblici) {cit('d_worldcover')} e si calcola α = Σ f α_c con la banda
+  basso-alto. Con {codice('\"sentinel2\"')} la tabella vale solo per le zone senza Sentinel-2, prima del modello. Il report mostra la tabella, le frazioni, il confronto tra
+  Sentinel-2, tabella e albedo del modello e la sensibilità della temperatura media radiante alla banda. Un file CSV o JSON dell'utente
+  ({codice('ALBEDO_TABELLA_FILE')}) sostituisce le classi presenti. L'emissività per classe è solo informativa: la formula della LST (0,964 per il costruito) non cambia.
+  Non provata con una zona reale.
 - Emissività del costruito ({codice('EMISSIVITA_COSTRUITO')} = {codice('\"auto\"')}, predefinito): nella temperatura superficiale diurna di Landsat l'emissività
   non è più solo quella di Sobrino da NDVI. Per ogni pixel di 30 m si calcola la quota costruita f dai pixel di 10 m di una fonte scelta con una
   catena, nell'ordine: (1) la densità di impermeabilizzazione 2024 di Copernicus (HRL Imperviousness Density, 0-100 %, f = densità / 100) {cit('d_clms_imd')},
