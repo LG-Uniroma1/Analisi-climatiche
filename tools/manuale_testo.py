@@ -289,17 +289,23 @@ osservazioni: per questo la sezione 13 confronta lo storico con la rianalisi ERA
   radiazione; senza credenziali, quota o pixel validi resta l'albedo del modello e il report lo dichiara. La WBGT di Liljegren non dipende da questa albedo.
   Il report ha una sezione con mappa, tabella per zona e confronto prima e dopo; la 7b ha il livello «Albedo (Sentinel-2)». Con
   {codice('ALBEDO_FONTE = "modello"')} il comportamento è quello precedente. Non provata con dati Sentinel-2 reali.
-- Emissività del costruito ({codice('EMISSIVITA_COSTRUITO')} = {codice('\"worldcover\"')}, predefinito): nella temperatura superficiale diurna di Landsat l'emissività
-  non è più solo quella di Sobrino da NDVI. Per ogni pixel di 30 m si calcola la quota costruita f come frazione dei nove pixel di 10 m della
-  mappa ESA WorldCover 2021 di classe «Built-up» {cit('d_worldcover')} e si usa ε = f x 0,964 + (1 - f) x ε di Sobrino. Il valore 0,964
-  (intervallo 0,956-0,972) è la media della classe urbana nella banda 10 di Landsat {cit('ranjbar2025', 'snyder1998')}. I tasselli sono
-  pubblici (nessuna credenziale in più) e restano in cache. La LST è ricalcolata alla stessa temperatura di brillanza: per un pixel
-  interamente costruito sono circa 0,5 K in più a 320 K, e 0,008 su ε valgono circa 0,6 K. Il valore di zona (mediana pluriennale)
-  riceve la differenza media pixel per pixel dell'ultima estate e la SUHI è ricalcolata; la LST notturna Sentinel-3 (1 km) resta
-  invariata. Il report ha una sezione con tabella prima e dopo per zona e limiti; la 7b ha il livello «Quota costruita». È un valore di
-  classe e non di materiale, la mappa è del 2021 e ha accuratezza globale 76,7 %. Con {codice('EMISSIVITA_COSTRUITO = \"sobrino\"')}, o se
-  WorldCover non è raggiungibile, il comportamento è quello precedente e il report lo dichiara. LST e SUHI non entrano nel rischio. Non
-  provata con dati Landsat reali.
+- Emissività del costruito ({codice('EMISSIVITA_COSTRUITO')} = {codice('\"auto\"')}, predefinito): nella temperatura superficiale diurna di Landsat l'emissività
+  non è più solo quella di Sobrino da NDVI. Per ogni pixel di 30 m si calcola la quota costruita f dai pixel di 10 m di una fonte scelta con una
+  catena, nell'ordine: (1) la densità di impermeabilizzazione 2024 di Copernicus (HRL Imperviousness Density, 0-100 %, f = densità / 100) {cit('d_clms_imd')},
+  con la stessa chiave e la stessa cache dell'impermeabilizzazione della sezione 5; (2) il consumo di suolo ISPRA 2024, solo Italia {cit('d_ispra_consumo')},
+  già in cache, dove conta come costruito il consumo permanente (edifici, strade pavimentate, ferrovia, aeroporti, porti, altre aree impermeabili o
+  pavimentate, serre pavimentate, discariche) e non il consumo reversibile, le rotonde e gli svincoli e le coperture non consumate {cit('ispra_definizioni')};
+  (3) la mappa ESA WorldCover 2021 di classe «Built-up» {cit('d_worldcover')}, ripiego finale e unica fonte fuori dall'Italia. Vince la prima fonte che
+  copre tutte le zone; una fonte non disponibile (per esempio senza chiave CLMS) è saltata in silenzio e il motivo è nel manifest e nel report, con la
+  fonte usata e l'anno. Si usa ε = f x 0,964 + (1 - f) x ε di Sobrino, qualunque sia la fonte. Il valore 0,964
+  (intervallo 0,956-0,972) è la media della classe urbana nella banda 10 di Landsat {cit('ranjbar2025', 'snyder1998')}. La LST è ricalcolata alla stessa
+  temperatura di brillanza: per un pixel interamente costruito sono circa 0,5 K in più a 320 K, e 0,008 su ε valgono circa 0,6 K. Il valore di zona
+  (mediana pluriennale) riceve la differenza media pixel per pixel dell'ultima estate e la SUHI è ricalcolata; la LST notturna Sentinel-3 (1 km) resta
+  invariata. Il report ha una sezione con tabella prima e dopo per zona e limiti della fonte usata; la 7b ha il livello «Quota costruita». È un valore di
+  classe e non di materiale; la validazione del prodotto Copernicus 2024 è indicata come in sospeso, il consumo di suolo è binario a 10 m e la mappa
+  WorldCover è del 2021 con accuratezza globale 76,7 %. Con {codice('EMISSIVITA_COSTRUITO = \"nessuno\"')}, o se nessuna fonte è disponibile, il
+  comportamento è quello precedente e il report lo dichiara. LST e SUHI non entrano nel rischio. Non provata con dati Landsat reali né con il servizio
+  CLMS reale.
 - CAMS solar radiation time-series dall'Atmosphere Data Store {cit('d_cams', 'd_cams_licenza')}: radiazione globale e diffusa osservata
   da satellite, usata per tarare la frazione diffusa locale (sezione 5g).
 
