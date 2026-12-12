@@ -1,7 +1,8 @@
 # SPDX-FileCopyrightText: 2026 Luca Gugliermetti
 # SPDX-License-Identifier: EUPL-1.2
-"""Sezione «Emissività del costruito (WorldCover)» del report: quota costruita per zona (ESA WorldCover 2021, classe 50), emissività usata e effetto sulla LST diurna di zona
-(composita dell'ultima estate e valore pluriennale, prima e dopo), con i limiti. Nessuna sezione se EMISSIVITA_COSTRUITO = sobrino (report invariato)."""
+"""Sezione «Emissività del costruito (fonte e anno)» del report: quota costruita per zona dalla fonte effettivamente usata (CLMS Imperviousness Density 2024, consumo di suolo ISPRA 2024 o ESA WorldCover 2021;
+catena EMISSIVITA_COSTRUITO), emissività usata e effetto sulla LST diurna di zona (composita dell'ultima estate e valore pluriennale, prima e dopo), con i limiti della fonte usata e dell'emissività.
+Nessuna sezione se EMISSIVITA_COSTRUITO = nessuno (report invariato)."""
 from pathlib import Path
 
 import numpy as np
@@ -9,13 +10,33 @@ import pandas as pd
 
 import edh_emissivita as EM
 
-NOME_FILE = "quota_costruita_worldcover.png"
-TITOLO = "Emissività del costruito (WorldCover)"
-DIDASCALIA = "su sfondo satellitare Esri World Imagery; quota di pixel ESA WorldCover 2021 di classe «Built-up» dentro i pixel Landsat di 30 m, media per zona; bordo nero: zone"
+NOME_FILE = "quota_costruita_emissivita.png"
+TITOLO = "Emissività del costruito"
+ETICHETTA_TABELLA = {"clms": "CLMS IMD", "ispra": "ISPRA", "worldcover": "WorldCover"}
+DESCRIZIONE_QUOTA = {
+    "clms": "media dei sotto-pixel di 10 m della densità di impermeabilizzazione Copernicus HRL (0-100 %, diviso 100) dentro i pixel Landsat di 30 m",
+    "ispra": "quota di sotto-pixel di 10 m in consumo di suolo permanente (ISPRA/SNPA 2024) dentro i pixel Landsat di 30 m",
+    "worldcover": "quota di pixel ESA WorldCover 2021 di classe «Built-up» dentro i pixel Landsat di 30 m",
+}
+
+
+def titolo(em):
+    """Titolo della sezione con la fonte usata e l'anno, se c'è una correzione."""
+    e = EM.etichetta_fonte(em)
+    return f"{TITOLO} ({e})" if e else TITOLO
+
+
+def didascalia(em):
+    """Didascalia della mappa (la fonte effettiva e l'anno)."""
+    d = DESCRIZIONE_QUOTA.get((em or {}).get("scelta_usata"), "quota costruita dentro i pixel Landsat di 30 m")
+    return f"su sfondo satellitare Esri World Imagery; {d}, media per zona; bordo nero: zone"
+
+
+DIDASCALIA = didascalia(None)
 
 
 def da_includere(em):
-    """True se la sezione va nel report: EMISSIVITA_COSTRUITO = worldcover (usata o con ripiego dichiarato). Con «sobrino» il report non cambia."""
+    """True se la sezione va nel report: EMISSIVITA_COSTRUITO diverso da «nessuno» (fonte usata o ripiego dichiarato). Con «nessuno» (o «sobrino») il report non cambia."""
     return bool(em) and em.get("stato") not in (None, "non_richiesto")
 
 
@@ -35,7 +56,7 @@ def mappa_png(em, zones, path, dpi=150, basemap=True, basemap_source="Esri.World
         return None
     g = zones.to_crs(4326).copy()
     g["_v"] = v
-    X.static_risk_map(g, "_v", title="Quota costruita (WorldCover)", cmap="Greys", vmin=0.0, vmax=100.0, label="Quota costruita [%]", basemap=basemap, basemap_source=basemap_source,
+    X.static_risk_map(g, "_v", title=f"Quota costruita ({EM.etichetta_fonte(em) or 'emissività'})", cmap="Greys", vmin=0.0, vmax=100.0, label="Quota costruita [%]", basemap=basemap, basemap_source=basemap_source,
                       path=path, dpi=dpi, meta=dict(indicatore="f_imp_pct", unita="%"))
     return Path(path)
 
@@ -49,30 +70,52 @@ def tabella_zone(em):
     for r in t.itertuples():
         righe.append([str(r.zone_id), _f(100 * r.f_imp, 0), _f(r.eps_sobrino, 3), _f(r.eps_nuova, 3), _f(r.lst_sobrino_c, 1), _f(r.lst_nuova_c, 1), _f(r.delta_k, 2),
                       f"{_f(r.delta_k_eps_alta, 2)} / {_f(r.delta_k_eps_bassa, 2)}", _f(getattr(r, "lst_pluriennale_sobrino_c", np.nan), 1), _f(getattr(r, "lst_pluriennale_nuova_c", np.nan), 1),
-                      "WorldCover" if r.usata else "Sobrino"])
+                      ETICHETTA_TABELLA.get(em.get("scelta_usata"), "Sobrino") if r.usata else "Sobrino"])
     return pd.DataFrame(righe, columns=["Zona", "Costruito [%]", "ε Sobrino", "ε nuova", "LST estate prima [°C]", "LST estate dopo [°C]", "Δ LST [K]", "Δ a ε 0,972 / 0,956 [K]",
                                         "LST pluriennale prima [°C]", "LST pluriennale dopo [°C]", "Emissività usata"])
 
 
-LIMITI = (
+LIMITI_FONTE = {
+    "clms": (
+        "Quota costruita da Copernicus HRL Imperviousness Density 2024 (10 m; Sentinel-2 gennaio-dicembre 2024, rete neurale U-Net addestrata su prodotti di riferimento; edizione di maggio 2026): è una stima della densità di impermeabilizzazione "
+        "(0-100 % del pixel di 10 m), non una classificazione degli edifici; l'impermeabilizzazione include strade e piazzali e non distingue i materiali; la validazione indipendente del prodotto 2024 è indicata come in sospeso sulla pagina "
+        "del prodotto e l'accuratezza locale non è nota; il valore è uguale per tutte le estati. Densità 255 (fuori area) e valori oltre 100 non sono usati."),
+    "ispra": (
+        "Quota costruita dal consumo di suolo ISPRA/SNPA 2024 (10 m, solo Italia, distribuzione Arpa Piemonte): si conta come costruito il consumo PERMANENTE (edifici, strade pavimentate, ferrovia, aeroporti, porti, altre aree impermeabili o pavimentate, "
+        "serre pavimentate, discariche) e non il consumo reversibile (terra battuta, cantieri, cave, fotovoltaico a terra), le rotonde e gli svincoli, i corpi idrici artificiali e le serre non pavimentate; la classe è letta dal colore del servizio "
+        "cartografico (non dal dato vettoriale/raster originale), il valore è binario a 10 m (0 o 1 per sotto-pixel), la massicciata ferroviaria e le discariche contano come costruito e le rotonde no; il servizio non distingue il suolo non consumato "
+        "dalle aree fuori dall'Italia e per questo un raster senza nessun pixel consumato è trattato come assente."),
+    "worldcover": (
+        "Quota costruita da ESA WorldCover 10 m 2021 v200 (classe «Built-up»): la mappa è del 2021 e l'accuratezza globale è del 76,7 %; errori di classificazione della classe Built-up e trasformazioni successive al 2021 non sono corretti; "
+        "il valore è binario a 10 m (0 o 1 per sotto-pixel)."),
+}
+LIMITI_COMUNI = (
     "Limiti. Il valore 0,964 (0,956-0,972) è l'emissività media della classe «urbano» in banda 10 di Landsat 8-9 (ASTER e MODIS): è un valore di classe, non di materiale (tetti, asfalto e calcestruzzo hanno emissività diverse) "
-    "né della città in esame; un'incertezza di 0,008 su ε vale circa 0,6 K (a 320 K) sulla LST dove il pixel è interamente costruito. ESA WorldCover è del 2021 (v200) e l'accuratezza globale della mappa è del 76,7 %: errori di classificazione "
-    "della classe Built-up e trasformazioni successive al 2021 non sono corretti. La quota costruita è calcolata sui 3 x 3 sotto-pixel di 10 m di ogni pixel di 30 m (vicino più prossimo dalla griglia in gradi), non sulla geometria "
-    "reale degli edifici; dove meno della metà dei sotto-pixel ha dato resta l'emissività di Sobrino. La correzione della LST di zona (mediana pluriennale della Statistics API) usa la differenza media pixel per pixel della composita "
+    "né della città in esame; un'incertezza di 0,008 su ε vale circa 0,6 K (a 320 K) sulla LST dove il pixel è interamente costruito. {fonte} "
+    "La quota costruita è calcolata sui 3 x 3 sotto-pixel di 10 m di ogni pixel di 30 m (vicino più prossimo), non sulla geometria "
+    "reale degli edifici; dove meno della metà dei sotto-pixel ha dato resta l'emissività di Sobrino e le fonti non sono mescolate nello stesso pixel. La correzione della LST di zona (mediana pluriennale della Statistics API) usa la differenza media pixel per pixel della composita "
     "dell'ultima estate: la Statistics API non vede la quota costruita, quindi non è un ricalcolo pluriennale; la differenza dipende poco dalla temperatura. La LST notturna Sentinel-3 SLSTR (1 km) è invariata: prodotto ufficiale L2 con "
     "emissività propria, non ricalcolabile da qui, con pixel quasi sempre misto. La LST e la SUHI sono descrittive e non entrano nel rischio; la temperatura media radiante (Tmr) non cambia."
 )
+LIMITI = LIMITI_COMUNI.format(fonte=LIMITI_FONTE["worldcover"])   # testo con la fonte WorldCover (compatibilità)
+
+
+def limiti(em):
+    """Testo dei limiti con quelli della fonte effettivamente usata (senza correzione: tutte le fonti della catena, in ordine)."""
+    u = (em or {}).get("scelta_usata")
+    fonte = LIMITI_FONTE[u] if u in LIMITI_FONTE else " ".join(LIMITI_FONTE[k] for k in EM.CATENA)
+    return LIMITI_COMUNI.format(fonte=fonte)
 
 
 def add_section(doc, state, n, em, zones, png_dir=None, basemap=True, basemap_source="Esri.WorldImagery", dpi=150):
-    """Sezione «Emissività del costruito (WorldCover)» (chiamata da edh_report_layout.build_report con emissivita=...). Ritorna n."""
+    """Sezione «Emissività del costruito (fonte e anno)» (chiamata da edh_report_layout.build_report con emissivita=...). Ritorna n."""
     import edh_report as R
     from docx.shared import Pt
-    doc.add_heading(f"{n}. {TITOLO}", 1)
+    doc.add_heading(f"{n}. {titolo(em)}", 1)
     for riga in EM.testo_emissivita(em):
         doc.add_paragraph(riga)
     doc.add_paragraph(f"Metodo: eps = f x {_f(em['eps_costruito'], 3)} + (1 - f) x eps di Sobrino; 1/LST_nuova = 1/LST + (lambda/rho) ln(eps/eps di Sobrino) (stessa temperatura di brillanza). "
-                      f"Dato: {EM.CITAZIONE}, licenza {EM.LICENZA}. Valore 0,964: " + " ; ".join(em.get("fonti") or EM.FONTI_EPS) + ".").runs[0].font.size = Pt(9)
+                      f"Dato: {em.get('citazione') or 'nessuna fonte della quota costruita usata'}" + (f", licenza {em['licenza']}" if em.get("licenza") else "") + (f", anno {em['anno_fonte']}" if em.get("anno_fonte") else "") + ". Valore 0,964: " + " ; ".join(em.get("fonti") or EM.FONTI_EPS) + ".").runs[0].font.size = Pt(9)
     tz = tabella_zone(em)
     if tz is not None:
         doc.add_heading(f"{n}.1 Quota costruita e LST per zona", 2)
@@ -87,6 +130,6 @@ def add_section(doc, state, n, em, zones, png_dir=None, basemap=True, basemap_so
         if pm is not None:
             import edh_figure as F
             F.inserisci(doc, pm)
-            R._caption(doc, state, f"Quota costruita (WorldCover) {DIDASCALIA}" + F.testo_valori(pm) + ".")
-    doc.add_paragraph(LIMITI).runs[0].font.size = Pt(9)
+            R._caption(doc, state, f"Quota costruita ({EM.etichetta_fonte(em) or 'emissività'}) {didascalia(em)}" + F.testo_valori(pm) + ".")
+    doc.add_paragraph(limiti(em)).runs[0].font.size = Pt(9)
     return n
