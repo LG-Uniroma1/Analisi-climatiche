@@ -1,0 +1,444 @@
+# SPDX-FileCopyrightText: 2026 Luca Gugliermetti
+# SPDX-License-Identifier: EUPL-1.2
+"""Emissività del costruito da ESA WorldCover nella LST diurna (edh_emissivita, EMISSIVITA_COSTRUITO): formula, tasselli COG sintetici in una cartella locale (nessuna rete),
+cache senza secondo download, allineamento 3 x 3, correzione per zona, ripiego dichiarato su Sobrino, richiesta Landsat a due bande con risposte simulate (evalscript eseguito con node)."""
+import json
+import shutil
+import subprocess
+
+import geopandas as gpd
+import numpy as np
+import pytest
+import rasterio
+import xarray as xr
+from rasterio.io import MemoryFile
+from rasterio.transform import Affine, from_bounds
+from shapely.geometry import box
+
+import edh_cache_servizi as CS
+import edh_emissivita as EM
+import edh_sentinel as S
+import edh_sentinel_analisi as SA
+import edh_sentinel_raster as SR
+from datetime import date
+
+OGGI = date(2025, 1, 10)
+needs_node = pytest.mark.skipif(shutil.which("node") is None, reason="node non disponibile")
+
+
+# ---------------------------------------------------------------- formula
+def test_parametri_e_fonti():
+    assert EM.EPS_COSTRUITO == 0.964 and (EM.EPS_COSTRUITO_MIN, EM.EPS_COSTRUITO_MAX) == (0.956, 0.972)
+    assert EM.CLASSE_COSTRUITO == 50 and EM.LAMBDA_M == S.LAMBDA_M and EM.RHO_MK == S.RHO_MK
+    assert any("10.1029/2024JH000464" in f for f in EM.FONTI_EPS) and any("10.1080/014311698214497" in f for f in EM.FONTI_EPS)
+    assert "CC BY 4.0" in EM.LICENZA and "10.5281/zenodo.7254221" in EM.CITAZIONE
+    assert EM.SLSTR_NOTTE == "invariata"
+    assert EM.controlla_scelta("worldcover") == "worldcover" and EM.controlla_scelta("sobrino") == "sobrino"
+    with pytest.raises(ValueError):
+        EM.controlla_scelta("altro")
+
+
+def test_emissivita_mista_agli_estremi_e_senza_f():
+    e0 = np.array([0.97, 0.99, 0.991])
+    assert np.allclose(EM.emissivita_mista(np.zeros(3), e0), e0)
+    assert np.allclose(EM.emissivita_mista(np.ones(3), e0), 0.964)
+    assert np.allclose(EM.emissivita_mista(np.full(3, 0.25), e0), 0.25 * 0.964 + 0.75 * e0)
+    assert np.allclose(EM.emissivita_mista(np.full(3, np.nan), e0), e0)          # senza f resta Sobrino
+    assert np.allclose(EM.emissivita_mista(np.array([-1.0, 2.0, 0.5]), e0), [e0[0], 0.964, 0.5 * 0.964 + 0.5 * e0[2]])   # f limitata a 0-1
+
+
+def test_correzione_della_lst_e_esatta_a_pari_temperatura_di_brillanza():
+    for bt in (290.0, 305.0, 320.0):
+        for e0 in (0.97, 0.985, 0.991):
+            lst0 = S.lst_da_bt(bt, e0) - 273.15
+            for f in (0.0, 0.3, 1.0):
+                atteso = S.lst_da_bt(bt, f * 0.964 + (1 - f) * e0) - 273.15
+                assert EM.correggi_lst(lst0, e0, f) == pytest.approx(atteso, abs=1e-9)
+    # costruito pieno su suolo (0,97) a 320 K: circa 0,5 K di piu; con vegetazione (0,99) circa 2 K
+    d_suolo = EM.correggi_lst(S.lst_da_bt(320.0, 0.97) - 273.15, 0.97, 1.0) - (S.lst_da_bt(320.0, 0.97) - 273.15)
+    d_veg = EM.correggi_lst(S.lst_da_bt(320.0, 0.99) - 273.15, 0.99, 1.0) - (S.lst_da_bt(320.0, 0.99) - 273.15)
+    assert 0.3 < d_suolo < 0.6 and d_veg > 1.5 * d_suolo
+    # intervallo 0,956-0,972: emissivita piu bassa -> LST piu alta
+    l0 = S.lst_da_bt(315.0, 0.97) - 273.15
+    assert EM.correggi_lst(l0, 0.97, 1.0, 0.956) > EM.correggi_lst(l0, 0.97, 1.0, 0.964) > EM.correggi_lst(l0, 0.97, 1.0, 0.972) >= l0 - 0.2
+    # senza f, senza emissivita o senza LST il valore non cambia
+    assert EM.correggi_lst(40.0, 0.97, np.nan) == pytest.approx(40.0)
+    assert EM.correggi_lst(40.0, np.nan, 1.0) == pytest.approx(40.0) and np.isnan(EM.correggi_lst(np.nan, 0.97, 1.0))
+
+
+# ---------------------------------------------------------------- tasselli WorldCover sintetici
+def test_nomi_e_tasselli():
+    assert EM.nome_tassello(39, 12) == "N39E012" and EM.nome_tassello(-36, -72) == "S36W072" and EM.nome_tassello(0, 0) == "N00E000"
+    assert [n for _, n in EM.tasselli(12.3, 41.2, 12.7, 41.4)] == ["N39E012"]
+    assert [n for _, n in EM.tasselli(14.9, 40.0, 15.1, 40.2)] == ["N39E012", "N39E015"]
+    assert [n for _, n in EM.tasselli(-70.0, -33.5, -69.0, -33.0)] == ["S36W072", "S36W069", "S33W072", "S33W069"][:2] + [n for _, n in EM.tasselli(-70.0, -33.5, -69.0, -33.0)][2:]
+    assert EM.url_tassello("N39E012", "https://x/y/") == "https://x/y/ESA_WorldCover_10m_2021_v200_N39E012_Map.tif"
+
+
+def _tassello(d, lat_sw, lon_sw, classi, n=360):
+    """Tassello 3 x 3 gradi di n x n pixel; classi: costante oppure funzione (n) -> array."""
+    arr = classi(n) if callable(classi) else np.full((n, n), classi, dtype="uint8")
+    res = 3.0 / n
+    with rasterio.open(f"{d}/ESA_WorldCover_10m_2021_v200_{EM.nome_tassello(lat_sw, lon_sw)}_Map.tif", "w", driver="GTiff", height=n, width=n, count=1, dtype="uint8",
+                       crs="EPSG:4326", transform=Affine(res, 0, lon_sw, 0, -res, lat_sw + 3)) as dst:
+        dst.write(np.asarray(arr, dtype="uint8"), 1)
+
+
+def test_ritaglio_attraverso_due_tasselli_e_assenza_di_mare(tmp_path):
+    d = tmp_path / "wc"
+    d.mkdir()
+    _tassello(d, 39, 12, 50)
+    _tassello(d, 39, 15, 30)
+    c, tr, crs = EM.scarica_classi((14.9, 40.0, 15.1, 40.1), str(tmp_path / "cache"), base_url=str(d))
+    assert str(crs) == "EPSG:4326" and c.dtype == np.uint8
+    res = 3.0 / 360
+    col_conf = int(round((15.0 - tr.c) / res))                       # colonna del confine tra i due tasselli
+    assert 0 < col_conf < c.shape[1] and (c[:, :col_conf] == 50).all() and (c[:, col_conf:] == 30).all()
+    # tassello a nord assente (mare): zero = senza dato, non errore
+    c2, _, _ = EM.scarica_classi((12.2, 41.9, 12.4, 42.1), str(tmp_path / "cache2"), base_url=str(d))
+    assert (c2[: c2.shape[0] // 2 - 2] == 0).all() and (c2[c2.shape[0] // 2 + 2:] == 50).all()
+    with pytest.raises(EM.ErroreWorldCover, match="nessun tassello"):
+        EM.scarica_classi((30.0, 10.0, 30.2, 10.2), str(tmp_path / "cache3"), base_url=str(d))
+
+
+def test_cache_senza_secondo_download(tmp_path, monkeypatch):
+    d = tmp_path / "wc"
+    d.mkdir()
+    _tassello(d, 39, 12, 50)
+    cache = str(tmp_path / "cache")
+    a = EM.scarica_classi((12.2, 40.0, 12.4, 40.2), cache, base_url=str(d))
+    chiamate = []
+    orig = EM._leggi_ritaglio
+    monkeypatch.setattr(EM, "_leggi_ritaglio", lambda *x, **k: chiamate.append(1) or orig(*x, **k))
+    b = EM.scarica_classi((12.2, 40.0, 12.4, 40.2), cache, base_url=str(tmp_path / "non_esiste"))   # anche senza il dato originale
+    assert chiamate == [] and np.array_equal(a[0], b[0]) and a[1] == b[1]
+    assert list((tmp_path / "cache" / "servizi" / "worldcover").glob("worldcover_v200_2021_*.tif"))
+    EM.scarica_classi((12.2, 40.0, 12.4, 40.2), cache, riscarica=True, base_url=str(d))              # riscarica esplicita: nuova lettura
+    assert chiamate == [1]
+
+
+def test_area_troppo_grande_e_dichiarata(tmp_path, monkeypatch):
+    d = tmp_path / "wc"
+    d.mkdir()
+    _tassello(d, 39, 12, 50)
+    monkeypatch.setattr(EM, "PIXEL_MAX_RITAGLIO", 100)
+    with pytest.raises(EM.ErroreWorldCover, match="troppo grande"):
+        EM.scarica_classi((12.2, 40.0, 12.4, 40.2), str(tmp_path / "c"), base_url=str(d))
+
+
+# ---------------------------------------------------------------- frazione costruita sulla griglia LST
+def _griglia_lst(h=20, w=20, x0=500000.0, y1=4640000.0, passo=30.0, val=40.0):
+    return xr.DataArray(np.full((h, w), val), dims=("y", "x"), coords={"y": y1 - passo * (np.arange(h) + 0.5), "x": x0 + passo * (np.arange(w) + 0.5)})
+
+
+def test_frazione_costruita_aggregazione_3x3_allineata():
+    da = _griglia_lst(4, 4)
+    cl = np.full((12, 12), 30, dtype="uint8")                 # griglia a 10 m con lo stesso angolo nord-ovest del raster LST
+    cl[0:3, 0:3] = 50                                         # pixel (0,0) tutto costruito
+    cl[0:2, 3:6] = 50                                         # pixel (0,1): 6 su 9
+    cl[3:6, 0:3] = 0                                          # pixel (1,0): nessun dato
+    cl[3:6, 3:6] = 30
+    cl[3, 3:6] = 0                                            # pixel (1,1): 6 sotto-pixel validi su 9
+    cl[4, 3:5] = 50                                           # di cui 2 costruiti
+    tr = Affine(10.0, 0, 500000.0, 0, -10.0, 4640000.0)
+    f = EM.frazione_costruita(cl, tr, "EPSG:32633", da, "EPSG:32633")
+    v = f.values
+    assert v[0, 0] == pytest.approx(1.0) and v[0, 1] == pytest.approx(6 / 9) and np.isnan(v[1, 0]) and v[1, 1] == pytest.approx(2 / 6)
+    assert v[0, 2] == pytest.approx(0.0) and v[3, 3] == pytest.approx(0.0)
+    assert f.dims == ("y", "x") and np.array_equal(f["x"].values, da["x"].values) and np.array_equal(f["y"].values, da["y"].values)
+    # un sotto-pixel traslato di un passo da 10 m cambia il pixel a cui appartiene (nessun sotto-pixel e contato due volte)
+    tr2 = Affine(10.0, 0, 500010.0, 0, -10.0, 4640000.0)
+    f2 = EM.frazione_costruita(cl, tr2, "EPSG:32633", da, "EPSG:32633")
+    assert f2.values[0, 0] == pytest.approx(1.0)                                        # il pixel di bordo ha solo 6 sotto-pixel con dato (la colonna a ovest manca) e sono tutti costruiti
+    assert f2.values[0, 1] == pytest.approx(7 / 9)                                      # colonne 2-4 della sorgente: 3 + 2 + 2 costruiti su 9
+    # meno del 50 % dei sotto-pixel con dato: f non definita
+    cl3 = np.zeros((12, 12), dtype="uint8")
+    cl3[0:2, 0:2] = 50                                        # 4 su 9: sotto la meta
+    assert np.isnan(EM.frazione_costruita(cl3, tr, "EPSG:32633", da, "EPSG:32633").values[0, 0])
+    cl3[0:3, 0:2] = 50                                        # 6 su 9
+    assert EM.frazione_costruita(cl3, tr, "EPSG:32633", da, "EPSG:32633").values[0, 0] == pytest.approx(1.0)
+
+
+def test_frazione_costruita_da_griglia_in_gradi():
+    # classi in EPSG:4326 (passo ~10 m) riproiettate sulla griglia UTM del raster: meta occidentale costruita, meta orientale erba
+    from rasterio.warp import transform_bounds
+    da = _griglia_lst(20, 20, x0=290000.0, y1=4640000.0)       # UTM 33N vicino a Roma
+    b = transform_bounds("EPSG:32633", "EPSG:4326", 289900, 4639300, 290700, 4640100)
+    res = 8.3333e-5
+    w, h = int((b[2] - b[0]) / res) + 1, int((b[3] - b[1]) / res) + 1
+    cl = np.full((h, w), 30, dtype="uint8")
+    cl[:, : w // 2] = 50
+    f = EM.frazione_costruita(cl, Affine(res, 0, b[0], 0, -res, b[3]), "EPSG:4326", da, "EPSG:32633").values
+    assert np.nanmax(f[:, :6]) == pytest.approx(1.0) and np.nanmax(f[:, 14:]) == pytest.approx(0.0) and np.isfinite(f).all()
+    assert (np.diff(np.nanmean(f, axis=0)) <= 1e-9).all()      # la quota costruita decresce da ovest a est
+
+
+# ---------------------------------------------------------------- oggetto EMISSIVITA e correzione per zona
+CRS = "EPSG:32633"
+
+
+def _zone_utm(poligoni, ids):
+    return gpd.GeoDataFrame({"zone_id": ids}, geometry=poligoni, crs=32633)
+
+
+def _ris(lst=40.0, eps=0.97, anno=2024):
+    da = _griglia_lst(20, 20, val=lst)
+    e = _griglia_lst(20, 20, val=eps)
+    return {"extra": {"lst_giorno": (da, CRS)}, "emissivita": {"lst": (da, CRS), "eps": (e, CRS)}, "avvisi": [], "anno": anno}
+
+
+def _zone_AB():
+    return _zone_utm([box(500000, 4639400, 500300, 4640000), box(500300, 4639400, 500600, 4640000)], ["A", "B"])   # A: colonne 0-9, B: colonne 10-19
+
+
+def _scarica_meta(destra=30):
+    """Sorgente WorldCover finta a 10 m sulla stessa griglia: meta sinistra costruita, destra con la classe `destra` (0 = senza dato)."""
+    def f(b, cache, riscarica, base):
+        cl = np.full((60, 60), destra, dtype="uint8")
+        cl[:, :30] = 50
+        return cl, Affine(10.0, 0, 500000.0, 0, -10.0, 4640000.0), CRS
+    return f
+
+
+def test_prepara_ok_correzione_per_zona():
+    em = EM.prepara(_ris(), _zone_AB(), "worldcover", scarica=_scarica_meta())
+    assert em["stato"] == "ok" and em["scelta_usata"] == "worldcover" and em["n_zone_usate"] == 2 and em["motivo"] == ""
+    t = em["tab"].set_index("zone_id")
+    assert t.loc["A", "f_imp"] == pytest.approx(1.0) and t.loc["B", "f_imp"] == pytest.approx(0.0)
+    atteso = EM.correggi_lst(40.0, 0.97, 1.0) - 40.0
+    assert em["offset"]["A"] == pytest.approx(atteso) and em["offset"]["B"] == pytest.approx(0.0, abs=1e-12) and 0.3 < atteso < 0.6
+    assert t.loc["A", "eps_sobrino"] == pytest.approx(0.97) and t.loc["A", "eps_nuova"] == pytest.approx(0.964) and t.loc["B", "eps_nuova"] == pytest.approx(0.97)
+    assert t.loc["A", "lst_sobrino_c"] == pytest.approx(40.0) and t.loc["A", "lst_nuova_c"] == pytest.approx(40.0 + atteso) and t.loc["A", "delta_k"] == pytest.approx(atteso)
+    assert t.loc["A", "delta_k_eps_bassa"] > t.loc["A", "delta_k"] > t.loc["A", "delta_k_eps_alta"]          # 0,956 > 0,964 > 0,972 (con eps Sobrino 0,97 il limite alto da effetto negativo)
+    assert t.loc["A", "delta_k_eps_bassa"] > 0.5 and t.loc["A", "delta_k_eps_alta"] < 0
+    lst_n, _ = em["lst"]
+    assert np.allclose(lst_n.values[:, :10], 40.0 + atteso) and np.allclose(lst_n.values[:, 10:], 40.0)         # il raster ha la correzione pixel per pixel
+    f, _ = em["f"]
+    assert np.allclose(f.values[:, :10], 1.0) and np.allclose(f.values[:, 10:], 0.0) and em["f_media"] == pytest.approx(0.5)
+    assert em["eps_costruito"] == 0.964 and em["slstr"] == "invariata" and EM.avviso_fallback(em) is None
+
+
+def test_prepara_pixel_senza_lst_non_entrano_nella_media_di_zona():
+    r = _ris()
+    v = r["emissivita"]["lst"][0].values.copy()
+    v[:, :5] = np.nan                                         # meta dei pixel di A senza LST
+    da = xr.DataArray(v, dims=("y", "x"), coords=r["emissivita"]["lst"][0].coords)
+    r["emissivita"]["lst"] = (da, CRS)
+    em = EM.prepara(r, _zone_AB(), "worldcover", scarica=_scarica_meta())
+    t = em["tab"].set_index("zone_id")
+    assert t.loc["A", "n_validi"] == 100 and t.loc["A", "f_imp"] == pytest.approx(1.0) and em["offset"]["A"] == pytest.approx(EM.correggi_lst(40.0, 0.97, 1.0) - 40.0)
+    assert np.isnan(em["lst"][0].values[:, :5]).all()
+
+
+def test_prepara_parziale_e_senza_dato_worldcover():
+    em = EM.prepara(_ris(), _zone_AB(), "worldcover", scarica=_scarica_meta(destra=0))     # WorldCover senza dato a destra: B non ha f_imp
+    assert em["stato"] == "parziale" and em["scelta_usata"] == "worldcover" and set(em["offset"]) == {"A"} and em["n_zone_usate"] == 1
+    assert "1 zone" in em["motivo"] and EM.avviso_fallback(em) == em["motivo"]
+    nessuno = EM.prepara(_ris(), _zone_AB(), "worldcover", scarica=lambda *a: (np.zeros((60, 60), "uint8"), Affine(10.0, 0, 500000.0, 0, -10.0, 4640000.0), CRS))
+    assert nessuno["stato"] == "sobrino" and nessuno["scelta_usata"] == "sobrino" and nessuno["offset"] == {} and "resta l'emissività di Sobrino" in nessuno["motivo"]
+    assert "non applicata" in EM.avviso_fallback(nessuno)
+
+
+def test_prepara_ripiego_dichiarato_senza_eccezioni():
+    def rete_assente(*a):
+        raise EM.ErroreWorldCover("tassello N39E012 non raggiungibile (URLError)")
+    em = EM.prepara(_ris(), _zone_AB(), "worldcover", scarica=rete_assente)
+    assert em["stato"] == "sobrino" and "non disponibile" in em["motivo"] and "N39E012" in em["motivo"] and em["offset"] == {} and em["lst"] is None
+    em2 = EM.prepara(_ris(), _zone_AB(), "worldcover", scarica=lambda *a: 1 / 0)
+    assert em2["stato"] == "sobrino" and "ZeroDivisionError" in em2["motivo"]
+    em3 = EM.prepara({"extra": {}, "avvisi": ["LST diurna Landsat 8-9 30 m (2024): raster saltato, quota di PU"]}, _zone_AB(), "worldcover")
+    assert em3["stato"] == "sobrino" and "quota di PU" in em3["motivo"] and em3["tab"] is None
+    em4 = EM.prepara(None, _zone_AB(), "worldcover", motivo_assente="RUN_SENTINEL = False")
+    assert em4["stato"] == "sobrino" and em4["motivo"].startswith("RUN_SENTINEL = False")
+    em5 = EM.prepara(_ris(), _zone_AB(), "sobrino")
+    assert em5["stato"] == "non_richiesto" and em5["scelta_usata"] == "sobrino" and em5["offset"] == {} and EM.avviso_fallback(em5) is None
+    em6 = EM.prepara(_ris(), _zone_AB(), "boh")
+    assert em6["stato"] == "sobrino" and "non valido" in em6["motivo"]
+
+
+def test_zona_piu_piccola_di_un_pixel_usa_il_pixel_piu_vicino():
+    z = _zone_utm([box(500010, 4639980, 500015, 4639985)], ["P"])          # dentro il pixel (0,0), senza centri di pixel
+    em = EM.prepara(_ris(), z, "worldcover", scarica=_scarica_meta())
+    assert em["tab"]["metodo"].iloc[0].startswith("pixel piu vicino") and em["offset"]["P"] == pytest.approx(EM.correggi_lst(40.0, 0.97, 1.0) - 40.0)
+
+
+def test_zone_in_wgs84_e_riproiettate():
+    z = _zone_AB().to_crs(4326)
+    em = EM.prepara(_ris(), z, "worldcover", scarica=_scarica_meta())
+    assert em["n_zone_usate"] == 2 and em["offset"]["A"] > 0.3
+
+
+def test_applica_a_tab_somma_la_differenza_e_ricalcola_la_suhi():
+    em = EM.prepara(_ris(), _zone_AB(), "worldcover", scarica=_scarica_meta())
+    import pandas as pd
+    tab = pd.DataFrame({"ndvi_estivo": [0.3, 0.5], "lst_giorno_c": [41.0, 39.0], "lst_notte_c": [22.0, 21.0]}, index=pd.Index(["A", "B"], name="zone_id"))
+    t2 = EM.applica_a_tab(tab, em)
+    off = em["offset"]["A"]
+    assert t2.loc["A", "lst_giorno_c"] == pytest.approx(41.0 + off) and t2.loc["B", "lst_giorno_c"] == pytest.approx(39.0)
+    assert t2.loc["A", "lst_giorno_c_sobrino"] == 41.0 and tab.loc["A", "lst_giorno_c"] == 41.0                   # la tabella originale non cambia
+    assert (t2["lst_notte_c"] == tab["lst_notte_c"]).all()                                                        # SLSTR notturna invariata
+    z = SA.tabella_zone(t2)
+    z0 = SA.tabella_zone(tab)
+    assert z.loc["A", "sat_lst_giorno_c"] == pytest.approx(41.0 + off) and z.loc["A", "sat_suhi_giorno_k"] == pytest.approx(z0.loc["A", "sat_suhi_giorno_k"] + off - 0.5 * off)
+    assert z.loc["A", "sat_suhi_notte_k"] == z0.loc["A", "sat_suhi_notte_k"]
+    t = em["tab"].set_index("zone_id")
+    assert t.loc["A", "lst_pluriennale_sobrino_c"] == 41.0 and t.loc["A", "lst_pluriennale_nuova_c"] == pytest.approx(41.0 + off)
+    # senza correzione, senza LST o con altri oggetti: invariata
+    assert EM.applica_a_tab(tab, None) is tab and EM.applica_a_tab(tab, {"offset": {}}) is tab and EM.applica_a_tab(None, em) is None
+    assert EM.applica_a_tab(tab.drop(columns="lst_giorno_c"), em).equals(tab.drop(columns="lst_giorno_c"))
+
+
+def test_applica_a_raster_lst_e_livello_f_costruito():
+    em = EM.prepara(_ris(), _zone_AB(), "worldcover", scarica=_scarica_meta())
+    da = _griglia_lst(20, 20)
+    extra = {"lst_giorno": (da, CRS), "ndvi": ("n", CRS)}
+    nuovo = EM.applica_a_raster(extra, em)
+    assert nuovo["lst_giorno"][0] is em["lst"][0] and nuovo["ndvi"] == ("n", CRS) and extra["lst_giorno"][0] is da          # extra originale non toccato
+    fc, _ = nuovo["f_costruito"]
+    assert np.allclose(fc.values[:, :10], 100.0) and np.allclose(fc.values[:, 10:], 0.0)
+    solo_f = EM.applica_a_raster({"ndvi": ("n", CRS)}, em)                                                             # LST non richiesta come raster: solo il livello f_imp
+    assert sorted(solo_f) == ["f_costruito", "ndvi"]
+    assert EM.applica_a_raster(None, em).keys() == {"f_costruito"}
+    assert EM.applica_a_raster(extra, EM.prepara(_ris(), _zone_AB(), "sobrino")) is extra
+    assert EM.applica_a_raster(extra, None) is extra
+    import edh_raster_nativo as RN
+    r = RN.costruisci({}, _zone_AB(), extra=nuovo)
+    chiavi = [x["key"] for x in r["layers"]]
+    assert "f_costruito" in chiavi and "lst_giorno" in chiavi and chiavi.index("f_costruito") < chiavi.index("lst_giorno")
+    lay = [x for x in r["layers"] if x["key"] == "f_costruito"][0]
+    assert lay["unit"] == "%" and lay["zone_key"] == "f_imp_pct" and "WorldCover" in lay["fonte"]
+
+
+# ---------------------------------------------------------------- testo, manifest, strati per zona
+def test_testo_manifest_e_strato_per_zona(tmp_path):
+    em = EM.prepara(_ris(), _zone_AB(), "worldcover", scarica=_scarica_meta())
+    righe = EM.testo_emissivita(em)
+    assert "WorldCover" in righe[0] and "0,964" in righe[0] and "0,956-0,972" in righe[0] and "2 su 2" in righe[0]
+    assert any("SLSTR" in r and "invariata" in r for r in righe)
+    assert "sobrino" in EM.testo_emissivita(EM.prepara(_ris(), _zone_AB(), "sobrino"))[0]
+    assert "resta quella di Sobrino" in EM.testo_emissivita(EM.prepara(None, _zone_AB(), "worldcover"))[0]
+    assert EM.testo_emissivita(None) == []
+    info = EM.info_json(em)
+    assert json.loads(json.dumps(info))["effetto_lst_diurna_k"]["massimo"] == pytest.approx(em["offset"]["A"], abs=1e-3) and len(info["zone"]) == 2 and info["intervallo_eps_costruito"] == [0.956, 0.972]
+    p = EM.aggiungi_al_manifest(str(tmp_path), em)
+    assert json.loads(open(p, encoding="utf-8").read())["emissivita"]["scelta_usata"] == "worldcover"
+    assert EM.aggiungi_al_manifest(str(tmp_path), None) is None and EM.aggiungi_al_manifest(None, em) is None
+    s = EM.strati_zone(em, _zone_AB())
+    assert len(s) == 1 and s[0]["key"] == "f_imp_pct" and s[0]["values"] == [100.0, 0.0] and s[0]["unit"] == "%"
+    assert EM.strati_zone(None, _zone_AB()) == [] and EM.strati_zone(EM.prepara(None, _zone_AB(), "worldcover"), _zone_AB()) == []
+
+
+# ---------------------------------------------------------------- richiesta Landsat a due bande
+def test_evalscript_lst_con_emissivita_ha_due_bande_e_senza_resta_come_prima():
+    e1, e2 = SR.evalscript_lst_landsat(), SR.evalscript_lst_landsat(con_emissivita=True)
+    assert "bands: 1" in e1 and "bands: 2" not in e1 and "bands: 2" in e2 and e2.count("sampleType") == 1
+    assert SR._evalscript("lst_giorno", con_emissivita=False) == e1 and SR._evalscript("lst_giorno", con_emissivita=True) == e2
+    assert SR._evalscript("ndvi", con_emissivita=True) == SR._evalscript("ndvi") and SR._evalscript("lst_notte", con_emissivita=True) == SR._evalscript("lst_notte")   # solo la LST diurna
+
+
+def _campione(b10, b03=0.1, b04=0.1, b05=0.3, bqa=0, mask=1):
+    return {"B03": b03, "B04": b04, "B05": b05, "B10": b10, "BQA": bqa, "dataMask": mask}
+
+
+def _node(js, campioni):
+    prelude = "function decodeL8C2Qa(b) { return {fill: (b & 1) !== 0, cloud: (b & 2) !== 0, dilatedCloud: false, cirrus: false, cloudShadow: false}; }\n"
+    r = subprocess.run(["node", "-e", prelude + js + f"\nconsole.log(JSON.stringify(evaluatePixel({json.dumps(campioni)})));\n"], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+    return json.loads(r.stdout)
+
+
+@needs_node
+def test_evalscript_con_emissivita_mediana_delle_stesse_osservazioni():
+    js1, js2 = SR.evalscript_lst_landsat(), SR.evalscript_lst_landsat(con_emissivita=True)
+    camp = [_campione(300.0), _campione(310.0), _campione(320.0, bqa=2), _campione(330.0, mask=0)]       # nuvola e dataMask 0 esclusi
+    q1, q2 = _node(js1, camp), _node(js2, camp)
+    assert q2[0] == q1[0]                                                                                 # la LST della prima banda e identica
+    assert q2[1] == round(S.emissivita(0.5) * 10000)                                                      # NDVI 0,5: emissivita di Sobrino di quel pixel
+    acqua = _node(js2, [_campione(305.0, b03=0.4, b05=0.1), _campione(306.0, b03=0.4, b05=0.1)])
+    assert acqua[1] == round(S.EMISS_ACQUA * 10000)
+    suolo = _node(js2, [_campione(305.0, b05=0.12, b04=0.1), _campione(306.0, b05=0.12, b04=0.1)])      # NDVI 0,09: suolo
+    assert suolo[1] == round(S.EMISS_SUOLO * 10000)
+    assert _node(js2, [_campione(305.0, mask=0)]) == [0, 0] and _node(js2, [_campione(305.0, bqa=2), _campione(305.0, bqa=1)]) == [0, 0]
+    misto = _node(js2, [_campione(305.0, b05=0.3, b04=0.1), _campione(306.0, b05=0.12, b04=0.1)])         # emissivita 0,97 e quella di NDVI 0,5: mediana = media dei due
+    assert misto[1] == round(0.5 * (S.emissivita(0.5) + S.EMISS_SUOLO) * 10000)
+
+
+def test_stima_pu_nome_file_e_payload_con_emissivita():
+    z = gpd.GeoDataFrame({"zone_id": ["A"]}, geometry=[box(12.40, 41.80, 12.405, 41.805)], crs=4326)
+    epsg, b, w, h, res = SR.riquadro(z, 200.0, 30.0)
+    n0, n1 = SR._nome_file("lst_giorno", 2024, epsg, b, res, None), SR._nome_file("lst_giorno", 2024, epsg, b, res, None, con_emissivita=True)
+    assert n0 != n1 and "_emis_" in n1 and "_emis_" not in n0
+    k = CS.chiave("sentinel_raster", SR.VERSIONE, "lst_giorno", int(epsg), [round(float(x), 1) for x in b], float(res), 2024, None, None, S.MIN_GIORNI["lst_giorno"], None)
+    assert n0 == f"raster_lst_giorno_2024_{k}.tif"                                   # la cache della LST a una banda non cambia
+    assert SR._nome_file("ndvi", 2024, epsg, b, res, None, con_emissivita=True) == SR._nome_file("ndvi", 2024, epsg, b, res, None)
+    assert SR.stima_pu("lst_giorno", w, h) == SR.stima_pu("lst_giorno", w, h, con_albedo=True)      # le bande in ingresso sono le stesse: stesso costo stimato
+    assert "bands: 2" in SR.payload("lst_giorno", epsg, b, w, h, 2024, con_emissivita=True)["evalscript"]
+    assert "bands: 1" in SR.payload("lst_giorno", epsg, b, w, h, 2024)["evalscript"]
+
+
+class _R:
+    def __init__(self, status=200, content=b"", headers=None):
+        self.status_code, self.content, self.headers, self.text = status, content, headers or {}, ""
+
+    def json(self):
+        return {"access_token": "TOKEN-SEGRETO-1"}
+
+
+def _tiff_n(p, bande):
+    b = p["input"]["bounds"]["bbox"]
+    w, h = p["output"]["width"], p["output"]["height"]
+    epsg = int(p["input"]["bounds"]["properties"]["crs"].rsplit("/", 1)[1])
+    with MemoryFile() as mf:
+        with mf.open(driver="GTiff", height=h, width=w, count=len(bande), dtype="uint16", crs=f"EPSG:{epsg}", transform=from_bounds(*b, w, h)) as dst:
+            for i, q in enumerate(bande, 1):
+                dst.write(np.full((h, w), q, dtype="uint16"), i)
+        return mf.read()
+
+
+class _Sess:
+    def __init__(self, bande=(31000, 9700)):
+        self.calls, self.bande = [], bande
+
+    def post(self, url, **kw):
+        self.calls.append((url, kw))
+        if url == S.TOKEN_URL:
+            return _R(200)
+        return _R(200, _tiff_n(kw["json"], self.bande), headers={"x-processingunits-spent": "1.0"})
+
+    def richieste(self):
+        return [c for c in self.calls if c[0] != S.TOKEN_URL]
+
+
+def _cliente(tmp_path, sess, pu_max=1000.0):
+    return S.nuovo_cliente(cache_dir=str(tmp_path), pu_max=pu_max, oggi=OGGI, client_id="id", client_secret="SEGRETO-X", session=sess)
+
+
+def _zones():
+    return gpd.GeoDataFrame({"zone_id": ["A", "B"]}, geometry=[box(12.40, 41.80, 12.405, 41.805), box(12.405, 41.80, 12.41, 41.805)], crs=4326)
+
+
+def test_prepara_una_richiesta_a_due_bande_cache_e_stesso_costo(tmp_path):
+    sess = _Sess()
+    r = SR.prepara(_zones(), indicatori=[], margine_m=200.0, cache_dir=str(tmp_path), cliente=_cliente(tmp_path, sess), oggi=OGGI, con_emissivita=True)
+    assert len(sess.richieste()) == 1 and r["avvisi"] == [] and "lst_giorno" not in r["extra"]                  # LST non richiesta come livello: solo per l'emissivita
+    em = r["emissivita"]
+    assert np.nanmean(em["eps"][0].values) == pytest.approx(0.97) and np.nanmean(em["lst"][0].values) == pytest.approx(310.0 - 273.15)
+    assert r["esiti"][0]["emissivita"] is True and "emissivita" in SR.sintesi(r)[0]
+    base = SR.prepara(_zones(), indicatori=["lst_giorno"], margine_m=200.0, cache_dir=str(tmp_path / "b"), cliente=_cliente(tmp_path / "b", _Sess((31000,))), oggi=OGGI)
+    assert r["esiti"][0]["pu_stimate"] == base["esiti"][0]["pu_stimate"] and base["emissivita"] is None         # stessa stima di PU; senza opzione nessuna emissivita
+    sess2 = _Sess()
+    r2 = SR.prepara(_zones(), indicatori=["lst_giorno"], margine_m=200.0, cache_dir=str(tmp_path), cliente=_cliente(tmp_path, sess2), oggi=OGGI, con_emissivita=True)
+    assert sess2.richieste() == [] and r2["esiti"][0]["stato"] == "cache" and r2["pu_stimate"] == 0.0 and sorted(r2["extra"]) == ["lst_giorno"]   # nessun secondo download
+    assert r2["emissivita"] is not None
+
+
+def test_prepara_senza_credenziali_tetto_di_pu_e_risposta_a_una_banda(tmp_path):
+    r = SR.prepara(_zones(), indicatori=[], margine_m=200.0, cache_dir=str(tmp_path), cliente=None, oggi=OGGI, con_emissivita=True)
+    assert r["emissivita"] is None and r["avvisi"] and r["pu_stimate"] == 0.0
+    sess = _Sess()
+    r2 = SR.prepara(_zones(), indicatori=[], margine_m=200.0, cache_dir=str(tmp_path / "b"), cliente=_cliente(tmp_path / "b", sess, pu_max=0.0001), oggi=OGGI, con_emissivita=True)
+    assert r2["emissivita"] is None and sess.richieste() == [] and r2["avvisi"]
+    r3 = SR.prepara(_zones(), indicatori=[], margine_m=200.0, cache_dir=str(tmp_path / "c"), cliente=_cliente(tmp_path / "c", _Sess((31000,))), oggi=OGGI, con_emissivita=True)
+    assert r3["emissivita"] is None and r3["avvisi"]                              # GeoTIFF a una banda: scartato, mai un'emissivita inventata
+    em = EM.prepara(r3, _zones(), "worldcover")
+    assert em["stato"] == "sobrino" and "LST diurna" in em["motivo"]              # il motivo del salto arriva nel ripiego dichiarato

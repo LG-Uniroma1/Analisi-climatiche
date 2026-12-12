@@ -16,6 +16,11 @@ i valori per zona (mediana di piu estati, Statistical API); servono solo per ved
 Albedo a onde corte (opzione con_albedo, ALBEDO_FONTE = sentinel2): la STESSA richiesta dell'NDVI (stesse scene, stessa maschera SCL, stessa composita) restituisce una seconda banda,
 l'albedo a banda larga di ogni osservazione valida (combinazione lineare di B02, B03, B04, B08, B11, B12 con i coefficienti di Bonafoni e Sekertekin 2020, edh_albedo.COEFF) e ne prende
 la mediana per pixel. La stima delle PU usa le 7 bande lette (B02, B03, B04, B08, B11, B12, SCL) invece di 3. La richiesta con albedo ha un nome di cache proprio: la cache dell'NDVI senza albedo non e toccata.
+
+Emissivita del costruito (opzione con_emissivita, EMISSIVITA_COSTRUITO = worldcover): la richiesta della LST diurna Landsat restituisce una seconda banda, la mediana per pixel dell'emissivita
+di Sobrino et al. (2004) usata per ogni osservazione valida (q = round(emissivita * 10000)), cosi che edh_emissivita possa sostituire l'emissivita dove WorldCover indica costruito.
+Le bande lette sono le stesse (le PU dipendono dalle bande in ingresso, non da quelle in uscita): stesso costo stimato; ma e una NUOVA richiesta con nome di cache proprio (la cache a una banda non basta,
+manca l'emissivita). La LST della prima banda e identica a quella a una banda.
 """
 import math
 from datetime import date
@@ -34,7 +39,7 @@ MAX_NUVOLE_S2 = 60          # copertura nuvolosa massima della scena Sentinel-2 
 BANDE_NDVI_ALBEDO = 7   # B02, B03, B04, B08, B11, B12, SCL (dataMask esclusa)
 BANDE = {"ndvi": 3, "lst_giorno": 5, "lst_notte": 3}   # bande lette dall'evalscript (dataMask esclusa); per Landsat B03, B04, B05, B10, BQA (stima prudente: piu del conteggio statistico)
 # valore = q * moltiplicatore + offset (q = 0: senza dato); per la LST il valore e in kelvin, convertito in gradi Celsius in lettura
-SCALA = {"ndvi": (1e-4, -1.0), "lst_giorno": (0.01, -273.15), "lst_notte": (0.01, -273.15), "albedo": (1e-4, 0.0)}   # albedo = q * 0,0001 (q = 0: senza dato)
+SCALA = {"ndvi": (1e-4, -1.0), "lst_giorno": (0.01, -273.15), "lst_notte": (0.01, -273.15), "albedo": (1e-4, 0.0), "emissivita": (1e-4, 0.0)}   # albedo ed emissivita = q * 0,0001 (q = 0: senza dato)
 CHIAVE_STRATO = {"ndvi": "ndvi", "lst_giorno": "lst_giorno", "lst_notte": "lst_notte", "albedo": "albedo"}   # chiavi attese da edh_raster_nativo.costruisci(extra=...)
 ETICHETTA = {"albedo": "Albedo Sentinel-2 10 m", "ndvi": "NDVI Sentinel-2 10 m", "lst_giorno": "LST diurna Landsat 8-9 30 m", "lst_notte": "LST notturna Sentinel-3 SLSTR 1 km"}
 RISOLUZIONE_M = {"ndvi": 10.0, "lst_giorno": 30.0, "lst_notte": 1000.0}   # passo richiesto (m): nativo di ciascun sensore
@@ -101,9 +106,10 @@ def _evalscript_ndvi_albedo(scl_valide, min_osservazioni):
             "}\n")
 
 
-def evalscript_lst_landsat(ndvis=None, ndviv=None, min_osservazioni=S.MIN_GIORNI["lst_giorno"]):
+def evalscript_lst_landsat(ndvis=None, ndviv=None, min_osservazioni=S.MIN_GIORNI["lst_giorno"], con_emissivita=False):
     """LST diurna Landsat 8-9 L1 come edh_sentinel.evalscript_lst_landsat (single-channel, emissivita da NDVI, Sobrino et al. 2004), poi mediana per pixel delle osservazioni valide.
-    Uscita UINT16: q = round(LST in kelvin * 100), 0 = senza dato."""
+    Uscita UINT16: q = round(LST in kelvin * 100), 0 = senza dato.
+    con_emissivita=True: seconda banda UINT16 con la mediana per pixel dell'emissivita di Sobrino delle STESSE osservazioni valide, q = round(emissivita * 10000), 0 = senza dato."""
     ndvis = S.NDVI_SUOLO if ndvis is None else float(ndvis)
     ndviv = S.NDVI_VEG if ndviv is None else float(ndviv)
     if not (ndvis < ndviv):
@@ -111,7 +117,7 @@ def evalscript_lst_landsat(ndvis=None, ndviv=None, min_osservazioni=S.MIN_GIORNI
     return ("//VERSION=3\n"
             "function setup() {\n"
             "  return {input: [{bands: [\"B03\", \"B04\", \"B05\", \"B10\", \"BQA\", \"dataMask\"]}],\n"
-            "          output: {id: \"default\", bands: 1, sampleType: \"UINT16\"}, mosaicking: \"ORBIT\"};\n"
+            f"          output: {{id: \"default\", bands: {2 if con_emissivita else 1}, sampleType: \"UINT16\"}}, mosaicking: \"ORBIT\"}};\n"
             "}\n"
             f"var NDVIs = {ndvis}, NDVIv = {ndviv}, EW = {S.EMISS_ACQUA}, ES = {S.EMISS_SUOLO}, EV = {S.EMISS_VEG}, F = {S.FATTORE_F};\n"
             f"var LAMBDA = {S.LAMBDA_M}, RHO = {S.RHO_MK}, LMIN = {S.LST_MIN_C}, LMAX = {S.LST_MAX_C};\nvar MIN_OSS = {int(min_osservazioni)};\n" + _MEDIANA_JS +
@@ -129,13 +135,15 @@ def evalscript_lst_landsat(ndvis=None, ndviv=None, min_osservazioni=S.MIN_GIORNI
             "  else { var pv = Math.pow((ndvi - NDVIs) / (NDVIv - NDVIs), 2); e = EV * pv + ES * (1 - pv) + (1 - ES) * (1 - pv) * F * EV; }\n"
             "  var bt = s.B10;\n"
             "  var lst = bt / (1 + (LAMBDA * bt / RHO) * Math.log(e));\n"
-            "  return (isFinite(lst) && lst - 273.15 > LMIN && lst - 273.15 < LMAX) ? lst : null;\n"
+            "  return (isFinite(lst) && lst - 273.15 > LMIN && lst - 273.15 < LMAX) ? {t: lst, e: e} : null;\n"
             "}\n"
             "function evaluatePixel(samples) {\n"
-            "  var v = [];\n"
-            "  for (var i = 0; i < samples.length; i++) { var x = lstPixel(samples[i]); if (x !== null) { v.push(x); } }\n"
-            "  if (v.length < MIN_OSS) { return [0]; }\n"
-            "  return [Math.round(mediana(v) * 100)];\n"
+            "  var v = [], ee = [];\n"
+            "  for (var i = 0; i < samples.length; i++) { var x = lstPixel(samples[i]); if (x !== null) { v.push(x.t); ee.push(x.e); } }\n"
+            + ("  if (v.length < MIN_OSS) { return [0, 0]; }\n"
+               "  return [Math.round(mediana(v) * 100), Math.max(1, Math.round(mediana(ee) * 10000))];\n" if con_emissivita else
+               "  if (v.length < MIN_OSS) { return [0]; }\n"
+               "  return [Math.round(mediana(v) * 100)];\n") +
             "}\n")
 
 
@@ -161,11 +169,11 @@ def evalscript_lst_slstr(min_osservazioni=S.MIN_GIORNI["lst_notte"]):
             "}\n")
 
 
-def _evalscript(ind, soglie_ndvi=None, scl_valide=S.SCL_VALIDE, con_albedo=False):
+def _evalscript(ind, soglie_ndvi=None, scl_valide=S.SCL_VALIDE, con_albedo=False, con_emissivita=False):
     if ind == "ndvi":
         return evalscript_ndvi(scl_valide, con_albedo=con_albedo)
     if ind == "lst_giorno":
-        return evalscript_lst_landsat(*(soglie_ndvi or (None, None)))
+        return evalscript_lst_landsat(*(soglie_ndvi or (None, None)), con_emissivita=con_emissivita)
     return evalscript_lst_slstr()
 
 
@@ -203,8 +211,8 @@ def stima_pu(ind, w, h, con_albedo=False):
     return S.stima_pu(w, h, BANDE_NDVI_ALBEDO if (con_albedo and ind == "ndvi") else BANDE[ind], n_campioni=S.SCENE_ATTESE[ind], statistica=False, float32=False)
 
 
-def payload(ind, epsg, bounds, w, h, anno, soglie_ndvi=None, scl_valide=S.SCL_VALIDE, con_albedo=False):
-    """Corpo della richiesta alla Process API: un solo GeoTIFF UINT16 a una banda (NDVI con albedo: due bande, NDVI e albedo)."""
+def payload(ind, epsg, bounds, w, h, anno, soglie_ndvi=None, scl_valide=S.SCL_VALIDE, con_albedo=False, con_emissivita=False):
+    """Corpo della richiesta alla Process API: un solo GeoTIFF UINT16 a una banda (NDVI con albedo: due bande, NDVI e albedo; LST diurna con emissivita: due bande, LST ed emissivita di Sobrino)."""
     da, a = S.finestra_estate(anno)
     filtro = {"timeRange": {"from": da, "to": a}}
     if ind == "ndvi":
@@ -214,21 +222,23 @@ def payload(ind, epsg, bounds, w, h, anno, soglie_ndvi=None, scl_valide=S.SCL_VA
     return {"input": {"bounds": {"bbox": [float(b) for b in bounds], "properties": {"crs": f"http://www.opengis.net/def/crs/EPSG/0/{int(epsg)}"}},
                       "data": [{"type": S._TIPO[ind], "dataFilter": filtro}]},
             "output": {"width": int(w), "height": int(h), "responses": [{"identifier": "default", "format": {"type": "image/tiff"}}]},
-            "evalscript": _evalscript(ind, soglie_ndvi, scl_valide, con_albedo)}
+            "evalscript": _evalscript(ind, soglie_ndvi, scl_valide, con_albedo, con_emissivita)}
 
 
-def _nome_file(ind, anno, epsg, bounds, res, soglie_ndvi, con_albedo=False):
+def _nome_file(ind, anno, epsg, bounds, res, soglie_ndvi, con_albedo=False, con_emissivita=False):
     parti = ["sentinel_raster", VERSIONE, ind, int(epsg), [round(float(b), 1) for b in bounds], float(res), int(anno),
              list(S.SCL_VALIDE) if ind == "ndvi" else None, [round(float(x), 4) for x in soglie_ndvi] if (soglie_ndvi and ind == "lst_giorno") else None,
              S.MIN_GIORNI[ind], MAX_NUVOLE_S2 if ind == "ndvi" else None]
     if con_albedo and ind == "ndvi":
         parti.append("albedo_bonafoni2020")   # richiesta a due bande: nome proprio, la cache dell'NDVI senza albedo resta valida
-    return f"raster_{ind}{'_albedo' if (con_albedo and ind == 'ndvi') else ''}_{int(anno)}_{CS.chiave(*parti)}.tif"
+    if con_emissivita and ind == "lst_giorno":
+        parti.append("emissivita_sobrino2004")   # richiesta a due bande (LST ed emissivita): nome proprio, la cache della LST a una banda resta valida
+    return f"raster_{ind}{'_albedo' if (con_albedo and ind == 'ndvi') else ''}{'_emis' if (con_emissivita and ind == 'lst_giorno') else ''}_{int(anno)}_{CS.chiave(*parti)}.tif"
 
 
 # ---------------------------------------------------------------- lettura del GeoTIFF
 def leggi_geotiff(percorso_o_byte, epsg_ripiego=None, bounds_ripiego=None, ind="ndvi", banda=1):
-    """DataArray 2D (dims y, x; centri dei pixel nel CRS del file) con i valori fisici (NDVI; LST in gradi Celsius; ind = albedo con banda = 2 per l'albedo dei file a due bande), NaN dove q = 0. Ritorna (DataArray, crs)."""
+    """DataArray 2D (dims y, x; centri dei pixel nel CRS del file) con i valori fisici (NDVI; LST in gradi Celsius; ind = albedo o emissivita con banda = 2 per i file a due bande), NaN dove q = 0. Ritorna (DataArray, crs)."""
     import rasterio
     import xarray as xr
     from rasterio.io import MemoryFile
@@ -260,20 +270,22 @@ def _controlla(percorso, bande=1):
 
 
 # ---------------------------------------------------------------- scarico con cache
-def _uno(ind, zones, anno, margine_m, cliente, cache_dir, riscarica, soglie_ndvi, oggi, con_albedo=False):
-    """Raster di un indicatore. Ritorna (esito dict, (DataArray, crs) oppure None, (DataArray albedo, crs) oppure None: solo con con_albedo per l'NDVI). Non solleva: ogni problema e nell'esito."""
+def _uno(ind, zones, anno, margine_m, cliente, cache_dir, riscarica, soglie_ndvi, oggi, con_albedo=False, con_emissivita=False):
+    """Raster di un indicatore. Ritorna (esito dict, (DataArray, crs) oppure None, dict di strati aggiuntivi: {"albedo": (DataArray, crs)} con con_albedo per l'NDVI,
+    {"emissivita": (DataArray, crs)} con con_emissivita per la LST diurna; vuoto altrimenti). Non solleva: ogni problema e nell'esito."""
     con_albedo = bool(con_albedo) and ind == "ndvi"
-    esito = {"indicatore": ind, "etichetta": ETICHETTA[ind], "anno": int(anno), "stato": "saltato", "motivo": "", "pu_stimate": None, "pixel": None, "risoluzione_m": None, "albedo": con_albedo}
+    con_emissivita = bool(con_emissivita) and ind == "lst_giorno"
+    esito = {"indicatore": ind, "etichetta": ETICHETTA[ind], "anno": int(anno), "stato": "saltato", "motivo": "", "pu_stimate": None, "pixel": None, "risoluzione_m": None, "albedo": con_albedo, "emissivita": con_emissivita}
     if anno < S.ANNO_MIN[ind]:
         esito["motivo"] = f"anno {anno} prima della disponibilita del dato (dal {S.ANNO_MIN[ind]})"
-        return esito, None, None
+        return esito, None, {}
     if oggi < date(anno, 9, 1):
         esito["motivo"] = f"estate {anno} non ancora conclusa"
-        return esito, None, None
+        return esito, None, {}
     epsg, bounds, w, h, res = riquadro(zones, margine_m, RISOLUZIONE_M[ind])
-    pu = stima_pu(ind, w, h, con_albedo)
+    pu = stima_pu(ind, w, h, con_albedo)   # le bande in ingresso sono le stesse con l'emissivita: stessa stima
     esito.update(pu_stimate=round(pu, 2), pixel=[w, h], risoluzione_m=res)
-    nome = _nome_file(ind, anno, epsg, bounds, res, soglie_ndvi, con_albedo)
+    nome = _nome_file(ind, anno, epsg, bounds, res, soglie_ndvi, con_albedo, con_emissivita)
     stato = {"rete": False}
 
     def scarica_in(tmp):
@@ -284,52 +296,67 @@ def _uno(ind, zones, anno, margine_m, cliente, cache_dir, riscarica, soglie_ndvi
         if not ok:
             raise S.QuotaEsaurita(f"stima {pu:.1f} PU, {motivo}")
         stato["rete"] = True
-        r = cliente.post(URL, payload(ind, epsg, bounds, w, h, anno, soglie_ndvi, con_albedo=con_albedo), pu, accept="image/tiff")
+        r = cliente.post(URL, payload(ind, epsg, bounds, w, h, anno, soglie_ndvi, con_albedo=con_albedo, con_emissivita=con_emissivita), pu, accept="image/tiff")
         with open(tmp, "wb") as f:
             f.write(r.content)
 
     try:
         p = CS.ottieni_file("cdse", nome, scarica_in, cache_dir=cache_dir, riscarica=riscarica, scadenza_giorni=365, url=URL, stampa=False,
-                            controlla=(lambda q: _controlla(q, 2)) if con_albedo else _controlla)
+                            controlla=(lambda q: _controlla(q, 2)) if (con_albedo or con_emissivita) else _controlla)
         da, crs = leggi_geotiff(p, epsg_ripiego=epsg, bounds_ripiego=bounds, ind=ind)
         alb = leggi_geotiff(p, epsg_ripiego=epsg, bounds_ripiego=bounds, ind="albedo", banda=2) if con_albedo else None
+        emi = leggi_geotiff(p, epsg_ripiego=epsg, bounds_ripiego=bounds, ind="emissivita", banda=2) if con_emissivita else None
     except S.QuotaEsaurita as ex:
         esito["motivo"] = str(ex)
-        return esito, None, None
+        return esito, None, {}
     except S.ErroreCDSE as ex:
         esito["motivo"] = str(ex)
-        return esito, None, None
+        return esito, None, {}
     except Exception as ex:   # rete, GeoTIFF illeggibile, disco: il resto del notebook prosegue
         esito["motivo"] = f"{type(ex).__name__}: {S.pulisci(ex, 120)}"
-        return esito, None, None
-    if not np.isfinite(da.values).any() and not (alb is not None and np.isfinite(alb[0].values).any()):
+        return esito, None, {}
+    ok_alb = alb is not None and bool(np.isfinite(alb[0].values).any())
+    ok_emi = emi is not None and bool(np.isfinite(emi[0].values).any())
+    if not np.isfinite(da.values).any() and not ok_alb:
         esito.update(stato="vuoto", motivo="nessun pixel valido nell'estate (nuvole o area senza copertura)")
-        return esito, None, None
+        return esito, None, {}
     esito.update(stato="rete" if stato["rete"] else "cache", motivo="")
-    return esito, ((da, crs) if np.isfinite(da.values).any() else None), (alb if (alb is not None and np.isfinite(alb[0].values).any()) else None)
+    piu = {}
+    if ok_alb:
+        piu["albedo"] = alb
+    if ok_emi and np.isfinite(da.values).any():
+        piu["emissivita"] = emi
+    return esito, ((da, crs) if np.isfinite(da.values).any() else None), piu
 
 
-def prepara(zones, anni=None, indicatori=INDICATORI, margine_m=None, cache_dir=None, cliente=None, riscarica=False, soglie_ndvi=None, oggi=None, con_albedo=False):
+def prepara(zones, anni=None, indicatori=INDICATORI, margine_m=None, cache_dir=None, cliente=None, riscarica=False, soglie_ndvi=None, oggi=None, con_albedo=False, con_emissivita=False):
     """Raster per la mappa 7b. `cliente`: edh_sentinel.Cliente con la Quota della sezione 5e (None: solo cache). Ritorna dict:
     extra (chiave -> (DataArray, crs), da passare a save_stat_map come raster_extra), avvisi (testo per il notebook), esiti (uno per indicatore), pu_stimate (somma delle richieste fatte), anno.
     con_albedo=True: la richiesta dell'NDVI (fatta anche se "ndvi" non e tra gli indicatori) ha una seconda banda con l'albedo a banda larga; extra["albedo"] = (DataArray, crs) e ris["albedo"] lo riporta.
     Con con_albedo=True e "ndvi" non richiesto, extra non contiene "ndvi" (solo "albedo").
+    con_emissivita=True: la richiesta della LST diurna (fatta anche se "lst_giorno" non e tra gli indicatori) ha una seconda banda con l'emissivita di Sobrino; ris["emissivita"] = {"lst": (DataArray, crs), "eps": (DataArray, crs)} (LST e emissivita di Sobrino sulla stessa griglia)
+    e extra["lst_giorno"] resta la LST con l'emissivita di Sobrino (la correzione WorldCover e fatta da edh_emissivita). Con "lst_giorno" non richiesto, extra non lo contiene.
     Mai eccezioni: indicatori non ottenuti sono negli avvisi."""
     oggi = oggi or date.today()
     anno = anno_raster(anni, oggi)
     margine_m = MARGINE_RASTER_M if margine_m is None else margine_m
-    extra, avvisi, esiti, pu_rete = {}, [], [], 0.0
+    extra, avvisi, esiti, pu_rete, aggiuntivi = {}, [], [], 0.0, {}
     if zones is None or len(zones) == 0:
-        return {"extra": extra, "avvisi": ["raster saltato: nessuna zona"], "esiti": esiti, "pu_stimate": 0.0, "anno": anno}
+        return {"extra": extra, "avvisi": ["raster saltato: nessuna zona"], "esiti": esiti, "pu_stimate": 0.0, "anno": anno, "emissivita": None}
     chiesti = set(indicatori or [])
     if con_albedo:
         chiesti.add("ndvi")   # l'albedo viaggia nella richiesta dell'NDVI
+    if con_emissivita:
+        chiesti.add("lst_giorno")   # l'emissivita viaggia nella richiesta della LST diurna
     for ind in [i for i in INDICATORI if i in chiesti]:
-        esito, ris, alb = _uno(ind, zones, anno, margine_m, cliente, cache_dir, riscarica, soglie_ndvi, oggi, con_albedo=con_albedo)
+        esito, ris, piu = _uno(ind, zones, anno, margine_m, cliente, cache_dir, riscarica, soglie_ndvi, oggi, con_albedo=con_albedo, con_emissivita=con_emissivita)
         esiti.append(esito)
+        alb = piu.get("albedo")
         if alb is not None:
             extra["albedo"] = alb
-        if ris is not None and not (ind == "ndvi" and "ndvi" not in set(indicatori or [])):
+        if piu.get("emissivita") is not None and ris is not None:
+            aggiuntivi["emissivita"] = {"lst": ris, "eps": piu["emissivita"]}   # LST (Sobrino) ed emissivita di Sobrino sulla stessa griglia, per edh_emissivita
+        if ris is not None and not (ind in ("ndvi", "lst_giorno") and ind not in set(indicatori or [])):
             extra[CHIAVE_STRATO[ind]] = ris
         if ris is not None or alb is not None:
             if esito["stato"] == "rete":
@@ -341,7 +368,7 @@ def prepara(zones, anni=None, indicatori=INDICATORI, margine_m=None, cache_dir=N
             avvisi.append(f"{ETICHETTA[ind]} ({anno}): {esito['motivo']}")
         else:
             avvisi.append(f"{ETICHETTA[ind]} ({anno}): raster saltato, {esito['motivo']}")
-    return {"extra": extra, "avvisi": avvisi, "esiti": esiti, "pu_stimate": round(pu_rete, 2), "anno": anno}
+    return {"extra": extra, "avvisi": avvisi, "esiti": esiti, "pu_stimate": round(pu_rete, 2), "anno": anno, "emissivita": aggiuntivi.get("emissivita")}
 
 
 def sintesi(ris):
@@ -349,6 +376,6 @@ def sintesi(ris):
     righe = []
     for e in ris["esiti"]:
         if e["stato"] in ("rete", "cache"):
-            righe.append(f"{e['etichetta']}{' con albedo (Bonafoni e Sekertekin 2020)' if e.get('albedo') else ''} {e['anno']}: {e['pixel'][0]} x {e['pixel'][1]} pixel a {e['risoluzione_m']:g} m, "
+            righe.append(f"{e['etichetta']}{' con albedo (Bonafoni e Sekertekin 2020)' if e.get('albedo') else ''}{' con emissivita (seconda banda)' if e.get('emissivita') else ''} {e['anno']}: {e['pixel'][0]} x {e['pixel'][1]} pixel a {e['risoluzione_m']:g} m, "
                          + ("scaricato" if e["stato"] == "rete" else "da cache") + (f" (stima {e['pu_stimate']:g} PU)" if e["stato"] == "rete" else ""))
     return righe
