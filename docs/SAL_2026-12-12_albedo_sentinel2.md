@@ -17,7 +17,7 @@ Il testo IEEE non è consultabile da qui. I sei pesi coincidono in due fonti sec
 
 ## Limiti dichiarati
 - Albedo di cielo sereno (lambertiana, RMSE circa 0,02), non media di giornata; non considera le ombre.
-- Applicata solo negli indicatori per coppia zona-cella: serve `QUOTA_CORREGGI_T` applicata e `WITH_RADIATION`. La WBGT di Liljegren non dipende dall'albedo (cambia solo con `WBGT_METODO = "approssimato"`).
+- Applicata negli indicatori per coppia zona-cella e con `WITH_RADIATION`. Dopo c0bfdd1 non dipende più dall'orografia: senza correzione di quota si usano le stesse coppie con DT = 0 (`edh_quota_serie.prepara_solo_albedo`; `correzione_quota` con `solo_albedo = True`, `quota_applicata = False`). Costo: nei dati sintetici (1 zona, griglia 6x6, 2+2 anni) +2 % sul tempo di `run_climate`; cresce con il numero di coppie zona-cella (stesso costo per coppia della correzione di quota, con cache per coppia). La WBGT di Liljegren non dipende dall'albedo (cambia solo con `WBGT_METODO = "approssimato"`).
 - Emissività: nessuna modifica; proposta di valori con fonte nella nota del 12/12/2026 dell'indagine, in attesa del proprietario.
 
 ## Provato e non provato

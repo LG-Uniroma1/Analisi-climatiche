@@ -285,8 +285,8 @@ osservazioni: per questo la sezione 13 confronta lo storico con la rianalisi ERA
   banda con l'albedo, calcolata con i coefficienti di Bonafoni e Sekertekin {cit('bonafoni2020')} sulle bande B02, B03, B04, B08, B11 e B12
   (errore quadratico medio dichiarato circa 0,02, superficie lambertiana e cielo sereno). La media d'area dei pixel validi di ogni zona
   sostituisce l'albedo della cella del modello nella radiazione riflessa dal suolo della temperatura media radiante (circa 4 K ogni 0,1 di
-  albedo al sole di mezzogiorno). Vale solo negli indicatori per coppia zona-cella (serve la correzione di quota) e con la radiazione; senza
-  credenziali, quota o pixel validi resta l'albedo del modello e il report lo dichiara. La WBGT di Liljegren non dipende da questa albedo.
+  albedo al sole di mezzogiorno). Vale negli indicatori per coppia zona-cella (con la correzione di quota applicata o, se manca, con DT = 0: temperature della cella) e con la
+  radiazione; senza credenziali, quota o pixel validi resta l'albedo del modello e il report lo dichiara. La WBGT di Liljegren non dipende da questa albedo.
   Il report ha una sezione con mappa, tabella per zona e confronto prima e dopo; la 7b ha il livello «Albedo (Sentinel-2)». Con
   {codice('ALBEDO_FONTE = "modello"')} il comportamento è quello precedente. Non provata con dati Sentinel-2 reali.
 - CAMS solar radiation time-series dall'Atmosphere Data Store {cit('d_cams', 'd_cams_licenza')}: radiazione globale e diffusa osservata
