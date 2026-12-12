@@ -219,6 +219,23 @@ E e V (ev_scores):   G = Sum_k w_k z_k / Sum_k w_k      sulle componenti k del g
   I massimi 10000 e 40 sono segnaposto configurabili (EV_SPEC); le componenti sono costanti nel tempo.
 ```
 
+### 8.1 Sezioni ISTAT fittizie (12/12/2026, `edh_istat.py`)
+
+```
+fittizia(sezione) = SEZ21 inizia per 88888 (senza dimora)  oppure  SEZ21 inizia per 999999 (zona in contestazione)  oppure  COD_TIPO_S == 100
+SEZIONI_FITTIZIE = "escludi" (predefinito):  le sezioni fittizie non contribuiscono a pop_tot e pop_65p  (tolte prima di aggregate_counts)
+SEZIONI_FITTIZIE = "mantieni":               comportamento precedente (tutte le sezioni)
+conteggio per zona z:   n_z = sezioni fittizie con area di intersezione > 0 ;  residenti_z = Sum POP21 * (area intersezione / area sezione)
+totale = somma sulle zone;  quota = residenti fittizi / residenti dell'area (tutte le sezioni, ripartiti per area)
+controllo generale (non esclude):  densita_sezione = POP21 / area_km2 > 100000 ab/km2   oppure   POP21 > 0 con EDI21 == 0 o ABI21 == 0
+```
+
+Perche: ISTAT colloca i senza tetto e senza fissa dimora iscritti in anagrafe in poligoni convenzionali (almeno uno per comune, in area disabitata, preferibilmente un parco vicino al Comune; Roma e Genova ne hanno piu di una, una per municipio) e i residenti delle zone in contestazione tra comuni in sezioni 999999x: la popolazione e reale, ma la densita della sezione (nel caso P01 Roma: sezione 8888801, COD_TIPO_S 100, 6825 residenti, 5807 famiglie, 0 abitazioni, 0 edifici, 900 m2, 7,6e6 ab/km2) non descrive un'area abitata. Escluderle toglie quei residenti dalla densita e dalla quota di anziani della zona; il numero di persone escluse e dichiarato (notebook, report, manifest). Fonti: [ISTAT, Nota informativa sezioni di censimento 2021](https://www.istat.it/wp-content/uploads/2023/06/Nota-Informativa-sezioni-censimento-2021.pdf) (88888xx e 999999x), [Nota informativa Basi territoriali 2021](https://www.istat.it/wp-content/uploads/2024/07/Nota-informativa-Basi-territoriali-2021.pdf) (8888881-8888889, 999999), [metadati COD_TIPO_S, tipo 100, macro-area M99](https://www.istat.it/storage/sezioni-censimento/Pdf/M99-META21.pdf), [Nota metodologica 2023](https://www.istat.it/wp-content/uploads/2025/12/Nota-Metodologica-sezioni-censimento-2023_6marzo2026.pdf) (Roma e Genova con piu sezioni fittizie).
+
+Prefisso: la nota ISTAT cita 8888881-8888889, ma la sezione osservata a Roma e 8888801 (non inizia per 888888), quindi il codice usa il prefisso a 5 cifre 88888 (7 cifre in totale; i progressivi reali dei comuni restano molto sotto) oltre a COD_TIPO_S == 100.
+
+Limiti: la soglia di 100 000 ab/km2 e una scelta del progetto (l'avviso non esclude nulla); i codici sono quelli dichiarati da ISTAT nelle note citate, verificati sul formato reale solo dal run P01 (SEZ21 = 8888801, SEZ21_ID = 580918888801), non con i dati ISTAT nel sandbox; la popolazione dell'area risulta sottostimata del numero di senza dimora esclusi (nella zona P01 il 4 %). Se un comune colloca i senza dimora in una sezione reale (nessuna sezione fittizia), il codice non puo riconoscerli.
+
 ## 9. Pericolo e rischio
 
 Moduli: `edh_rischio_sottoindici.py` (calcolo di H, E, V, R), `edh_risk_norm.py` (`ev_scores`, `EV_SPEC`), `edh_climate.py` (`risk_index`) ed `edh_risk_sun.py` (`blend_tables`). Il vecchio rischio a pericolo unico (`compute_risk_abs`, `sensitivity_abs`, `HAZARD_SUN_CFG`) è stato rimosso il 10/12/2026.

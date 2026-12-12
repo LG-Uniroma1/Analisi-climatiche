@@ -247,7 +247,8 @@ osservazioni: per questo la sezione 13 confronta lo storico con la rianalisi ERA
 ## 4.2 Popolazione e territorio
 
 - Popolazione e anziani: sezioni di censimento ISTAT 2021 {cit('n_censimento', 'd_istat')}. Densità di popolazione [ab/km²] e quota di
-  residenti con 65 anni e oltre [%].
+  residenti con 65 anni e oltre [%]. Le sezioni fittizie dell'ISTAT (senza dimora, zone in contestazione) sono escluse di base
+  ({codice('SEZIONI_FITTIZIE = "escludi"')}): hanno residenti ma un'area convenzionale e falserebbero la densità; il numero di persone escluse è dichiarato.
 - Impermeabilizzazione: Copernicus High Resolution Layer Imperviousness Density (CLMS) con la chiave CLMS_SERVICE_KEY {cit('d_clms', 'd_clms_policy')};
   senza chiave si usa il consumo di suolo dell'Istituto superiore per la protezione e la ricerca ambientale (ISPRA) come approssimazione,
   dichiarata nel report.

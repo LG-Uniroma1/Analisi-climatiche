@@ -4,6 +4,8 @@ Aggiornato all'11/12/2026. `main` è a `f7f96ec`; `sviluppo` lo precede con CAMS
 
 
 Aggiornamento 11/12/2026 (sera, decisioni del proprietario): raster satellitari NDVI e LST nella 7b con `SENTINEL_RASTER = True` (Process API, un'immagine estiva dell'ultimo anno, cache, stima PU prima della richiesta; `docs/RASTER_NATIVI_7B.md`); servizi sensibili con scala assoluta in funzioni pesate per km² (limite alto 16,5; `docs/RANGE_FUNZIONI_SENSIBILI.md`) al posto del minimo-massimo tra zone, quindi `NORM_RELATIVA_DEGENERE` tolto dal notebook; indicatori sempre nulli nell'area esclusi da H. Dettagli in `docs/SAL_2026-12-11_scala_assoluta_e_raster_sentinel.md`. Non provato: Process API reale, Colab, dati EDH reali.
+Aggiornamento 12/12/2026 (sezioni ISTAT fittizie): nuovo parametro `SEZIONI_FITTIZIE = "escludi"` (Avanzate, sezione 5) che toglie da popolazione, densità e quota di anziani le sezioni ISTAT senza dimora (`88888xx`, `COD_TIPO_S` 100) e delle zone in contestazione (`999999x`), con conteggio per zona nel notebook, nel report e nel manifest e avviso (senza esclusione) per densità sopra 100 000 ab/km² e residenti senza edifici o abitazioni. Per P01 la popolazione scende da 168 570 a 161 745. Test sintetici; non provato con i dati ISTAT reali. Dettagli: `docs/SAL_2026-12-12_sezioni_fittizie_istat.md`, `docs/FORMULE.md` sezione 8.1.
+
 ## Cosa manca
 
 Elenco corto e attuale (10/12/2026); i dettagli sono in «Piano in cinque fasi», «Lavori da fare» e «Rischi e punti aperti».

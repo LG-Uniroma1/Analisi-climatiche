@@ -59,7 +59,7 @@ Dal 10/12/2026 tutti i pesi del modello stanno in un solo blocco «Pesi del mode
 |---|---|---|
 | 2 | moduli di supporto, cache e download | `NOMI_IN_CHIARO`, `SCALA_COLORI`, `PARALLELO_DOWNLOAD`, `SCADENZE_SERVIZI_GIORNI`, `OSM_MAX_AREA_KM2` |
 | 4 | area di studio | `USER_AGENT`, `ADDRESS_PICK`, `AOI_BASEMAP`, `ANTEPRIMA_AREA` |
-| 5 | dati aperti | `MARGINE_RICERCA_KM`, `TCD_YEAR`, `CLMS_USA`, `CLMS_RISOLUZIONE`, `ORDINE_BBOX`, `CLMS_TIMEOUT_MIN`, `CLMS_DATASET_UID` |
+| 5 | dati aperti | `MARGINE_RICERCA_KM`, `SEZIONI_FITTIZIE`, `TCD_YEAR`, `CLMS_USA`, `CLMS_RISOLUZIONE`, `ORDINE_BBOX`, `CLMS_TIMEOUT_MIN`, `CLMS_DATASET_UID` |
 | 5b | funzioni sensibili | `USE_OSM`, `OVERPASS_MIRRORS`, `OFFICIAL_SOURCES` |
 | 5b2 | terreno: quota, pendenza ed esposizione | `TERRENO_USA`, `OMBRA_CON_TERRENO`, `OMBRA_TERRENO_COPERNICUS`, `SOGLIA_PENDENZA_DEG`, `QUOTA_CORREGGI_T` (attiva di default, solo con la quota reale della cella del clima: corregge le serie orarie di temperatura e punto di rugiada per ogni coppia zona-cella prima degli indicatori, nella sezione 6; costa tempo e usa una cache per coppia), `QUOTA_GRADIENTE_K_KM`, `SHADE_MARGIN_M` (vedere `docs/TERRENO.md`) |
 | 5c | ombreggiamento da edifici | `BUILDINGS_PATH`, `HEIGHT_RASTER_PATH`, `HEIGHT_COL`, `HEIGHT_FACTOR`, `SHADE_RES_M`, `GBA_CONTINENT`, `GBA_MAX_GB` |
@@ -122,6 +122,10 @@ La generazione del file EPW per un singolo sito usa `edh_pipeline.run_epw(raw_si
 ## Celle rimosse
 
 Inventario e motivi: `docs/PULIZIA_REPOSITORY.md`, sezione «Notebook (09/12/2026)».
+
+## Sezioni ISTAT fittizie (sezione 5)
+
+`SEZIONI_FITTIZIE` vale `escludi` di base: le sezioni di censimento ISTAT con codice `SEZ21` che inizia per `88888` (persone senza dimora iscritte in anagrafe, `COD_TIPO_S` 100, per esempio 8888801 a Roma) o per `999999` (zone in contestazione tra comuni), o con `COD_TIPO_S` 100, non sono territorio abitato: hanno residenti ma superficie convenzionale (a Roma 6 825 residenti su 900 m², 7,6 milioni di ab/km²). Con `escludi` sono tolte da popolazione, densità e quota di anziani; con `mantieni` restano come prima. La sezione 5 stampa, per zona e in totale, sezioni e residenti esclusi, e il report e il manifest (voce `sezioni_istat`) li dichiarano. Un controllo generale avvisa, senza escludere, delle sezioni con più di 100 000 ab/km² o con residenti ma zero edifici (`EDI21`) o zero abitazioni (`ABI21`); se le due colonne mancano nel file ISTAT il controllo è saltato e lo dice. Fonti e formule: `docs/FORMULE.md`, sezione 8.1.
 
 ## Punti di ricarica PUN (sezione 5d)
 
