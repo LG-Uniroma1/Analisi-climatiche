@@ -38,7 +38,7 @@ Non provato:
 
 ## Suite
 
-Vedi la sezione finale: risultato della suite completa (`--timeout 600`).
+Suite completa in sandbox (Python 3.14, pandas 3.1, `--timeout 600`, 45 minuti): 1632 passati, 2 saltati (`ipyleaflet` e `rioxarray` non installati), 0 falliti. Controlli: `py_compile`, notebook a 81 celle con id unici e senza output, `reuse lint` verde, controllo segreti con i soli due falsi positivi noti (`leaflet@1.9.4`, `nome.cognome@ente.it`).
 
 ## Fonti
 
