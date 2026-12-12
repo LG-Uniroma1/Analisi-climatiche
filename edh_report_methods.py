@@ -193,7 +193,7 @@ GROUPS = [
         "Confronto: stesse ore estive con GHI ≥ 600 W m⁻² del primo anno storico, Tmr, UTCI e WBGT al sole con albedo del modello e con α_zona; ΔX = X(α_zona) − X(modello)"],
        [], ["I coefficienti valgono con superficie lambertiana e cielo sereno (RMSE circa 0,02 su SURFRAD e Perugia): l'albedo è di cielo sereno all'ora delle riprese, non una media di giornata, e non considera ombre di edifici e alberi.",
             "Il sensore vede dall'alto: i tetti pesano più delle strade e delle facciate; la media di zona è una media d'area.",
-            "Usata solo negli indicatori per coppia zona-cella (serve QUOTA_CORREGGI_T applicata) e con la radiazione del modello; la WBGT di Liljegren non usa l'albedo del suolo e non cambia.",
+            "Usata negli indicatori per coppia zona-cella (con QUOTA_CORREGGI_T applicata le coppie hanno anche la temperatura corretta; altrimenti DT = 0) e con la radiazione del modello (WITH_RADIATION); la WBGT di Liljegren non usa l'albedo del suolo e non cambia.",
             "Non provata con dati Sentinel-2 reali nell'ambiente di sviluppo (richiesta Process API verificata con risposte simulate e l'evalscript eseguito con node)."], ctx_key="albedo"),
     _g("Correzione del bias: Quantile Delta Mapping (QDM)", (), (),
        ["τ_i = (rango_i − 0,5)/n  (rango medio nel campione futuro del gruppo mese × blocco orario;  n = numero di valori del gruppo)",

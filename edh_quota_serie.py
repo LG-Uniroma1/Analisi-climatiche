@@ -200,6 +200,38 @@ def prepara(zones, climate, attiva=True, gradiente_k_km=GRADIENTE_K_KM):
     return out
 
 
+def prepara_solo_albedo(zones, climate, motivo_quota=""):
+    """Coppie zona-cella con DT = 0 (nessuna correzione di quota) per usare l'albedo di zona di Sentinel-2 anche senza orografia (ALBEDO_FONTE = "sentinel2").
+    Stessa struttura di prepara(): applicata = True vuol dire solo che si usa il percorso per coppia (indicatori per coppia, aggregati con i pesi d'area);
+    quota_applicata = False e solo_albedo = True dichiarano che la temperatura NON e corretta. Ritorna applicata = False se le zone non intersecano la griglia.
+    motivo_quota: perche la correzione di quota non e applicata (testo di prepara() o di QUOTA_CORREGGI_T = False)."""
+    out = dict(attiva=False, applicata=False, quota_applicata=False, solo_albedo=True, coppie=None, tabella=None, origine_quota_cella=None, gradiente_k_km=GRADIENTE_K_KM,
+               messaggio="", ordine_qdm=ordine_con_qdm(), limiti=list(LIMITI), metodo="per coppia (zona, cella) con DT = 0, solo per l'albedo di zona di Sentinel-2")
+    griglia = None
+    for k in ("ind_h", "ind_f"):
+        x = (climate or {}).get(k)
+        if x is not None and "latitude" in x.dims and "longitude" in x.dims:
+            griglia = x
+            break
+    if griglia is None or zones is None or len(zones) == 0:
+        out["messaggio"] = "Albedo di Sentinel-2 non applicata: il clima non e estratto per area (griglia) e le zone non si possono sovrapporre alle celle."
+        return out
+    c = coppie_zona_cella(zones, griglia["latitude"].values, griglia["longitude"].values)
+    if c.empty:
+        out["messaggio"] = "Albedo di Sentinel-2 non applicata: nessuna zona interseca la griglia estratta."
+        return out
+    for k in ("quota_zona_m", "quota_cella_m", "differenza_m", "delta_k"):
+        c[k] = np.nan
+    c["delta_k_usata"] = 0.0
+    c["stato"] = "non applicata: solo albedo (DT = 0)"
+    out.update(applicata=True, coppie=c, tabella=tabella_zone_correzione(c, zones["zone_id"].tolist()))
+    base = (motivo_quota or "").strip()
+    out["messaggio"] = ((base + " " if base else "Correzione di quota non applicata. ")
+                        + "Le temperature restano quelle delle celle del clima; con ALBEDO_FONTE = sentinel2 gli indicatori si calcolano comunque per coppia zona-cella "
+                          "con DT = 0 (pesi d'area), solo per usare l'albedo di zona di Sentinel-2 nella radiazione riflessa.")
+    return out
+
+
 # ------------------------------------------------------------------------------------------------------------------ selezione e spostamento
 def ids_zona(coppie):
     """Identificatori di zona delle coppie come array numpy di testo (con pandas 3 .values e un array Arrow che xarray non indicizza)."""

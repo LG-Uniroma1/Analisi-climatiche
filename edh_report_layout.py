@@ -231,7 +231,7 @@ def _correzione_quota(doc, num, corr, qdm=None):
     from docx.shared import Pt
     doc.add_heading(f"{num} Correzione di quota (temperatura e punto di rugiada)", 2)
     doc.add_paragraph(corr.get("messaggio") or "Correzione di quota: nessuna informazione.")
-    if corr.get("applicata") and corr.get("tabella") is not None:
+    if corr.get("applicata") and corr.get("tabella") is not None and not corr.get("solo_albedo"):
         g = f"{corr['gradiente_k_km']:g}".replace(".", ",")
         p = doc.add_paragraph(f"Correzione per zona (media pesata per area delle coppie zona-cella; DT = −{g} K/km × (quota zona − quota cella in km)). Colonna «Differenza»: quota zona meno quota cella, negativa se la zona è più bassa della cella e positiva se è più alta. Colonna «Correzione»: DT sommata alla temperatura della cella, positiva (zona più calda) se la zona è più bassa della cella e negativa (più fredda) se è più alta:")
         p.runs[0].font.size = Pt(9)

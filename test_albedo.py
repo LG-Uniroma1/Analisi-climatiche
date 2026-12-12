@@ -418,3 +418,43 @@ def test_sezione_del_report(tmp_path, coppie):
     doc2 = Document()
     RA.add_section(doc2, {"fig": 0}, 5, alb2, zz, png_dir=str(tmp_path), basemap=False, dpi=60)
     assert "senza correzione di quota" in "\n".join(p.text for p in doc2.paragraphs)
+
+
+# ---------------------------------------------------------------- albedo senza correzione di quota: coppie con DT = 0
+def test_prepara_solo_albedo_dt_zero_e_dichiarato(coppie):
+    zone = gpd.GeoDataFrame({"zone_id": ["A", "B"]}, geometry=[box(12.41, 41.80, 12.47, 41.84), box(12.46, 41.82, 12.52, 41.86)], crs=4326)
+    clima = {"ind_h": xr.Dataset({"x": (("year", "latitude", "longitude"), np.zeros((1, 2, 3)))}, coords={"year": [2010], "latitude": LAT, "longitude": LON})}
+    sa = QS.prepara_solo_albedo(zone, clima, "Correzione di quota NON applicata: prova.")
+    assert sa["applicata"] and sa["solo_albedo"] and sa["quota_applicata"] is False and sa["attiva"] is False
+    assert (sa["coppie"]["delta_k_usata"] == 0).all() and len(sa["coppie"]) == len(coppie)
+    assert "NON applicata: prova." in sa["messaggio"] and "DT = 0" in sa["messaggio"] and "Sentinel-2" in sa["messaggio"]
+    assert sa["tabella"]["correzione_k"].isna().all() and QS.tabella_correzione_report(sa["tabella"]).shape[0] == 2
+    assert not QS.prepara_solo_albedo(zone, {"ind_h": None}, "")["applicata"]
+
+
+def test_run_climate_con_albedo_senza_quota_usa_le_coppie_con_dt_zero_e_costo(tmp_path, monkeypatch):
+    import sys
+    import time
+    sys.path.insert(0, "tools")
+    import bench_memoria as B
+    import edh_pipeline as P
+    HW, FW = (2013, 2014), (2048, 2049)
+    zone = P.prepare_zones((41.8902, 12.4922), buffer_km=1.0)
+    d = dict(hist=B.dataset_fine(HW[0], HW[1], 6, 6, 1), fut=B.dataset_fine(FW[0], FW[1], 6, 6, 2), std_h=B.dataset_standard(*HW), std_f=B.dataset_standard(*FW))
+    kw = dict(hist_window=HW, fut_window=FW, ds_hist=d["hist"], ds_fut=d["fut"], ds_std_hist=d["std_h"], ds_std_fut=d["std_f"], with_radiation=True)
+    t0 = time.perf_counter()
+    base = P.run_climate(zone, cache_dir=str(tmp_path / "a"), **kw)
+    t_base = time.perf_counter() - t0
+    assert base.get("correzione_quota") is None and "albedo_effetto" not in base
+    zid = str(zone["zone_id"].iloc[0])
+    t0 = time.perf_counter()
+    alb = P.run_climate(zone, cache_dir=str(tmp_path / "b"), albedo_zona={zid: 0.45}, **kw)
+    t_alb = time.perf_counter() - t0
+    cq = alb["correzione_quota"]
+    assert cq["applicata"] and cq["solo_albedo"] and cq["quota_applicata"] is False and (cq["coppie"]["delta_k_usata"] == 0).all()
+    assert alb["albedo_effetto"]["applicata"] is True and alb["albedo_effetto"]["tabella"] is not None
+    ef = alb["albedo_effetto"]["tabella"].set_index("zone_id")
+    assert "tmr_sun_max" in cq["ind_h"].data_vars and ef.loc[zid, "d_tmr"] > 0.5    # albedo di zona 0,45 contro quella implicita del modello: la Tmr al sole sale
+    # i valori di cella (mappe) non cambiano
+    np.testing.assert_allclose(alb["ind_h"]["tmr_sun_max"].values, base["ind_h"]["tmr_sun_max"].values, equal_nan=True)
+    print(f"\nCosto in tempo (6x6 celle, 2+2 anni, sintetico): senza albedo {t_base:.1f} s, con albedo e DT = 0 {t_alb:.1f} s, rapporto {t_alb / t_base:.2f}")

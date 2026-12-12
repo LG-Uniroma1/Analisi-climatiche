@@ -102,7 +102,7 @@ def effetto_albedo(raw, rad_raw, coppie, albedo_zona, offset_min=None, kind="cli
     if offset_min is None:
         offset_min = R.OFFSET_CLIMATE_DT if kind == "climate_dt" else R.OFFSET_ERA5
     if coppie is None or not albedo_zona:
-        return None, "senza coppie zona-cella (correzione di quota) o senza albedo di zona il confronto non e calcolabile"
+        return None, "senza coppie zona-cella o senza albedo di zona il confronto non e calcolabile"
     try:
         for y, g in RAW.per_anno(raw):
             t0, t1 = pd.Timestamp(g.time.values[0]), pd.Timestamp(g.time.values[-1])

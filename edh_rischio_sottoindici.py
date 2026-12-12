@@ -467,7 +467,9 @@ def prepara_contesto(zones, res, indici_nuovi=None, shade_col="ombra_pct", shade
         corr = {"gradiente_k_km": cq["gradiente_k_km"], "metodo": cq["metodo"], "ordine_qdm": cq["ordine_qdm"], "origine_quota_cella": cq["origine_quota_cella"],
                 "delta_k": {str(r.zone_id): (None if not np.isfinite(r.correzione_k) else float(r.correzione_k)) for r in cq["tabella"].itertuples()},
                 "indici_nuovi_per_coppia": bool(indici_nuovi is not None and indici_nuovi.get("ind_h_coppie") is not None),
-                "nota": "correzione di quota esatta per coppia zona-cella sulle serie orarie (t2m e d2m + DT) prima di tutti gli indicatori; soglie percentili ricalcolate"}
+                "nota": ("coppie zona-cella con DT = 0 (nessuna correzione di quota): servono solo all'albedo di zona di Sentinel-2 nella radiazione riflessa" if cq.get("solo_albedo") else
+                         "correzione di quota esatta per coppia zona-cella sulle serie orarie (t2m e d2m + DT) prima di tutti gli indicatori; soglie percentili ricalcolate"),
+                "solo_albedo": bool(cq.get("solo_albedo"))}
     s = S._shade_fraction(zones, shade_col, shade_default, shade_override)
     tabs, _ = S.blend_tables(tabs, s, list(S.BLEND_PAIRS))
     sostituiti = {}

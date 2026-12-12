@@ -225,7 +225,7 @@ def testo_albedo(alb, max_righe=8):
                      + (f"; UTCI {_f(t['d_utci'].mean(), 2)} K" if t["d_utci"].notna().any() else "") + f"; WBGT {_f(t['d_wbgt'].mean(), 2)} K"
                      + (" (il metodo di Liljegren non usa l'albedo del suolo)" if t.attrs.get("wbgt_metodo") == "liljegren" else "") + ".")
     elif alb.get("fonte_usata") == "sentinel2":
-        righe.append(alb.get("motivo_effetto") or "Confronto prima/dopo su Tmr, UTCI e WBGT non calcolato (serve la radiazione e la correzione di quota per coppia zona-cella).")
+        righe.append(alb.get("motivo_effetto") or "Confronto prima/dopo su Tmr, UTCI e WBGT non calcolato (serve la radiazione e le coppie zona-cella).")
     return righe[:max_righe]
 
 

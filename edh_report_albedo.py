@@ -72,7 +72,7 @@ LIMITI = (
     "Il sensore vede dall'alto: l'albedo dei tetti pesa piu di quella delle strade e delle facciate, e la media di zona e una media d'area, non una media pesata sulla superficie che irradia la persona. "
     "La composita e la mediana per pixel delle osservazioni valide (maschera SCL) dell'ultima estate conclusa: se e piu recente o piu fresca del periodo storico, il confronto con il modello (periodo storico, cella di circa 5 km) e indicativo. "
     "La WBGT con il metodo di Liljegren (predefinito) non usa l'albedo del suolo (usa un valore proprio per il globo nero): la sua differenza e nulla, cambia solo con WBGT_METODO = approssimato. "
-    "L'albedo di Sentinel-2 entra negli indicatori per coppia zona-cella, quindi solo con la correzione di quota applicata (QUOTA_CORREGGI_T); senza di essa resta l'albedo del modello.")
+    "L'albedo di Sentinel-2 entra negli indicatori per coppia zona-cella: con la correzione di quota applicata (QUOTA_CORREGGI_T) le coppie hanno anche la temperatura corretta, altrimenti hanno DT = 0 (temperature della cella) e cambia solo la radiazione riflessa. Serve la radiazione (WITH_RADIATION).")
 
 
 def add_section(doc, state, n, alb, zones, png_dir=None, basemap=True, basemap_source="Esri.WorldImagery", dpi=150):

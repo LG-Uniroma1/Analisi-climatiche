@@ -892,7 +892,7 @@ def indici_nuovi_da_clim(clim, base=None, base_inizio=None, base_fine=None, copp
         res[chiave] = calcola_indici_nuovi(d["tx"], d["tn"], d["rr"], info["base"], rif=rif, tmedia=d["tmedia"], info_base=info, **kw)
     if isinstance(coppie, str) and coppie == "auto":
         cq = clim.get("correzione_quota")
-        coppie = cq.get("coppie") if isinstance(cq, dict) and cq.get("applicata") else None
+        coppie = cq.get("coppie") if isinstance(cq, dict) and cq.get("applicata") and not cq.get("solo_albedo") else None   # solo albedo: DT = 0, i valori per coppia sarebbero quelli della cella
     if coppie is not None and len(coppie):
         dhc, dfc = _giornalieri_coppie(dh, coppie), _giornalieri_coppie(df, coppie)
         rifc = {"tx": dhc["tx"], "tn": dhc["tn"], "rr": dhc["rr"], "tmedia": dhc["tmedia"]}
