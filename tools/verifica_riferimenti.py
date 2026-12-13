@@ -103,7 +103,7 @@ def scrivi_doc(path=None):
               "- Direttiva 2007/2/CE (INSPIRE) e D.Lgs. 27 gennaio 2010, n. 32: non pertinenti, il software non produce ne pubblica metadati o servizi INSPIRE.",
               "- D.Lgs. 31 marzo 2023, n. 36 (codice dei contratti pubblici, CAM): non pertinente, il report non e uno strumento di appalto.",
               "- ESRS E1 / Regolamento delegato (UE) 2023/2772: non verificato e non usato dal software.",
-              "- Testi ISO 7243:2017 e ISO 7726 (norme a pagamento) non consultati; Huglin 1978, Spencer 1971, Sonntag 1990: solo citazione bibliografica.", ""]
+              "- Testi ISO 7243:2017 e ISO 7726 (norme a pagamento) non consultati; Huglin 1978, Spencer 1971, Sonntag 1990, De Martonne 1926, Lang 1920, Emberger 1930: solo citazione bibliografica.", ""]
     path.write_text("\n".join(righe), encoding="utf-8")
     return path
 

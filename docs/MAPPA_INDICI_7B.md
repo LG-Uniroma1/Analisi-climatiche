@@ -5,6 +5,8 @@ Dal Blocco 4 (08/12/2026) il selettore della mappa per cella (cella 7b) comprend
 ## Famiglie nel selettore
 Indicatori annuali; Gradi-giorno (Eurostat: HDD e CDD); ETCCDI: temperatura; ETCCDI: precipitazione; Ondate di calore: EHF; Ondate di calore: Lancet Countdown; Aridita e bilancio idrico; Accumulo termico stagionale: Winkler e Huglin; Valori orari. L'elenco e in `edh_gridmap.FAMIGLIE` e l'ordine in `ORDINE_GRUPPI`.
 
+Dal 13/12/2026 (indici bioclimatici e mensili, `edh_indici_clima.py`) anche: Variabili bioclimatiche (BIO1-BIO19); Aridità classica: De Martonne, Lang, Emberger (con le tre classi); Precipitazione stagionale e regime pluviometrico; Clima mensile: temperatura media e Clima mensile: precipitazione (una voce per mese, «Temperatura media mensile, luglio»: statistiche tra gli anni della finestra dello stesso mese, da `ind_h_mensili` e `ind_f_mensili`). Gli altri indici mensili (estremi, DTR, percentuali sopra soglia) sono solo nell'Excel e nei CSV della 6c, per non allungare il selettore. Il regime pluviometrico è una classe senza ordine: la mappa della differenza è vuota (NaN, `edh_gridmap.CLASSI_NOMINALI`). Le classi di De Martonne, Lang ed Emberger sono ordinate: la differenza è il numero di classi di cambiamento, come per Winkler e UNEP.
+
 Il selettore mostra il nome breve (`edh_indici_nuovi.NOMI_BREVI`, p.es. «TX90p: giorni caldi»); la legenda aggiunge la definizione estesa (`ETICHETTE`) e l'unita. Le statistiche per cella sono le stesse degli altri indicatori (media, mediana, minimo, massimo, deviazione standard, per storico, futuro e differenza).
 
 ## Parametro `INDICI_NELLA_MAPPA` (predefinito True)

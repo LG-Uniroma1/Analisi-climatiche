@@ -290,7 +290,38 @@ dr = 1 + 0,033 cos(2 pi J/365);  delta = 0,409 sin(2 pi J/365 - 1,39);  ws = arc
 AI = P / PET (classi UNEP: 0,05 / 0,20 / 0,50 / 0,65);   GDD = somma(max(Tmedia - 10, 0)), aprile-ottobre, Tmedia = (Tmax + Tmin)/2
 Huglin = k * somma_apr-set max([(Tmedia - 10) + (Tmax - 10)]/2, 0)
 ```
-Periodo di base dei percentili dinamico (automatico: ultimi 30 anni dello storico, o l'intero storico se piu corto, con avviso sotto i 30 anni; override manuale; sempre dichiarato negli attributi), durata minima Lancet configurabile (predefinito 2 giorni), bootstrap di Zhang et al. 2005 non implementato, DMT dell'EHF scelte esplicite: vedi la scheda.
+Periodo di base dei percentili dinamico (automatico: ultimi 30 anni dello storico, o l'intero storico se piu corto, con avviso sotto i 30 anni; override manuale; sempre dichiarato negli attributi), durata minima Lancet configurabile (predefinito 2 giorni), bootstrap di Zhang et al. 2005 opzionale (sezione 11.2), DMT dell'EHF scelte esplicite: vedi la scheda.
+
+### 11.1 Indici bioclimatici, aridità classica, stagioni e indici mensili (13/12/2026, `edh_indici_clima.py`)
+
+Calcolati dalle serie giornaliere di Tmax, Tmin e precipitazione dentro `indici_nuovi_da_clim`; le classi sono assegnate sul valore della climatologia di finestra (di cella o d'area), mai come media di classi.
+
+```
+Medie mensili di un anno: Tx_m, Tn_m = media dei giorni del mese;  Tm_m = (Tx_m + Tn_m)/2;  P_m = somma dei giorni del mese
+Climatologia di finestra: media sugli anni della finestra di ciascun mese (storico e futuro separati)
+BIO1 = media(Tm_m);  BIO2 = media(Tx_m - Tn_m);  BIO3 = 100 BIO2 / BIO7;  BIO4 = dev. std. di popolazione dei 12 Tm_m  [degC, senza il fattore 100 di WorldClim]
+BIO5 = max(Tx_m);  BIO6 = min(Tn_m);  BIO7 = BIO5 - BIO6
+Trimestri = 12 terne di mesi consecutivi (dic-gen-feb e nov-dic-gen compresi);  BIO8/BIO9 = Tm del trimestre piu piovoso/secco;  BIO10/BIO11 = Tm del trimestre piu caldo/freddo
+BIO12 = somma(P_m);  BIO13/BIO14 = max/min(P_m);  BIO15 = 100 sd(P_m) / (1 + BIO12/12);  BIO16/BIO17 = P del trimestre piu piovoso/secco;  BIO18/BIO19 = P del trimestre piu caldo/freddo
+De Martonne = P / (T + 10);  classi < 10 arido, < 20 semiarido, < 24 mediterraneo, < 28 semiumido, < 35 umido, <= 55 molto umido, > 55 estremamente umido
+Lang = P / T (T > 0 degC);  classi < 20, < 40, < 60, < 100, < 160, >= 160 (desertico, semidesertico, steppa e savana, semiumido, umido, perumido)
+Emberger Q2 = 2000 P / (M^2 - m^2), M e m in K (media delle massime del mese piu caldo, media delle minime del mese piu freddo);  piani < 30 arido, < 50 semiarido, < 90 subumido, >= 90 umido
+Variante invernale (m in degC): < -3 molto freddo, < 0 freddo, < 3 fresco, < 7 temperato, < 10 caldo, >= 10 molto caldo
+Stagioni: inverno = dic (anno precedente) + gen + feb;  primavera MAM;  estate GGL;  autunno SON;  primo inverno della serie = NaN
+Regime pluviometrico: iniziali I, P, E, A in ordine decrescente di P stagionale della climatologia (parita: ordine I, P, E, A); 8 classi dalla sigla (IAPE mediterraneo, AIPE submediterraneo, APIE sublitoraneo, PAIE e PAEI prealpino, APEI subalpino, AEPI subcontinentale, EAPI continentale, altre sigle «altro»)
+Indici mensili per anno e mese: tm, tx, tn = medie;  pr = somma;  TXx, TNx, TXn, TNn;  DTR;  Rx1day;  Rx5day (somma di 5 giorni che termina nel mese);  TX10p, TX90p, TN10p, TN90p (% dei giorni del mese)
+```
+
+Fonti: O'Donnell e Ignizio 2012 (USGS Data Series 691, doi:10.3133/ds691) e WorldClim per BIO1-BIO19; De Martonne 1926 con le classi di Baltas 2007 (doi:10.1002/met.7); Lang 1920 con le classi di Češljar et al. 2021; Emberger 1930 con i limiti del documento tecnico PIK; Rapetti e Vittorini 1989 per la sigla del regime; ETCCDI per gli indici mensili.
+
+### 11.2 Bootstrap di Zhang et al. 2005 (opzionale, `INDICI_BOOTSTRAP_ZHANG`)
+
+```
+Anno j della base (n anni): per ogni k != j, soglie P_q ricalcolate con l'anno j sostituito dall'anno k (n - 1 serie);  indice_j = media dei n - 1 indici
+Anni fuori dalla base: soglie della base completa (come senza bootstrap)
+```
+
+Solo per TX10p, TX90p, TN10p e TN90p (annuali e mensili); WSDI, CSDI, R95pTOT, R99pTOT, EHF e Lancet restano senza. Confronto: per TX90p su base di 5 anni coincide con `xclim.compute.tx90p(..., bootstrap=True)` (xclim 1.0.1) (`test_xclim_differenziale.py`).
 
 ## 12. Mappe dei dati di esposizione (solo visualizzazione)
 

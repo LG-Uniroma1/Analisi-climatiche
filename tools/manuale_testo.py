@@ -650,6 +650,12 @@ I percentili di calendario (TX90p, TN90p e simili) usano una finestra di ±2 gio
 di Hyndman e Fan {cit('hyndman')}; il periodo di base sono gli ultimi 30 anni dello storico, o tutto lo storico se è più corto
 {cit('etccdi', 'climdex')}.
 
+Negli anni interni al periodo di base le soglie contengono l'anno stesso e i conteggi risultano lievemente distorti. Con
+{codice('INDICI_BOOTSTRAP_ZHANG')} (Avanzate della sezione 6c, spento per default) TX10p, TX90p, TN10p e TN90p di quegli anni si calcolano con il
+bootstrap di Zhang et al. {cit('zhang2005')}: per ciascun anno j della base si ricalcolano le soglie sostituendo j con ognuno degli altri anni e
+si fa la media degli n − 1 risultati. Con una base di n anni servono n(n − 1) serie di soglie; WSDI, CSDI, R95pTOT, R99pTOT, EHF e Lancet
+restano senza bootstrap. Su una base di 5 anni il risultato coincide con xclim {cit('xclim')}.
+
 ## 6.11 Siccità, aridità e viticoltura
 
 L'evapotraspirazione di riferimento si stima con Hargreaves e Samani {cit('hargreaves')} e la radiazione extraterrestre della FAO-56 {cit('fao56')}:
@@ -669,6 +675,32 @@ soglia di 0,65; il bilancio idrico è 700 − 1.100 = −400 mm.
 Gli indici viticoli sono descrittivi: Winkler (gradi-giorno base 10 °C da aprile a ottobre, regioni con limiti 1.389, 1.667, 1.944 e
 2.222 °C·giorno) e Huglin (aprile–settembre, coefficiente di lunghezza del giorno da 1,00 a 1,06 secondo la latitudine, non definito oltre 50°)
 {cit('winkler', 'nmsu', 'huglin', 'oiv')}.
+
+Le variabili bioclimatiche BIO1–BIO19 {cit('odonnell2012', 'worldclim')} si calcolano dalla climatologia mensile della finestra: medie mensili
+di massima e minima, temperatura media mensile come loro media, precipitazione totale mensile, poi la media degli anni per ciascun mese. I
+trimestri sono tre mesi consecutivi, compreso il passaggio dicembre–gennaio. BIO4 è la deviazione standard delle 12 temperature medie in °C,
+senza il fattore 100 di WorldClim; BIO15 è il coefficiente di variazione della precipitazione mensile con 1 + media al denominatore (ANUSPLIN).
+
+{formula(r"I_{DM} = \frac{P}{T + 10} \qquad I_{L} = \frac{P}{T} \qquad Q_2 = \frac{2000\, P}{M^2 - m^2}",
+          [r"\(P\): precipitazione annua della climatologia [mm]", r"\(T\): temperatura media annua [°C] (Lang solo con T > 0 °C)",
+           r"\(M, m\): media delle massime del mese più caldo e delle minime del mese più freddo [K]"],
+          f"De Martonne 1926, Lang 1920, Emberger 1930 {cit('demartonne1926', 'lang1920', 'emberger1930')}")}
+Le classi dell'indice di De Martonne sono quelle di Baltas {cit('baltas2007')} (arido sotto 10, poi limiti 20, 24, 28, 35 e 55, con 55 ancora «molto umido»); quelle del pluviofattore
+di Lang hanno limiti 20, 40, 60, 100 e 160 {cit('cesljar2021')}; i piani del quoziente di Emberger hanno limiti 30, 50 e 90 {cit('pik_indici', 'emberger_ee')}
+con la variante invernale dalla minima del mese più freddo (limiti −3, 0, 3, 7 e 10 °C). Il climagramma completo di Emberger, con confini curvi, non è
+riprodotto. Le classi si assegnano al valore della climatologia (della cella o della media d'area), mai come media di classi.
+
+Esempio. Con 800 mm di pioggia e 14 °C di media, De Martonne vale 800 / 24 ≈ 33,3 (umido) e Lang 800 / 14 ≈ 57,1 (steppa e savana).
+
+Il regime pluviometrico {cit('rapetti1989')} è la sigla delle iniziali delle stagioni (I inverno con il dicembre precedente, P primavera,
+E estate, A autunno) in ordine di precipitazione decrescente: AIPE indica massimo autunnale e minimo estivo. A parità si segue l'ordine
+I, P, E, A. È una classe senza ordine: la mappa della sezione 7b non ne mostra la differenza.
+
+Gli indici mensili (sezione 6c, {codice('INDICI_MENSILI')}) sono medie e totali mensili di temperatura e precipitazione, estremi mensili
+(TXx, TNx, TXn, TNn, Rx1day, Rx5day), DTR e percentuali mensili sopra o sotto soglia (TX10p, TX90p, TN10p, TN90p), come prevede ETCCDI
+{cit('etccdi27')}; gli altri conteggi restano annuali. Il report ne mostra la climatologia d'area, l'Excel i fogli Indici_mensili e
+Clima_mensile, la mappa 7b la temperatura media e la precipitazione di ogni mese. Tutte queste grandezze sono definite su normali di 30
+anni: sulle finestre brevi della pipeline sono indicative.
 
 ## 6.12 Correzione di quota
 

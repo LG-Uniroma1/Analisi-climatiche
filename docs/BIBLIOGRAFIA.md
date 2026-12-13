@@ -81,6 +81,28 @@ Formato: Autori (anno), Titolo, Fonte. Link. Nel report le voci sono numerate ne
   - Verifica: Crossref (autori, anno, titolo, rivista, pagine).
 - `nmsu`: New Mexico State University, Cooperative Extension Service (s.d.), Guida H-338: growing degree days e regioni climatiche (Winkler 1974), NMSU College of ACES. https://pubs.nmsu.edu/_h/H338/
   - Verifica: pagina ufficiale raggiunta (HTTP 200), tabella delle regioni in gradi-giorno letta.
+- `odonnell2012`: O'Donnell M.S., Ignizio D.A. (2012), Bioclimatic predictors for supporting ecological applications in the conterminous United States, U.S. Geological Survey Data Series 691. https://doi.org/10.3133/ds691
+  - Verifica: PDF ufficiale USGS letto (definizioni BIO1-BIO19, trimestri e coefficiente di variazione con 1 + media).
+- `worldclim`: WorldClim (s.d.), Bioclimatic variables, WorldClim. https://www.worldclim.org/data/bioclim.html
+  - Verifica: pagina ufficiale raggiunta (HTTP 200), elenco BIO1-BIO19 letto.
+- `demartonne1926`: De Martonne E. (1926), Une nouvelle fonction climatologique: l'indice d'aridité, La Météorologie 2, 449-458. [senza link: citazione bibliografica non disponibile online]
+  - Verifica: citazione bibliografica; il testo originale non è stato consultato: formula P/(T + 10) da fonti secondarie (Banca Mondiale, Baltas 2007).
+- `baltas2007`: Baltas E. (2007), Spatial distribution of climatic indices in northern Greece, Meteorological Applications 14(1), 69-78. https://doi.org/10.1002/met.7
+  - Verifica: Wiley (autori, anno, titolo, rivista, pagine); classi dell'indice di De Martonne lette su articoli che le riportano.
+- `lang1920`: Lang R. (1920), Verwitterung und Bodenbildung als Einführung in die Bodenkunde, Schweizerbart, Stoccarda. [senza link: citazione bibliografica non disponibile online]
+  - Verifica: citazione bibliografica; il testo originale non è stato consultato: formula P/T e classi da Češljar et al. 2021.
+- `cesljar2021`: Češljar G. et al. (2021), Determination of forest decline due to the action of dominant stress factor through monitoring of defoliation - case study of Maljen, Serbia, Agriculture and Forestry 67(2), 211-226. https://doi.org/10.17707/AgricultForest.67.2.15
+  - Verifica: PDF dell'articolo letto (tabella delle classi del pluviofattore di Lang).
+- `emberger1930`: Emberger L. (1930), La végétation de la région méditerranéenne. Essai d'une classification des groupements végétaux, Revue générale de botanique 42, 641-662 e 705-721. [senza link: citazione bibliografica non disponibile online]
+  - Verifica: citazione bibliografica; il testo originale non è stato consultato: formula e piani da fonti secondarie [emberger_ee, pik_indici].
+- `emberger_ee`: Encyclopédie de l'environnement (2025), The Emberger index, Encyclopédie de l'environnement. https://www.encyclopedie-environnement.org/en/zoom/the-emberger-index/
+  - Verifica: pagina ufficiale raggiunta (HTTP 200), testo letto (M e m in kelvin, piani bioclimatici).
+- `pik_indici`: Potsdam-Institut für Klimafolgenforschung (PIK) (s.d.), Climatic indices (documento tecnico con le classi degli indici di aridità), PIK. https://www.pik-potsdam.de/~lasch/Dokumente/climatic_indices.docx
+  - Verifica: documento scaricato e letto (limiti dei piani del quoziente di Emberger).
+- `rapetti1989`: Rapetti F., Vittorini S. (1989), Aspetti del clima nei versanti tirrenico ed adriatico lungo l'allineamento Livorno-Monte Cimone-Modena, Atti della Società Toscana di Scienze Naturali, Memorie, Serie A 96, 159-192. http://www.stsn.it/AttiA1989/piccini-pranzini/rapetti-vittorini.pdf
+  - Verifica: PDF letto (il sito della Società risponde solo in http): sigla del regime con le iniziali delle stagioni in ordine decrescente.
+- `zhang2005`: Zhang X., Hegerl G., Zwiers F.W., Kenyon J. (2005), Avoiding inhomogeneity in percentile-based indices of temperature extremes, Journal of Climate 18(11), 1641-1651. https://doi.org/10.1175/JCLI3366.1
+  - Verifica: pagina dell'editore (AMS) letta; procedura confrontata con xclim (bootstrap=True).
 - `xclim`: Bourgault P. et al. (2023), xclim: xarray-based climate data analytics, Journal of Open Source Software 8(85), 5415. https://doi.org/10.21105/joss.05415
   - Verifica: Crossref (autori, anno, titolo, rivista, pagine).
 - `critic`: Diakoulaki D., Mavrotas G., Papayannakis L. (1995), Determining objective weights in multiple criteria problems: the CRITIC method, Computers & Operations Research 22(7), 763-770. https://doi.org/10.1016/0305-0548(94)00059-H
@@ -269,4 +291,4 @@ Formato: Autori (anno), Titolo, Fonte. Link. Nel report le voci sono numerate ne
 - Direttiva 2007/2/CE (INSPIRE) e D.Lgs. 27 gennaio 2010, n. 32: non pertinenti, il software non produce ne pubblica metadati o servizi INSPIRE.
 - D.Lgs. 31 marzo 2023, n. 36 (codice dei contratti pubblici, CAM): non pertinente, il report non e uno strumento di appalto.
 - ESRS E1 / Regolamento delegato (UE) 2023/2772: non verificato e non usato dal software.
-- Testi ISO 7243:2017 e ISO 7726 (norme a pagamento) non consultati; Huglin 1978, Spencer 1971, Sonntag 1990: solo citazione bibliografica.
+- Testi ISO 7243:2017 e ISO 7726 (norme a pagamento) non consultati; Huglin 1978, Spencer 1971, Sonntag 1990, De Martonne 1926, Lang 1920, Emberger 1930: solo citazione bibliografica.
