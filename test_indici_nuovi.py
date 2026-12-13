@@ -328,7 +328,7 @@ def test_calcola_indici_nuovi_coerenza_celle_ed_etichette():
         np.testing.assert_allclose(ds[v].isel(latitude=1).values, una[v].values, equal_nan=True, err_msg=v)
     for v in ds.data_vars:
         assert ds[v].attrs["long_name"] == N.ETICHETTE[v] and ds[v].attrs["units"] == N.UNITA[v]
-    assert ds["TX90p"].attrs["periodo_base"] == "2001-2004" and ds.attrs["bootstrap_zhang_2005"] == "non implementato"
+    assert ds["TX90p"].attrs["periodo_base"] == "2001-2004" and ds.attrs["bootstrap_zhang_2005"].startswith("non attivo")
     # valori plausibili
     assert float(ds["TX90p"].sel(year=slice(2001, 2004)).mean()) == pytest.approx(10.0, abs=3.0)
     assert (ds["winkler_class"].values >= 1).all() and (ds["winkler_class"].values <= 5).all()

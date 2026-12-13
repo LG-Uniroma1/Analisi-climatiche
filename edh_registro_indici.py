@@ -35,16 +35,49 @@ def _v(id_, tipo, input_, unita_input, fonti, **kw):
 
 
 _P = dict(periodo_base=True, finestra_percentile=5, metodo_quantile="tipo 8 (median_unbiased), solo giorni della base", bootstrap="non implementato (Zhang et al. 2005)")
+# indici bioclimatici e mensili (sviluppo_indici)
+ZHANG = "https://doi.org/10.1175/JCLI3366.1"
+BOOT_OPZ = "opzionale, predefinito spento (Zhang et al. 2005; INDICI_BOOTSTRAP_ZHANG, solo serie delle soglie)"
+_PB = dict(_P, bootstrap=BOOT_OPZ)
+USGS_BIO = "https://pubs.usgs.gov/ds/691/ds691.pdf"
+WORLDCLIM = "https://www.worldclim.org/data/bioclim.html"
+DE_MARTONNE = "https://documents1.worldbank.org/curated/en/773251467988925009/pdf/SWP3000Program00production0analysis.pdf"
+BALTAS = "https://pmc.ncbi.nlm.nih.gov/articles/PMC4681802/"
+LANG_FONTE = "https://jurnalalse.iuls.ro/the-influence-of-climatic-conditions-on-the-occurrence-of-large-forest-fires-a-case-study-of-stara-planina-nature-park-in-2007-and-2019/"
+EMBERGER_FONTE = "https://www.encyclopedie-environnement.org/en/zoom/the-emberger-index/"
+EMBERGER_CLASSI = "https://www.pik-potsdam.de/~lasch/Dokumente/climatic_indices.docx"
+REGIME_FONTE = "https://www.bsgi.it/index.php/bsgi/article/download/6474/5792"
+NOTA_CL = "v1: definizione del 2026-12-13 (edh_indici_clima); medie mensili con Tmedia = (media Tmax + media Tmin)/2"
+NOTA_TRIM = NOTA_CL + "; trimestri: 3 mesi consecutivi, gennaio e febbraio dell'anno dopo (nell'ultimo anno riavvolti sullo stesso anno)"
+_TIPI_BIO = {"BIO1": "media", "BIO2": "media", "BIO3": "media", "BIO4": "media", "BIO5": "estremo", "BIO6": "estremo", "BIO7": "estremo",
+             "BIO8": "media", "BIO9": "media", "BIO10": "media", "BIO11": "media", "BIO12": "somma", "BIO13": "estremo", "BIO14": "estremo",
+             "BIO15": "media", "BIO16": "somma", "BIO17": "somma", "BIO18": "somma", "BIO19": "somma"}
+_IN_BIO = {k: (("tx", "tn") if k in ("BIO1", "BIO2", "BIO3", "BIO4", "BIO5", "BIO6", "BIO7", "BIO10", "BIO11") else ("rr",) if k in ("BIO12", "BIO13", "BIO14", "BIO15", "BIO16", "BIO17")
+           else ("tx", "tn", "rr")) for k in _TIPI_BIO}
+_TRIM = ("BIO8", "BIO9", "BIO10", "BIO11", "BIO16", "BIO17", "BIO18", "BIO19")
+_CLIMA = tuple(
+    _v(k, t, _IN_BIO[k], "mm/giorno" if _IN_BIO[k] == ("rr",) else "degC", (USGS_BIO, WORLDCLIM), margine_batch=(0, 59) if k in _TRIM else (0, 0),
+       note=(NOTA_TRIM if k in _TRIM else NOTA_CL) + ("; BIO4 in degC senza il fattore 100 di WorldClim" if k == "BIO4" else "")
+       + ("; CV con denominatore 1 + media mensile (O'Donnell e Ignizio 2012)" if k == "BIO15" else ""))
+    for k, t in _TIPI_BIO.items()) + (
+    _v("demartonne", "somma", ("rr", "tx", "tn"), "mm/giorno", (DE_MARTONNE, BALTAS), note=NOTA_CL + "; NaN con T <= -10 degC; classi sulla climatologia di finestra"),
+    _v("lang", "somma", ("rr", "tx", "tn"), "mm/giorno", (LANG_FONTE, UNEP), note=NOTA_CL + "; NaN con T <= 0 degC; classi sulla climatologia di finestra"),
+    _v("emberger_q2", "somma", ("rr", "tx", "tn"), "mm/giorno", (EMBERGER_FONTE, EMBERGER_CLASSI), note=NOTA_CL + "; M e m in kelvin (+273.15); classi del solo Q2"),
+    _v("P_inverno", "somma", ("rr",), "mm/giorno", (REGIME_FONTE,), margine_batch=(31, 0), note=NOTA_CL + "; dicembre dell'anno precedente: NaN nel primo anno"),
+    _v("P_primavera", "somma", ("rr",), "mm/giorno", (REGIME_FONTE,), note=NOTA_CL),
+    _v("P_estate", "somma", ("rr",), "mm/giorno", (REGIME_FONTE,), note=NOTA_CL),
+    _v("P_autunno", "somma", ("rr",), "mm/giorno", (REGIME_FONTE,), note=NOTA_CL),
+)
 _TT = ("tx", "tn")
 REGISTRO = {r["id"]: r for r in (
     _v("ID", "conteggio", ("tx",), "degC", (ETCCDI,)),
     _v("GSL", "sequenza", ("tmedia",), "degC", (ETCCDI, CLIMDEX), regola_sequenze="primo periodo di 6 giorni con Tmedia > 5 degC prima del 1 luglio / dopo il 1 luglio; solo emisfero Nord",
        note=NOTA_V1),
     _v("TXn", "estremo", ("tx",), "degC", (ETCCDI,)),
-    _v("TX10p", "conteggio", ("tx",), "degC", (ETCCDI,), quantile=0.10, **_P),
-    _v("TN10p", "conteggio", ("tn",), "degC", (ETCCDI,), quantile=0.10, **_P),
-    _v("TX90p", "conteggio", ("tx",), "degC", (ETCCDI,), quantile=0.90, **_P),
-    _v("TN90p", "conteggio", ("tn",), "degC", (ETCCDI,), quantile=0.90, **_P),
+    _v("TX10p", "conteggio", ("tx",), "degC", (ETCCDI, ZHANG), quantile=0.10, **_PB),
+    _v("TN10p", "conteggio", ("tn",), "degC", (ETCCDI, ZHANG), quantile=0.10, **_PB),
+    _v("TX90p", "conteggio", ("tx",), "degC", (ETCCDI, ZHANG), quantile=0.90, **_PB),
+    _v("TN90p", "conteggio", ("tn",), "degC", (ETCCDI, ZHANG), quantile=0.90, **_PB),
     _v("WSDI", "sequenza", ("tx",), "degC", (ETCCDI,), quantile=0.90, regola_sequenze="almeno 6 giorni consecutivi; " + SEQ_TAGLIO, margine_batch=None, **_P),
     _v("CSDI", "sequenza", ("tn",), "degC", (ETCCDI,), quantile=0.10, regola_sequenze="almeno 6 giorni consecutivi; " + SEQ_TAGLIO, margine_batch=None, **_P),
     _v("DTR", "media", _TT, "degC", (ETCCDI,)),
@@ -70,7 +103,19 @@ REGISTRO = {r["id"]: r for r in (
     _v("GDD_winkler", "somma", _TT, "degC", (WINKLER,), regola_sequenze=None),
     _v("winkler_class", "somma", _TT, "degC", (WINKLER,)),
     _v("huglin", "somma", _TT, "degC", (OIV,), note=NOTA_V1 + "; solo emisfero Nord, NaN sopra 50 gradi"),
-)}
+) + _CLIMA}   # _CLIMA: indici bioclimatici e mensili (sviluppo_indici)
+
+# indici bioclimatici e mensili (sviluppo_indici): indici mensili (dimensioni year, month) di edh_indici_clima.indici_mensili, registro a parte
+_TIPI_MESE = {"tm": "media", "tx": "media", "tn": "media", "pr": "somma", "TXx": "estremo", "TNx": "estremo", "TXn": "estremo", "TNn": "estremo",
+              "DTR": "media", "Rx1day": "estremo", "Rx5day": "estremo", "TX10p": "conteggio", "TX90p": "conteggio", "TN10p": "conteggio", "TN90p": "conteggio"}
+_IN_MESE = {k: ("rr",) if k in ("pr", "Rx1day", "Rx5day") else ("tn",) if k in ("tn", "TNx", "TNn", "TN10p", "TN90p") else ("tx",) if k in ("tx", "TXx", "TXn", "TX10p", "TX90p")
+            else _TT for k in _TIPI_MESE}
+REGISTRO_MENSILI = {k: _v(k, t, _IN_MESE[k], "mm/giorno" if _IN_MESE[k] == ("rr",) else "degC",
+                          (USGS_BIO,) if k in ("tm", "tx", "tn", "pr") else (ETCCDI, ZHANG) if k.endswith("p") else (ETCCDI,),
+                          margine_batch=(4, 0) if k == "Rx5day" else (0, 0),
+                          note=NOTA_CL + ("; somma di 5 giorni attribuita al mese del suo ultimo giorno" if k == "Rx5day" else ""),
+                          **(dict(_PB, quantile=0.1 if "10" in k else 0.9) if k.endswith("p") else {}))
+                    for k, t in _TIPI_MESE.items()}
 
 
 def ids():
@@ -131,5 +176,10 @@ def tabella_markdown():
              "Soglia di completezza: frazione minima di ore presenti per il flag `ok`, per tipo di indice (edh_qualita_dati). Valori di progetto da confermare.", "",
              "| " + " | ".join(campi) + " | fonti |", "|" + "---|" * (len(campi) + 1)]
     for r in REGISTRO.values():
+        righe.append("| " + " | ".join(_cella(r[c]).replace("|", "/") for c in campi) + " | " + " ; ".join(r["fonti"]) + " |")
+    righe += ["", "## Indici mensili (edh_indici_clima.indici_mensili, dimensioni year e month)", "",   # indici bioclimatici e mensili (sviluppo_indici)
+              "Dataset separati ind_h_mensili e ind_f_mensili; nomi e unita in `edh_indici_clima.MENSILI`.", "",
+              "| " + " | ".join(campi) + " | fonti |", "|" + "---|" * (len(campi) + 1)]
+    for r in REGISTRO_MENSILI.values():
         righe.append("| " + " | ".join(_cella(r[c]).replace("|", "/") for c in campi) + " | " + " ; ".join(r["fonti"]) + " |")
     return "\n".join(righe) + "\n"

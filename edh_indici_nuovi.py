@@ -43,15 +43,20 @@ Scelte e limiti dichiarati (da non presentare come provati):
   e negli attributi di ogni indice e del Dataset (periodo_base, periodo_base_anni, periodo_base_origine). I risultati non sono confrontabili con
   quelli calcolati su altre basi.
 - Percentili di calendario (TX10p, TN10p, TX90p, TN90p, WSDI, CSDI): per ogni giorno del calendario (366 chiavi, 29 febbraio compreso) i campioni sono
-  i giorni dell'anno nella finestra centrata di 5 giorni su tutti gli anni di `base`, quantile di tipo 8. Il bootstrap di Zhang et al. 2005 per gli anni
-  interni alla base NON e implementato: per quegli anni la frequenza e leggermente distorta (gli anni futuri non sono toccati).
-- Indici mensili ETCCDI (TXn, DTR...) sono calcolati solo ANNUALI; le sequenze (WSDI, CSDI, CWD, ondate) sono tagliate ai confini d'anno.
+  i giorni dell'anno nella finestra centrata di 5 giorni su tutti gli anni di `base`, quantile di tipo 8. Bootstrap di Zhang et al. 2005 per gli anni
+  interni alla base: opzione bootstrap=True (predefinito False, edh_indici_clima.frequenza_superamento), solo per TX10p, TN10p, TX90p, TN90p e solo
+  per la serie che definisce le soglie (lo storico); senza bootstrap per quegli anni la frequenza e leggermente distorta. WSDI, CSDI, R95pTOT,
+  R99pTOT, EHF e Lancet restano senza bootstrap.
+- Indici mensili (medie e totali mensili, TXx, TNx, TXn, TNn, DTR, Rx1day, Rx5day e percentuali ETCCDI per mese): edh_indici_clima.indici_mensili,
+  in ind_h_mensili / ind_f_mensili di indici_nuovi_da_clim; le sequenze (WSDI, CSDI, CWD, ondate) sono tagliate ai confini d'anno.
+- BIO1-BIO19, De Martonne, Lang, Emberger e precipitazione stagionale (famiglie bioclima, aridita_classica, stagioni): edh_indici_clima,
+  con fonti e limiti nel suo docstring; classi e regime pluviometrico sulla climatologia mensile della finestra (edh_indici_clima.indici_climatologia).
 - GSL solo emisfero Nord. Huglin e Winkler solo emisfero Nord (la stagione dell'emisfero Sud non e implementata).
 - Percentile Lancet: per impostazione sopra tutti i giorni della base (per_giorno_cal=False); la fonte dice solo "95 percentile del clima locale":
   la scelta tra percentile annuale e di calendario NON e verificata. EHF: DMT = (Tmax del giorno + Tmin del giorno dopo)/2 (modo "max_poi_min",
   coerente col giorno di osservazione delle 9:00 del lavoro originale) oppure media delle 24 ore (modo "oraria"): la scelta cambia i risultati.
 - Aridita annuale = P/PET dello stesso anno; la classe UNEP va assegnata sulla media di una finestra (classe_aridita(media)).
-Non implementati: SPI/SPEI, bioclim (BIO1-19), FWI, De Martonne/Lang/Emberger, indici mensili, bootstrap.
+Non implementati in questo modulo: SPI/SPEI e FWI.
 """
 import datetime
 import warnings
@@ -60,6 +65,7 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 import edh_registro_indici as _REG
+import edh_indici_clima as _CL   # indici bioclimatici e mensili (sviluppo_indici)
 
 LANCET_MIN_GIORNI = {"2022-2025": 2, "2026": 3}
 QUANTILE_METODO = "median_unbiased"   # tipo 8 di Hyndman e Fan = climdex.quantile
@@ -148,6 +154,12 @@ DESCRIZIONI = {
     "winkler_class": "Regione Winkler da 1 (I) a 5 (V) sui gradi-giorno dell'anno.",
     "huglin": "Somma da aprile a settembre di [(Tmedia − 10) + (Tmax − 10)]/2 (valori negativi a zero) per il coefficiente di latitudine k.",
 }
+# indici bioclimatici e mensili (sviluppo_indici)
+ETICHETTE.update(_CL.ETICHETTE)
+NOMI_BREVI.update(_CL.NOMI_BREVI)
+UNITA.update(_CL.UNITA)
+DESCRIZIONI.update(_CL.DESCRIZIONI)
+FAMIGLIE_PREDEFINITE = ("etccdi", "ehf", "lancet", "et0", "vite") + _CL.FAMIGLIE
 PERCENTILE_BASE = ("TX10p", "TN10p", "TX90p", "TN90p", "WSDI", "CSDI", "R95pTOT", "R99pTOT", "EHF_severi", "EHF_estremi",
                    "EHF_giorni", "EHF_max", "lancet_giorni", "lancet_eventi")
 
@@ -771,14 +783,17 @@ def classe_winkler(gdd_annuo):
 # --------------------------------------------------------------------------------------------------------------------
 # Assemblaggio
 # --------------------------------------------------------------------------------------------------------------------
-def calcola_indici_nuovi(tx, tn, rr=None, base=None, rif=None, lat=None, tmedia=None, famiglie=("etccdi", "ehf", "lancet", "et0", "vite"),
-                         dmt_modo="max_poi_min", lancet_min_giorni=2, lancet_per_giorno_cal=False, info_base=None, avvisa=True, controlla_unita=True):
+def calcola_indici_nuovi(tx, tn, rr=None, base=None, rif=None, lat=None, tmedia=None, famiglie=FAMIGLIE_PREDEFINITE,
+                         dmt_modo="max_poi_min", lancet_min_giorni=2, lancet_per_giorno_cal=False, info_base=None, avvisa=True, controlla_unita=True,
+                         bootstrap=False):
     """Dataset annuale (dimensione 'year') dei nuovi indici.
     tx, tn (degC) e rr (mm/giorno, opzionale) giornalieri; base = periodo di riferimento (inizio, fine), None = automatico (risolvi_base sugli anni
     di rif['tx'] se presente, altrimenti di tx); info_base: dict di risolvi_base gia calcolato (evita un secondo avviso); rif = dict opzionale con le serie
     giornaliere che definiscono le soglie (chiavi 'tx', 'tn', 'rr'; predefinito le stesse serie): serve per valutare il futuro con le soglie
     del passato. lat: gradi (numero o DataArray); predefinita la coordinata 'latitude' di tx. tmedia: Tmedia giornaliera (24 h) per GSL e
-    modo DMT 'oraria'; predefinita (Tmax+Tmin)/2. controlla_unita=True: errore se i valori sono fuori dall'intervallo plausibile (per esempio K al posto di degC)."""
+    modo DMT 'oraria'; predefinita (Tmax+Tmin)/2. controlla_unita=True: errore se i valori sono fuori dall'intervallo plausibile (per esempio K al posto di degC).
+    famiglie: anche 'bioclima' (BIO1-BIO19), 'aridita_classica' (De Martonne, Lang, Emberger) e 'stagioni' (precipitazione stagionale), da edh_indici_clima.
+    bootstrap=True: TX10p, TN10p, TX90p, TN90p con il bootstrap di Zhang et al. 2005 negli anni della base quando la serie e quella delle soglie."""
     rif = rif or {}
     if controlla_unita:
         import edh_qualita_dati as Q
@@ -802,8 +817,12 @@ def calcola_indici_nuovi(tx, tn, rr=None, base=None, rif=None, lat=None, tmedia=
     out = xr.Dataset()
     if "etccdi" in famiglie:
         rtx, rtn = rif.get("tx"), rif.get("tn")
-        for nome, da in (("ID", id_giorni(tx)), ("GSL", gsl(tm)), ("TXn", txn(tx)), ("TX10p", tx10p(tx, base, rtx)), ("TN10p", tn10p(tn, base, rtn)),
-                         ("TX90p", tx90p(tx, base, rtx)), ("TN90p", tn90p(tn, base, rtn)), ("WSDI", wsdi(tx, base, rtx)),
+        if bootstrap:   # indici bioclimatici e mensili (sviluppo_indici): bootstrap di Zhang et al. 2005
+            pc = {n: _CL.indice_percentile(n, tx if n.startswith("TX") else tn, base, rtx if n.startswith("TX") else rtn, True) for n in _CL.PERCENTILI}
+        else:
+            pc = {"TX10p": tx10p(tx, base, rtx), "TN10p": tn10p(tn, base, rtn), "TX90p": tx90p(tx, base, rtx), "TN90p": tn90p(tn, base, rtn)}
+        for nome, da in (("ID", id_giorni(tx)), ("GSL", gsl(tm)), ("TXn", txn(tx)), ("TX10p", pc["TX10p"]), ("TN10p", pc["TN10p"]),
+                         ("TX90p", pc["TX90p"]), ("TN90p", pc["TN90p"]), ("WSDI", wsdi(tx, base, rtx)),
                          ("CSDI", csdi(tn, base, rtn)), ("DTR", dtr(tx, tn))):
             out[nome] = da
         if rr is not None:
@@ -837,6 +856,11 @@ def calcola_indici_nuovi(tx, tn, rr=None, base=None, rif=None, lat=None, tmedia=
         out["GDD_winkler"] = gdd((tx + tn) / 2, GDD_BASE, (4, 10))
         out["winkler_class"] = classe_winkler(out["GDD_winkler"])
         out["huglin"] = huglin(tx, tn, lat)
+    fam_cl = tuple(f for f in _CL.FAMIGLIE if f in famiglie)   # indici bioclimatici e mensili (sviluppo_indici)
+    if fam_cl:
+        cl = _CL.indici_annuali(tx, tn, rr, fam_cl)
+        for v in cl.data_vars:
+            out[v] = cl[v]
     for v in out.data_vars:
         out[v].attrs.update(long_name=ETICHETTE.get(v, v), units=UNITA.get(v, ""), description=DESCRIZIONI.get(v, ""))
         if v in PERCENTILE_BASE:
@@ -849,8 +873,18 @@ def calcola_indici_nuovi(tx, tn, rr=None, base=None, rif=None, lat=None, tmedia=
         impronta = "non_calcolabile"   # base non contenuta nella serie di riferimento (nessun indice a percentili in uscita)
     out.attrs.update(periodo_base_impronta=impronta, calendario=calendario_di(tx["time"]), registro_indici_versione=_REG.VERSIONE_REGISTRO)
     out.attrs.update(periodo_base=f"{base[0]}-{base[1]}", periodo_base_anni=info_base["n_anni"], periodo_base_origine=info_base["origine"],
-                     periodo_base_avviso=info_base["avviso"], lancet_min_giorni=lancet_min_giorni, modulo="edh_indici_nuovi", bootstrap_zhang_2005="non implementato")
+                     periodo_base_avviso=info_base["avviso"], lancet_min_giorni=lancet_min_giorni, modulo="edh_indici_nuovi",
+                     bootstrap_zhang_2005=_stato_bootstrap(bootstrap, tx, rif.get("tx")) if "etccdi" in famiglie else "non pertinente")
     return out
+
+
+def _stato_bootstrap(bootstrap, x, r):
+    """Testo dell'attributo bootstrap_zhang_2005 del Dataset (indici bioclimatici e mensili, sviluppo_indici)."""
+    if not bootstrap:
+        return "non attivo (opzione bootstrap=False)"
+    if r is None or r is x:
+        return "attivo per TX10p, TN10p, TX90p, TN90p negli anni della base (Zhang et al. 2005)"
+    return "non applicato: serie diversa da quella delle soglie (gli anni fuori base non lo richiedono)"
 
 
 def giornalieri_da_raw(raw):
@@ -870,14 +904,16 @@ def giornalieri_da_raw(raw):
             "rr": rs(d["pr_mm_h"], "sum").rename("rr") if "pr_mm_h" in d else None}
 
 
-def indici_nuovi_da_clim(clim, base=None, base_inizio=None, base_fine=None, coppie="auto", **kw):
+def indici_nuovi_da_clim(clim, base=None, base_inizio=None, base_fine=None, coppie="auto", mensili=True, **kw):
     """Calcola i nuovi indici per clim['raw_h'] e clim['raw_f'] (output di run_climate/run_pipeline) con soglie dal periodo di base della serie storica.
     Periodo di base: base=(inizio, fine) esplicito; oppure base_inizio e/o base_fine (None = automatico); senza nulla, regola automatica di risolvi_base
     sugli anni di raw_h (ultimi 30 anni dello storico, o l'intero storico se piu corto, con avviso sotto i 30). kw: lancet_min_giorni (predefinito 2),
     dmt_modo, famiglie... Ritorna {'ind_h': Dataset, 'ind_f': Dataset, 'base': dict di risolvi_base}. Non modifica clim. Non provato su dati EDH reali.
     coppie: "auto" (predefinito: le coppie di clim['correzione_quota'] se la correzione di quota e applicata, altrimenti nessuna), None (nessuna) o DataFrame delle coppie zona-cella con delta_k_usata (edh_quota_serie): in piu si calcolano gli indici per coppia sulle serie corrette di
     DT (tx, tn e tmedia + DT; rr invariata) con le soglie percentili RICALCOLATE sulla serie corretta della coppia (base e riferimento = serie corretta dello storico),
-    in ind_h_coppie e ind_f_coppie (dimensioni year, coppia). Le mappe per cella (ind_h, ind_f) restano i valori della cella del modello."""
+    in ind_h_coppie e ind_f_coppie (dimensioni year, coppia). Le mappe per cella (ind_h, ind_f) restano i valori della cella del modello.
+    mensili=True: anche ind_h_mensili e ind_f_mensili (dimensioni year, month) di edh_indici_clima.indici_mensili, con le soglie dello storico
+    e il bootstrap se kw['bootstrap'] e vero."""
     dh, df = giornalieri_da_raw(clim["raw_h"]), giornalieri_da_raw(clim["raw_f"])
     anni = _anni(dh["tx"])
     if base is not None:
@@ -890,6 +926,10 @@ def indici_nuovi_da_clim(clim, base=None, base_inizio=None, base_fine=None, copp
     res = {"base": info}
     for chiave, d in (("ind_h", dh), ("ind_f", df)):
         res[chiave] = calcola_indici_nuovi(d["tx"], d["tn"], d["rr"], info["base"], rif=rif, tmedia=d["tmedia"], info_base=info, **kw)
+    if mensili:   # indici bioclimatici e mensili (sviluppo_indici)
+        for chiave, d in (("ind_h_mensili", dh), ("ind_f_mensili", df)):
+            rm = {"tx": None, "tn": None} if d is dh else {"tx": dh["tx"], "tn": dh["tn"]}
+            res[chiave] = _CL.indici_mensili(d["tx"], d["tn"], d["rr"], info["base"], rif=rm, bootstrap=bool(kw.get("bootstrap", False)))
     if isinstance(coppie, str) and coppie == "auto":
         cq = clim.get("correzione_quota")
         coppie = cq.get("coppie") if isinstance(cq, dict) and cq.get("applicata") and not cq.get("solo_albedo") else None   # solo albedo: DT = 0, i valori per coppia sarebbero quelli della cella

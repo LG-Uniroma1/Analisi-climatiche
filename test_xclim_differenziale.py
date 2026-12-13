@@ -104,3 +104,17 @@ def test_calendario_standard_soglie_vicine_ma_con_politica_del_29_febbraio_diver
     assert ours.shape == (366,) and ref.shape == (366,)
     assert np.abs(ours - ref).max() < 1.5            # solo una scala dell'accordo; non e un criterio di accettazione
     assert np.abs(ours - ref).max() > 1e-6           # le due politiche NON coincidono con il calendario standard
+
+
+# indici bioclimatici e mensili (sviluppo_indici): bootstrap di Zhang et al. 2005 contro xclim (tx90p/tn10p..., bootstrap=True)
+@pytest.mark.parametrize("nome,var,q,xf", [("TX90p", "TX", 90, "tx90p"), ("TX10p", "TX", 10, "tx10p"), ("TN90p", "TN", 90, "tn90p"), ("TN10p", "TN", 10, "tn10p")])
+def test_bootstrap_zhang_uguale_a_xclim(serie, nome, var, q, xf):
+    """Base corta di 5 anni (1981-1985), serie 1981-1990: negli anni della base il bootstrap cambia il risultato, fuori no."""
+    import edh_indici_clima as CL
+    x = serie[var].sel(time=slice("1981-01-01", "1990-12-31"))
+    per = percentile_doy(x.sel(time=slice("1981-01-01", "1985-12-31")), window=5, per=q).sel(percentiles=q)
+    ref = getattr(C, xf)(x, per, freq="YS", bootstrap=True).values
+    ours = CL.indice_percentile(nome, x, (1981, 1985), bootstrap=True).values * 365 / 100
+    np.testing.assert_allclose(ours, ref, atol=1e-9, err_msg=nome)
+    senza = getattr(C, xf)(x, per, freq="YS").values
+    assert not np.allclose(ref[:5], senza[:5]) and np.allclose(ref[5:], senza[5:])
