@@ -44,7 +44,9 @@ def _nuovi_manuale():
 def test_famiglie_coprono_gli_indici_e_non_si_sovrappongono():
     tutti = [k for ks in G.FAMIGLIE.values() for k in ks]
     assert len(tutti) == len(set(tutti))
-    assert set(tutti) - {"HDD_eurostat", "CDD_eurostat", "aridity_class"} == set(IN.ETICHETTE)           # ogni indice aggiuntivo ha una famiglia
+    import edh_indici_clima as CL   # indici bioclimatici e mensili (sviluppo_indici): classi di finestra e clima mensile non sono colonne annuali
+    extra = set(CL.CLASSI_DERIVATE) | {k for k in tutti if CL.nome_mensile(k)}
+    assert set(tutti) - {"HDD_eurostat", "CDD_eurostat", "aridity_class"} - extra == set(IN.ETICHETTE)           # ogni indice aggiuntivo ha una famiglia
     assert G.famiglia_indice("tmean") == G.G_ANN and G.famiglia_indice("HDD_eurostat") == "Gradi-giorno (Eurostat)"
     assert G.famiglia_indice("sconosciuto", "Altro") == "Altro"
     assert G.ORDINE_GRUPPI[0] == G.G_ANN and G.ORDINE_GRUPPI[-1] == G.G_HOUR

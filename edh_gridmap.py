@@ -42,7 +42,15 @@ FAMIGLIE = {
     "Ondate di calore: Lancet Countdown": ("lancet_giorni", "lancet_eventi"),
     "Aridita e bilancio idrico": ("et0_hargreaves", "aridity_index", "cwb", "aridity_class"),
     "Accumulo termico stagionale: Winkler e Huglin": ("GDD_winkler", "winkler_class", "huglin"),
+    # indici bioclimatici e mensili (sviluppo_indici)
+    "Variabili bioclimatiche (BIO1-BIO19)": tuple(f"BIO{i}" for i in range(1, 20)),
+    "Aridità classica: De Martonne, Lang, Emberger": ("demartonne", "demartonne_class", "lang", "lang_class", "emberger_q2", "emberger_class"),
+    "Precipitazione stagionale e regime pluviometrico": ("P_inverno", "P_primavera", "P_estate", "P_autunno", "regime_pluviometrico"),
+    "Clima mensile: temperatura media": tuple(f"tm_mese_{m:02d}" for m in range(1, 13)),
+    "Clima mensile: precipitazione": tuple(f"pr_mese_{m:02d}" for m in range(1, 13)),
 }
+MENSILI_MAPPA = {"tm": ("Clima mensile: temperatura media", "°C"), "pr": ("Clima mensile: precipitazione", "mm")}   # indici bioclimatici e mensili (sviluppo_indici)
+CLASSI_NOMINALI = ("regime_pluviometrico",)   # differenza futuro - storico non definita per classi non ordinate: NaN
 ORDINE_GRUPPI = (G_ANN,) + tuple(FAMIGLIE) + (G_HOUR,)
 _FAM_DI = {k: f for f, ks in FAMIGLIE.items() for k in ks}
 
@@ -96,7 +104,8 @@ def cell_stats(res, include_hourly=True, hourly_vars=HOURLY_VARS, indici_nuovi=N
         nh, nf = indici_nuovi["ind_h"], indici_nuovi["ind_f"]
         for key, d in _classi_per_cella(res, indici_nuovi).items():     # regione Winkler e classe UNEP: classe sulla MEDIA di finestra della cella, mai media di classi
             ch, cf = _grid(d["mappa_h"]), _grid(d["mappa_f"])
-            data[key] = {"storico": {s: ch for s in STATS}, "futuro": {s: cf for s in STATS}, "differenza": {s: cf - ch for s in STATS}}
+            diff = np.full_like(ch, np.nan) if key in CLASSI_NOMINALI else cf - ch
+            data[key] = {"storico": {s: ch for s in STATS}, "futuro": {s: cf for s in STATS}, "differenza": {s: diff for s in STATS}}
             vars_.append((key, famiglia_indice(key, "Indici aggiuntivi"), ""))
             classi[key] = dict(nomi=[n.split(" (")[0] for n in d["nomi"]], colori=COLORI_CLASSI[key], descr=d["nomi"],
                                freq={"storico": [_fin(x) for x in d["tabella"]["Area storico (%)"]], "futuro": [_fin(x) for x in d["tabella"]["Area futuro (%)"]]},
@@ -107,6 +116,14 @@ def cell_stats(res, include_hourly=True, hourly_vars=HOURLY_VARS, indici_nuovi=N
         for v in nh.data_vars:
             if "year" in nh[v].dims and v in nf.data_vars and v not in data:
                 add(v, famiglia_indice(v, "Indici aggiuntivi"), LB.unit_label(IN.UNITA.get(v, "")), {s: nsh[s][v] for s in STATS}, {s: nsf[s][v] for s in STATS})
+        mh, mf = indici_nuovi.get("ind_h_mensili"), indici_nuovi.get("ind_f_mensili")   # indici bioclimatici e mensili (sviluppo_indici)
+        if mh is not None and mf is not None and "latitude" in mh.dims:
+            msh, msf = _stats(mh.sel(year=slice(h0, h1)), "year"), _stats(mf.sel(year=slice(f0, f1)), "year")
+            for v, (gruppo, unita) in MENSILI_MAPPA.items():
+                if v not in mh.data_vars or v not in mf.data_vars:
+                    continue
+                for mese in range(1, 13):
+                    add(f"{v}_mese_{mese:02d}", gruppo, unita, {s: msh[s][v].sel(month=mese) for s in STATS}, {s: msf[s][v].sel(month=mese) for s in STATS})
     if include_hourly and res.get("raw_h") is not None and res.get("raw_f") is not None:
         import edh_raw as RAW
         lazy = RAW.e_lazy(res["raw_h"]) or RAW.e_lazy(res["raw_f"])
@@ -131,6 +148,11 @@ def cell_stats(res, include_hourly=True, hourly_vars=HOURLY_VARS, indici_nuovi=N
 
 COLORI_CLASSI = {"winkler_class": ["#2b83ba", "#abdda4", "#ffffbf", "#fdae61", "#d7191c"],      # dal fresco al caldo
                  "aridity_class": ["#8c510a", "#d8b365", "#f6e8c3", "#80cdc1", "#01665e"]}       # da iperarido a umido
+try:   # indici bioclimatici e mensili (sviluppo_indici): stessi colori del report
+    import edh_report_indici_nuovi as _RN
+    COLORI_CLASSI.update({k: v for k, v in _RN.COLORI_CLASSI.items() if k not in COLORI_CLASSI})
+except ImportError:
+    pass
 
 
 def _fin(x):
