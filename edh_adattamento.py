@@ -37,7 +37,7 @@ URL_APPENDICE_A = "https://ec.europa.eu/sustainable-finance-taxonomy/assets/docu
 
 SUHI_SCALA_K = (0.0, 3.0)          # scala fissa dichiarata: 0 K -> 0, +3 K -> 1 (anomalia rispetto alla media d'area; negativa -> 0)
 MAX_ZONE_RADAR = 6                 # zone con un radar proprio (le prime per R futuro); in piu il radar d'area
-PANNELLI_PER_FIGURA = 4            # 2 x 2 per figura: con 12 assi le etichette restano leggibili
+PANNELLI_PER_FIGURA = 4            # 2 x 2 per figura: con 13 assi le etichette restano leggibili
 N_EVIDENZA = 3                     # assi evidenziati: i 3 con valore futuro piu alto e i 3 con aumento maggiore
 
 # chiave, etichetta breve (radar), nome completo (tabella), sorgente, colonne
@@ -47,6 +47,7 @@ ASSI = [
     dict(chiave="precipitazioni", etichetta="Piogge\nintense", breve="Piogge intense", nome="Precipitazioni intense", tipo="pericolo", col="SI_precipitazioni"),
     dict(chiave="siccita", etichetta="Siccità\ne aridità", breve="Siccità e aridità", nome="Siccità e aridità", tipo="pericolo", col="SI_siccita"),
     dict(chiave="vento", etichetta="Vento", breve="Vento", nome="Vento", tipo="pericolo", col="SI_vento"),
+    dict(chiave="incendi", etichetta="Incendi\n(FWI)", breve="Pericolo di incendio (FWI)", nome="Pericolo meteorologico di incendio (Fire Weather Index)", tipo="pericolo", col="SI_incendi"),
     dict(chiave="raffrescamento", etichetta="Fabbisogno di\nraffrescamento", breve="Fabbisogno di raffrescamento", nome="Fabbisogno di raffrescamento (gradi giorno CDD)", tipo="pericolo", col="SI_energia_raffrescamento"),
     dict(chiave="suhi", etichetta="Isola di calore\n(satellite)", breve="Isola di calore (satellite)", nome="Isola di calore da satellite (anomalia LST)", tipo="satellite", col=("sat_suhi_giorno_k", "sat_suhi_notte_k")),
     dict(chiave="impermeabilizzazione", etichetta="Suolo\nimpermeabile", breve="Suolo impermeabile", nome="Impermeabilizzazione del suolo", tipo="componente", col="Z_impermeabilizzazione_pct"),
@@ -67,6 +68,10 @@ AZIONI_PNACC = {
     "IU010": ("Insediamenti urbani", "green", "Interventi sperimentali di adattamento a scala di edificio"),
     "IU014": ("Insediamenti urbani", "soft", "Programmare la spesa pubblica relativa alle opere di prevenzione dei rischi idraulico e geomorfologico"),
     "IU015": ("Insediamenti urbani", "green", "Interventi sperimentali e dimostrativi per la realizzazione di infrastrutture verdi urbane"),
+    "ET010": ("Ecosistemi terrestri", "soft", "Adeguamento politiche forestali per la prevenzione e la lotta agli incendi bochivi"),
+    "FO014": ("Foreste", "green", "Interventi per la realizzazione di infrastrutture di protezione contro gli incendi boschivi"),
+    "FO016": ("Foreste", "soft", "Prevenzione e gestione dei rischi"),
+    "FO032": ("Foreste", "soft", "Sistemi di monitoraggio e di comunicazione contro incendi boschivi e avversità fitopatologiche e parassitarie – attrezzature e apparecchiature"),
     "TU003": ("Turismo", "soft", "Sistemi di monitoraggio e allerta in caso di eventi estremi in ambito urbano"),
     "TU008": ("Turismo", "green", "Riforestazione delle aree urbane e la creazione di spazi verdi all’interno delle città"),
     "SA002": ("Salute", "soft", "Sviluppo di linee guida sull'uso di tecnologie e materiali resilienti per le amministrazioni locali"),
@@ -95,6 +100,9 @@ INTERVENTI = {
                 ["RI017", "RI018", "RI010", "IU008"], ""),
     "vento": (["ventilazione e protezione dal vento", "materiali e tecnologie resilienti agli eventi estremi"],
               ["SA002", "TT009", "IU002"], "protezione dal vento in ambito urbano: nessuna azione specifica nel database; azioni generali"),
+    "incendi": (["allerta e piani di emergenza per il pericolo di incendio", "fasce di protezione e gestione della vegetazione ai margini dell'abitato", "monitoraggio e comunicazione"],
+                ["FO016", "FO014", "FO032", "ET010", "IU002", "TT009"],
+                "azioni del database di ambito forestale e rurale (FO016: Piano Rischio Incendi; FO014: fasce verdi e viali tagliafuoco): nessuna azione specifica per l'interfaccia urbano-foresta nel database; IU002 e TT009 sono generali"),
     "raffrescamento": (["efficienza e raffrescamento passivo", "tetti e pareti verdi", "ombreggiamento degli edifici"],
                        ["EN001", "IU010"], "tetti e pareti verdi: rientrano negli interventi a scala di edificio (IU010), senza un codice dedicato"),
     "suhi": (["ombreggiamento e verde urbano", "materiali ad alta riflettanza", "monitoraggio delle isole di calore"],
@@ -133,7 +141,8 @@ PERICOLI_UE = [
     ("Cronico", "Massa solida", "Solifluction", "Soliflusso", NON_COPERTO, "non calcolato"),
     ("Acuto", "Temperatura", "Heat wave", "Ondata di calore", COPERTO, "giorni di ondata di calore, EHF, notti tropicali, TN90p (sotto-indice caldo notturno)"),
     ("Acuto", "Temperatura", "Cold wave/frost", "Ondata di freddo/gelo", PARZIALE, "giorni di gelo e gradi giorno di riscaldamento, solo descrittivi, fuori dal rischio"),
-    ("Acuto", "Temperatura", "Wildfire", "Incendio", NON_COPERTO, "non calcolato"),
+    ("Acuto", "Temperatura", "Wildfire", "Incendio", PARZIALE,
+     "solo il pericolo meteorologico: Fire Weather Index (giorni con FWI di almeno 21,3 e massimo stagionale, classi EFFIS/JRC; sotto-indice incendi, pericolo a parte); vegetazione e combustibile, ignizioni e storico degli incendi non trattati"),
     ("Acuto", "Vento", "Cyclone, hurricane, typhoon", "Ciclone, uragano, tifone", NON_COPERTO, "non calcolato"),
     ("Acuto", "Vento", "Storm (including blizzards, dust and sandstorms)", "Tempesta (comprese tormente di neve e tempeste di polvere e sabbia)", PARZIALE,
      "vento massimo (sotto-indice vento); raffiche, neve e polvere non trattate"),
@@ -384,7 +393,7 @@ def figure_radar(pann, dpi=150):
             x0 = c_ * w + (w - lato / F.LARGHEZZA_UTILE_CM) / 2
             y0 = (h_nota / alt) + (nrig - r_ - 1) * h + 1.5 / alt   # spazio per le etichette in basso (fino a 3 righe) sopra la legenda
             ax = fig.add_axes([x0, y0, lato / F.LARGHEZZA_UTILE_CM, lato / alt], projection="polar")
-            ax.set_theta_offset(np.pi / 2 - np.pi / n_assi)   # asse iniziale ruotato di mezzo passo: nessuna etichetta centrata in alto o in basso
+            ax.set_theta_offset(np.pi / 2 - (np.pi / n_assi if n_assi % 2 == 0 else 0.0))   # n pari: asse iniziale ruotato di mezzo passo, nessuna etichetta centrata in alto o in basso; n dispari (13 assi): un asse in alto (etichetta corta), in basso nessuno
             ax.set_theta_direction(-1)
             ylim = vmax * 1.08
             ax.set_ylim(0, ylim)                 # il cerchio tratteggiato a 1 resta distinto dal bordo

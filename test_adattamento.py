@@ -160,9 +160,37 @@ def test_tabella_pericoli_ue_completa():
         assert x in en, x
     st = dict(zip(en, t["Copertura"]))
     assert st["Heat stress"] == st["Heat wave"] == AD.COPERTO
-    assert st["Sea level rise"] == st["Landslide"] == st["Wildfire"] == AD.NON_COPERTO
+    assert st["Sea level rise"] == st["Landslide"] == AD.NON_COPERTO
+    assert st["Wildfire"] == AD.PARZIALE and "FWI" in dict(zip(en, t["Indicatori del progetto o motivo"]))["Wildfire"]   # dal 13/12/2026: solo il pericolo meteorologico (FWI)
     assert st["Flood (coastal, fluvial, pluvial, ground water)"] == AD.PARZIALE
     assert {p[0] for p in AD.PERICOLI_UE} == {"Cronico", "Acuto"} and {p[1] for p in AD.PERICOLI_UE} == {"Temperatura", "Vento", "Acqua", "Massa solida"}
+
+
+def test_asse_incendi_e_radar_a_13_assi(ctx, tmp_path):
+    assert len(AD.ASSI) == 13 and "incendi" in AD.CHIAVI and AD.CHIAVI.index("incendi") == AD.CHIAVI.index("vento") + 1
+    a = next(x for x in AD.ASSI if x["chiave"] == "incendi")
+    assert a["tipo"] == "pericolo" and a["col"] == "SI_incendi" and "incendi" in AD.PER_PERIODO
+    fam, codici, nota = AD.INTERVENTI["incendi"]
+    assert fam and {"FO016", "FO014", "IU002"} <= set(codici) and all(c in AD.AZIONI_PNACC for c in codici) and "interfaccia urbano-foresta" in nota
+    assert AD.AZIONI_PNACC["FO016"][2] == "Prevenzione e gestione dei rischi"
+    risk = ctx["risk"]
+    sto, fut = AD.valori_assi(risk, ctx["zones"])
+    assert "SI_incendi_futuro" in risk.columns and fut["incendi"].notna().all()       # letto dalla colonna del rischio, come gli altri pericoli
+    assert fut["incendi"].tolist() == pytest.approx(risk["SI_incendi_futuro"].tolist())
+    senza = risk.drop(columns=[c for c in risk.columns if c.startswith("SI_incendi")])
+    s2, f2 = AD.valori_assi(senza)
+    assert f2["incendi"].isna().all()                                                  # senza FWI l'asse e n.d., mai zero
+    saved = matplotlib.rcParams.copy()
+    try:
+        sa, fa = AD.valori_area(sto, fut, AD.pesi_area(risk))
+        pann = AD.pannelli(risk, sto, fut, sa, fa)
+        figs = AD.figure_radar(pann, dpi=60)
+        assert all(f._edh_meta["problemi_etichette"] == 0 for f, _ in figs)           # 13 assi: nessuna etichetta sovrapposta
+        assert "Pericolo di incendio (FWI)" in figs[0][0]._edh_meta["assi"]
+    finally:
+        matplotlib.rcParams.update(saved)
+    t = AD.tabella_interventi(*AD.valori_area(sto, fut, AD.pesi_area(risk)))
+    assert "Pericolo meteorologico di incendio (Fire Weather Index)" in t["Criticità"].tolist()
 
 
 def test_sezione_nel_documento(ctx, tmp_path):

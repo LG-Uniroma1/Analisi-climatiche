@@ -3,12 +3,12 @@
 """Mappe, tabelle e sezione del report Word per il modello multi-sotto-indice (edh_rischio_sottoindici).
 
 Funzioni:
-- mappe(risk, outdir): PNG per zona di ogni sotto-indice di pericolo (H), di E, di V, di R complessivo (solo caldo) e di R per pericolo (precipitazioni, siccita, vento), periodo storico e futuro;
+- mappe(risk, outdir): PNG per zona di ogni sotto-indice di pericolo (H), di E, di V, di R complessivo (solo caldo) e di R per pericolo (precipitazioni, siccita, vento, incendi), periodo storico e futuro;
 - tabelle(risk, outdir): CSV con riepilogo per zona, tabelle per sotto-indice e pesi;
 - pesi_dict(risk): pesi, metodo, indicatori usati ed esclusi, serializzabile in JSON (usato dal manifest, da pesi_rischio.json e dall'appendice);
 - salva_pesi(path, risk): pesi_rischio.json del modello multi;
 - add_section(doc, state, n, risk, files, sens): sezione «Rischio per sotto-indice» (edh_report_layout.build_report la richiama se il rischio e del modello multi).
-Il report dichiara che pesi e range sono scelte non validate, che il rischio complessivo e solo caldo e che i rischi per pericolo (precipitazioni, siccita, vento) non entrano nel complessivo.
+Il report dichiara che pesi e range sono scelte non validate, che il rischio complessivo e solo caldo e che i rischi per pericolo (precipitazioni, siccita, vento, incendi) non entrano nel complessivo.
 Provato solo con dati sintetici.
 """
 import json
@@ -71,7 +71,7 @@ def mappe(risk, outdir, basemap=True, dpi=150, periodi=("storico", "futuro"), ba
     for col, titolo, nome in colonne_mappa(risk, periodi):
         fig, _ = X.static_risk_map(risk, column=col, title=titolo, basemap=basemap, path=out / nome, dpi=dpi, basemap_source=basemap_source,
                                    label=f"Punteggio {titolo} (0-1, adimensionale)", meta=dict(indicatore=col, unita=""),
-                                   scala_pericolo=col.startswith(("SI_caldo", "SI_precip", "SI_sicc", "SI_vento", "R_")))
+                                   scala_pericolo=col.startswith(("SI_caldo", "SI_precip", "SI_sicc", "SI_vento", "SI_incend", "R_")))
         plt.close(fig)
         res.append({"colonna": col, "titolo": titolo, "file": out / nome})
     return res
@@ -188,14 +188,14 @@ def add_section(doc, state, n, risk, files=None, sens=None):
     d = pesi_dict(risk)
     doc.add_heading(f"{n}. Rischio per sotto-indice (modello multi)", 1)
     doc.add_paragraph("Il rischio complessivo R = H x E x V considera solo il caldo: H e la media pesata del sotto-indice «caldo diurno e comfort termico» e del sotto-indice "
-                      "«caldo notturno e ondate di calore»; E e V sono calcolati come nel modello standard. Precipitazioni intense, siccita e aridita, vento hanno ciascuno il proprio H "
+                      "«caldo notturno e ondate di calore»; E e V sono calcolati come nel modello standard. Precipitazioni intense, siccita e aridita, vento e pericolo di incendio (FWI) hanno ciascuno il proprio H "
                       "e il proprio R = H x E x V (stesso metodo di combinazione), pubblicati qui a parte: NON entrano nel rischio complessivo. Energia (CDD/HDD) e sotto-indici di "
                       "popolazione, servizi e suolo e verde sono descrittivi.")
     p = doc.add_paragraph(NOTA_NON_VALIDATI); p.runs[0].font.size = Pt(9)
     for a in avvisi_normalizzazione(risk):
         doc.add_paragraph("Avviso: " + a).runs[0].font.size = Pt(9)
     import edh_descrizioni as DD
-    ch = ["H", "E", "V", "R"] + ["SI_" + k for k in ("caldo_diurno", "caldo_notturno", "precipitazioni", "siccita", "vento", "energia_raffrescamento", "energia_riscaldamento", "popolazione", "servizi", "suolo_verde")]
+    ch = ["H", "E", "V", "R"] + ["SI_" + k for k in ("caldo_diurno", "caldo_notturno", "precipitazioni", "siccita", "vento", "incendi", "energia_raffrescamento", "energia_riscaldamento", "popolazione", "servizi", "suolo_verde")]
     ch += [c for c in ("SI_mobilita",) if c in risk.columns or d.get("mobilita")]
     DD.aggiungi_elenco(doc, ch, "Come leggere i punteggi (valori alti = più pericolo, esposizione o vulnerabilità; 0 = limite basso del range, 1 = limite alto):")
     ap = (state.get("validazione") or {}).get("avviso_precipitazioni") if isinstance(state, dict) else None
@@ -266,8 +266,8 @@ def add_section(doc, state, n, risk, files=None, sens=None):
     for k, per in enumerate(("storico", "futuro"), 2):
         doc.add_heading(f"{n}.{k} Tabella per zona, periodo {per}", 2)
         r = M.tabella_riepilogo(risk, per).reset_index()
-        cols = {"zone_id": "Zona", "H caldo_diurno": "H diurno", "H caldo_notturno": "H notturno", "H precipitazioni": "H precip.", "H siccita": "H siccita", "H vento": "H vento",
-                "E": "E", "V": "V", "H caldo": "H caldo", "R caldo (complessivo)": "R caldo", "R precipitazioni": "R precip.", "R siccita": "R siccita", "R vento": "R vento"}
+        cols = {"zone_id": "Zona", "H caldo_diurno": "H diurno", "H caldo_notturno": "H notturno", "H precipitazioni": "H precip.", "H siccita": "H siccita", "H vento": "H vento", "H incendi": "H incendi",
+                "E": "E", "V": "V", "H caldo": "H caldo", "R caldo (complessivo)": "R caldo", "R precipitazioni": "R precip.", "R siccita": "R siccita", "R vento": "R vento", "R incendi": "R incendi"}
         tab = pd.DataFrame({v: (r[c] if c == "zone_id" else r[c].map(_f)) for c, v in cols.items()})
         R._table(doc, tab.head(15), size=7)
         if len(tab) > 15:

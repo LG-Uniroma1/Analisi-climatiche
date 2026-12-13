@@ -125,7 +125,7 @@ def indicator_label(key):
 
 
 _SOTTO = {"caldo_diurno": "caldo diurno e comfort termico", "caldo_notturno": "caldo notturno e ondate di calore", "precipitazioni": "precipitazioni intense",
-          "siccita": "siccità e aridità", "vento": "vento", "energia_raffrescamento": "fabbisogno di raffrescamento", "energia_riscaldamento": "fabbisogno di riscaldamento",
+          "siccita": "siccità e aridità", "vento": "vento", "incendi": "pericolo di incendio (FWI)", "energia_raffrescamento": "fabbisogno di raffrescamento", "energia_riscaldamento": "fabbisogno di riscaldamento",
           "popolazione": "popolazione", "servizi": "servizi sensibili", "suolo_verde": "suolo e verde", "multi": "multi-pericolo"}
 _RISCHIO_COL = {"H_storico": "Pericolo H, storico", "H_futuro": "Pericolo H, futuro", "E": "Esposizione E", "V": "Vulnerabilità V", "E_n": "Componenti di E con dato",
                 "V_n": "Componenti di V con dato", "R_storico": "Rischio, storico", "R_futuro": "Rischio, futuro", "R_p5": "Rischio, 5° percentile della sensibilità",

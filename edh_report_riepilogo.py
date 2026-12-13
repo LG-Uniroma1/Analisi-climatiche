@@ -24,7 +24,7 @@ COLORI = {"verde": "C6E5C0", "giallo": "FFF2A8", "rosso": "F4A6A0", "alto oltre 
 TESTO_BIANCO = ("estremo", "critico", "severo")      # solo sfondi scuri; il colore del testo e comunque scelto per contrasto WCAG (colore_testo)
 COLORE_INTESTAZIONE = "DDE6F0"
 CONTRASTO_MINIMO = 4.5                            # WCAG AA per testo normale
-NOMI_BREVI = {"caldo_diurno": "Caldo diurno", "caldo_notturno": "Caldo notturno", "precipitazioni": "Precipitazioni", "siccita": "Siccità", "vento": "Vento",
+NOMI_BREVI = {"caldo_diurno": "Caldo diurno", "caldo_notturno": "Caldo notturno", "precipitazioni": "Precipitazioni", "siccita": "Siccità", "vento": "Vento", "incendi": "Incendi",
               "E": "Esposizione", "V": "Vulnerabilità", "H": "Pericolo"}
 MAX_RIGHE_TABELLA = 40
 MAX_ZONE_RADAR = 6                                # zone per figura radar (2 colonne x 3 righe)
