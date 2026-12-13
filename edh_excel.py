@@ -287,12 +287,53 @@ def tabella_codici(chiavi):
     return pd.DataFrame(righe, columns=["nome", "unita", "identificativo_tecnico"])
 
 
+# indici bioclimatici e mensili (sviluppo_indici)
+def fogli_indici_nuovi(clim, indici_nuovi, hl="storico", fl="futuro", nomi_leggibili=True):
+    """Fogli degli indici aggiuntivi (edh_indici_nuovi.indici_nuovi_da_clim): valori annui d'area, indici mensili d'area (anno, mese),
+    climatologia mensile d'area e classi climatiche di finestra (classe d'area e frequenza per cella). Medie d'area con la maschera dei centri (E.area_mean)."""
+    import edh_report_indici_nuovi as RN
+    import edh_indici_clima as CL
+    import edh_labels as LB
+    (h0, h1), (f0, f1) = clim["windows"]
+    mask = clim.get("mask")
+    fogli = {}
+    ann = pd.concat([indicators_long(indici_nuovi["ind_h"], (h0, h1), hl, None, mask), indicators_long(indici_nuovi["ind_f"], (f0, f1), fl, None, mask)], ignore_index=True)
+    if len(ann):
+        ann["unita"] = [LB.unit_label(_UNITA_NUOVI.get(v, "")) for v in ann["indicatore"]]
+        if nomi_leggibili:
+            ann["indicatore"] = [LB.var_label(v) for v in ann["indicatore"]]
+        fogli["Indici_aggiuntivi"] = ann.drop(columns=["tipo"])
+    righe = []
+    for k, lab, (a0, a1) in (("ind_h_mensili", hl, (h0, h1)), ("ind_f_mensili", fl, (f0, f1))):
+        ds = indici_nuovi.get(k)
+        if ds is None:
+            continue
+        sel = ds.sel(year=slice(a0, a1))
+        am = E.area_mean(sel, mask) if "latitude" in sel.dims else sel.mean([d for d in sel.dims if d not in ("year", "month")])
+        for v in am.data_vars:
+            nome = CL.MENSILI[v][0] if (nomi_leggibili and v in CL.MENSILI) else v
+            unita = LB.unit_label(CL.MENSILI[v][1]) if v in CL.MENSILI else ""
+            df = am[v].to_dataframe(name="valore").reset_index()
+            for y, m, val in zip(df["year"], df["month"], df["valore"]):
+                righe.append((lab, int(y), int(m), CL.NOMI_MESI[int(m) - 1], nome, unita, float(val)))
+    if righe:
+        fogli["Indici_mensili"] = pd.DataFrame(righe, columns=["periodo", "anno", "mese", "nome_mese", "indicatore", "unita", "valore"])
+    tm = RN.tabella_mensile(clim, indici_nuovi)
+    if tm is not None:
+        fogli["Clima_mensile"] = tm
+    cl = RN.tabella_classi_lunga(clim, indici_nuovi)
+    if cl is not None and len(cl):
+        fogli["Classi_climatiche"] = cl
+    return fogli
+
+
 def export_excel(out, path, include_annual=True, include_hourly=True, include_cells=False, variables=HOURLY_VARS,
-                 hist_label="storico", fut_label="futuro", streaming="auto", nomi_leggibili=True):
+                 hist_label="storico", fut_label="futuro", streaming="auto", nomi_leggibili=True, indici_nuovi=None):
     """Scrive un file Excel dai risultati di run_pipeline (out) o da un dict con 'climate' e 'zones'. Ritorna il percorso.
     AC-11: i fogli sono scritti UNO alla volta nell'ordine di sempre e ciascun DataFrame orario e rilasciato (del + gc) subito dopo la scrittura.
     include_hourly: True | False | "auto" (omette i fogli orari, con avviso, oltre SOGLIA_RIGHE_ORARIE righe totali).
-    streaming: False | True | "auto" (True oltre SOGLIA_CELLE_STREAMING celle totali): scrittura riga per riga con xlsxwriter constant_memory, contenuto dei fogli identico."""
+    streaming: False | True | "auto" (True oltre SOGLIA_CELLE_STREAMING celle totali): scrittura riga per riga con xlsxwriter constant_memory, contenuto dei fogli identico.
+    indici_nuovi: risultato della sezione 6c (opzionale): aggiunge i fogli Indici_aggiuntivi, Indici_mensili, Clima_mensile e Classi_climatiche."""
     import gc
     clim, zones = out["climate"], out.get("zones")
     (h0, h1), (f0, f1) = clim["windows"]
@@ -325,6 +366,8 @@ def export_excel(out, path, include_annual=True, include_hourly=True, include_ce
     del annual
     if nomi_leggibili:
         sheets["Codici_indicatori"] = tabella_codici(chiavi)
+    if indici_nuovi is not None:   # indici bioclimatici e mensili (sviluppo_indici): fogli degli indici aggiuntivi della sezione 6c
+        sheets.update(fogli_indici_nuovi(clim, indici_nuovi, hl, fl, nomi_leggibili))
     risk = out.get("risk")
     if risk is not None and risk.get("risk") is not None:
         sheets["Rischio"] = pd.DataFrame(risk["risk"].drop(columns="geometry", errors="ignore")).astype({c: str for c in risk["risk"].columns if str(risk["risk"][c].dtype) == "category"})

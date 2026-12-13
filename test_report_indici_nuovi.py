@@ -70,7 +70,9 @@ def test_mappa_finestra_maschera_e_punti():
 # ---------------------------------------------------------------------------------------------------------------
 def test_tipi_coprono_tutti_gli_indici_annuali():
     annuali = {v for v in IN.ETICHETTE if v in IN.UNITA}
-    assert set(RN.ORDINE) == set(RN.TIPO) and set(RN.ORDINE) - {"aridity_class"} <= annuali and len(RN.ORDINE) == len(set(RN.ORDINE)) == 28   # 27 annuali + la classe UNEP derivata
+    import edh_indici_clima as CL   # indici bioclimatici e mensili (sviluppo_indici): 28 + 19 BIO + 7 indici di aridità e stagionali + 4 classi di finestra (regime compreso)
+    derivate = {"aridity_class"} | set(CL.CLASSI_DERIVATE)
+    assert set(RN.ORDINE) == set(RN.TIPO) and set(RN.ORDINE) - derivate <= annuali and len(RN.ORDINE) == len(set(RN.ORDINE)) == 28 + 19 + 7 + 4
     assert set(RN.TIPO.values()) <= set(RN.STATISTICHE_PER_TIPO)
     assert all(v in IN.NOMI_BREVI for v in RN.ORDINE if v not in RN.DERIVATE) and all(R.label(v) == IN.NOMI_BREVI[v] for v in RN.ORDINE if v not in RN.DERIVATE)
     assert R.label("aridity_class").startswith("Classe UNEP")
@@ -254,7 +256,7 @@ def test_report_con_indici_nuovi_contenuti(ctx):
 def test_schede_ordine_flag_e_tre_indici_eurostat_etccdi(ctx):
     cards = RN.schede(ctx["out"]["climate"], ctx["res"], ctx["out"]["zones"], outdir=ctx["dir"] / "png_s", basemap=False, dpi=60)
     vs = [c["var"] for c in cards]
-    assert vs == [v for v in RN.ORDINE if v in vs] and len(vs) == 28 and "aridity_class" in vs
+    assert vs == [v for v in RN.ORDINE if v in vs] and len(vs) == 28 + 19 + 7 + 4 and "aridity_class" in vs   # + indici bioclimatici e mensili (sviluppo_indici)
     assert all(c["nuovo"] and c["tipo"] == RN.TIPO[c["var"]] and c["gruppo"] for c in cards)
     by = {c["var"]: c for c in cards}
     assert by["TX90p"]["label"] == IN.NOMI_BREVI["TX90p"] and by["winkler_class"]["tipo"] == "classe" and by["winkler_class"]["map_png"].exists()
@@ -337,3 +339,55 @@ def test_cell_stats_esistente_e_statistiche_spaziali_hanno_gli_stessi_nomi(ctx):
     mp = xr.DataArray(cs["data"]["TX90p"]["storico"]["media"], dims=("latitude", "longitude"), coords={"latitude": cs["lat"], "longitude": cs["lon"]})
     t = RN.tabella_spaziale(clim, ctx["res"], variabili=["TX90p"])
     assert RN.statistiche_spaziali(mp)["media"] == pytest.approx(float(t[t.periodo == "storico"]["media"].iloc[0]))
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# indici bioclimatici e mensili (sviluppo_indici): report, Excel e mappa 7b sugli stessi dati sintetici
+# ---------------------------------------------------------------------------------------------------------------
+def test_indici_bioclimatici_nel_report_e_nei_metodi(ctx):
+    h1 = _heads(ctx["p1"])
+    for t in ("Variabili bioclimatiche (BIO1-BIO19)", "Aridità classica: De Martonne, Lang, Emberger", "Precipitazione stagionale e regime pluviometrico",
+              "Clima mensile (medie e totali mensili)", "Indici mensili"):
+        assert any(t in h for h in h1), t
+    txt = "\n".join(x.text for x in Document(ctx["p1"]).paragraphs)
+    assert "Regime pluviometrico" in txt and "Clima mensile d'area: precipitazione mensile" in txt
+
+
+def test_climatologia_mensile_e_regime_a_mano(ctx):
+    """Pioggia costante 1e-5 kg m-2 s-1 = 0,864 mm al giorno: P mensile = 0,864 · giorni del mese; stagioni (climatologia 2008-2013, 2 febbraio bisestili su 6)
+    inverno 0,864 · (31 + 31 + 28 + 2/6) < autunno 0,864 · 91 < primavera = estate 0,864 · 92: regime PEAI (parità P = E nell'ordine I, P, E, A)."""
+    import edh_indici_clima as CL
+    tab = RN.tabella_mensile(ctx["out"]["climate"], ctx["res"])
+    assert list(tab["Mese"]) == list(CL.NOMI_MESI)
+    assert tab["P (mm) storico"].iloc[0] == pytest.approx(0.864 * 31, rel=1e-4)
+    assert tab["P (mm) storico"].iloc[1] == pytest.approx(0.864 * (28 + 2 / 6), rel=1e-4)
+    assert tab["P (mm) differenza"].abs().max() < 0.864 * 1.01            # stessa pioggia: differenza solo dai febbraio bisestili (2032)
+    d = next(x for x in RN.classi_climatiche(ctx["out"]["climate"], ctx["res"]) if x["var"] == "regime_pluviometrico")
+    assert d["sigla_h"] == "PEAI"
+
+
+def test_excel_con_fogli_degli_indici_aggiuntivi(ctx, tmp_path):
+    import openpyxl
+    import edh_excel as X
+    p = X.export_excel(ctx["out"], tmp_path / "x.xlsx", include_hourly=False, indici_nuovi=ctx["res"])
+    wb = openpyxl.load_workbook(p, read_only=True)
+    for n in ("Indici_aggiuntivi", "Indici_mensili", "Clima_mensile", "Classi_climatiche"):
+        assert n in wb.sheetnames, n
+    import pandas as pd
+    men = pd.read_excel(p, sheet_name="Indici_mensili")
+    gen = men[(men["indicatore"] == "Precipitazione totale mensile") & (men["periodo"].str.startswith("storico")) & (men["mese"] == 1)]
+    assert len(gen) == 6 and gen["valore"].to_numpy() == pytest.approx(0.864 * 31, rel=1e-4) and set(gen["unita"]) == {"mm"}
+    ann = pd.read_excel(p, sheet_name="Indici_aggiuntivi")
+    assert any(str(x).startswith("BIO12") for x in ann["indicatore"])
+    p0 = X.export_excel(ctx["out"], tmp_path / "y.xlsx", include_hourly=False)
+    assert "Indici_mensili" not in openpyxl.load_workbook(p0, read_only=True).sheetnames   # senza indici_nuovi: fogli di sempre
+
+
+def test_mappa_7b_clima_mensile_e_classi(ctx):
+    import edh_gridmap as G
+    cs = G.cell_stats(ctx["out"]["climate"], include_hourly=False, indici_nuovi=ctx["res"])
+    gruppi = {k: g for k, g, _ in cs["vars"]}
+    assert gruppi["pr_mese_01"] == "Clima mensile: precipitazione" and gruppi["tm_mese_07"] == "Clima mensile: temperatura media"
+    assert gruppi["BIO1"] == "Variabili bioclimatiche (BIO1-BIO19)" and gruppi["regime_pluviometrico"] == "Precipitazione stagionale e regime pluviometrico"
+    assert np.nanmax(np.abs(np.asarray(cs["data"]["pr_mese_01"]["storico"]["media"], dtype=float) - 0.864 * 31)) < 1e-3
+    assert np.all(np.isnan(np.asarray(cs["data"]["regime_pluviometrico"]["differenza"]["media"], dtype=float)))   # classe nominale: nessuna differenza

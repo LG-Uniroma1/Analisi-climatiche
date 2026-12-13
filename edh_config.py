@@ -161,11 +161,14 @@ SEZIONI = {
         ("CAL_PARZIALI", True, '{type:"boolean"}', "6c2: accetta calibrazioni parziali (indicatori senza campione esclusi, con avviso)"),
         ("CAL_QUOTA_MAX_M", 500, '{type:"integer"}', "6c2: quota massima delle celle del campione (m)"),
     ]),
-    "6c": dict(titolo="nuovi indici giornalieri", descrizione="Periodo di base dei percentili, durata minima dell'ondata Lancet e sezione del report.", parametri=[
+    "6c": dict(titolo="nuovi indici giornalieri", descrizione="Periodo di base dei percentili, durata minima dell'ondata Lancet, bootstrap di Zhang, indici mensili e sezione del report.", parametri=[
         ("INDICI_BASE_INIZIO", "", '{type:"string"}', "anno di inizio del periodo di base dei percentili; vuoto = automatico"),
         ("INDICI_BASE_FINE", "", '{type:"string"}', "anno di fine; vuoto = automatico (ultimi 30 anni dello storico, o l'intero storico se piu corto)"),
         ("INDICI_LANCET_MIN_GIORNI", 2, '[2, 3]', "durata minima dell'ondata Lancet: 2 (rapporti 2022-2025) o 3 (rapporto 2026)"),
         ("INDICI_NEL_REPORT", True, '{type:"boolean"}', "il report Word include la sezione «Indici climatici aggiuntivi»"),
+        # indici bioclimatici e mensili (sviluppo_indici)
+        ("INDICI_BOOTSTRAP_ZHANG", False, '{type:"boolean"}', "bootstrap di Zhang et al. 2005 per TX10p, TX90p, TN10p e TN90p negli anni della base (lento: n(n-1) serie di soglie)"),
+        ("INDICI_MENSILI", True, '{type:"boolean"}', "calcola anche gli indici mensili (medie e totali mensili, estremi e percentili ETCCDI mensili)"),
     ]),
     "6d": dict(titolo="rischio a sotto-indici", descrizione=(
         "Parametri dei metodi dei pesi calcolati dai dati e range dei singoli indicatori. I pesi e il metodo (PESI_METODO) sono nella sezione «Pesi» della configurazione. "
@@ -539,6 +542,9 @@ def controlla(ns, sezione):
                 e.append(f"{n}: anno (es. 1991) oppure vuoto")
         if not _intero(g("INDICI_LANCET_MIN_GIORNI")) or g("INDICI_LANCET_MIN_GIORNI") not in (2, 3):
             e.append("INDICI_LANCET_MIN_GIORNI: 2 oppure 3")
+        for n in ("INDICI_BOOTSTRAP_ZHANG", "INDICI_MENSILI"):   # indici bioclimatici e mensili (sviluppo_indici)
+            if not isinstance(g(n), bool):
+                e.append(f"{n}: True oppure False")
     elif sezione == "6d":
         if not isinstance(g("RANGE_INDICATORI"), dict):
             e.append("RANGE_INDICATORI deve essere un dizionario (anche vuoto)")

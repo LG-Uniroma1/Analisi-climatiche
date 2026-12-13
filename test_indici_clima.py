@@ -203,7 +203,22 @@ def test_calcola_indici_nuovi_integra_famiglie_e_bootstrap():
 
 
 def test_nome_mensile_e_etichette():
-    assert C.nome_mensile("tm_mese_07") == "Temperatura media mensile ((media di Tmax + media di Tmin)/2), luglio"
+    assert C.nome_mensile("tm_mese_07") == "Temperatura media mensile, luglio"
     assert C.nome_mensile("xx_mese_07") is None and C.nome_mensile("tm_mese_13") is None
     for k in C.ETICHETTE:
         assert len(C.NOMI_BREVI[k]) <= len(C.ETICHETTE[k]) and C.UNITA[k] is not None and C.DESCRIZIONI[k]
+
+
+def test_opzioni_nelle_avanzate_6c_e_passate_al_calcolo():
+    import json
+    from pathlib import Path
+    import edh_config as CFG
+    pre = CFG.predefiniti("6c")
+    assert pre["INDICI_BOOTSTRAP_ZHANG"] is False and pre["INDICI_MENSILI"] is True     # bootstrap spento per default
+    assert not CFG.controlla(dict(pre), "6c")
+    assert any("INDICI_BOOTSTRAP_ZHANG" in e for e in CFG.controlla(dict(pre, INDICI_BOOTSTRAP_ZHANG="si"), "6c"))
+    nb = json.loads((Path(__file__).parent / "pipeline_unica_edh.ipynb").read_text(encoding="utf-8"))
+    src = {c["id"]: "".join(c["source"]) for c in nb["cells"]}
+    assert "bootstrap=INDICI_BOOTSTRAP_ZHANG, mensili=INDICI_MENSILI" in src["c6c000002"]
+    assert 'indici_nuovi=globals().get("indici_nuovi")' in src["c18e79ab3"]                  # Excel con i fogli degli indici aggiuntivi
+    assert "non è implementato" not in src["c6c000001"]
