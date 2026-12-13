@@ -52,13 +52,14 @@ Ogni chiave si copia poi nei Secrets di Colab con il nome indicato, senza scrive
 
 ## Area di studio da file e altri file d'ingresso
 
-Con `AOI_MODE = "file"` la cella 4a legge le zone con `edh_caricamento.chiedi_zone(FILE_PATH)`.
+Con `AOI_MODE = "file"` la cella 4a legge le zone con `edh_caricamento.chiedi_zone(AOI_FILE_SENZA_CARICAMENTO)` e **chiede sempre di caricare il file** (dal 13/12/2026 `FILE_PATH` non esiste più nella cella di configurazione). Non cerca e non riusa file nelle cartelle locali, nemmeno se un file con lo stesso nome è già in `/content` o in `/content/ingressi`.
 
-- Se `FILE_PATH` esiste lo usa senza chiedere e lo scrive nel messaggio.
-- Se `FILE_PATH` è vuoto o non esiste:
-  - in Colab apre la finestra di caricamento (`google.colab.files.upload`) e salva i file in `/content/ingressi`;
-  - in Jupyter o da terminale chiede il percorso con `input()` e lo controlla: deve esistere e avere un'estensione ammessa. Ci sono 3 tentativi; con invio si annulla;
-  - in un'esecuzione non interattiva, o con la variabile d'ambiente `EDH_CARICAMENTO=no`, non chiede nulla e si ferma con un messaggio.
+- In Colab apre la finestra di caricamento (`google.colab.files.upload`).
+- In Jupyter o da terminale chiede il percorso con `input()` e lo controlla: deve esistere e avere un'estensione ammessa. Ci sono 3 tentativi; con invio si annulla. Il file indicato (per uno Shapefile anche `.dbf`, `.shx`, `.prj` con lo stesso nome) viene copiato nella cartella del caricamento.
+- Ogni caricamento va in una sottocartella univoca della cartella di sessione: `/content/ingressi/sessione_<data-ora>_<codice>/aoi_<ora>_<codice>/` (fuori da Colab `./ingressi/...`). Un secondo caricamento non sovrascrive il primo e non si confonde con file vecchi; uno ZIP si estrae nella stessa sottocartella.
+- In un'esecuzione non interattiva, o con la variabile d'ambiente `EDH_CARICAMENTO=no`, non chiede nulla e si ferma con un messaggio che indica `AOI_FILE_SENZA_CARICAMENTO`.
+- `AOI_FILE_SENZA_CARICAMENTO` (Avanzate – sezione 4, vuoto per default): solo per esecuzioni riproducibili o non interattive fuori da Colab. Con un percorso la cella **salta la richiesta** e usa quel file (che deve esistere ed avere un'estensione ammessa, altrimenti errore); lo scrive nel messaggio. È tenuto perché senza di esso un'esecuzione automatica (terminale senza utente, test, rilancio identico di un'analisi) non potrebbe usare il modo «file».
+- La provenienza è in `zones.attrs["caricamento"]` (`origine`: finestra di Colab, percorso da terminale o file dell'opzione; `file`: percorso salvato).
 - Formati ammessi:
   - GeoPackage: con più layer si sceglie da un elenco;
   - GeoJSON;
@@ -69,7 +70,7 @@ Con `AOI_MODE = "file"` la cella 4a legge le zone con `edh_caricamento.chiedi_zo
 - L'identificativo della zona viene dalla prima colonna con valori univoci tra `zone_id`, `name`, `nome`, `zona`, `id`, `codice`, `cod`, `label` (la stessa regola di `edh_climate.zones_from_file`, `ID_COL_CANDIDATE`). Se non c'è, le zone si numerano Z01, Z02, ...
 - Lo stesso lettore vale per `P.prepare_zones(percorso)`.
 
-Altri ingressi a file: stesso meccanismo quando l'opzione è attiva e il file manca. Un parametro vuoto vuol dire opzione non attiva e non si chiede nulla.
+Altri ingressi a file (invariati, a differenza delle zone): se il percorso indicato esiste si usa senza chiedere; si chiede il file solo quando l'opzione è attiva e il file manca. Un parametro vuoto vuol dire opzione non attiva e non si chiede nulla.
 
 | Parametro | Quando si chiede | Estensioni | Dove |
 |---|---|---|---|

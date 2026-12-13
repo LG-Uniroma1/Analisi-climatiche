@@ -171,8 +171,9 @@ Ogni chiave si copia poi nei Secrets di Colab con il nome indicato, senza scrive
 1. Aprire il notebook {codice('pipeline_unica_edh.ipynb')} in Colab.
 2. Nella cella «Configurazione dell'analisi» scegliere l'area di studio. Il modo più semplice: {codice('AOI_MODE = "coordinate"')},
    latitudine, longitudine e raggio {codice('BUFFER_KM')}. In alternativa un indirizzo, un disegno sulla mappa, un file con le zone
-   (GeoPackage, GeoJSON, Shapefile o un archivio ZIP che li contiene) o un testo GeoJSON. Se il file indicato in {codice('FILE_PATH')}
-   manca, il notebook lo chiede: in Colab con una finestra di caricamento, altrove con una domanda da terminale (paragrafo 4.6).
+   (GeoPackage, GeoJSON, Shapefile o un archivio ZIP che li contiene) o un testo GeoJSON. Con il file delle zone il notebook chiede
+   sempre di caricarlo: in Colab con una finestra di caricamento, altrove con una domanda da terminale; non cerca file nelle cartelle
+   locali (paragrafo 4.6).
 3. Controllare i periodi (storico e futuro) e, se serve, i pesi del modello nel blocco «Pesi».
 4. Menu Runtime, poi «Esegui tutto». Le celle girano in ordine; le sezioni facoltative si saltano da sole se disattivate.
 5. Alla fine la sezione 12 crea l'archivio {codice('/content/edh_output_completo.zip')} e lo scarica sul computer.
@@ -379,12 +380,17 @@ dato mancante non vale mai zero: per esempio, se mancano i conteggi delle scuole
 
 ## 4.6 Caricamento dei file d'ingresso
 
-Con {codice('AOI_MODE = "file"')} la cella 4a legge le zone con {codice('edh_caricamento.chiedi_zone(FILE_PATH)')}.
+Con {codice('AOI_MODE = "file"')} la cella 4a legge le zone con {codice('edh_caricamento.chiedi_zone(AOI_FILE_SENZA_CARICAMENTO)')}
+e chiede sempre di caricare il file: non cerca e non riusa file nelle cartelle locali.
 
-- Se {codice('FILE_PATH')} esiste, lo usa senza chiedere e lo scrive nel messaggio.
-- Se è vuoto o non esiste: in Colab si apre la finestra di caricamento e i file vanno in {codice('/content/ingressi')}; in Jupyter o da
-  terminale il notebook chiede il percorso e controlla che esista e abbia un'estensione ammessa (3 tentativi; con invio si annulla). In
-  un'esecuzione non interattiva, o con la variabile d'ambiente {codice('EDH_CARICAMENTO=no')}, non chiede nulla e si ferma con un messaggio.
+- In Colab si apre la finestra di caricamento; in Jupyter o da terminale il notebook chiede il percorso e controlla che esista e abbia
+  un'estensione ammessa (3 tentativi; con invio si annulla), poi copia il file (per uno Shapefile anche i file compagni).
+- Ogni caricamento va in una sottocartella univoca della cartella di sessione
+  ({codice('/content/ingressi/sessione_<data-ora>_<codice>/aoi_<ora>_<codice>/')}): non si confonde con file vecchi della stessa cartella
+  e un secondo caricamento non sovrascrive il primo.
+- In un'esecuzione non interattiva, o con la variabile d'ambiente {codice('EDH_CARICAMENTO=no')}, non chiede nulla e si ferma con un
+  messaggio. Per le esecuzioni riproducibili fuori da Colab l'opzione {codice('AOI_FILE_SENZA_CARICAMENTO')} (Avanzate 4, vuota per
+  default) salta la richiesta e usa il file indicato, che deve esistere.
 - Formati ammessi: GeoPackage (con più layer si sceglie da un elenco), GeoJSON, Shapefile sciolto (in Colab si selezionano insieme
   {codice('.shp')}, {codice('.dbf')}, {codice('.shx')} e {codice('.prj')}) e ZIP che contiene uno di questi, anche in una sottocartella.
   Le voci dello ZIP con percorsi pericolosi ({codice('../')}, percorsi assoluti, collegamenti) non si estraggono mai.
@@ -394,7 +400,8 @@ Con {codice('AOI_MODE = "file"')} la cella 4a legge le zone con {codice('edh_car
 - L'identificativo della zona è la prima colonna con valori univoci tra {", ".join(codice(c) for c in CL.ID_COL_CANDIDATE)}
   ({codice('edh_climate.ID_COL_CANDIDATE')}); se non c'è, le zone si numerano Z01, Z02, …
 
-Lo stesso meccanismo vale per gli altri file d'ingresso quando l'opzione è attiva e il file manca: impermeabilizzazione
+Per gli altri file d'ingresso il comportamento resta quello di prima: un percorso esistente si usa senza chiedere e il file si chiede
+solo quando l'opzione è attiva e il file manca: impermeabilizzazione
 ({codice('IMPERVIOUS_TIF_PATH')}, cella 5), fonti ufficiali delle funzioni sensibili (Avanzate 5b), edifici o raster delle altezze con
 {codice('SHADE_SOURCE = "file"')} (Avanzate 5c), punti di ricarica PUN e feed GTFS (Avanzate 5d), immagine dell'inquadramento e rapporto
 di validazione (Avanzate 11). Un parametro vuoto vuol dire opzione non attiva: non si chiede nulla. Provato in sandbox con file sintetici,
@@ -421,7 +428,6 @@ DESCR = {
     "LON": "longitudine del centro [gradi decimali]",
     "BUFFER_KM": "raggio attorno al punto [km]; il controllo accetta valori fino a 50 km",
     "ADDRESS": "indirizzo da cercare su OpenStreetMap (modo «indirizzo»)",
-    "FILE_PATH": "file con le zone: GeoPackage, GeoJSON, Shapefile o ZIP (modo «file»); se manca, finestra di caricamento o domanda da terminale",
     "GEOJSON_TEXT": "testo GeoJSON su una riga (modo «geojson»)",
     "HIST_START": "primo anno del periodo storico (1990–2014)",
     "HIST_END": "ultimo anno del periodo storico",

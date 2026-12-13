@@ -242,8 +242,9 @@ def test_colab_simulato_zip_e_shapefile_sciolto(tmp_path, monkeypatch):
     monkeypatch.delenv("EDH_CARICAMENTO", raising=False)
     assert CAR.in_colab() and CAR.modalita_predefinita() == "colab"
     m = _Messaggi()
-    g, percorso = CAR.chiedi_zone("/content/inesistente.gpkg", cartella=tmp_path / "ingressi", stampa=m)
-    assert percorso == tmp_path / "ingressi" / "zone.zip" and len(g) == 2 and any("finestra" in x for x in m)
+    g, percorso = CAR.chiedi_zone(cartella=tmp_path / "ingressi", stampa=m)
+    assert percorso.name == "zone.zip" and percorso.parent.parent == CAR.cartella_sessione(tmp_path / "ingressi")
+    assert len(g) == 2 and any("finestra" in x for x in m) and g.attrs["caricamento"]["origine"] == "finestra di caricamento di Colab"
     sciolti = {f.name: f.read_bytes() for f in (tmp_path / "src").iterdir()}                  # .shp, .dbf, .shx, .prj caricati insieme
     _colab_finto(monkeypatch, sciolti)
     g, percorso = CAR.chiedi_zone("", cartella=tmp_path / "ingressi2", stampa=_Messaggi())
@@ -251,9 +252,83 @@ def test_colab_simulato_zip_e_shapefile_sciolto(tmp_path, monkeypatch):
     _colab_finto(monkeypatch, {"../../trucco.txt": b"x"})                                     # nome con cartelle: solo il nome; estensione non ammessa
     with pytest.raises(FileNotFoundError):
         CAR.chiedi_zone("", cartella=tmp_path / "ingressi3", stampa=_Messaggi())
-    assert (tmp_path / "ingressi3" / "trucco.txt").exists() and not (tmp_path.parent / "trucco.txt").exists()
+    assert list((tmp_path / "ingressi3").rglob("trucco.txt")) and not (tmp_path.parent / "trucco.txt").exists()
     _colab_finto(monkeypatch, {})
     assert CAR.chiedi_file("CSV", (".csv",), cartella=tmp_path / "i4", stampa=_Messaggi()) is None
+
+
+
+# ---------------------------------------------------------------- AOI: sempre il caricamento, mai i file locali
+def test_aoi_chiede_sempre_il_caricamento_anche_con_file_locali(tmp_path, monkeypatch):
+    """Un file con lo stesso nome gia nella cartella degli ingressi (o nella cartella corrente) non si usa: si apre sempre la finestra;
+    ogni caricamento ha la sua sottocartella univoca e il secondo non sovrascrive il primo."""
+    base = tmp_path / "ingressi"
+    base.mkdir()
+    _zone(5).to_file(base / "zone.gpkg", driver="GPKG")                                       # file vecchio: 5 zone
+    monkeypatch.chdir(base)
+    nuovo = tmp_path / "nuovo.gpkg"
+    _zone(2).to_file(nuovo, driver="GPKG")
+    chiamate = []
+    files = types.SimpleNamespace(upload=lambda: chiamate.append(1) or {"zone.gpkg": nuovo.read_bytes()})
+    colab = types.ModuleType("google.colab")
+    colab.files = files
+    google = types.ModuleType("google")
+    google.colab = colab
+    monkeypatch.setitem(sys.modules, "google", google)
+    monkeypatch.setitem(sys.modules, "google.colab", colab)
+    monkeypatch.delenv("EDH_CARICAMENTO", raising=False)
+    g1, p1 = CAR.chiedi_zone(cartella=base, stampa=_Messaggi())
+    g2, p2 = CAR.chiedi_zone(cartella=base, stampa=_Messaggi())
+    assert len(chiamate) == 2 and len(g1) == len(g2) == 2                                     # mai le 5 zone del file vecchio
+    assert p1 != p2 and p1.parent != p2.parent and p1.exists() and p2.exists()
+    assert p1.parent.parent == p2.parent.parent == CAR.cartella_sessione(base) and p1.parent.name.startswith("aoi_")
+    assert len(gpd.read_file(base / "zone.gpkg")) == 5                                        # il file vecchio resta com'era
+
+
+def test_aoi_terminale_copia_nella_cartella_del_caricamento(tmp_path, monkeypatch):
+    p = _shp(tmp_path / "src")                                                                 # Shapefile: .shp con i compagni
+    monkeypatch.setattr("builtins.input", lambda *_a: str(p))
+    m = _Messaggi()
+    g, q = CAR.chiedi_zone(cartella=tmp_path / "ingressi", modalita="terminale", stampa=m)
+    assert q.name == "zone.shp" and q.parent.parent == CAR.cartella_sessione(tmp_path / "ingressi") and len(g) == 2
+    assert {f.suffix for f in q.parent.iterdir()} >= {".shp", ".dbf", ".shx", ".prj"} and any("copiato" in x for x in m)
+    assert g.attrs["caricamento"]["origine"] == "percorso indicato da terminale" and g.attrs["caricamento"]["colonna_id"] == "nome"
+
+
+def test_aoi_non_interattivo_si_ferma_e_indica_l_opzione(tmp_path, monkeypatch):
+    monkeypatch.setattr("builtins.input", lambda *_a: pytest.fail("non doveva chiedere"))
+    with pytest.raises(FileNotFoundError, match="AOI_FILE_SENZA_CARICAMENTO"):
+        CAR.chiedi_zone(cartella=tmp_path / "ingressi", modalita="nessuna", stampa=_Messaggi())
+    assert not (tmp_path / "ingressi").exists()                                               # nessuna cartella creata senza file
+
+
+def test_aoi_opzione_senza_caricamento_salta_la_richiesta(tmp_path, monkeypatch):
+    p = tmp_path / "zone.gpkg"
+    _zone(3).to_file(p, driver="GPKG")
+    monkeypatch.setattr("builtins.input", lambda *_a: pytest.fail("non doveva chiedere"))
+    m = _Messaggi()
+    g, q = CAR.chiedi_zone(str(p), modalita="terminale", stampa=m)
+    assert q == p and len(g) == 3 and any("salto la richiesta" in x for x in m)
+    with pytest.raises(FileNotFoundError, match="non esiste"):
+        CAR.chiedi_zone(str(tmp_path / "manca.gpkg"), modalita="terminale", stampa=_Messaggi())
+    (tmp_path / "x.csv").write_text("a")
+    with pytest.raises(FileNotFoundError, match="estensione"):
+        CAR.chiedi_zone(str(tmp_path / "x.csv"), modalita="terminale", stampa=_Messaggi())
+
+
+def test_notebook_aoi_senza_file_path(monkeypatch):
+    import json
+    import edh_config as CFG
+    nb = json.loads(Path("pipeline_unica_edh.ipynb").read_text(encoding="utf-8"))
+    src = {c["id"]: "".join(c["source"]) for c in nb["cells"]}
+    assert "FILE_PATH" not in src["c00cfg001"].replace("IMPERVIOUS_TIF_PATH", "")
+    assert "CAR.chiedi_zone(AOI_FILE_SENZA_CARICAMENTO)" in src["c0872dfee"] and "FILE_PATH" not in src["c0872dfee"]
+    assert CFG.predefiniti()["AOI_FILE_SENZA_CARICAMENTO"] == ""
+    ns = {"SHADE_SOURCE": "gba", "AOI_MODE": "coordinate"}
+    CFG.completa(ns)
+    ns["AOI_FILE_SENZA_CARICAMENTO"] = None
+    with pytest.raises(ValueError, match="AOI_FILE_SENZA_CARICAMENTO"):
+        CFG.applica(ns, "4", mostra=False)
 
 
 # ---------------------------------------------------------------- altri ingressi

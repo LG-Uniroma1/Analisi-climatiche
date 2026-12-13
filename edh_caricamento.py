@@ -2,7 +2,12 @@
 # SPDX-License-Identifier: EUPL-1.2
 """Caricamento dei file d'ingresso del notebook: area di studio (zone), altre aree e file facoltativi (raster, CSV, GTFS, PNG, JSON).
 
-chiedi_file(descrizione, estensioni, obbligatorio) e l'unico punto d'ingresso:
+Area di studio (AOI_MODE = "file", chiedi_zone): si chiede SEMPRE il caricamento, senza cercare o riusare file nelle cartelle locali:
+in Colab la finestra files.upload(), altrove la domanda del percorso da terminale; il file e salvato in una cartella di sessione dedicata
+(cartella_sessione) con una sottocartella univoca per caricamento (cartella_caricamento). Solo l'opzione esplicita AOI_FILE_SENZA_CARICAMENTO
+(Avanzate 4, vuota per default) salta la richiesta, per le esecuzioni riproducibili fuori da Colab.
+
+Altri ingressi: chiedi_file(descrizione, estensioni, obbligatorio) e l'unico punto d'ingresso:
 - se il percorso indicato nella configurazione esiste lo usa senza chiedere (e lo dice);
 - in Colab apre la finestra di caricamento (google.colab.files.upload) e salva i file in una cartella di input;
 - fuori da Colab (Jupyter, terminale) chiede il percorso con input() e lo controlla (esistenza ed estensione, fino a 3 tentativi);
@@ -19,6 +24,8 @@ import os
 import re
 import sys
 import shutil
+import time
+import uuid
 import warnings
 import zipfile
 from pathlib import Path
@@ -27,6 +34,7 @@ ESTENSIONI_VETTORIALI = (".zip", ".gpkg", ".geojson", ".json", ".shp")
 ESTENSIONI_SHP = (".shp", ".shx", ".dbf", ".prj", ".cpg", ".qix", ".sbn", ".sbx", ".shp.xml")
 ESTENSIONI_SHP_CARICAMENTO = ESTENSIONI_VETTORIALI + (".shx", ".dbf", ".prj", ".cpg")
 CRS_PREDEFINITO = 4326
+SESSIONE = time.strftime("%Y%m%d-%H%M%S") + "_" + uuid.uuid4().hex[:6]   # una per processo (sessione di Colab o kernel)
 
 
 # ---------------------------------------------------------------- ambiente
@@ -67,6 +75,18 @@ def modalita_predefinita():
 def cartella_input_predefinita():
     """/content/ingressi in Colab, altrimenti ./ingressi."""
     return Path("/content/ingressi") if Path("/content").is_dir() else Path("ingressi")
+
+
+def cartella_sessione(base=None):
+    """Cartella dedicata alla sessione corrente: <base>/sessione_<data-ora>_<codice> (base predefinita: cartella_input_predefinita())."""
+    return Path(base if base is not None else cartella_input_predefinita()) / f"sessione_{SESSIONE}"
+
+
+def cartella_caricamento(cosa="aoi", base=None):
+    """Nuova sottocartella univoca della sessione per un caricamento (<cosa>_<ora>_<codice>): i file caricati non si confondono con altri."""
+    d = cartella_sessione(base) / f"{cosa}_{time.strftime('%H%M%S')}_{uuid.uuid4().hex[:8]}"
+    d.mkdir(parents=True, exist_ok=False)
+    return d
 
 
 # ---------------------------------------------------------------- utilita
@@ -466,11 +486,71 @@ def leggi_zone(percorso, id_col=None, layer=None, scegli=None, stampa=print, mod
     return g
 
 
-def chiedi_zone(percorso=None, descrizione="Zone dell'area di studio (GeoPackage, GeoJSON, Shapefile o ZIP)", id_col=None, layer=None, cartella=None, modalita=None, stampa=print):
-    """Flusso dell'AOI da file (AOI_MODE = "file"): percorso della configurazione se esiste, altrimenti finestra di caricamento o domanda
-    da terminale (chiedi_file), poi leggi_zone. Ritorna (GeoDataFrame, percorso)."""
-    p = chiedi_file(descrizione, ESTENSIONI_SHP_CARICAMENTO, obbligatorio=True, percorso=percorso, cartella=cartella, modalita=modalita, stampa=stampa)
-    return leggi_zone(p, id_col=id_col, layer=layer, stampa=stampa, modalita=modalita), p
+OPZIONE_SENZA_CARICAMENTO = "AOI_FILE_SENZA_CARICAMENTO"
+DESCRIZIONE_ZONE = "Zone dell'area di studio (GeoPackage, GeoJSON, Shapefile o ZIP)"
+
+
+def _copia_in(p, dest):
+    """Copia il file indicato da terminale nella cartella del caricamento (Shapefile: anche i file compagni con lo stesso nome)."""
+    p = Path(p)
+    if p.is_dir():
+        q = dest / _nome_sicuro(p.name)
+        shutil.copytree(p, q)
+        return q
+    if _est(p) == ".shp":
+        for f in p.parent.iterdir():
+            if f.is_file() and f.name.lower().startswith(p.stem.lower() + ".") and _est(f) in ESTENSIONI_SHP:
+                shutil.copyfile(f, dest / _nome_sicuro(f.name))
+        return dest / _nome_sicuro(p.name)
+    q = dest / _nome_sicuro(p.name)
+    shutil.copyfile(p, q)
+    return q
+
+
+def carica_zone_file(descrizione=DESCRIZIONE_ZONE, cartella=None, modalita=None, tentativi=3, stampa=print):
+    """Chiede SEMPRE il file delle zone (nessuna ricerca nelle cartelle locali): Colab = finestra di caricamento, terminale = domanda del
+    percorso (poi il file e copiato), «nessuna» = FileNotFoundError. Il file finisce in una sottocartella univoca della sessione
+    (cartella_caricamento, base `cartella`). Ritorna (Path del file salvato, origine)."""
+    est = ESTENSIONI_SHP_CARICAMENTO
+    mod = modalita or modalita_predefinita()
+    if mod == "colab":
+        dest = cartella_caricamento("aoi", cartella)
+        p = _carica_colab(descrizione, est, dest, stampa)
+        origine = "finestra di caricamento di Colab"
+    elif mod == "terminale":
+        q = _chiedi_terminale(descrizione, est, tentativi, stampa)
+        p = None
+        if q is not None:
+            dest = cartella_caricamento("aoi", cartella)
+            p = _copia_in(q, dest)
+            stampa(f"{descrizione}: copiato in {p} (cartella di questo caricamento).")
+        origine = "percorso indicato da terminale"
+    else:
+        stampa(f"{descrizione}: nessuna possibilita di chiedere il file (esecuzione non interattiva).")
+        p, origine = None, None
+    if p is None:
+        raise FileNotFoundError(f"{descrizione}: file non caricato (estensioni ammesse: {_testo_estensioni(est)}). In un'esecuzione non interattiva "
+                                f"indica il file in {OPZIONE_SENZA_CARICAMENTO} (Avanzate – sezione 4).")
+    return p, origine
+
+
+def chiedi_zone(senza_caricamento=None, descrizione=DESCRIZIONE_ZONE, id_col=None, layer=None, cartella=None, modalita=None, stampa=print):
+    """Flusso dell'AOI da file (AOI_MODE = "file"). Con senza_caricamento vuoto (predefinito) chiede sempre il caricamento (carica_zone_file),
+    senza cercare file nelle cartelle locali; con un percorso (opzione AOI_FILE_SENZA_CARICAMENTO, Avanzate 4) salta la richiesta e usa quel
+    file, che deve esistere. Poi leggi_zone (ZIP, GeoPackage con scelta del layer, GeoJSON, Shapefile; colonna id). Ritorna (GeoDataFrame, percorso)."""
+    if not _vuoto(senza_caricamento):
+        p = Path(_pulisci_percorso(senza_caricamento))
+        if not p.exists():
+            raise FileNotFoundError(f"{OPZIONE_SENZA_CARICAMENTO}: il file {p} non esiste (svuota l'opzione per caricare il file).")
+        if p.is_file() and _est(p) not in ESTENSIONI_SHP_CARICAMENTO:
+            raise FileNotFoundError(f"{OPZIONE_SENZA_CARICAMENTO}: estensione {_est(p) or 'assente'} non ammessa ({_testo_estensioni(ESTENSIONI_SHP_CARICAMENTO)}).")
+        stampa(f"{descrizione}: {OPZIONE_SENZA_CARICAMENTO} indicato, salto la richiesta di caricamento e uso {p}.")
+        origine = f"file indicato in {OPZIONE_SENZA_CARICAMENTO}"
+    else:
+        p, origine = carica_zone_file(descrizione, cartella=cartella, modalita=modalita, stampa=stampa)
+    g = leggi_zone(p, id_col=id_col, layer=layer, stampa=stampa, modalita=modalita)
+    g.attrs["caricamento"] = {**g.attrs.get("caricamento", {}), "origine": origine, "file": str(p)}
+    return g, p
 
 
 def vettoriale_per_modulo(percorso, stampa=print, modalita=None):
@@ -484,8 +564,7 @@ def vettoriale_per_modulo(percorso, stampa=print, modalita=None):
 
 
 # ---------------------------------------------------------------- altri ingressi a file del notebook
-INGRESSI = {   # nome del parametro: (descrizione, estensioni)
-    "FILE_PATH": ("Zone dell'area di studio (GeoPackage, GeoJSON, Shapefile o ZIP)", ESTENSIONI_SHP_CARICAMENTO),
+INGRESSI = {   # nome del parametro: (descrizione, estensioni); le zone (AOI) non sono qui: chiedi_zone chiede sempre il caricamento
     "IMPERVIOUS_TIF_PATH": ("Raster dell'impermeabilizzazione (GeoTIFF Copernicus HRL Imperviousness)", (".tif", ".tiff")),
     "BUILDINGS_PATH": ("Edifici con altezza (GeoPackage, GeoJSON, Shapefile o ZIP)", ESTENSIONI_SHP_CARICAMENTO),
     "HEIGHT_RASTER_PATH": ("Raster delle altezze degli edifici (GeoTIFF)", (".tif", ".tiff")),

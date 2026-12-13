@@ -41,12 +41,14 @@ SEZIONI = {
         ("OSM_MAX_AREA_KM2", 1000, '{type:"integer"}', "rettangolo massimo di una richiesta OpenStreetMap (Overpass), in km²"),
     ]),
     "4": dict(titolo="area di studio", descrizione=(
-        "Contatto per Nominatim e OpenStreetMap, scelta del candidato dell'indirizzo, sfondo della mappa di disegno e anteprima dell'area."), parametri=[
+        "Contatto per Nominatim e OpenStreetMap, scelta del candidato dell'indirizzo, sfondo della mappa di disegno, anteprima dell'area e, solo per esecuzioni "
+        "riproducibili fuori da Colab, il file delle zone che salta la richiesta di caricamento (con AOI_MODE = file il notebook chiede sempre di caricare il file)."), parametri=[
         ("USER_AGENT", "analisi-climatiche/1.0 (+https://github.com/LG-Uniroma1/Analisi-climatiche)", '{type:"string"}',
          "contatto identificabile richiesto da Nominatim e Overpass (indirizzo web del progetto o e-mail)"),
         ("ADDRESS_PICK", 0, '[0, 1, 2, 3, 4]', "modalita indirizzo: numero del candidato da usare (0 = il primo)"),
         ("AOI_BASEMAP", "satellite", '["stradale", "satellite"]', "modalita mappa: sfondo della mappa di disegno"),
         ("ANTEPRIMA_AREA", True, '{type:"boolean"}', "mostra l'anteprima dell'area con sfondo satellitare (4b)"),
+        ("AOI_FILE_SENZA_CARICAMENTO", "", '{type:"string"}', "vuoto = con AOI_MODE = file si chiede sempre di caricare il file (Colab: finestra di caricamento; altrove: percorso da terminale). Un percorso SALTA la richiesta e usa quel file: solo per esecuzioni riproducibili o non interattive"),
     ]),
     "5": dict(titolo="dati aperti", descrizione=(
         "Margine unico delle ricerche di dati attorno alle zone, trattamento delle sezioni ISTAT fittizie (senza dimora, zone in contestazione), anno della copertura arborea Copernicus HRL Tree Cover Density e download automatico dell'impermeabilizzazione "
@@ -392,6 +394,8 @@ def controlla(ns, sezione):
             e.append("ADDRESS_PICK: da 0 a 4 (i candidati proposti sono al piu 5)")
         if g("AOI_BASEMAP") not in ("stradale", "satellite"):
             e.append("AOI_BASEMAP: stradale oppure satellite")
+        if not isinstance(g("AOI_FILE_SENZA_CARICAMENTO"), str):
+            e.append("AOI_FILE_SENZA_CARICAMENTO: testo (vuoto = si chiede il caricamento)")
     elif sezione == "5":
         em = _errore_margine(g("MARGINE_RICERCA_KM"))
         if em:

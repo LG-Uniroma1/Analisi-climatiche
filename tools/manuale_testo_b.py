@@ -471,7 +471,7 @@ def app_d():
         ("Avviso «meno di 10 anni»", "allungare il periodo: con pochi anni gli indicatori annuali sono poco robusti"),
         ("I metodi di pesatura dai dati non si applicano", f"servono almeno {num(_p('PESI_N_MIN_ZONE'))} zone; con meno zone restano i pesi preimpostati"),
         ("Nel report un indicatore è «escluso: sempre nullo nell'area»", "è previsto: vale 0 in tutte le zone nei due periodi e i pesi si rinormalizzano sugli altri (paragrafo 7.2)"),
-        ("La finestra di caricamento dei file non compare", "indicare il percorso nel parametro (per esempio FILE_PATH) o caricare il file nel pannello dei file di Colab; controllare che EDH_CARICAMENTO non valga «no»"),
+        ("La finestra di caricamento dei file non compare", "per le zone: rieseguire la cella 4a, oppure (fuori da Colab) indicare il file in AOI_FILE_SENZA_CARICAMENTO; per gli altri file: indicare il percorso nel parametro o caricare il file nel pannello dei file di Colab; controllare che EDH_CARICAMENTO non valga «no»"),
         ("Avviso «sottocampionato … per restare nel bilancio» nella mappa 7b", "è previsto quando i raster superano RASTER_BILANCIO_MB e il valore per zona non cambia; per più dettaglio aumentarlo o ridurre RASTER_MARGINE_M e l'area"),
         ("Lo ZIP non si scarica", "SCARICA_FILE = True e browser che consente i download; in alternativa scaricare il file dal pannello dei file di Colab"),
     ]
