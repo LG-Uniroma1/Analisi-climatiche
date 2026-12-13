@@ -323,6 +323,29 @@ Anni fuori dalla base: soglie della base completa (come senza bootstrap)
 
 Solo per TX10p, TX90p, TN10p e TN90p (annuali e mensili); WSDI, CSDI, R95pTOT, R99pTOT, EHF e Lancet restano senza. Confronto: per TX90p su base di 5 anni coincide con `xclim.compute.tx90p(..., bootstrap=True)` (xclim 1.0.1) (`test_xclim_differenziale.py`).
 
+### 11.3 SPI, SPEI e FWI canadese (13/12/2026; `edh_siccita.py`, `edh_fwi.py`)
+
+SPI e SPEI a 1, 3, 6 e 12 mesi ([McKee et al. 1993](https://climate.colostate.edu/pdfs/relationshipofdroughtfrequency.pdf), [Vicente-Serrano et al. 2010](https://doi.org/10.1175/2009JCLI2909.1), [Beguería et al. 2014](https://doi.org/10.1002/joc.3887)); FWI di [Van Wagner 1987](https://cfs.nrcan.gc.ca/publications?id=19927) con le equazioni e le costanti di [NOR-X-424](https://cfs.nrcan.gc.ca/publications?id=36461).
+
+```
+Accumulo:  X_n(m) = somma degli ultimi n mesi;  SPI: X = P mensile;  SPEI: X = P - ET0 (ET0 di Hargreaves-Samani, come sopra)
+SPI:  H(x) = q + (1 - q) F_gamma(x; a, b),  q = frazione di accumuli nulli;  A = ln(media x) - media(ln x);  a = (1 + sqrt(1 + 4A/3)) / (4A);  b = media x / a   (Thom 1958)
+SPEI: F(x) = [1 + (a/(x - g))^b]^-1;  PWM non distorti w0, w1, w2;  b = (2 w1 - w0)/(6 w1 - w0 - 6 w2);  a = (w0 - 2 w1) b / (G(1 + 1/b) G(1 - 1/b));  g = w0 - a G(1 + 1/b) G(1 - 1/b)
+Se l'asimmetria L (t3 = 1/b) non e positiva: logistica generalizzata, k = -t3, a = l2 sin(k pi)/(k pi), xi = l1 - a (1/k - pi/sin(k pi))   [ripiego di progetto]
+Indice = Phi^-1(H o F);  parametri per ogni mese del calendario sul periodo di riferimento;  X_min = minimo dei 12 mesi;  X_mesi_secchi = #{mesi con indice <= -1}
+FWI (mezzogiorno locale; T, UR, vento W a 10 m in km/h, P = pioggia delle 24 h che terminano a mezzogiorno; 1 marzo - 31 ottobre; FFMC 85, DMC 6, DC 15 ogni anno):
+FFMC, DMC, DC: eq. 1-23 di NOR-X-424;  ISI = 19,115 e^(-0,1386 m) (1 + m^5,31/4,93e7) e^(0,05039 W);  BUI: eq. 27a-b;  FWI: eq. 28-30
+Annuali: FFMC_max, DMC_max, DC_max, ISI_max, BUI_max, FWI_max;  FWI_giorni_alto = #{FWI >= 21,3};  FWI_giorni_molto_alto = #{FWI >= 38,0}  (classi EFFIS)
+```
+
+Scelte e limiti dichiarati:
+- ET0: Hargreaves-Samani, già presente e basata solo su Tmax, Tmin e latitudine; la Penman-Monteith FAO-56 richiederebbe radiazione, umidità e vento (disponibili solo a ore) e non è implementata: Beguería et al. 2014 mostrano che l'equazione di ET0 può cambiare lo SPEI.
+- Parametri sul periodo di base (ultimi 30 anni dello storico, `risolvi_base`) e applicati anche al futuro: il futuro è letto con la distribuzione del passato. Sotto i 30 anni di riferimento avviso (parametri instabili, code poco affidabili), sotto i 10 nessun valore. Il primo anno di ogni serie è perso per n > 1 (mesi di accumulo mancanti) e l'anno è NaN se manca un mese.
+- Ripiego sulla logistica generalizzata quando l'asimmetria L del campione di un mese è nulla o negativa: non è nell'articolo del SPEI; senza ripiego, con 20-40 anni, una parte rilevante delle combinazioni cella-mese darebbe NaN. Frazioni in `siccita_ripiego_glo` e `siccita_fit_falliti`.
+- FWI: stagione 1 marzo - 31 ottobre, riavvio ogni anno con i valori standard, nessuna ricarica invernale del DC né rilevamento della neve; fattori di durata del giorno standard (circa 46° N); mezzogiorno locale = mezzogiorno solare medio arrotondato all'ora UTC; un giorno senza dato nella stagione rende l'anno NaN. Solo dati orari: non è calcolato per le coppie con correzione di quota né da `calcola_indici_nuovi` (serie giornaliere).
+- Prove: SPI contro xclim (gamma, metodo APP: differenza massima 0,1 circa, media sotto 0,03); SPEI contro xclim (log-logistica a massima verosimiglianza): differenze nelle code fino a circa 0,2-0,3, i metodi di stima sono diversi; ricostruzione di parametri noti; FWI: tabella 7 di NOR-X-424 (49 giorni, 6 codici, 1 decimale) e xclim `cffwis_indices` (differenza sotto 4e-4). Non provati: dati EDH reali, Colab.
+- Rischio: SPI, SPEI e FWI NON entrano nel rischio. Proposta (non attivata): sotto-indice di pericolo da incendio sul FWI_giorni_alto o sul FWI_max e sotto-indice di siccità sullo SPEI a 12 mesi; richiedono soglie e pesi da decidere (vedi SAL del 13/12/2026).
+
 ## 12. Mappe dei dati di esposizione (solo visualizzazione)
 
 Il modulo `edh_mappe_esposizione.py` disegna gli strati usati dall'esposizione e dalla vulnerabilita; non modifica nessun valore del rischio (le formule della sezione 8 restano quelle).

@@ -28,6 +28,19 @@ Interruttore `CAMS_SCOMPOSIZIONE` (predefinito True): se False si fa solo il con
 
 Metodi del prodotto (Heliosat-4, McClear, APOLLO_NG), tutti con DOI verificato su Crossref il 10/12/2026: [Schroedter-Homscheidt et al. 2022](https://doi.org/10.1127/metz/2022/1132), [Qu et al. 2017](https://doi.org/10.1127/metz/2016/0781), [Gschwind et al. 2019](https://doi.org/10.1127/metz/2019/0946), [Lefèvre et al. 2013](https://doi.org/10.5194/amt-6-2403-2013). Predittori della frazione diretta: [Gueymard e Ruiz-Arias 2016](https://doi.org/10.1016/j.solener.2015.10.010).
 
+## Come ottenere la chiave ADS (13/12/2026)
+
+Lo stesso testo è nel manuale utente, paragrafo 2.1.1, e in `docs/MANUALE_NOTEBOOK.md`, dove ci sono anche le altre chiavi. Le pagine sono quelle ufficiali, controllate il 13/12/2026.
+
+**ADS_API_KEY** (Atmosphere Data Store, radiazione CAMS)
+
+1. Registrarsi all'account ECMWF su <https://ads.atmosphere.copernicus.eu>.
+2. Copiare la chiave dalla pagina del profilo, <https://ads.atmosphere.copernicus.eu/profile>, oppure da <https://ads.atmosphere.copernicus.eu/how-to-api>.
+3. Accettare una sola volta la licenza in fondo alla scheda Download di <https://ads.atmosphere.copernicus.eu/datasets/cams-solar-radiation-timeseries?tab=download>: senza questa accettazione le richieste falliscono.
+4. Creare il Secret di Colab ADS_API_KEY con la sola chiave, senza la riga url.
+
+Se la licenza non è stata accettata la richiesta è rifiutata: il messaggio di errore del servizio cita la licenza o i termini d'uso e il notebook rimanda alla pagina del dataset.
+
 ## Come funziona
 
 - Chiave: Secret di Colab `ADS_API_KEY` (mai stampata né nei messaggi di errore). Senza chiave la sezione 5g salta con un messaggio e la scomposizione resta Erbs (stessa logica di Sentinel).

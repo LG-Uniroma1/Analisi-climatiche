@@ -23,6 +23,8 @@ Commit `ab69a10` (modulo, test, registrazione di etichette, unita e descrizioni)
 | Ondata Lancet | `lancet_giorni`, `lancet_eventi` | [Lancet Countdown 1.1.1](https://data.lancetcountdown.org/data-explorer/1.1.1-heatwave-exposure) |
 | Hargreaves e aridita | `et0_hargreaves`, `aridity_index`, `cwb` | [FAO-56](https://www.fao.org/4/x0490e/x0490e07.htm); classi [UNCCD/UNEP](https://www.unccd.int/sites/default/files/2024-12/aridity_report.pdf) |
 | GDD, Huglin, Winkler | `GDD_winkler`, `winkler_class`, `huglin` | [OIV](https://www.oiv.int/public/medias/400/viti-2012-1-en.pdf), [NMSU](https://pubs.nmsu.edu/_h/H338/), [xclim](https://xclim.readthedocs.io/en/stable/apidoc/xclim.indicators.atmos.html) |
+| SPI e SPEI (13/12/2026) | `SPI{n}_min`, `SPI{n}_mesi_secchi`, `SPEI{n}_min`, `SPEI{n}_mesi_secchi`, n = 1, 3, 6, 12 | [McKee et al. 1993](https://climate.colostate.edu/pdfs/relationshipofdroughtfrequency.pdf), [Vicente-Serrano et al. 2010](https://doi.org/10.1175/2009JCLI2909.1), [Beguería et al. 2014](https://doi.org/10.1002/joc.3887); confronto con [xclim](https://xclim.readthedocs.io/en/stable/indicators.html) nei test |
+| FWI canadese (13/12/2026) | `FFMC_max`, `DMC_max`, `DC_max`, `ISI_max`, `BUI_max`, `FWI_max`, `FWI_giorni_alto`, `FWI_giorni_molto_alto` | [Van Wagner 1987](https://cfs.nrcan.gc.ca/publications?id=19927), [Wang et al. 2015, NOR-X-424](https://cfs.nrcan.gc.ca/publications?id=36461) (tabella 7 riprodotta), classi [EFFIS](https://forest-fire.emergency.copernicus.eu/about-effis/technical-background/fire-danger-forecast) |
 
 Periodo di base degli indici su percentili dinamico e dichiarato: automatico = ultimi 30 anni dello storico (o l'intero storico se piu corto, con avviso sotto i 30 anni), override con `INDICI_BASE_INIZIO` e `INDICI_BASE_FINE` (vuoto = automatico); attributi `periodo_base`, `periodo_base_anni`, `periodo_base_origine`, `periodo_base_avviso` e file `indici_nuovi_periodo_base.json`. Durata minima Lancet configurabile (`INDICI_LANCET_MIN_GIORNI`, predefinito 2). Commit `4895f49` (modulo e test), `b520580` (notebook), `16c19c7` (scheda e FORMULE). Gli indici esistenti e i pesi del rischio non sono cambiati. Non collegata a `indicators_year` (rallenterebbe e cambierebbe `out`): funzione separata `indici_nuovi_da_clim` e sezione 6c opzionale.
 
@@ -84,6 +86,10 @@ Statistica sensata per indice (tabella applicata in `STATISTICHE_PER_TIPO` e nel
 | `GDD_winkler` | Accumulo termico stagionale | continuo | min, mediana, media, max |
 | `winkler_class` | Accumulo termico stagionale | classe | classe della media e frequenza delle classi tra celle |
 | `huglin` | Accumulo termico stagionale | continuo | min, mediana, media, max |
+| `SPI{n}_min`, `SPEI{n}_min` | Siccità: SPI, SPEI | estremo | min, mediana, media, max (max = cella più critica, non picco d'area) |
+| `SPI{n}_mesi_secchi`, `SPEI{n}_mesi_secchi` | Siccità: SPI, SPEI | conteggio | min, mediana, media, max |
+| `FFMC_max`, `DMC_max`, `DC_max`, `ISI_max`, `BUI_max`, `FWI_max` | Pericolo di incendio: FWI canadese | estremo | min, mediana, media, max (max = cella più critica, non picco d'area) |
+| `FWI_giorni_alto`, `FWI_giorni_molto_alto` | Pericolo di incendio: FWI canadese | conteggio | min, mediana, media, max |
 
 Dettagli: la classe Winkler si calcola sul GDD medio di finestra (di cella e d'area); la classe UNEP sul rapporto delle medie di finestra `(media cwb + media ET0) / media ET0`, non sulla media dei rapporti annui; la definizione UNEP e su 30 anni mentre le finestre del report sono di 20 (classificazione indicativa, dichiarata nel testo).
 
@@ -96,7 +102,7 @@ Implementato in `f6760e1` (conteggi per categoria e deduplicazione unica), `6883
 ## Non fatto
 
 - Modello a sotto-indici: bande disgiunte (32-38 e >= 38) non implementate (alternativa documentata); nessuna prova con dati EDH reali, Colab, Word reale o browser; pesi e range non validati; le categorie dei servizi non sono ottimizzate dai dati.
-- Fase C: SPI/SPEI, bioclim, FWI, De Martonne, Lang, Emberger; indici ETCCDI mensili; bootstrap di Zhang et al. 2005 per gli anni interni alla base; emisfero Sud (GSL, Huglin, Winkler); collegamento a `indicators_year` (scelto invece il collegamento al report con `indici_nuovi`, che non cambia i risultati esistenti); indici aggiuntivi nel selettore per cella della cella 7b del notebook; estrazioni a punti senza griglia: nel report niente mappe e statistiche tra celle.
+- Fase C (SPI, SPEI, FWI, bioclim, De Martonne, Lang, Emberger, indici mensili e bootstrap di Zhang et al. 2005 sono implementati dal 13/12/2026, non provati con dati EDH reali): emisfero Sud (GSL, Huglin, Winkler); collegamento a `indicators_year` (scelto invece il collegamento al report con `indici_nuovi`, che non cambia i risultati esistenti); indici aggiuntivi nel selettore per cella della cella 7b del notebook; estrazioni a punti senza griglia: nel report niente mappe e statistiche tra celle.
 - Impermeabilizzazione: nessuna prova con un GeoTIFF HRL reale (solo raster sintetici con codici 0, 1-100, 254, 255; il percorso GeoTIFF e provato solo se `rasterio` e disponibile, qui saltato); nessun download da CLMS o WEkEO.
 - Fase B: nessuna prova con ISTAT, Overture, Overpass, ISPRA o raster reali; pulsante PNG e layer toggle non provati in un browser; Word reale non aperto; layer ISTAT con migliaia di sezioni non misurato per peso e tempi.
 - Resto dello stato: esecuzione del notebook in Colab, validazione con dati EDH reali, verifica dell'offset +30 min, decisione su pesi e normalizzazione.

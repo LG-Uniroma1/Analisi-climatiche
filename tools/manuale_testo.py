@@ -130,6 +130,42 @@ def cap2():
 Tutti i token si inseriscono nei Secrets di Colab (icona a forma di chiave nella barra laterale). Non vanno mai scritti nelle celle del
 notebook. Se un Secret facoltativo manca, la sezione relativa si salta con un messaggio e senza errore.
 
+### 2.1.1 Come ottenere le chiavi
+
+Ogni chiave si copia poi nei Secrets di Colab con il nome indicato, senza scriverla nelle celle. I link sono le pagine ufficiali dei servizi (controllati il 13/12/2026): le schermate possono cambiare.
+
+**EDH_TOKEN** (Earth Data Hub, obbligatorio)
+
+1. Registrarsi alla piattaforma Destination Earth: <https://platform.destine.eu>.
+2. Aprire le impostazioni dell'account di Earth Data Hub, <https://earthdatahub.destine.eu/account-settings>, sezione «My personal access tokens»: copiare il token predefinito o crearne uno nuovo.
+3. I dati climatici del progetto sono ad accesso riservato: serve l'accesso potenziato, che si chiede da <https://platform.destine.eu/access-policy-upgrade/> (senza, le richieste ricevono l'errore 403). Guida all'accesso: <https://earthdatahub.destine.eu/docs/data-access.html>.
+
+**CDSE_CLIENT_ID e CDSE_CLIENT_SECRET** (client OAuth del Copernicus Data Space Ecosystem)
+
+1. Creare un account su <https://dataspace.copernicus.eu>.
+2. Aprire il dashboard di Sentinel Hub, <https://shapps.dataspace.copernicus.eu/dashboard/>, poi User Settings e la sezione «OAuth clients», pulsante Create.
+3. Dare un nome, scegliere il tipo di concessione «Client Credentials» e una scadenza (o nessuna), poi «Create client».
+4. Copiare subito l'ID del client (CDSE_CLIENT_ID) e il secret (CDSE_CLIENT_SECRET): il secret si vede una sola volta. Guida: <https://documentation.dataspace.copernicus.eu/APIs/SentinelHub/Overview/Authentication.html>.
+
+**CLMS_SERVICE_KEY** (Copernicus Land Monitoring Service)
+
+1. Registrarsi o accedere con EU Login da <https://land.copernicus.eu> (un account del Data Space Ecosystem non vale).
+2. Aprire «My settings», sezione «API Tokens», scegliere «Create new Token» e dargli un nome.
+3. Copiare tutto il contenuto JSON del token (si mostra una sola volta) e incollarlo per intero nel Secret. Guida: <https://land.copernicus.eu/en/how-to-guides/how-to-download-spatial-data/how-to-create-api-tokens>.
+
+**ADS_API_KEY** (Atmosphere Data Store, radiazione CAMS)
+
+1. Registrarsi all'account ECMWF su <https://ads.atmosphere.copernicus.eu>.
+2. Copiare la chiave dalla pagina del profilo, <https://ads.atmosphere.copernicus.eu/profile>, oppure da <https://ads.atmosphere.copernicus.eu/how-to-api>.
+3. Accettare una sola volta la licenza in fondo alla scheda Download di <https://ads.atmosphere.copernicus.eu/datasets/cams-solar-radiation-timeseries?tab=download>: senza questa accettazione le richieste falliscono.
+4. Creare il Secret di Colab ADS_API_KEY con la sola chiave, senza la riga url.
+
+**GH_TOKEN** (token GitHub a sola lettura, perché il repository è privato)
+
+1. Su GitHub aprire Settings, Developer settings, Personal access tokens, «Fine-grained tokens», «Generate new token»: <https://github.com/settings/personal-access-tokens/new>.
+2. Dare un nome e una scadenza; come Resource owner scegliere LG-Uniroma1; in «Repository access» scegliere «Only select repositories» e indicare Analisi-climatiche.
+3. In «Permissions», sezione Repository, impostare Contents su «Read-only» (Metadata in sola lettura è automatico), poi «Generate token» e copiare il valore. Guida: <https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens>.
+
 ## 2.2 I passi
 
 1. Aprire il notebook {codice('pipeline_unica_edh.ipynb')} in Colab.
@@ -195,7 +231,7 @@ che cosa ha fatto nel manifest {codice('pipeline_manifest.json')}: fonti, parame
            ("5g", "radiazione CAMS: frazione diffusa locale", "sempre; si salta senza ADS_API_KEY"),
            ("6", "scarico Climate DT, correzione di quota, indicatori, rischio di base", "sempre"),
            ("6b-1", "campione su un'area più ampia per calibrare i range", "RUN_CALIBRAZIONE"),
-           ("6c", "nuovi indici giornalieri (EHF, Lancet, percentili ETCCDI, aridità)", "RUN_INDICI_NUOVI"),
+           ("6c", "nuovi indici giornalieri (EHF, Lancet, percentili ETCCDI, aridità, SPI, SPEI) e FWI orario", "RUN_INDICI_NUOVI"),
            ("6c2", "calibrazione dei range dei sotto-indici", "RUN_CALIBRAZIONE"),
            ("6d", "criticità per l'adattamento: rischio a sotto-indici (modello predefinito), pesi, sensibilità", "sempre"),
            ("7, 7b, 7c", "mappe interattive del rischio; mappa per cella con raster alla risoluzione nativa; mappe di E e V", "RUN_MAPPE_RISCHIO, RUN_MAPPA_CELLE, RUN_MAPPE_DATI"),
@@ -701,6 +737,25 @@ Gli indici mensili (sezione 6c, {codice('INDICI_MENSILI')}) sono medie e totali 
 {cit('etccdi27')}; gli altri conteggi restano annuali. Il report ne mostra la climatologia d'area, l'Excel i fogli Indici_mensili e
 Clima_mensile, la mappa 7b la temperatura media e la precipitazione di ogni mese. Tutte queste grandezze sono definite su normali di 30
 anni: sulle finestre brevi della pipeline sono indicative.
+
+Gli indici di siccità standardizzati confrontano le precipitazioni (SPI {cit('mckee1993')}) o il bilancio P − ET0 (SPEI {cit('vicente2010')})
+accumulati su 1, 3, 6 e 12 mesi con la distribuzione di quel mese nel periodo di riferimento, e la traducono in un punteggio normale
+standard: 0 è la condizione media, valori sotto −1 indicano siccità. Lo SPI usa una gamma con probabilità di accumulo nullo e stima di
+Thom {cit('thom1958')}; lo SPEI una log-logistica a momenti pesati in probabilità non distorti {cit('begueria2014')}.
+
+{formula(r"\text{SPI} = \Phi^{-1}\!\left(q + (1-q)\, F_{\Gamma}(x;\, a,\, b)\right) \qquad \text{SPEI} = \Phi^{-1}\!\left(\left[1 + \left(\frac{\alpha}{x - \gamma}\right)^{\beta}\right]^{-1}\right)",
+          [r"\(x\): accumulo su n mesi (SPI: P; SPEI: P − ET0) [mm]", r"\(q\): frazione di accumuli nulli del mese", r"\(\Phi^{-1}\): inversa della normale standard"],
+          f"McKee et al. 1993; Vicente-Serrano et al. 2010 {cit('mckee1993', 'vicente2010')}")}
+I parametri si stimano per ciascun mese del calendario sul periodo di base (gli ultimi 30 anni dello storico) e si applicano anche al
+futuro: il futuro è letto con la distribuzione del passato. Con meno di 30 anni il software avvisa, con meno di 10 non calcola. Se
+l'asimmetria del mese non permette la log-logistica, lo SPEI ripiega sulla logistica generalizzata (scelta di progetto, dichiarata nel
+report). Per ogni finestra il software riporta il minimo annuale e il numero di mesi con indice ≤ −1.
+
+Il Fire Weather Index canadese {cit('vanwagner1987', 'wang2015')} è calcolato a mezzogiorno locale dai dati orari (temperatura,
+umidità relativa, vento a 10 m e pioggia delle 24 ore) con i codici FFMC, DMC, DC, ISI, BUI e FWI. La stagione va dal 1° marzo al
+31 ottobre e ogni anno riparte dai valori standard 85, 6 e 15. Gli indicatori sono i massimi annuali dei codici e i giorni con FWI
+≥ 21,3 (pericolo alto) e ≥ 38,0 (molto alto), classi dell'EFFIS {cit('effis')}. SPI, SPEI e FWI non entrano nel rischio: l'inserimento è
+solo proposto (docs/SAL_2026-12-13_spi_spei_fwi.md). Non sono provati con dati EDH reali.
 
 ## 6.12 Correzione di quota
 

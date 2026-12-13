@@ -352,8 +352,13 @@ def cap10():
 - I dati del territorio hanno date diverse (censimento 2021, impermeabilizzazione e copertura arborea di anni recenti, OpenStreetMap
   aggiornato al momento dello scarico).
 - OpenStreetMap può essere incompleto, soprattutto per la sosta e le strutture per anziani.
-- Non sono implementati: indici di siccità standardizzati (SPI, SPEI), indice di pericolo di incendio (FWI), correzione bootstrap dei
-  percentili di Zhang 2005, incertezza tra modelli.
+- Non sono implementati: correzione bootstrap dei percentili di Zhang 2005, incertezza tra modelli. Gli indici di siccità standardizzati
+  (SPI, SPEI a 1, 3, 6 e 12 mesi) e il FWI canadese ci sono dal 13/12/2026 ma non sono provati con dati reali; non entrano nel rischio.
+  Lo SPI e lo SPEI usano l'ETP di Hargreaves-Samani e parametri stimati sul periodo di base (ultimi 30 anni dello storico), applicati
+  anche al futuro: con meno di 30 anni sono poco affidabili (sotto i 10 non si calcolano) e per lo SPEI, se l'asimmetria del mese non
+  è positiva, si ripiega sulla logistica generalizzata (scelta di progetto). Formule in {codice('docs/FORMULE.md')}, 11.3.
+- Sviluppo futuro: un applicativo guidato con Gradio per usare il programma senza agire sulle celle del notebook. È solo un'analisi,
+  senza codice, e richiede prima un modulo unico di esecuzione e uno schema dei parametri: vedere {codice('docs/PROPOSTA_APPLICATIVO_GRADIO.md')}.
 
 ## 10.2 Che cosa è verificato
 
@@ -445,10 +450,11 @@ def app_c():
 def app_d():
     righe = [
         ("La cella di configurazione si ferma con «Configurazione non valida»", "leggere l'elenco degli errori (periodi, coordinate, raggio, testo mancante) e correggere i valori"),
-        ("Errore 401 o 403 da Earth Data Hub", "controllare il Secret EDH_TOKEN e l'accettazione delle condizioni d'uso di Destination Earth"),
+        ("Errore 401 o 403 da Earth Data Hub", "controllare il Secret EDH_TOKEN, l'accettazione delle condizioni d'uso di Destination Earth e l'accesso potenziato ai dati climatici (paragrafo 2.1.1)"),
         ("Dopo un aggiornamento del repository compaiono errori di funzioni mancanti", "il kernel ha ancora i moduli vecchi in memoria: Runtime, Riavvia sessione, poi Esegui tutto"),
         ("Memoria esaurita (la sessione si riavvia)", "ridurre IMG_DPI a 120–150, accorciare i periodi o l'area; la cache evita di riscaricare i dati"),
         ("Il riquadro di una mappa nel notebook resta bianco", "aprire il file HTML della mappa contenuto nello ZIP con un browser"),
+        ("Licenza non accettata: richiesta rifiutata (sezione 5g)", "accettare una sola volta la licenza in fondo alla scheda Download del dataset cams-solar-radiation-timeseries su https://ads.atmosphere.copernicus.eu con lo stesso account della chiave (paragrafo 2.1.1), poi rieseguire la sezione"),
         ("Sezione 5e o 5g saltata", "mancano i Secrets CDSE_CLIENT_ID e CDSE_CLIENT_SECRET o ADS_API_KEY: è previsto, il resto continua"),
         ("Impermeabilizzazione «da proxy ISPRA»", "manca CLMS_SERVICE_KEY o il servizio non ha risposto: il report lo dichiara"),
         ("Avviso «meno di 10 anni»", "allungare il periodo: con pochi anni gli indicatori annuali sono poco robusti"),

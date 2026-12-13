@@ -14,6 +14,42 @@ Revisione del 09/12/2026 (ramo `sviluppo_notebook`, poi fuso in `sviluppo`; aggi
 - **Nuovi predefiniti**: il modello di rischio è solo quello a sotto-indici (il `legacy` e la sua opzione `MODELLO_RISCHIO` sono stati rimossi il 10/12/2026), `MOBILITA_NEL_RISCHIO = True`, `MOBILITA_PESO_E = 0,05` e `MOBILITA_PESO_V = 0,10` (E ridotto da 0,10 il 10/12/2026). La correzione QDM resta opzionale (`ERA5_COMPLETA = False`).
 - **Avanzate – sezione X**: una cella-form subito prima della cella che esegue la sezione, con descrizione breve; i valori predefiniti sono quelli di `edh_config.SEZIONI` (il test `test_config_notebook.py` verifica che cella e modulo coincidano). Ogni cella chiama `CFG.applica(globals(), "X")`, che controlla i valori (messaggio «⚙️ Avanzate – sezione X: ... valori non validi») e mostra i parametri modificati rispetto ai predefiniti. I pesi sono nella cella di configurazione (sezione «Pesi», errore «Sezione «Pesi» della cella di configurazione: valori non validi»). Se una cella Avanzate non e stata eseguita, la 1b (`CFG.completa(globals())`) imposta i predefiniti mancanti, cosi le sezioni non falliscono per una variabile assente.
 
+## Come ottenere le chiavi (13/12/2026; manuale utente, paragrafo 2.1.1)
+
+Ogni chiave si copia poi nei Secrets di Colab con il nome indicato, senza scriverla nelle celle. I link sono le pagine ufficiali dei servizi (controllati il 13/12/2026): le schermate possono cambiare.
+
+**EDH_TOKEN** (Earth Data Hub, obbligatorio)
+
+1. Registrarsi alla piattaforma Destination Earth: <https://platform.destine.eu>.
+2. Aprire le impostazioni dell'account di Earth Data Hub, <https://earthdatahub.destine.eu/account-settings>, sezione «My personal access tokens»: copiare il token predefinito o crearne uno nuovo.
+3. I dati climatici del progetto sono ad accesso riservato: serve l'accesso potenziato, che si chiede da <https://platform.destine.eu/access-policy-upgrade/> (senza, le richieste ricevono l'errore 403). Guida all'accesso: <https://earthdatahub.destine.eu/docs/data-access.html>.
+
+**CDSE_CLIENT_ID e CDSE_CLIENT_SECRET** (client OAuth del Copernicus Data Space Ecosystem)
+
+1. Creare un account su <https://dataspace.copernicus.eu>.
+2. Aprire il dashboard di Sentinel Hub, <https://shapps.dataspace.copernicus.eu/dashboard/>, poi User Settings e la sezione «OAuth clients», pulsante Create.
+3. Dare un nome, scegliere il tipo di concessione «Client Credentials» e una scadenza (o nessuna), poi «Create client».
+4. Copiare subito l'ID del client (CDSE_CLIENT_ID) e il secret (CDSE_CLIENT_SECRET): il secret si vede una sola volta. Guida: <https://documentation.dataspace.copernicus.eu/APIs/SentinelHub/Overview/Authentication.html>.
+
+**CLMS_SERVICE_KEY** (Copernicus Land Monitoring Service)
+
+1. Registrarsi o accedere con EU Login da <https://land.copernicus.eu> (un account del Data Space Ecosystem non vale).
+2. Aprire «My settings», sezione «API Tokens», scegliere «Create new Token» e dargli un nome.
+3. Copiare tutto il contenuto JSON del token (si mostra una sola volta) e incollarlo per intero nel Secret. Guida: <https://land.copernicus.eu/en/how-to-guides/how-to-download-spatial-data/how-to-create-api-tokens>.
+
+**ADS_API_KEY** (Atmosphere Data Store, radiazione CAMS)
+
+1. Registrarsi all'account ECMWF su <https://ads.atmosphere.copernicus.eu>.
+2. Copiare la chiave dalla pagina del profilo, <https://ads.atmosphere.copernicus.eu/profile>, oppure da <https://ads.atmosphere.copernicus.eu/how-to-api>.
+3. Accettare una sola volta la licenza in fondo alla scheda Download di <https://ads.atmosphere.copernicus.eu/datasets/cams-solar-radiation-timeseries?tab=download>: senza questa accettazione le richieste falliscono.
+4. Creare il Secret di Colab ADS_API_KEY con la sola chiave, senza la riga url.
+
+**GH_TOKEN** (token GitHub a sola lettura, perché il repository è privato)
+
+1. Su GitHub aprire Settings, Developer settings, Personal access tokens, «Fine-grained tokens», «Generate new token»: <https://github.com/settings/personal-access-tokens/new>.
+2. Dare un nome e una scadenza; come Resource owner scegliere LG-Uniroma1; in «Repository access» scegliere «Only select repositories» e indicare Analisi-climatiche.
+3. In «Permissions», sezione Repository, impostare Contents su «Read-only» (Metadata in sola lettura è automatico), poi «Generate token» e copiare il valore. Guida: <https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens>.
+
 ## Area di studio da file e altri file d'ingresso
 
 Con `AOI_MODE = "file"` la cella 4a legge le zone con `edh_caricamento.chiedi_zone(FILE_PATH)`.
