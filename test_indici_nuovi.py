@@ -538,7 +538,7 @@ def _esegui_6c(tmp_path, **cfg):
     clim = _clim_anni(2011, 2014)
     clim.setdefault("windows", ((2011, 2012), (2013, 2014)))   # la cella 6c scrive anche le statistiche tra celle, che usano le finestre di clim
     g = {"RUN_INDICI_NUOVI": True, "out": {"climate": clim}, "OUTDIR": str(tmp_path), "INDICI_BASE_INIZIO": "", "INDICI_BASE_FINE": "",
-         "INDICI_LANCET_MIN_GIORNI": 2, "_richiede": lambda *n: None, "display": lambda x: None}
+         "INDICI_LANCET_MIN_GIORNI": 2, "INDICI_BOOTSTRAP_ZHANG": False, "INDICI_MENSILI": True, "_richiede": lambda *n: None, "display": lambda x: None}
     g.update(cfg)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
