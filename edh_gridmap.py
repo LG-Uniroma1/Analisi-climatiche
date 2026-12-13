@@ -48,6 +48,10 @@ FAMIGLIE = {
     "Precipitazione stagionale e regime pluviometrico": ("P_inverno", "P_primavera", "P_estate", "P_autunno", "regime_pluviometrico"),
     "Clima mensile: temperatura media": tuple(f"tm_mese_{m:02d}" for m in range(1, 13)),
     "Clima mensile: precipitazione": tuple(f"pr_mese_{m:02d}" for m in range(1, 13)),
+    # SPI, SPEI e FWI (sviluppo_fasi_bc)
+    "Siccità: SPI": tuple(f"SPI{n}_{s}" for n in (1, 3, 6, 12) for s in ("min", "mesi_secchi")),
+    "Siccità: SPEI": tuple(f"SPEI{n}_{s}" for n in (1, 3, 6, 12) for s in ("min", "mesi_secchi")),
+    "Pericolo di incendio: FWI": ("FFMC_max", "DMC_max", "DC_max", "ISI_max", "BUI_max", "FWI_max", "FWI_giorni_alto", "FWI_giorni_molto_alto"),
 }
 MENSILI_MAPPA = {"tm": ("Clima mensile: temperatura media", "°C"), "pr": ("Clima mensile: precipitazione", "mm")}   # indici bioclimatici e mensili (sviluppo_indici)
 CLASSI_NOMINALI = ("regime_pluviometrico",)   # differenza futuro - storico non definita per classi non ordinate: NaN

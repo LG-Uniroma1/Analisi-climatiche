@@ -70,9 +70,9 @@ def test_mappa_finestra_maschera_e_punti():
 # ---------------------------------------------------------------------------------------------------------------
 def test_tipi_coprono_tutti_gli_indici_annuali():
     annuali = {v for v in IN.ETICHETTE if v in IN.UNITA}
-    import edh_indici_clima as CL   # indici bioclimatici e mensili (sviluppo_indici): 28 + 19 BIO + 7 indici di aridità e stagionali + 4 classi di finestra (regime compreso)
+    import edh_indici_clima as CL   # indici bioclimatici e mensili (sviluppo_indici): 28 + 19 BIO + 7 indici di aridità e stagionali + 4 classi di finestra (regime compreso); SPI, SPEI e FWI: + 24
     derivate = {"aridity_class"} | set(CL.CLASSI_DERIVATE)
-    assert set(RN.ORDINE) == set(RN.TIPO) and set(RN.ORDINE) - derivate <= annuali and len(RN.ORDINE) == len(set(RN.ORDINE)) == 28 + 19 + 7 + 4
+    assert set(RN.ORDINE) == set(RN.TIPO) and set(RN.ORDINE) - derivate <= annuali and len(RN.ORDINE) == len(set(RN.ORDINE)) == 28 + 19 + 7 + 4 + 24
     assert set(RN.TIPO.values()) <= set(RN.STATISTICHE_PER_TIPO)
     assert all(v in IN.NOMI_BREVI for v in RN.ORDINE if v not in RN.DERIVATE) and all(R.label(v) == IN.NOMI_BREVI[v] for v in RN.ORDINE if v not in RN.DERIVATE)
     assert R.label("aridity_class").startswith("Classe UNEP")
@@ -256,7 +256,7 @@ def test_report_con_indici_nuovi_contenuti(ctx):
 def test_schede_ordine_flag_e_tre_indici_eurostat_etccdi(ctx):
     cards = RN.schede(ctx["out"]["climate"], ctx["res"], ctx["out"]["zones"], outdir=ctx["dir"] / "png_s", basemap=False, dpi=60)
     vs = [c["var"] for c in cards]
-    assert vs == [v for v in RN.ORDINE if v in vs] and len(vs) == 28 + 19 + 7 + 4 and "aridity_class" in vs   # + indici bioclimatici e mensili (sviluppo_indici)
+    assert vs == [v for v in RN.ORDINE if v in vs] and len(vs) == 28 + 19 + 7 + 4 + 24 and "aridity_class" in vs   # + indici bioclimatici e mensili (sviluppo_indici), SPI, SPEI e FWI
     assert all(c["nuovo"] and c["tipo"] == RN.TIPO[c["var"]] and c["gruppo"] for c in cards)
     by = {c["var"]: c for c in cards}
     assert by["TX90p"]["label"] == IN.NOMI_BREVI["TX90p"] and by["winkler_class"]["tipo"] == "classe" and by["winkler_class"]["map_png"].exists()

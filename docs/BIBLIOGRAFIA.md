@@ -77,6 +77,22 @@ Formato: Autori (anno), Titolo, Fonte. Link. Nel report le voci sono numerate ne
   - Verifica: PDF ufficiale scaricato; la risoluzione cita gli indici di Winkler e Huglin tra i gradi-giorno.
 - `huglin`: Huglin P. (1978), Nouveau mode d'evaluation des possibilites heliothermiques d'un milieu viticole, Comptes Rendus de l'Academie d'Agriculture de France 64, 1117-1126. [senza link: citazione bibliografica non disponibile online]
   - Verifica: citazione bibliografica; il testo originale non e disponibile online; i coefficienti k per latitudine sono quelli dello standard OIV [oiv].
+- `mckee1993`: McKee T.B., Doesken N.J., Kleist J. (1993), The relationship of drought frequency and duration to time scales, Proceedings of the 8th Conference on Applied Climatology, American Meteorological Society, Boston, 179-184. https://climate.colostate.edu/pdfs/relationshipofdroughtfrequency.pdf
+  - Verifica: PDF ufficiale raggiunto (HTTP 200), titolo e metodo dello SPI letti.
+- `vicente2010`: Vicente-Serrano S.M., Begueria S., Lopez-Moreno J.I. (2010), A multiscalar drought index sensitive to global warming: the Standardized Precipitation Evapotranspiration Index, Journal of Climate 23(7), 1696-1718. https://doi.org/10.1175/2009JCLI2909.1
+  - Verifica: Crossref (autori, anno, titolo, rivista, pagine).
+- `begueria2014`: Begueria S., Vicente-Serrano S.M., Reig F., Latorre B. (2014), Standardized precipitation evapotranspiration index (SPEI) revisited: parameter fitting, evapotranspiration models, tools, datasets and drought monitoring, International Journal of Climatology 34(10), 3001-3023. https://doi.org/10.1002/joc.3887
+  - Verifica: Crossref (autori, anno, titolo, rivista, pagine).
+- `thom1958`: Thom H.C.S. (1958), A note on the gamma distribution, Monthly Weather Review 86(4), 117-122. https://doi.org/10.1175/1520-0493(1958)086%3C0117:ANOTGD%3E2.0.CO;2
+  - Verifica: Crossref (autori, anno, titolo, rivista, pagine).
+- `vanwagner1987`: Van Wagner C.E. (1987), Development and structure of the Canadian Forest Fire Weather Index System, Forestry Technical Report 35, Canadian Forestry Service, Ottawa. https://cfs.nrcan.gc.ca/publications?id=19927
+  - Verifica: pagina ufficiale raggiunta (HTTP 200), titolo letto.
+- `vanwagner1985`: Van Wagner C.E., Pickett T.L. (1985), Equations and FORTRAN program for the Canadian Forest Fire Weather Index System, Forestry Technical Report 33, Canadian Forestry Service, Ottawa. https://cfs.nrcan.gc.ca/publications?id=19973
+  - Verifica: pagina ufficiale raggiunta (HTTP 200), titolo letto.
+- `wang2015`: Wang Y., Anderson K.R., Suddaby R.M. (2015), Updated source code for calculating fire danger indices in the Canadian Forest Fire Weather Index System, Information Report NOR-X-424, Natural Resources Canada, Canadian Forest Service, Northern Forestry Centre, Edmonton. https://cfs.nrcan.gc.ca/publications?id=36461
+  - Verifica: pagina ufficiale raggiunta (HTTP 200), codice e tabella 7 letti.
+- `effis`: EFFIS (European Forest Fire Information System) (s.d.), Fire danger forecast: classi di pericolo del Fire Weather Index, Copernicus Emergency Management Service. https://forest-fire.emergency.copernicus.eu/about-effis/technical-background/fire-danger-forecast
+  - Verifica: pagina ufficiale raggiunta (HTTP 200), soglie delle classi lette.
 - `winkler`: Amerine M.A., Winkler A.J. (1944), Composition and quality of musts and wines of California grapes, Hilgardia 15(6), 493-675. https://doi.org/10.3733/hilg.v15n06p493
   - Verifica: Crossref (autori, anno, titolo, rivista, pagine).
 - `nmsu`: New Mexico State University, Cooperative Extension Service (s.d.), Guida H-338: growing degree days e regioni climatiche (Winkler 1974), NMSU College of ACES. https://pubs.nmsu.edu/_h/H338/

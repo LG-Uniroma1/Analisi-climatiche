@@ -56,7 +56,11 @@ Scelte e limiti dichiarati (da non presentare come provati):
   la scelta tra percentile annuale e di calendario NON e verificata. EHF: DMT = (Tmax del giorno + Tmin del giorno dopo)/2 (modo "max_poi_min",
   coerente col giorno di osservazione delle 9:00 del lavoro originale) oppure media delle 24 ore (modo "oraria"): la scelta cambia i risultati.
 - Aridita annuale = P/PET dello stesso anno; la classe UNEP va assegnata sulla media di una finestra (classe_aridita(media)).
-Non implementati in questo modulo: SPI/SPEI e FWI.
+- SPI, SPEI (famiglia "siccita", edh_siccita): scale 1, 3, 6 e 12 mesi; parametri stimati per mese del calendario sul periodo di base (rif_anni = base) e applicati
+  anche al futuro; ET0 di Hargreaves-Samani (come et0_hargreaves); sotto i 30 anni di riferimento avviso, sotto i 10 NaN. Metodo, ripiego e limiti nel docstring di edh_siccita.
+- FWI canadese (famiglia "fwi", edh_fwi): richiede i dati ORARI (T, UR, vento a 10 m, pioggia sulle 24 ore a mezzogiorno locale), quindi e calcolato solo da
+  indici_nuovi_da_clim (non da calcola_indici_nuovi, che riceve serie giornaliere) e non per le coppie con correzione di quota. Stagione, valori iniziali e limiti in edh_fwi.
+Non implementati in questo modulo: la Penman-Monteith FAO-56 come ET0 dello SPEI.
 """
 import datetime
 import warnings
@@ -66,6 +70,8 @@ import pandas as pd
 import xarray as xr
 import edh_registro_indici as _REG
 import edh_indici_clima as _CL   # indici bioclimatici e mensili (sviluppo_indici)
+import edh_siccita as _SIC   # SPI e SPEI (sviluppo_fasi_bc)
+import edh_fwi as _FWI   # FWI canadese (sviluppo_fasi_bc)
 
 LANCET_MIN_GIORNI = {"2022-2025": 2, "2026": 3}
 QUANTILE_METODO = "median_unbiased"   # tipo 8 di Hyndman e Fan = climdex.quantile
@@ -159,7 +165,14 @@ ETICHETTE.update(_CL.ETICHETTE)
 NOMI_BREVI.update(_CL.NOMI_BREVI)
 UNITA.update(_CL.UNITA)
 DESCRIZIONI.update(_CL.DESCRIZIONI)
-FAMIGLIE_PREDEFINITE = ("etccdi", "ehf", "lancet", "et0", "vite") + _CL.FAMIGLIE
+# SPI, SPEI e FWI (sviluppo_fasi_bc)
+for _m in (_SIC, _FWI):
+    ETICHETTE.update(_m.ETICHETTE)
+    NOMI_BREVI.update(_m.NOMI_BREVI)
+    UNITA.update(_m.UNITA)
+    DESCRIZIONI.update(_m.DESCRIZIONI)
+FAMIGLIE_PREDEFINITE = ("etccdi", "ehf", "lancet", "et0", "vite") + _CL.FAMIGLIE + ("siccita",)   # famiglie calcolabili da serie giornaliere
+FAMIGLIE_ORARIE = ("fwi",)   # famiglie che richiedono i dati orari (solo indici_nuovi_da_clim)
 PERCENTILE_BASE = ("TX10p", "TN10p", "TX90p", "TN90p", "WSDI", "CSDI", "R95pTOT", "R99pTOT", "EHF_severi", "EHF_estremi",
                    "EHF_giorni", "EHF_max", "lancet_giorni", "lancet_eventi")
 
@@ -861,6 +874,22 @@ def calcola_indici_nuovi(tx, tn, rr=None, base=None, rif=None, lat=None, tmedia=
         cl = _CL.indici_annuali(tx, tn, rr, fam_cl)
         for v in cl.data_vars:
             out[v] = cl[v]
+    if "siccita" in famiglie and rr is not None:   # SPI e SPEI (sviluppo_fasi_bc): parametri sul periodo di base della serie di riferimento, applicati anche alla serie
+        lat_s = lat if lat is not None else (tx["latitude"] if "latitude" in tx.coords else None)
+        r_rr, r_tx, r_tn = rif.get("rr"), rif.get("tx"), rif.get("tn")
+        et_s = r_et = None
+        if lat_s is not None:
+            et_s = et0_hargreaves(tx, tn, lat_s)
+            if r_rr is not None:
+                r_et = et0_hargreaves(r_tx, r_tn, lat_s) if (r_tx is not None and r_tn is not None) else None
+                if r_et is None:
+                    et_s = None   # bilancio del riferimento non calcolabile senza tx e tn di riferimento: solo SPI
+        sic = _SIC.indici_siccita(rr, et_s, r_rr, r_et, rif_anni=base, avvisa=avvisa)
+        for v in sic.data_vars:
+            out[v] = sic[v]
+        sic_attrs = dict(sic.attrs)
+    else:
+        sic_attrs = {}
     for v in out.data_vars:
         out[v].attrs.update(long_name=ETICHETTE.get(v, v), units=UNITA.get(v, ""), description=DESCRIZIONI.get(v, ""))
         if v in PERCENTILE_BASE:
@@ -875,6 +904,7 @@ def calcola_indici_nuovi(tx, tn, rr=None, base=None, rif=None, lat=None, tmedia=
     out.attrs.update(periodo_base=f"{base[0]}-{base[1]}", periodo_base_anni=info_base["n_anni"], periodo_base_origine=info_base["origine"],
                      periodo_base_avviso=info_base["avviso"], lancet_min_giorni=lancet_min_giorni, modulo="edh_indici_nuovi",
                      bootstrap_zhang_2005=_stato_bootstrap(bootstrap, tx, rif.get("tx")) if "etccdi" in famiglie else "non pertinente")
+    out.attrs.update(sic_attrs)
     return out
 
 
@@ -924,12 +954,17 @@ def indici_nuovi_da_clim(clim, base=None, base_inizio=None, base_fine=None, copp
         info = risolvi_base(anni, base_inizio, base_fine)
     rif = {"tx": dh["tx"], "tn": dh["tn"], "rr": dh["rr"], "tmedia": dh["tmedia"]}
     res = {"base": info}
+    fam = tuple(kw.pop("famiglie", FAMIGLIE_PREDEFINITE + FAMIGLIE_ORARIE))   # SPI, SPEI e FWI (sviluppo_fasi_bc): le famiglie orarie non vanno a calcola_indici_nuovi
+    kw["famiglie"] = tuple(f for f in fam if f not in FAMIGLIE_ORARIE)
     for chiave, d in (("ind_h", dh), ("ind_f", df)):
         res[chiave] = calcola_indici_nuovi(d["tx"], d["tn"], d["rr"], info["base"], rif=rif, tmedia=d["tmedia"], info_base=info, **kw)
     if mensili:   # indici bioclimatici e mensili (sviluppo_indici)
         for chiave, d in (("ind_h_mensili", dh), ("ind_f_mensili", df)):
             rm = {"tx": None, "tn": None} if d is dh else {"tx": dh["tx"], "tn": dh["tn"]}
             res[chiave] = _CL.indici_mensili(d["tx"], d["tn"], d["rr"], info["base"], rif=rm, bootstrap=bool(kw.get("bootstrap", False)))
+    if "fwi" in fam:
+        for chiave, raw in (("ind_h", clim["raw_h"]), ("ind_f", clim["raw_f"])):
+            _aggiungi_fwi(res[chiave], _FWI.indici_fwi_da_raw(raw))
     if isinstance(coppie, str) and coppie == "auto":
         cq = clim.get("correzione_quota")
         coppie = cq.get("coppie") if isinstance(cq, dict) and cq.get("applicata") and not cq.get("solo_albedo") else None   # solo albedo: DT = 0, i valori per coppia sarebbero quelli della cella
@@ -939,6 +974,16 @@ def indici_nuovi_da_clim(clim, base=None, base_inizio=None, base_fine=None, copp
         for chiave, d in (("ind_h_coppie", dhc), ("ind_f_coppie", dfc)):
             res[chiave] = calcola_indici_nuovi(d["tx"], d["tn"], d["rr"], info["base"], rif=rifc, tmedia=d["tmedia"], info_base=info, avvisa=False, **kw)
     return res
+
+
+def _aggiungi_fwi(ind, fwi):
+    """Aggiunge a ind (Dataset annuale) gli indici FWI di edh_fwi con attributi e versione dal registro; gli anni sono quelli di ind (join sinistro)."""
+    for v in fwi.data_vars:
+        ind[v] = fwi[v].reindex(year=ind["year"]) if "year" in ind.coords else fwi[v]
+        ind[v].attrs.update(fwi[v].attrs)
+        if v in _REG.REGISTRO:
+            ind[v].attrs.update(versione_definizione=_REG.REGISTRO[v]["versione"], tipo_indice=_REG.REGISTRO[v]["tipo"])
+    ind.attrs.update(fwi.attrs)
 
 
 def _giornalieri_coppie(d, coppie):

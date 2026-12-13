@@ -319,7 +319,7 @@ def test_calcola_indici_nuovi_coerenza_celle_ed_etichette():
     mk = lambda a, b: xr.DataArray(np.stack([a, b], axis=1), dims=("time", "latitude"), coords={"time": t, "latitude": [41.0, 45.0]})
     tx, tn, rr = mk(tx1, tx2), mk(tn1, tn2), mk(rr1, rr2)
     ds = N.calcola_indici_nuovi(tx, tn, rr, base=(2001, 2004))
-    attesi = set(N.ETICHETTE)
+    attesi = set(N.ETICHETTE) - set(N._FWI.INDICI)      # il FWI richiede i dati orari: non e nelle serie giornaliere
     assert attesi <= set(ds.data_vars)
     assert set(ds["TX90p"].dims) == {"year", "latitude"} and list(ds["year"].values) == list(range(2001, 2007))
     # una cella da sola da lo stesso risultato

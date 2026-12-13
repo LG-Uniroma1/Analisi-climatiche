@@ -20,6 +20,12 @@ FAO56 = "https://www.fao.org/4/x0490e/x0490e07.htm"
 UNEP = "https://www.unccd.int/sites/default/files/2024-12/aridity_report.pdf"
 OIV = "https://www.oiv.int/public/medias/400/viti-2012-1-en.pdf"
 WINKLER = "https://pubs.nmsu.edu/_h/H338/"
+MCKEE = "https://climate.colostate.edu/pdfs/relationshipofdroughtfrequency.pdf"          # SPI, SPEI e FWI (sviluppo_fasi_bc)
+VICENTE = "https://doi.org/10.1175/2009JCLI2909.1"
+BEGUERIA = "https://doi.org/10.1002/joc.3887"
+VANWAGNER = "https://cfs.nrcan.gc.ca/publications?id=19927"
+NORX424 = "https://cfs.nrcan.gc.ca/publications?id=36461"
+EFFIS = "https://forest-fire.emergency.copernicus.eu/about-effis/technical-background/fire-danger-forecast"
 SEQ_TAGLIO = "taglio al 31 dicembre (predefinito); attribuzione='inizio' o 'giorni' su serie continua (conta_sequenze_continue)"
 NOTA_V1 = "v1: definizione del 2026-12-07; il 2026-12-08 anni senza dati danno NaN (non 0) e la finestra dei percentili non pesca fuori dalla base"
 
@@ -103,6 +109,19 @@ REGISTRO = {r["id"]: r for r in (
     _v("GDD_winkler", "somma", _TT, "degC", (WINKLER,), regola_sequenze=None),
     _v("winkler_class", "somma", _TT, "degC", (WINKLER,)),
     _v("huglin", "somma", _TT, "degC", (OIV,), note=NOTA_V1 + "; solo emisfero Nord, NaN sopra 50 gradi"),
+    # SPI, SPEI e FWI (sviluppo_fasi_bc)
+    *[_v(f"SPI{n}_{s}", "estremo" if s == "min" else "conteggio", ("rr",), "mm/giorno", (MCKEE,), regola_sequenze=None, margine_batch=None,
+         note="v1: definizione del 2026-12-13; gamma mista (Thom) per mese del calendario sul periodo di base; riferimento = base, applicato anche al futuro; anno NaN se manca un mese")
+      for n in (1, 3, 6, 12) for s in ("min", "mesi_secchi")],
+    *[_v(f"SPEI{n}_{s}", "estremo" if s == "min" else "conteggio", ("rr", "tx", "tn", "latitude"), "mm/giorno", (VICENTE, BEGUERIA, FAO56), regola_sequenze=None, margine_batch=None,
+         note="v1: definizione del 2026-12-13; P - ET0 (Hargreaves-Samani), log-logistica a 3 parametri (PWM non distorti), ripiego sulla logistica generalizzata se l'asimmetria L non e positiva; riferimento = base")
+      for n in (1, 3, 6, 12) for s in ("min", "mesi_secchi")],
+    *[_v(f"{c}_max", "estremo", ("t2m", "d2m", "u10", "v10", "tp"), "ore: degC, %, m/s, mm", (VANWAGNER, NORX424), frequenza_minima="oraria", margine_batch=None,
+         note="v1: definizione del 2026-12-13; valori a mezzogiorno locale (UTC arrotondato), 1 marzo-31 ottobre, avvio 85/6/15 ogni anno; anno NaN se manca un giorno della stagione")
+      for c in ("FFMC", "DMC", "DC", "ISI", "BUI", "FWI")],
+    *[_v(f"FWI_giorni_{s}", "conteggio", ("t2m", "d2m", "u10", "v10", "tp"), "ore: degC, %, m/s, mm", (VANWAGNER, NORX424, EFFIS), frequenza_minima="oraria", margine_batch=None,
+         note="v1: definizione del 2026-12-13; classi EFFIS: alto FWI >= 21,3, molto alto FWI >= 38,0")
+      for s in ("alto", "molto_alto")],
 ) + _CLIMA}   # _CLIMA: indici bioclimatici e mensili (sviluppo_indici)
 
 # indici bioclimatici e mensili (sviluppo_indici): indici mensili (dimensioni year, month) di edh_indici_clima.indici_mensili, registro a parte

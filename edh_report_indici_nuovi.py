@@ -33,6 +33,10 @@ GRUPPI = [
     ("Variabili bioclimatiche (BIO1-BIO19)", [f"BIO{i}" for i in range(1, 20)]),
     ("Aridità classica: De Martonne, Lang, Emberger", ["demartonne", "demartonne_class", "lang", "lang_class", "emberger_q2", "emberger_class"]),
     ("Precipitazione stagionale e regime pluviometrico", ["P_inverno", "P_primavera", "P_estate", "P_autunno", "regime_pluviometrico"]),
+    # SPI, SPEI e FWI (sviluppo_fasi_bc)
+    ("Siccità: SPI", [f"SPI{n}_{s}" for n in (1, 3, 6, 12) for s in ("min", "mesi_secchi")]),
+    ("Siccità: SPEI", [f"SPEI{n}_{s}" for n in (1, 3, 6, 12) for s in ("min", "mesi_secchi")]),
+    ("Pericolo di incendio: FWI canadese", ["FFMC_max", "DMC_max", "DC_max", "ISI_max", "BUI_max", "FWI_max", "FWI_giorni_alto", "FWI_giorni_molto_alto"]),
 ]
 ORDINE = [v for _, vs in GRUPPI for v in vs]
 DERIVATE = {"aridity_class"}      # variabili calcolate dal report (classe sulla media), non presenti nei dataset annuali
@@ -47,6 +51,9 @@ for _v in ("TXn", "EHF_max"):
     TIPO[_v] = "estremo"
 for _v in ("DTR", "SDII", "et0_hargreaves", "aridity_index", "cwb", "GDD_winkler", "huglin"):
     TIPO[_v] = "continuo"
+for _v in ORDINE:   # SPI, SPEI e FWI (sviluppo_fasi_bc)
+    if _v.startswith(("SPI", "SPEI")) or _v.endswith("_max") and _v.split("_")[0] in ("FFMC", "DMC", "DC", "ISI", "BUI", "FWI") or _v.startswith("FWI_giorni"):
+        TIPO[_v] = "conteggio" if (_v.endswith("mesi_secchi") or _v.startswith("FWI_giorni")) else "estremo"
 TIPO["winkler_class"] = "classe"
 TIPO["aridity_class"] = "classe"      # variabile derivata: classe UNEP sul rapporto delle medie di finestra (non e una colonna del dataset annuale)
 # indici bioclimatici e mensili (sviluppo_indici)

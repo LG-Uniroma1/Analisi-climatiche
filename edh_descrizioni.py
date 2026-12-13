@@ -375,7 +375,44 @@ def _costruisci():
     return d
 
 
-DESCRIZIONI = _costruisci()
+# ---------------------------------------------------------------------------------------------------- SPI, SPEI e FWI (sviluppo_fasi_bc)
+def _siccita_fwi():
+    d = {}
+    for p, nome, x in (("SPI", "SPI", "la sola precipitazione"), ("SPEI", "SPEI", "la precipitazione meno l'evapotraspirazione")):
+        for n in (1, 3, 6, 12):
+            sc = "1 mese" if n == 1 else f"{n} mesi"
+            d[f"{p}{n}_min"] = _d(f"Valore più basso dell'anno dello {nome} a {sc}: confronta {x} degli ultimi {n} mesi con quella normale del periodo di riferimento", "senza unità",
+                                  "Valori più negativi = siccità più forte; sotto −1 è siccità almeno moderata.",
+                                  "Mostra quanto è stato secco il momento peggiore dell'anno rispetto al clima di riferimento." if n <= 3 else
+                                  "Con accumuli lunghi segnala la siccità che pesa su falde, serbatoi e vegetazione.")
+            d[f"{p}{n}_mesi_secchi"] = _d(f"Numero di mesi dell'anno in cui lo {nome} a {sc} è pari o inferiore a −1, cioè con siccità almeno moderata", "mesi/anno",
+                                          "Valori più alti = più mesi di siccità.", "Nel periodo di riferimento ci si aspetta circa 2 mesi all'anno: valori molto più alti indicano un clima che si sta seccando.")
+    d["FFMC_max"] = _d("Valore massimo della stagione dell'umidità del combustibile più fine (lettiera e rametti) a mezzogiorno, dal Fire Weather Index canadese", "senza unità, 0-101",
+                       "Valori più alti = combustibile fine più secco e più facile da accendere.", "Dice quanto è facile che un'ignizione si inneschi.")
+    d["DMC_max"] = _d("Valore massimo della stagione dell'umidità dello strato di humus a media profondità, dal Fire Weather Index canadese", "senza unità",
+                      "Valori più alti = humus più secco.", "Misura il combustibile che alimenta incendi più intensi dopo settimane asciutte.")
+    d["DC_max"] = _d("Valore massimo della stagione del codice di siccità, che descrive lo strato profondo del suolo organico, dal Fire Weather Index canadese", "senza unità",
+                     "Valori più alti = siccità più profonda e prolungata.", "Indica gli incendi di lunga durata che sono difficili da spegnere.")
+    d["ISI_max"] = _d("Valore massimo della stagione dell'indice di propagazione iniziale, che combina l'umidità del combustibile fine con il vento", "senza unità",
+                      "Valori più alti = fuoco che si diffonde più in fretta.", "Aiuta a capire la rapidità con cui un incendio può avanzare.")
+    d["BUI_max"] = _d("Valore massimo della stagione dell'indice di accumulo, cioè quanto combustibile secco è disponibile (da DMC e DC)", "senza unità",
+                      "Valori più alti = più combustibile disponibile.", "Dice quanta vegetazione e humus possono bruciare in un incendio.")
+    d["FWI_max"] = _d("Valore massimo della stagione del Fire Weather Index canadese a mezzogiorno, che stima l'intensità attesa del fronte di fuoco", "senza unità",
+                      "Valori più alti = pericolo di incendio maggiore.", "È l'indice usato in Europa dal sistema EFFIS per il pericolo di incendio boschivo.")
+    d["FWI_giorni_alto"] = _d("Giorni della stagione con pericolo di incendio alto o superiore, cioè Fire Weather Index di almeno 21,3 a mezzogiorno", "giorni/anno",
+                              "Valori più alti = più giorni con condizioni favorevoli agli incendi.", "Mostra per quanti giorni servono più attenzione, divieti e presidio.")
+    d["FWI_giorni_molto_alto"] = _d("Giorni della stagione con pericolo di incendio molto alto o superiore, cioè Fire Weather Index di almeno 38,0 a mezzogiorno", "giorni/anno",
+                                    "Valori più alti = più giorni con incendi potenzialmente molto intensi.", "Sono i giorni in cui un incendio è più difficile da controllare.")
+    return d
+
+
+def _costruisci_tutto():
+    d = _costruisci()
+    d.update(_siccita_fwi())
+    return d
+
+
+DESCRIZIONI = _costruisci_tutto()
 
 
 def descrizione(chiave):
