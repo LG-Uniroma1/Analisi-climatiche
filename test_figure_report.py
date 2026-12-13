@@ -265,7 +265,8 @@ def test_titolo_e_unita_della_legenda_corrispondono_all_indicatore(rep):
 # ---------------------------------------------------------------------------------------------------------------- mappe a classi
 def test_mappe_a_classi_legenda_solo_classi_presenti(rep):
     mcl = [f for f in rep["figure"] if f["meta"]["tipo"] == "mappa_classi"]
-    assert {f["meta"]["indicatore"] for f in mcl} == {"aridity_index", "winkler_class"}
+    assert {f["meta"]["indicatore"] for f in mcl} == {"aridity_index", "winkler_class",
+                                                      "demartonne_class", "lang_class", "emberger_class", "regime_pluviometrico"}   # indici bioclimatici e mensili (sviluppo_indici)
     for f in mcl:
         m = f["meta"]
         assert m["legenda"] == "classi" and m["classi_legenda"] == m["classi_presenti"]

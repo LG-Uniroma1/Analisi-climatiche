@@ -19,6 +19,7 @@ from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.shared import Cm, Pt
 
 import edh_indici_nuovi as IN
+import edh_indici_clima as CL   # indici bioclimatici e mensili (sviluppo_indici)
 import edh_pesature as P
 
 GRUPPI = [
@@ -28,9 +29,14 @@ GRUPPI = [
     ("Ondate di calore: Lancet Countdown", ["lancet_giorni", "lancet_eventi"]),
     ("Evapotraspirazione e aridità", ["et0_hargreaves", "aridity_index", "cwb", "aridity_class"]),
     ("Accumulo termico stagionale (Winkler e Huglin)", ["GDD_winkler", "winkler_class", "huglin"]),
+    # indici bioclimatici e mensili (sviluppo_indici)
+    ("Variabili bioclimatiche (BIO1-BIO19)", [f"BIO{i}" for i in range(1, 20)]),
+    ("Aridità classica: De Martonne, Lang, Emberger", ["demartonne", "demartonne_class", "lang", "lang_class", "emberger_q2", "emberger_class"]),
+    ("Precipitazione stagionale e regime pluviometrico", ["P_inverno", "P_primavera", "P_estate", "P_autunno", "regime_pluviometrico"]),
 ]
 ORDINE = [v for _, vs in GRUPPI for v in vs]
 DERIVATE = {"aridity_class"}      # variabili calcolate dal report (classe sulla media), non presenti nei dataset annuali
+DERIVATE |= set(CL.CLASSI_DERIVATE)   # indici bioclimatici e mensili (sviluppo_indici): classi sulla climatologia mensile della finestra
 
 TIPO = {}
 for _v in ("ID", "GSL", "WSDI", "CSDI", "R10mm", "CWD", "EHF_giorni", "EHF_severi", "EHF_estremi", "lancet_giorni", "lancet_eventi"):
@@ -43,9 +49,19 @@ for _v in ("DTR", "SDII", "et0_hargreaves", "aridity_index", "cwb", "GDD_winkler
     TIPO[_v] = "continuo"
 TIPO["winkler_class"] = "classe"
 TIPO["aridity_class"] = "classe"      # variabile derivata: classe UNEP sul rapporto delle medie di finestra (non e una colonna del dataset annuale)
+# indici bioclimatici e mensili (sviluppo_indici)
+for _v in CL.ETICHETTE:
+    TIPO[_v] = "estremo" if _v in ("BIO5", "BIO6", "BIO13", "BIO14") else "continuo"
+for _v in CL.CLASSI_DERIVATE:
+    TIPO[_v] = "classe"
 
 COLORI_CLASSI = {"winkler_class": ["#2b83ba", "#abdda4", "#ffffbf", "#fdae61", "#d7191c"],      # fresco -> caldo
                  "aridity_class": ["#8c510a", "#d8b365", "#f6e8c3", "#80cdc1", "#01665e"]}       # iperarido -> umido
+# indici bioclimatici e mensili (sviluppo_indici): da arido a umido; regime con colori qualitativi
+COLORI_CLASSI.update({"demartonne_class": ["#8c510a", "#d8b365", "#f6e8c3", "#c7eae5", "#80cdc1", "#35978f", "#01665e"],
+                      "lang_class": ["#8c510a", "#d8b365", "#f6e8c3", "#80cdc1", "#35978f", "#01665e"],
+                      "emberger_class": ["#d8b365", "#f6e8c3", "#80cdc1", "#01665e"],
+                      "regime_pluviometrico": ["#e41a1c", "#ff7f00", "#ffff33", "#4daf4a", "#377eb8", "#984ea3", "#a65628", "#999999"]})
 
 # tipo -> (statistiche mostrate, motivo, statistiche non mostrate)
 STATISTICHE_PER_TIPO = {
@@ -62,7 +78,7 @@ STATISTICHE_PER_TIPO = {
                    "Percentuali e quantità su percentile (TX10p, TN10p, TX90p, TN90p, R95pTOT, R99pTOT): ha senso la media d'area; mediana e quartili descrivono la dispersione; minimo e massimo non sono mostrati perché non sono un picco assoluto.",
                    "minimo e massimo"),
     "classe": ((),
-               "Classi (regione Winkler, classi UNEP di aridità): classe calcolata sulla media (di cella e d'area) e frequenza delle classi tra celle; mai la media di classi.",
+               "Classi (regione Winkler, classi UNEP di aridità, De Martonne, Lang, Emberger, regime pluviometrico): classe calcolata sulla media (di cella e d'area) e frequenza delle classi tra celle; mai la media di classi.",
                "media, mediana, minimo e massimo dei codici di classe"),
 }
 NOMI_STAT = {"minimo": "Min", "p25": "1° quartile", "mediana": "Mediana", "media": "Media", "p75": "3° quartile", "massimo": "Max"}
@@ -245,6 +261,106 @@ def tabella_classi(clim, res):
         ah, af = _ai_finestra(res["ind_h"], hw, m), _ai_finestra(res["ind_f"], fw, m)
         if ah is not None and af is not None:
             out.append(_dict_classi("aridity_index", "Classe UNEP di aridità", [_nome_unep(i) for i in range(5)], ah, af, IN.classe_aridita, _ai_area(res["ind_h"], hw, m), _ai_area(res["ind_f"], fw, m)))
+    out += classi_climatiche(clim, res)   # indici bioclimatici e mensili (sviluppo_indici)
+    return out
+
+
+# indici bioclimatici e mensili (sviluppo_indici) ------------------------------------------------------------------------
+NOMI_CLASSI_CL = {"demartonne_class": "Classe di De Martonne", "lang_class": "Classe di Lang", "emberger_class": "Classe di Emberger (Q2)",
+                  "regime_pluviometrico": "Regime pluviometrico"}
+LEGENDA_CL = {"demartonne_class": "Classe di De Martonne (P/(T + 10), mm/°C)", "lang_class": "Classe di Lang (P/T, mm/°C)",
+              "emberger_class": "Classe di Emberger (Q2)", "regime_pluviometrico": "Regime pluviometrico (stagioni per pioggia decrescente)"}
+VALORE_CL = {"demartonne_class": "indice di De Martonne", "lang_class": "pluviofattore di Lang", "emberger_class": "quoziente Q2 di Emberger"}
+
+
+def _nomi_con_limiti(nomi, limiti, unita=""):
+    u = f" {unita}" if unita else ""
+    out = []
+    for i, n in enumerate(nomi):
+        if i == 0:
+            out.append(f"{n.capitalize()} (sotto {limiti[0]:g}{u})")
+        elif i == len(nomi) - 1:
+            out.append(f"{n.capitalize()} (da {limiti[-1]:g}{u})")
+        else:
+            out.append(f"{n.capitalize()} ({limiti[i - 1]:g}-{limiti[i]:g}{u})")
+    return out
+
+
+def nomi_classi_cl(var):
+    """Nomi delle classi con i limiti (De Martonne, Lang, Emberger) o con le sigle (regime)."""
+    if var == "demartonne_class":
+        n = _nomi_con_limiti(CL.DE_MARTONNE_CLASSI, CL.DE_MARTONNE_LIMITI)
+        n[-2], n[-1] = "Molto umido (35-55, 55 compreso)", "Estremamente umido (oltre 55)"
+        return n
+    if var == "lang_class":
+        return _nomi_con_limiti(CL.LANG_CLASSI, CL.LANG_LIMITI)
+    if var == "emberger_class":
+        return _nomi_con_limiti(CL.EMBERGER_CLASSI, CL.EMBERGER_LIMITI)
+    sig = {t: "/".join(k for k, v in CL.REGIME_TIPI.items() if v == t) for t in CL.REGIME_CLASSI[:-1]}
+    return [f"{t.capitalize()} ({sig[t]})" for t in CL.REGIME_CLASSI[:-1]] + ["Altro (altre sigle)"]
+
+
+def _clima_finestra(mens, finestra, mask):
+    """Climatologia mensile (month, latitude, longitude) degli anni della finestra, con la maschera dei centri; None senza griglia."""
+    if mens is None or "latitude" not in mens.dims or "longitude" not in mens.dims:
+        return None
+    cl = CL.climatologia(mens, range(finestra[0], finestra[1] + 1))
+    return cl.where(mask > 0.5) if mask is not None else cl
+
+
+def _clima_area(cl):
+    """Media d'area (pesi cos lat sulle celle valide) di ogni mese e variabile della climatologia: Dataset con la sola dimensione month."""
+    w = np.cos(np.deg2rad(cl["latitude"]))
+    out = {}
+    for v in ("tx", "tn", "tm", "pr"):
+        if v in cl.data_vars:
+            x = cl[v]
+            ww = w.where(x.notnull()) if hasattr(w, "where") else w
+            out[v] = (x * ww).sum(("latitude", "longitude")) / ww.where(x.notnull()).sum(("latitude", "longitude"))
+    import xarray as xr
+    return xr.Dataset(out)
+
+
+def climatologie(clim, res):
+    """(climatologia storico, futuro, area storico, area futuro) da ind_h_mensili / ind_f_mensili, o None se mancano o senza griglia."""
+    mh, mf = res.get("ind_h_mensili"), res.get("ind_f_mensili")
+    if mh is None or mf is None or "pr" not in mh.data_vars:
+        return None
+    (hw, fw), m = clim["windows"], clim.get("mask")
+    ch, cf = _clima_finestra(mh, hw, m), _clima_finestra(mf, fw, m)
+    if ch is None or cf is None:
+        return None
+    return ch, cf, _clima_area(ch), _clima_area(cf)
+
+
+def classi_climatiche(clim, res):
+    """Classi di De Martonne, Lang, Emberger (solo Q2) e regime pluviometrico sulla climatologia mensile della finestra di ogni cella (mai media di classi)
+    e della media d'area della climatologia (classe d'area). Vuoto senza ind_h_mensili / ind_f_mensili con griglia."""
+    cc = climatologie(clim, res)
+    if cc is None:
+        return []
+    ch, cf, ah, af = cc
+    ih, if_ = CL.indici_climatologia(ch), CL.indici_climatologia(cf)
+    iah, iaf = CL.indici_climatologia(ah), CL.indici_climatologia(af)
+    out = []
+    for var, (_, _, base) in CL.CLASSI_DERIVATE.items():
+        nomi = nomi_classi_cl(var)
+        if base is not None:
+            f = {"demartonne_class": CL.classe_de_martonne, "lang_class": CL.classe_lang, "emberger_class": CL.classe_emberger}[var]
+            d = _dict_classi(var, NOMI_CLASSI_CL[var], nomi, ih[base].transpose("latitude", "longitude"), if_[base].transpose("latitude", "longitude"), f,
+                             float(iah[base]), float(iaf[base]))
+            d["valore_nome"] = VALORE_CL[var]
+        else:
+            d = _dict_classi(var, NOMI_CLASSI_CL[var], nomi, ih[var].transpose("latitude", "longitude"), if_[var].transpose("latitude", "longitude"),
+                             lambda x: x, float(iah[var]), float(iaf[var]))
+            d["valori"] = None
+            st = {k: float(iah[n]) for k, n in (("I", "P_inverno"), ("P", "P_primavera"), ("E", "P_estate"), ("A", "P_autunno"))}
+            sf = {k: float(iaf[n]) for k, n in (("I", "P_inverno"), ("P", "P_primavera"), ("E", "P_estate"), ("A", "P_autunno"))}
+            d.update(sigla_h=CL.sigla_regime(st), sigla_f=CL.sigla_regime(sf), stagioni_h=st, stagioni_f=sf)
+        d["titolo_legenda"] = LEGENDA_CL[var]
+        if var == "emberger_class":
+            d["variante_h"], d["variante_f"] = CL.variante_invernale(float(iah["BIO6"])), CL.variante_invernale(float(iaf["BIO6"]))
+        out.append(d)
     return out
 
 
@@ -253,7 +369,7 @@ def _dict_classi(var, titolo, nomi, vh, vf, f_classe, area_h, area_f):
     ch, cf = f_classe(vh), f_classe(vf)
     kh = int(np.asarray(f_classe(xr_scalar(area_h))).item()) if np.isfinite(area_h) else None
     kf = int(np.asarray(f_classe(xr_scalar(area_f))).item()) if np.isfinite(area_f) else None
-    tab = pd.DataFrame({"Classe": nomi, "Area storico (%)": _frequenze(ch, 5), "Area futuro (%)": _frequenze(cf, 5)})
+    tab = pd.DataFrame({"Classe": nomi, "Area storico (%)": _frequenze(ch, len(nomi)), "Area futuro (%)": _frequenze(cf, len(nomi))})
     return dict(var=var, titolo=titolo, nomi=nomi, classe_media_h=kh, classe_media_f=kf, valore_medio_h=area_h, valore_medio_f=area_f,
                 mappa_h=ch, mappa_f=cf, tabella=tab, valori=_valori_classi(vh, vf, area_h, area_f))
 
@@ -328,12 +444,12 @@ def _mappa_classi_png(path, d, zones, dpi=150, colori=None, basemap=True, basema
     presenti_k = sorted({int(x) for m in mappe for x in np.unique(m.values[np.isfinite(m.values)])})
     per_pannello = [[d["nomi"][int(x)] for x in np.unique(m.values[np.isfinite(m.values)])] for m in mappe]
     nomi = [d["nomi"][k] for k in presenti_k]
-    titolo_leg = "Regione Winkler (GDD aprile-ottobre, °C giorno)" if "Regione" in d["nomi"][0] else "Classe UNEP di aridità (P/ET0)"
+    titolo_leg = d.get("titolo_legenda") or ("Regione Winkler (GDD aprile-ottobre, °C giorno)" if "Regione" in d["nomi"][0] else "Classe UNEP di aridità (P/ET0)")
     L = F.Impaginazione(est, 2, 2, titolo=d.get("titolo"), titoli=["Storico", "Futuro"], legende=None, dpi=dpi,
                         comune={"tipo": "voci", "nomi": nomi, "etichetta": titolo_leg})
     ok = None
     for ax, da in zip(L.assi, mappe):
-        ax.pcolormesh(bx, by, np.ma.masked_invalid(da.values), cmap=cmap, vmin=-0.5, vmax=4.5, alpha=0.7 if basemap else 1.0, edgecolors="black", linewidth=0.3, zorder=2)
+        ax.pcolormesh(bx, by, np.ma.masked_invalid(da.values), cmap=cmap, vmin=-0.5, vmax=cmap.N - 0.5, alpha=0.7 if basemap else 1.0, edgecolors="black", linewidth=0.3, zorder=2)
         if zones is not None:
             try:
                 zones.to_crs(4326).boundary.plot(ax=ax, color="#1f4e9c", linewidth=0.9, zorder=3)
@@ -371,6 +487,10 @@ def schede(clim, res, zones=None, outdir="report_png", basemap=True, basemap_sou
             if "aridity_index" in cl:
                 out.append(_scheda_classe(clim, res, cl["aridity_index"], v, zones, outdir, dpi, basemap, basemap_source))
             continue
+        if v in CL.CLASSI_DERIVATE:   # indici bioclimatici e mensili (sviluppo_indici): classi sulla climatologia mensile della finestra
+            if v in cl:
+                out.append(_scheda_classe(clim, res, cl[v], v, zones, outdir, dpi, basemap, basemap_source))
+            continue
         c = cards.get(v)
         if c is None:
             continue
@@ -385,7 +505,9 @@ def _scheda_classe(clim, res, d, v, zones, outdir, dpi, basemap=True, basemap_so
     png = _mappa_classi_png(Path(outdir) / f"classi_{v.replace('_class', '').replace('aridity', 'unep')}.png", d, zones, dpi=min(dpi, 150), colori=COLORI_CLASSI.get(v), basemap=basemap, basemap_source=basemap_source)
     kh, kf = d["classe_media_h"], d["classe_media_f"]
     nh, nf = (d["nomi"][kh].split(" (")[0] if kh is not None else "-"), (d["nomi"][kf].split(" (")[0] if kf is not None else "-")
-    if v == "winkler_class":
+    if v in CL.CLASSI_DERIVATE:   # indici bioclimatici e mensili (sviluppo_indici)
+        txt = _testo_classe_cl(d, v, hw, fw, nh, nf)
+    elif v == "winkler_class":
         txt = (f"Regione Winkler calcolata sul GDD medio di finestra di ogni cella ({hw[0]}-{hw[1]} e {fw[0]}-{fw[1]}); sulla media d'area: {nh} (storico) e {nf} (futuro), "
                f"GDD medio d'area {_f(d['valore_medio_h'])} → {_f(d['valore_medio_f'])} °C giorno. La classe è di cella o d'area: non si media tra classi.")
     else:
@@ -393,9 +515,86 @@ def _scheda_classe(clim, res, d, v, zones, outdir, dpi, basemap=True, basemap_so
                f"P/ET0 d'area {_f(d['valore_medio_h'], 2)} → {_f(d['valore_medio_f'], 2)}. La classe è di cella o d'area: non si media tra classi. "
                f"La classificazione UNEP è definita su medie di 30 anni: qui si usano finestre di {hw[1] - hw[0] + 1} e {fw[1] - fw[0] + 1} anni, quindi è indicativa.")
     import edh_labels as LB
-    return dict(var=v, kind="annuale", label=IN.NOMI_BREVI.get(v) or LB.indicator_label(v), unit=IN.UNITA.get(v, ""), unit_d="", d=None, table=d["tabella"], text=txt,
+    return dict(var=v, kind="annuale", label=IN.NOMI_BREVI.get(v) or NOMI_CLASSI_CL.get(v) or LB.indicator_label(v), unit=IN.UNITA.get(v, ""), unit_d="", d=None, table=d["tabella"], text=txt,
                 map_png=png, series_png=None, map_src="generata", series_src="", nuovo=True, gruppo=_gruppo_di(v), tipo="classe",
                 spaziale=pd.DataFrame(), classi=d, valori=d["valori"])
+
+
+def _testo_classe_cl(d, v, hw, fw, nh, nf):
+    """Testo della scheda di una classe climatica (indici bioclimatici e mensili, sviluppo_indici)."""
+    fin = (f"sulla climatologia mensile di ogni cella ({hw[0]}-{hw[1]} e {fw[0]}-{fw[1]}): medie dei mesi sugli anni della finestra, poi indice e classe; "
+           f"sulla climatologia media d'area: {nh} (storico) e {nf} (futuro). La classe è di cella o d'area: non si media tra classi. ")
+    lim = (f"Le classificazioni sono nate su normali di 30 anni: con finestre di {hw[1] - hw[0] + 1} e {fw[1] - fw[0] + 1} anni sono indicative.")
+    if v == "regime_pluviometrico":
+        sig = lambda x: x or "-"
+        return (f"Regime pluviometrico {fin}Sigla d'area {sig(d.get('sigla_h'))} (storico) e {sig(d.get('sigla_f'))} (futuro): stagioni in ordine decrescente di "
+                f"precipitazione (I inverno con dicembre, P primavera, E estate, A autunno); a parità vale l'ordine I, P, E, A. {lim}")
+    testo = f"{NOMI_CLASSI_CL[v]} {fin}Valore d'area {_f(d['valore_medio_h'], 1)} → {_f(d['valore_medio_f'], 1)}. "
+    if v == "emberger_class":
+        testo += (f"Classi del solo Q2 (tabella PIK); il climagramma completo di Emberger non è riprodotto. Variante invernale dalla minima del mese più freddo: "
+                  f"{d.get('variante_h', '-')} (storico), {d.get('variante_f', '-')} (futuro). ")
+    return testo + lim
+
+
+def tabella_mensile(clim, res):
+    """Climatologia mensile media d'area (pesi cos lat): mese, Tmedia e P storico, futuro e differenza. None se mancano gli indici mensili."""
+    cc = climatologie(clim, res)
+    if cc is None:
+        return None
+    _, _, ah, af = cc
+    rows = []
+    for i, mese in enumerate(CL.NOMI_MESI):
+        r = {"Mese": mese}
+        for v, nome in (("tm", "Tmedia (°C)"), ("pr", "P (mm)")):
+            h, f = float(ah[v].isel(month=i)), float(af[v].isel(month=i))
+            r[f"{nome} storico"], r[f"{nome} futuro"], r[f"{nome} differenza"] = h, f, f - h
+        rows.append(r)
+    return pd.DataFrame(rows)
+
+
+def climogramma_png(path, tab, finestre, variabile="pr", dpi=150):
+    """Grafico mensile d'area, storico e futuro: precipitazione (barre, variabile='pr') o temperatura media (linee, variabile='tm')."""
+    import edh_figure as F
+    (h0, h1), (f0, f1) = finestre
+    x = np.arange(12)
+    fig, ax = F.figura_grafico(dpi=dpi)
+    if variabile == "pr":
+        col, titolo, ylab = "P (mm)", "Precipitazione mensile media d'area", "Precipitazione (mm)"
+        ax.bar(x - 0.2, tab[f"{col} storico"], 0.4, color="#9ecae1", label=f"Storico {h0}-{h1}")
+        ax.bar(x + 0.2, tab[f"{col} futuro"], 0.4, color="#3182bd", label=f"Futuro {f0}-{f1}")
+    else:
+        col, titolo, ylab = "Tmedia (°C)", "Temperatura media mensile media d'area", "Temperatura (°C)"
+        ax.plot(x, tab[f"{col} storico"], color="#fdae61", marker="o", label=f"Storico {h0}-{h1}")
+        ax.plot(x, tab[f"{col} futuro"], color="#d7191c", marker="o", label=f"Futuro {f0}-{f1}")
+    ax.set_xticks(x, [m[:3] for m in CL.NOMI_MESI])
+    ax.legend()
+    F.stile_grafico(ax, titolo=titolo, ylabel=ylab, assi_numerici="y")
+    F.salva(fig, path, dpi, dict(tipo="grafico", indicatore="clima_mensile_" + variabile, titolo=titolo, unita="mm" if variabile == "pr" else "°C"))
+    return Path(path)
+
+
+def _sezione_mensile(doc, state, numero, clim, res, png_dir):
+    """Sottosezione «Clima mensile»: tabella della climatologia d'area e climogramma (indici bioclimatici e mensili, sviluppo_indici)."""
+    import edh_report as R
+    tab = tabella_mensile(clim, res)
+    if tab is None:
+        return False
+    doc.add_heading(f"{numero} Clima mensile (medie e totali mensili)", 2)
+    doc.add_paragraph("Media d'area (pesi cos lat) delle medie mensili sugli anni di ciascuna finestra: temperatura media = (media di Tmax + media di Tmin)/2, "
+                      "precipitazione = totale del mese. Gli indici mensili ETCCDI (TXx, TNx, TXn, TNn, DTR, Rx1day, Rx5day, TX10p, TX90p, TN10p, TN90p) sono nel foglio "
+                      "Excel «Indici_mensili».").runs[0].font.size = Pt(9)
+    t = tab.copy()
+    for c in t.columns[1:]:
+        t[c] = t[c].map(lambda x: _f(x, 1))
+    R._table(doc, t, widths=[2.2] + [1.9] * 6, size=7.5)
+    import tempfile
+    import edh_figure as F
+    cartella = Path(png_dir) if png_dir else Path(tempfile.mkdtemp(prefix="edh_mensile_"))
+    for v, testo in (("tm", "temperatura media mensile"), ("pr", "precipitazione mensile")):
+        png = climogramma_png(cartella / f"clima_mensile_{v}.png", tab, clim["windows"], v)
+        F.inserisci(doc, png)
+        R._caption(doc, state, f"Clima mensile d'area: {testo}, storico e futuro.")
+    return True
 
 
 def _f(x, k=1):
@@ -445,7 +644,9 @@ def _scheda_doc(doc, c, state, numero, con_figure=True):
             t[col] = t[col].map(lambda x: _f(x, 0))
         R._table(doc, t, widths=[8, 3, 3], size=8)
         if c.get("valori") is not None and len(c["valori"]):
-            doc.add_paragraph("Valore su cui si classifica (GDD per Winkler, P/ET0 per UNEP), tra le celle; la media è quella d'area usata per la classe:").runs[0].font.size = Pt(9)
+            vn = (c.get("classi") or {}).get("valore_nome")
+            doc.add_paragraph(f"Valore su cui si classifica ({vn}), tra le celle; la media è quella d'area usata per la classe:" if vn else
+                              "Valore su cui si classifica (GDD per Winkler, P/ET0 per UNEP), tra le celle; la media è quella d'area usata per la classe:").runs[0].font.size = Pt(9)
             vt = c["valori"].copy()
             vt["Celle"] = vt["Celle"].astype(int).astype(str)
             for col in ("Min", "Mediana", "Media", "Max"):
@@ -493,7 +694,7 @@ def add_section(doc, state, n, clim, res, cards, location=None, compatto=False, 
     import edh_report as R
     (h0, h1), (f0, f1) = clim["windows"]
     b, ind = res.get("base") or {}, res["ind_h"]
-    doc.add_heading(f"{n}. Indici climatici aggiuntivi (ETCCDI, EHF, Lancet, aridità, accumulo termico stagionale)", 1)
+    doc.add_heading(f"{n}. Indici climatici aggiuntivi (ETCCDI, EHF, Lancet, aridità, accumulo termico, bioclima, regime)", 1)
     doc.add_paragraph("Indici calcolati da serie giornaliere (massimo, minimo e media giornalieri di temperatura, precipitazione giornaliera) con edh_indici_nuovi. "
                       "Si aggiungono agli indicatori delle sezioni precedenti senza modificarli e non entrano nei pesi del rischio. "
                       "Per ogni indice: serie annua storica e futura, tabelle tra gli anni e tra le celle, mappa della differenza futuro - storico (dove esiste la griglia).")
@@ -561,6 +762,8 @@ def add_section(doc, state, n, clim, res, cards, location=None, compatto=False, 
             continue
         for i, c in enumerate(cg, 1):
             _scheda_doc(doc, c, state, f"{n}.{k}.{i}")
+    if _sezione_mensile(doc, state, f"{n}.{k + 1}", clim, res, png_dir):   # indici bioclimatici e mensili (sviluppo_indici)
+        k += 1
     return n
 
 

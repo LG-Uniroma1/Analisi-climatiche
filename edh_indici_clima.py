@@ -81,17 +81,17 @@ FONTI = {
 _BIO = {
     "BIO1": ("Temperatura media annua (media delle 12 temperature medie mensili)", "temperatura media annua", "degC",
              "Media delle 12 temperature medie mensili, con Tmedia mensile = (media di Tmax + media di Tmin)/2."),
-    "BIO2": ("Escursione diurna media (media mensile di Tmax − Tmin)", "escursione diurna media", "degC",
+    "BIO2": ("Escursione diurna media (media dei 12 mesi di massima − minima)", "escursione diurna media", "degC",
              "Media dei 12 valori mensili di (media di Tmax − media di Tmin)."),
-    "BIO3": ("Isotermalità (BIO2/BIO7 × 100)", "isotermalità", "%",
-             "Rapporto tra escursione diurna media (BIO2) ed escursione annua (BIO7), per 100."),
+    "BIO3": ("Isotermalità (100 × escursione diurna media / escursione termica annua)", "isotermalità", "%",
+             "Rapporto tra escursione diurna media ed escursione termica annua, per 100."),
     "BIO4": ("Stagionalità della temperatura (deviazione standard delle temperature medie mensili)", "stagionalità della temperatura", "degC",
              "Deviazione standard di popolazione delle 12 temperature medie mensili, senza il fattore 100 di WorldClim."),
-    "BIO5": ("Temperatura massima del mese più caldo (media mensile di Tmax più alta)", "Tmax del mese più caldo", "degC",
+    "BIO5": ("Temperatura massima del mese più caldo (media mensile delle massime più alta)", "Tmax del mese più caldo", "degC",
              "Massimo delle 12 medie mensili della temperatura massima."),
-    "BIO6": ("Temperatura minima del mese più freddo (media mensile di Tmin più bassa)", "Tmin del mese più freddo", "degC",
+    "BIO6": ("Temperatura minima del mese più freddo (media mensile delle minime più bassa)", "Tmin del mese più freddo", "degC",
              "Minimo delle 12 medie mensili della temperatura minima."),
-    "BIO7": ("Escursione termica annua (BIO5 − BIO6)", "escursione termica annua", "degC",
+    "BIO7": ("Escursione termica annua (massima del mese più caldo − minima del più freddo)", "escursione termica annua", "degC",
              "Differenza tra la temperatura massima del mese più caldo e la minima del mese più freddo."),
     "BIO8": ("Temperatura media del trimestre più piovoso", "temperatura del trimestre più piovoso", "degC",
              "Media delle temperature medie mensili dei 3 mesi consecutivi con la precipitazione più alta."),
@@ -532,6 +532,6 @@ def nome_mensile(chiave):
     """Etichetta italiana di una chiave mensile «<variabile>_mese_<MM>» (per la mappa 7b) o None."""
     try:
         v, _, mm = chiave.rpartition("_mese_")
-        return f"{MENSILI[v][0]}, {NOMI_MESI[int(mm) - 1]}" if v in MENSILI and 1 <= int(mm) <= 12 else None
+        return f"{MENSILI[v][0].split(' (')[0]}, {NOMI_MESI[int(mm) - 1]}" if v in MENSILI and 1 <= int(mm) <= 12 else None
     except (ValueError, KeyError):
         return None

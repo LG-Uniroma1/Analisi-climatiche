@@ -105,8 +105,9 @@ GROUPS = [
         "GSL (emisfero Nord) = fine − inizio + 1;  inizio = primo giorno del primo periodo di almeno 6 giorni consecutivi con Tmedia > 5 °C prima del 1 luglio;  fine = giorno che precede il primo periodo di almeno 6 giorni con Tmedia < 5 °C dal 1 luglio (ultimo giorno dell'anno se non c'è);  Tmedia = media di 24 valori orari",
         "Soglia di calendario: P_d = quantile di tipo 8 dei valori della finestra centrata di 5 giorni su tutti gli anni del periodo di base (366 soglie)",
         "TX90p = 100 · #{d : Tmax,d > P90_d} / giorni validi;  TN10p = 100 · #{d : Tmin,d < P10_d} / giorni validi (analoghi TX10p, TN90p)",
-        "WSDI = giorni in sequenze di almeno 6 con Tmax,d > P90_d;  CSDI = giorni in sequenze di almeno 6 con Tmin,d < P10_d"],
-       ["etccdi27", "climdex"], ["I percentili sono calcolati sul periodo di base dichiarato nella sezione dedicata: con meno di 30 anni sono meno stabili.", "Nessun bootstrap per gli anni interni alla base: i valori dentro la base sono lievemente distorti.", "GSL solo per l'emisfero Nord; TX90p e simili sono percentuali di giorni, non conteggi."], daily=True),
+        "WSDI = giorni in sequenze di almeno 6 con Tmax,d > P90_d;  CSDI = giorni in sequenze di almeno 6 con Tmin,d < P10_d",
+        "Bootstrap (opzionale) per un anno j della base di n anni: per ogni altro anno k ≠ j si ricalcolano le soglie sostituendo l'anno j con l'anno k (n − 1 serie di soglie); l'indice dell'anno j è la media degli n − 1 valori"],
+       ["etccdi27", "climdex"], ["I percentili sono calcolati sul periodo di base dichiarato nella sezione dedicata: con meno di 30 anni sono meno stabili.", "Bootstrap di Zhang et al. (2005) per gli anni interni alla base solo con INDICI_BOOTSTRAP_ZHANG = True e solo per TX10p, TX90p, TN10p e TN90p (WSDI e CSDI restano senza): spento per default, i valori dentro la base sono lievemente distorti.", "GSL solo per l'emisfero Nord; TX90p e simili sono percentuali di giorni, non conteggi."], daily=True),
     _g("Indici ETCCDI aggiuntivi: precipitazione", ("R10mm", "SDII", "CWD", "R95pTOT", "R99pTOT"), (),
        ["R10mm = #{d : RR,d ≥ 10 mm};  SDII = Σ RR,d / #{d : RR,d ≥ 1 mm} sui giorni con RR,d ≥ 1 mm;  CWD = massimo numero di giorni consecutivi con RR,d ≥ 1 mm",
         "R95pTOT = Σ RR,d dei giorni con RR,d > P95 dei giorni umidi del periodo di base;  R99pTOT analogo con P99"],
@@ -129,6 +130,28 @@ GROUPS = [
        ["GDD_winkler = Σ_apr-ott max(Tmedia − 10 °C, 0)  con Tmedia = (Tmax + Tmin)/2;  regioni I-V: limiti 1389, 1667, 1944, 2222 °C giorno (2500, 3000, 3500, 4000 °F giorno)",
         "huglin = k · Σ_apr-set max([(Tmedia − 10) + (Tmax − 10)]/2, 0);  k = 1,00 fino a 40° di latitudine, 1,02 (42°), 1,03 (44°), 1,04 (46°), 1,05 (48°), 1,06 (50°), non calcolato oltre 50°"],
        ["winkler", "oiv", "xclim"], ["Solo emisfero Nord.", "La regione Winkler è una classe: nel report è calcolata sulla media di finestra, mai come media di classi."], daily=True),
+    # indici bioclimatici e mensili (sviluppo_indici)
+    _g("Variabili bioclimatiche (BIO1-BIO19)", tuple(f"BIO{i}" for i in range(1, 20)), (),
+       ["Dalle medie mensili di finestra: Tx_m, Tn_m = medie mensili di Tmax,d e Tmin,d;  Tm_m = (Tx_m + Tn_m)/2;  P_m = precipitazione totale mensile, mediate sugli anni della finestra",
+        "BIO1 = media_m Tm_m;  BIO2 = media_m (Tx_m − Tn_m);  BIO3 = 100 · BIO2/BIO7;  BIO4 = deviazione standard (popolazione) dei 12 Tm_m (senza il fattore 100 di WorldClim);  BIO5 = max_m Tx_m;  BIO6 = min_m Tn_m;  BIO7 = BIO5 − BIO6",
+        "Trimestri = 3 mesi consecutivi con passaggio dicembre-gennaio:  BIO8/BIO9 = Tm media del trimestre più piovoso/secco;  BIO10/BIO11 = Tm media del trimestre più caldo/freddo",
+        "BIO12 = Σ_m P_m;  BIO13/BIO14 = P del mese più piovoso/secco;  BIO15 = 100 · σ(P_m)/(1 + BIO12/12)  (coefficiente di variazione, ANUSPLIN);  BIO16/BIO17 = P del trimestre più piovoso/secco;  BIO18/BIO19 = P del trimestre più caldo/freddo"],
+       [], ["Le definizioni sono climatologiche (medie pluriennali): il report le applica alla climatologia mensile di finestra di {ANNI}, più breve dei 30 anni di WorldClim.", "BIO4 è in °C (senza il fattore 100 di WorldClim) e BIO15 usa 1 + media mensile al denominatore come ANUSPLIN, per non dividere per zero in clima arido."], daily=True),
+    _g("Aridità classica: De Martonne, Lang, Emberger", ("demartonne", "demartonne_class", "lang", "lang_class", "emberger_q2", "emberger_class"), (),
+       ["demartonne = P/(T + 10)  (P = precipitazione annua in mm, T = temperatura media annua in °C);  classi: arido < 10, semiarido < 20, mediterraneo < 24, semiumido < 28, umido < 35, molto umido ≤ 55, estremamente umido > 55 (Baltas)",
+        "lang = P/T  (solo per T > 0 °C);  classi: desertico < 20, semidesertico < 40, steppa e savana < 60, semiumido < 100, umido < 160, perumido ≥ 160",
+        "emberger_q2 = 2000 P/(M² − m²)  con M, m = temperature assolute (K) della media delle massime del mese più caldo e della media delle minime del mese più freddo;  piani: arido < 30, semiarido < 50, subumido < 90, umido ≥ 90;  variante invernale da m: inverno molto freddo < −3, freddo < 0, fresco < 3, temperato < 7, caldo < 10, molto caldo ≥ 10 °C"],
+       [], ["Gli indici classici sono definiti su medie di lunghi periodi: qui sono calcolati sulla climatologia di finestra di {ANNI} e le classi sulla media di finestra, mai come media di classi.", "I limiti del quoziente di Emberger sono indicativi: nel climagramma originale i confini dei piani bioclimatici sono curve in funzione di m, non soglie fisse."], daily=True),
+    _g("Precipitazione stagionale e regime pluviometrico", ("P_inverno", "P_primavera", "P_estate", "P_autunno", "regime_pluviometrico"), (),
+       ["Stagioni meteorologiche: inverno = dicembre dell'anno precedente, gennaio, febbraio;  primavera = MAM;  estate = GGL;  autunno = SON;  P_stagione = Σ P_m della stagione",
+        "Regime pluviometrico = sigla delle iniziali delle quattro stagioni (I, P, E, A) ordinate per precipitazione decrescente della climatologia di finestra (es. AIPE = massimo autunnale, minimo estivo); a parità si segue l'ordine I, P, E, A",
+        "Raggruppamento della sigla in 8 classi: IAPE mediterraneo, AIPE submediterraneo, APIE sublitoraneo, PAIE e PAEI prealpino, APEI subalpino, AEPI subcontinentale, EAPI continentale, ogni altra sigla «altro»"],
+       [], ["Il primo inverno della serie non ha il dicembre precedente e resta vuoto.", "Il regime è una classe nominale: la differenza futuro − storico non è definita e la mappa mostra solo i due periodi."], daily=True),
+    _g("Indici mensili", ("BIO1", "BIO12"), ("tm_mese_", "pr_mese_"),   # la sottosezione «Clima mensile» accompagna le variabili bioclimatiche (stessa climatologia mensile)
+       ["Per ogni mese m dell'anno: tm = media_d (Tmax,d + Tmin,d)/2;  pr = Σ_d RR,d;  TXx, TNx, TXn, TNn = massimo o minimo mensile;  DTR = media mensile di Tmax,d − Tmin,d;  Rx1day = max_d RR,d;  Rx5day = massimo della somma su 5 giorni consecutivi che termina nel mese",
+        "TX10p, TX90p, TN10p, TN90p mensili = percentuale dei giorni del mese oltre la soglia di calendario della base (come gli annuali)",
+        "Climatologia mensile di finestra = media degli anni della finestra per ciascun mese"],
+       [], ["I conteggi ETCCDI senza definizione mensile (SU, FD, TR, ID, R10mm, CWD, CDD, WSDI, CSDI, GSL) restano annuali.", "Con finestre brevi la climatologia di un singolo mese è poco stabile."], daily=True),
     _g("Osservazioni satellitari: NDVI, temperatura superficiale (LST) e anomalia", (), (), 
        ["NDVI = (B08 − B04)/(B08 + B04)  (Sentinel-2 L2A; solo pixel con SCL 2, 4, 5, 7)",
         "Landsat 8-9: NDVI_L = (B05 − B04)/(B05 + B04);  NDWI = (B03 − B05)/(B03 + B05);  acqua se NDWI > 0",
@@ -230,7 +253,8 @@ GROUPS = [
         "Gruppi con meno di 200 valori (ERA5 o storico) non corretti"],
        [], ["La correzione assume stazionarietà della relazione modello-osservazioni; ERA5 non è un'osservazione diretta.", "Non corregge la dipendenza tra variabili: gli indici composti calcolati dopo la correzione ereditano questa limitazione.",
             "Non provata su dati EDH reali nell'ambiente di sviluppo."], ctx_key="qdm"),
-    _g("Statistiche spaziali degli indici aggiuntivi", ("ID", "GSL", "TXn", "TX10p", "TN10p", "TX90p", "TN90p", "WSDI", "CSDI", "DTR", "R10mm", "SDII", "CWD", "R95pTOT", "R99pTOT", "EHF_max", "EHF_giorni", "EHF_severi", "EHF_estremi", "lancet_giorni", "lancet_eventi", "et0_hargreaves", "aridity_index", "cwb", "GDD_winkler", "winkler_class", "huglin"), (),
+    _g("Statistiche spaziali degli indici aggiuntivi", ("ID", "GSL", "TXn", "TX10p", "TN10p", "TX90p", "TN90p", "WSDI", "CSDI", "DTR", "R10mm", "SDII", "CWD", "R95pTOT", "R99pTOT", "EHF_max", "EHF_giorni", "EHF_severi", "EHF_estremi", "lancet_giorni", "lancet_eventi", "et0_hargreaves", "aridity_index", "cwb", "GDD_winkler", "winkler_class", "huglin")
+       + tuple(f"BIO{i}" for i in range(1, 20)) + ("demartonne", "demartonne_class", "lang", "lang_class", "emberger_q2", "emberger_class", "P_inverno", "P_primavera", "P_estate", "P_autunno", "regime_pluviometrico"), (),
        ["Per ogni cella c: x_c = media di finestra dell'indice ({ANNI});  peso w_c = cos(lat_c);  celle = quelle della maschera dei centri",
         "Media d'area = Σ w_c x_c / Σ w_c;  quantile pesato q: celle ordinate per valore, posizione p_c = (Σ_{k≤c} w_k − w_c/2)/Σ w, interpolazione lineare di p_c su x_c (a pesi uguali la mediana coincide con quella semplice)",
         "Statistiche mostrate per tipo: conteggi/durate, estremi annui e continui = minimo, mediana, media, massimo;  percentuali e quantità su percentile = 1° quartile, mediana, media, 3° quartile (nessun minimo/massimo come picco assoluto);  classi = classe della media e frequenza (% area) delle classi tra le celle, mai la media delle classi"],
@@ -264,12 +288,17 @@ TAGS = {
     "Indicatori combinati sole/ombra": ["progetto"],
     "Rischio da caldo (H × E × V)": ["progetto,oecd_jrc", "progetto,oecd_jrc", "oecd_jrc,ipcc", "progetto", "progetto", "progetto", "progetto"],
     "Rischio a sotto-indici (modello multi)": ["progetto,oecd_jrc", "progetto", "progetto", "ipcc,oecd_jrc", "progetto", "progetto", "progetto", "shannon,hwang", "critic", "spearman,progetto"],
-    "Indici ETCCDI aggiuntivi: temperatura": ["etccdi27", "etccdi27", "climdex,hyndman", "etccdi27", "etccdi27"],
+    "Indici ETCCDI aggiuntivi: temperatura": ["etccdi27", "etccdi27", "climdex,hyndman", "etccdi27", "etccdi27", "zhang2005,xclim"],
     "Indici ETCCDI aggiuntivi: precipitazione": ["etccdi27", "etccdi27,climdex"],
     "Ondate di calore: EHF": ["nairn", "nairn", "nairn"],
     "Ondate di calore: Lancet Countdown": ["lancet", "lancet"],
     "Evapotraspirazione e aridità": ["hargreaves,fao56", "fao56", "unccd", "unccd"],
     "Accumulo termico stagionale: gradi-giorno di Winkler e indice di Huglin": ["winkler,nmsu", "huglin,oiv,xclim"],
+    # indici bioclimatici e mensili (sviluppo_indici)
+    "Variabili bioclimatiche (BIO1-BIO19)": ["odonnell2012,worldclim", "odonnell2012,worldclim", "odonnell2012", "odonnell2012,worldclim"],
+    "Aridità classica: De Martonne, Lang, Emberger": ["demartonne1926,baltas2007", "lang1920,cesljar2021", "emberger1930,emberger_ee,pik_indici"],
+    "Precipitazione stagionale e regime pluviometrico": ["def", "rapetti1989,progetto", "rapetti1989,progetto"],
+    "Indici mensili": ["etccdi27", "etccdi27", "def"],
     "Osservazioni satellitari: NDVI, temperatura superficiale (LST) e anomalia": ["rouse,cdse_doc", "mcfeeters,cdse_lst", "sobrino2000,sobrino2004,sobrino2008", "sobrino2004,carlson", "sobrino2004,cdse_lst", "sobrino2004", "carlson,montandon,progetto", "artis,avdan,cdse_lst", "cdse_doc", "peng,progetto"],
     "Copertura erbacea e corpi idrici (Copernicus HER e High Resolution Water Layer)": ["progetto", "progetto", "voelker2013,progetto", "bowler2010,armson2012,progetto"],
     "Terreno: quota, pendenza ed esposizione (TINITALY, Copernicus DEM)": ["progetto", "horn1981", "progetto", "progetto", "isa,munoz2021,dutra2020,cucchi2020,kunkel1989,feld2013,rolland2003,minder2010,progetto", "progetto", "cucchi2020,weedon2014,cannon,hersbach,progetto"],
@@ -383,7 +412,7 @@ def add_references(doc, order, num=None):
         doc.add_heading(titolo, 2)
         for k in B.chiavi(sez):
             p = doc.add_paragraph(f"[{num[k]}] {B.formatta(k)}"); p.runs[0].font.size = Pt(9)
-    _small(doc, f"Verifica dei riferimenti: {B.VERIFICATO} (DOI risolti con Crossref, pagine ufficiali raggiunte; metodo per voce in docs/BIBLIOGRAFIA.md). Le norme sono citate con estremi e link ufficiale: la sintesi nella Premessa non è un parere giuridico. Le voci senza link (Spencer 1971, Sonntag 1990, Huglin 1978) sono citazioni bibliografiche non disponibili online. Le formule senza fonte sono indicate come «scelta di progetto» (scelta del progetto, non coperta da letteratura) o «definizione elementare». I testi integrali delle norme ISO 7243 e ISO 7726 (a pagamento) non sono stati consultati: ISO 7726:1998 è stata ritirata e sostituita da ISO 7726:2025 (terza edizione, ottobre 2025; secondo il preambolo le modifiche principali sono la distinzione tra grandezze fondamentali e derivate e l'introduzione dell'incertezza di misura). La formula del globo riportata (convezione forzata) è quella dell'edizione 1998: non è stata riverificata sul testo della 2025.", italic=True)
+    _small(doc, f"Verifica dei riferimenti: {B.VERIFICATO} (DOI risolti con Crossref, pagine ufficiali raggiunte; metodo per voce in docs/BIBLIOGRAFIA.md). Le norme sono citate con estremi e link ufficiale: la sintesi nella Premessa non è un parere giuridico. Le voci senza link (Spencer 1971, Sonntag 1990, Huglin 1978, De Martonne 1926, Lang 1920, Emberger 1930) sono citazioni bibliografiche non disponibili online. Le formule senza fonte sono indicate come «scelta di progetto» (scelta del progetto, non coperta da letteratura) o «definizione elementare». I testi integrali delle norme ISO 7243 e ISO 7726 (a pagamento) non sono stati consultati: ISO 7726:1998 è stata ritirata e sostituita da ISO 7726:2025 (terza edizione, ottobre 2025; secondo il preambolo le modifiche principali sono la distinzione tra grandezze fondamentali e derivate e l'introduzione dell'incertezza di misura). La formula del globo riportata (convezione forzata) è quella dell'edizione 1998: non è stata riverificata sul testo della 2025.", italic=True)
 
 
 def add_limits(doc, groups, risk, validazione=None):

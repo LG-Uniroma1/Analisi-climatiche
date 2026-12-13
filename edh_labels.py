@@ -30,6 +30,10 @@ BASE.update(_ETICHETTE_NUOVI)   # nuovi indici giornalieri (edh_indici_nuovi, Fa
 # variabili derivate per le mappe e il report (non sono colonne dei dataset annuali): classi calcolate sulla media di finestra, mai media di classi
 CLASSI_DERIVATE = {"aridity_class": "Classe UNEP di aridità (sul rapporto P/ET0 delle medie di finestra)"}
 BASE.update(CLASSI_DERIVATE)
+# indici bioclimatici e mensili (sviluppo_indici): classi e regime sulla climatologia mensile della finestra
+import edh_indici_clima as _CL   # noqa: E402
+CLASSI_DERIVATE.update({k: v[0] for k, v in _CL.CLASSI_DERIVATE.items()})
+BASE.update(CLASSI_DERIVATE)
 HOURLY = {"t2m_c": "Temperatura dell'aria a 2 m (valori orari)", "rh": "Umidità relativa (valori orari)", "wind10": "Velocità del vento a 10 m (valori orari)",
           "pr_mm_h": "Precipitazione oraria"}
 INDEX = {"t2m_c": "temperatura dell'aria", "heat_index": "Heat Index", "humidex": "Humidex", "wbgt": "WBGT", "utci": "UTCI", "tmr": "temperatura media radiante (Tmr)",
@@ -37,6 +41,7 @@ INDEX = {"t2m_c": "temperatura dell'aria", "heat_index": "Heat Index", "humidex"
 COND = {"shade": "all'ombra", "sun": "al sole", "shade_tmr": "all'ombra (Tmr da radiazione)", "sun_tmr": "al sole (Tmr da radiazione)"}
 UNITS = {"degC": "°C", "degC giorno": "°C giorno", "m s-1": "m/s", "mm h-1": "mm/h", "mm": "mm", "%": "%", "giorni/anno": "giorni/anno", "giorni": "giorni", "notti/anno": "notti/anno", "ore/anno": "ore/anno", "deg": "°",
          "degC2": "°C²", "mm/giorno": "mm/giorno", "eventi/anno": "eventi/anno"}
+UNITS["mm/degC"] = "mm/°C"   # indici bioclimatici e mensili (sviluppo_indici): De Martonne e Lang
 _ZONA = {"zone_id": "Zona", "popolazione": "Popolazione", "densita_ab_km2": "Densità di popolazione", "anziani_pct": "Popolazione anziana",
          "funzioni_sensibili": "Funzioni sensibili", "ombra_pct": "Spazio aperto in ombra", "verde_pct": "Copertura arborea", "impermeabilizzazione_pct": "Impermeabilizzazione",
          "R_storico": "Rischio, periodo storico", "R_futuro": "Rischio, periodo futuro", "dR": "Variazione del rischio (futuro − storico)",
@@ -110,6 +115,9 @@ def indicator_label(key):
             return _IN.NOMI_BREVI[key]
     except ImportError:
         pass
+    nome_mese = _CL.nome_mensile(str(key))   # indici bioclimatici e mensili (sviluppo_indici): tm_mese_07, pr_mese_01...
+    if nome_mese:
+        return nome_mese
     if key.startswith(("SI_", "R_", "Z_")):
         return nome_colonna_rischio(key)
     return key

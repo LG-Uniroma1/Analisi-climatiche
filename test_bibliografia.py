@@ -66,9 +66,10 @@ def test_registro_senza_duplicati_e_formato_uniforme():
         testo = B.formatta(k)
         assert re.match(r"^.+ \((\d{4}[a-z]?|s\.d\.)\), .+, .+\.( https?://\S+| \[senza link: .+\])$", testo), testo
         lk = B.link(k)
-        assert lk == "" or lk.startswith("https://") or k == "bom_at", (k, lk)   # BoM risponde 403 a https per i client automatici: pagina ufficiale http
+        assert lk == "" or lk.startswith("https://") or k in ("bom_at", "rapetti1989"), (k, lk)   # BoM risponde 403 a https per i client automatici; il sito STSN (Rapetti e Vittorini 1989) risponde solo in http
     senza_link = [k for k in B.REG if not B.link(k)]
-    assert set(senza_link) <= {"spencer", "sonntag", "huglin"}, senza_link   # citazioni bibliografiche non disponibili online, dichiarate
+    assert set(senza_link) <= {"spencer", "sonntag", "huglin",
+                               "demartonne1926", "lang1920", "emberger1930"}, senza_link   # citazioni bibliografiche non disponibili online, dichiarate (indici bioclimatici e mensili, sviluppo_indici)
 
 
 def test_norme_con_estremi_e_link_ufficiale():
