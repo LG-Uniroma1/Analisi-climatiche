@@ -472,7 +472,7 @@ def test_sezione_del_report_superfici(tmp_path, completo):
     RS.add_section(doc, {"fig": 0}, 7, sup, alb, z)
     testo = "\n".join(p.text for p in doc.paragraphs)
     assert "7. Albedo e emissività per classe di superficie" in testo and "Valori che restano ipotesi" in testo and "Stewart" in testo and "7.5 Sensibilità della Tmr" in testo
-    assert "Σ f_c α_c" in testo and "solo informativa" in testo and "65,9" in testo and len(doc.tables) >= 6
+    assert "Σ f_c α_c" in testo and "EMISSIVITA_CLASSI" in testo and "65,9" in testo and len(doc.tables) >= 6
     # senza banda: motivo dichiarato
     doc2 = Document()
     RS.add_section(doc2, {"fig": 0}, 7, sup, AL.metti_effetto(dict(alb), None, "senza correzione di quota"), z)

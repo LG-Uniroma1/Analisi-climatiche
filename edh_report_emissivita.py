@@ -75,6 +75,25 @@ def tabella_zone(em):
                                         "LST pluriennale prima [°C]", "LST pluriennale dopo [°C]", "Emissività usata"])
 
 
+def tabella_classi(em):
+    """Per zona, effetto dell'emissività per classe (EMISSIVITA_CLASSI = tabella): ε di Sobrino, ε per classe della parte non costruita, quota di pixel con classe, Δ LST per il costruito e per le classi, intervallo della tabella. None se non attiva."""
+    t = em.get("tab")
+    if t is None or not EM.classi_attive(em) or "delta_k_classi" not in t.columns:
+        return None
+    righe = []
+    for r in t.itertuples():
+        righe.append([str(r.zone_id), _f(r.eps_sobrino, 3), _f(r.eps_classi, 3), _f(100 * r.frac_eps_classi, 0), _f(r.delta_k_solo_costruito, 2), _f(r.delta_k_classi, 2), _f(r.delta_k, 2),
+                      f"{_f(r.delta_k_classi_eps_alta, 2)} / {_f(r.delta_k_classi_eps_bassa, 2)}"])
+    return pd.DataFrame(righe, columns=["Zona", "ε Sobrino", "ε classi (non costruito)", "Pixel con classe [%]", "Δ costruito [K]", "Δ classi [K]", "Δ totale [K]", "Δ totale a ε alto / basso delle classi [K]"])
+
+
+LIMITI_CLASSI = (
+    "Emissività per classe. I valori della tabella sono quelli di MODIS banda 31 (10,78-11,28 µm; Snyder et al. 1998, tabella 1 nel rapporto di Wan 1997), non della banda 10 di Landsat (10,6-11,19 µm); le corrispondenze tra le classi MODIS (IGBP) e quelle di "
+    "WorldCover per arbusti, prato e coltivo e suolo nudo sono ipotesi di progetto; ogni classe è un valore medio tra verde e secco senza conoscere la stagione e il coltivo nudo, la stoppia e il suolo bagnato possono uscire dall'intervallo; "
+    "WorldCover è del 2021 e i sotto-pixel di 10 m sono assegnati ai pixel di 30 m con il vicino più prossimo; dove la parte non costruita ha meno del 10 % di sotto-pixel di classi tabulate resta Sobrino. "
+    "Le quote costruite (catena delle fonti) e le classi (WorldCover) vengono da prodotti diversi: la parte non costruita è quella lasciata libera dalla fonte della quota costruita, con la composizione di classi di WorldCover tolto il suo costruito."
+)
+
 LIMITI_FONTE = {
     "clms": (
         "Quota costruita da Copernicus HRL Imperviousness Density 2024 (10 m; Sentinel-2 gennaio-dicembre 2024, rete neurale U-Net addestrata su prodotti di riferimento; edizione di maggio 2026): è una stima della densità di impermeabilizzazione "
@@ -114,7 +133,8 @@ def add_section(doc, state, n, em, zones, png_dir=None, basemap=True, basemap_so
     doc.add_heading(f"{n}. {titolo(em)}", 1)
     for riga in EM.testo_emissivita(em):
         doc.add_paragraph(riga)
-    doc.add_paragraph(f"Metodo: eps = f x {_f(em['eps_costruito'], 3)} + (1 - f) x eps di Sobrino; 1/LST_nuova = 1/LST + (lambda/rho) ln(eps/eps di Sobrino) (stessa temperatura di brillanza). "
+    attive = EM.classi_attive(em)
+    doc.add_paragraph(f"Metodo: eps = f x {_f(em['eps_costruito'], 3)} + (1 - f) x " + ("eps per classe (tabella, WorldCover)" if attive else "eps di Sobrino") + "; 1/LST_nuova = 1/LST + (lambda/rho) ln(eps/eps di Sobrino) (stessa temperatura di brillanza). "
                       f"Dato: {em.get('citazione') or 'nessuna fonte della quota costruita usata'}" + (f", licenza {em['licenza']}" if em.get("licenza") else "") + (f", anno {em['anno_fonte']}" if em.get("anno_fonte") else "") + ". Valore 0,964: " + " ; ".join(em.get("fonti") or EM.FONTI_EPS) + ".").runs[0].font.size = Pt(9)
     tz = tabella_zone(em)
     if tz is not None:
@@ -131,5 +151,13 @@ def add_section(doc, state, n, em, zones, png_dir=None, basemap=True, basemap_so
             import edh_figure as F
             F.inserisci(doc, pm)
             R._caption(doc, state, f"Quota costruita ({EM.etichetta_fonte(em) or 'emissività'}) {didascalia(em)}" + F.testo_valori(pm) + ".")
+    tc = tabella_classi(em)
+    if tc is not None:
+        doc.add_heading(f"{n}.2 Emissività per classe di superficie", 2)
+        doc.add_paragraph("Medie sui pixel Landsat con quota costruita dentro la zona. «Δ costruito» è la differenza di LST dovuta solo al costruito (0,964 con Sobrino sul resto); «Δ classi» è quella dovuta all'emissività per classe sulla parte non costruita; "
+                          "l'ultima colonna è il totale con le emissività alta e bassa della tabella per le classi (il costruito a 0,964).").runs[0].font.size = Pt(9)
+        R._table(doc, tc, size=7)
     doc.add_paragraph(limiti(em)).runs[0].font.size = Pt(9)
+    if em.get("classi") and em["classi"].get("stato") != "non_richiesta":
+        doc.add_paragraph(LIMITI_CLASSI).runs[0].font.size = Pt(9)
     return n

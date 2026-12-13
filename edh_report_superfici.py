@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Luca Gugliermetti
 # SPDX-License-Identifier: EUPL-1.2
 """Sezione «Albedo e emissività per classe di superficie» del report: tabella per classe con fonti e note (basso, centro, alto), valori che restano ipotesi, frazioni di classe per zona (ESA WorldCover),
-confronto per zona tra le tre albedo (tabella, Sentinel-2, modello), sensibilità della Tmr alla banda basso-alto, emissività per classe (solo informativa) e avvisi.
+confronto per zona tra le tre albedo (tabella, Sentinel-2, modello), sensibilità della Tmr alla banda basso-alto, emissività per classe (sezione informativa; dal 13/12/2026 entra anche nella LST con EMISSIVITA_CLASSI = tabella) e avvisi.
 Nessuna sezione con ALBEDO_FONTE = modello (oggetto SUPERFICI assente: report invariato)."""
 import numpy as np
 import pandas as pd
@@ -64,7 +64,7 @@ def tabella_banda_tmr(alb):
 
 
 def tabella_emissivita_zone(sup):
-    """Emissività per classe di zona (centro e banda), informativa, accanto all'emissività media dei pixel Landsat della LST (catena CLMS/ISPRA/WorldCover, solo costruito corretto). None senza frazioni."""
+    """Emissività per classe di zona (centro e banda), informativa, accanto all'emissività media dei pixel Landsat della LST (catena CLMS/ISPRA/WorldCover; con EMISSIVITA_CLASSI = tabella anche la parte non costruita per classe). None senza frazioni."""
     fr = (sup or {}).get("frazioni")
     if fr is None:
         return None
@@ -82,8 +82,8 @@ LIMITI = (
     "Limiti della tabella per classe. I valori di albedo ed emissività sono ipotesi tratte dalla letteratura (LCZ, rapporto LBL, MODIS), con una banda larga: la variabilità dentro una classe di materiali è maggiore di quella tra le classi, "
     "e la banda basso-alto mette tutte le classi al minimo (o al massimo) nello stesso tempo, quindi è un inviluppo prudente e non un intervallo statistico. WorldCover 2021 ha una sola classe di costruito, con accuratezza globale dell'utente del 65,9 % "
     "e del produttore del 73,2 % (rapporto di validazione v2.0, tabella globale; https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/docs/WorldCover_PVR_V2.0.pdf), e non distingue tetti chiari e scuri, strade e piazzali; non scompone il costruito con la frazione impermeabile della catena CLMS/ISPRA (due prodotti con definizioni diverse; la f_imp è "
-    "solo riportata come controllo). Le frazioni di classe sono contate sui pixel con il centro nella zona. L'emissività per classe è solo informativa: la LST usa invariata la formula con 0,964 per il costruito (sezione «Emissività del costruito»), "
-    "e per la Tmr non si usa da sola, perché senza una temperatura superficiale coerente (a più alta albedo, una superficie più fredda) l'effetto sarebbe incoerente. "
+    "solo riportata come controllo). Le frazioni di classe sono contate sui pixel con il centro nella zona. Nella LST l'emissività per classe entra solo con EMISSIVITA_CLASSI = tabella, sulla parte non costruita dei pixel Landsat (sezione «Emissività del costruito»); il costruito resta a 0,964. "
+    "Per la Tmr non si usa da sola, perché senza una temperatura superficiale coerente (a più alta albedo, una superficie più fredda) l'effetto sarebbe incoerente. "
     "Non provata con dati reali di una zona in questo ambiente, salvo la lettura di tasselli WorldCover reali su Roma.")
 
 
@@ -132,9 +132,10 @@ def add_section(doc, state, n, sup, alb, zones=None):
         doc.add_paragraph(((alb or {}).get("motivo_effetto") or "Sensibilità della Tmr alla banda non calcolata in questa elaborazione (serve la radiazione, WITH_RADIATION, e le coppie zona-cella).")).runs[0].font.size = Pt(9)
     te = tabella_emissivita_zone(sup)
     if te is not None:
-        doc.add_heading(f"{n}.6 Emissività per classe (solo informativa)", 2)
-        doc.add_paragraph("Emissività di zona = Σ f_c ε_c / Σ f_c (banda 31 di MODIS, 10,78-11,28 µm). Non entra in nessun calcolo: la LST usa la formula con 0,964 per il costruito e la Tmr non usa l'emissività del suolo da sola. "
-                          "L'ultima colonna è l'emissività media dei pixel della LST Landsat (costruito corretto, resto da NDVI), non confrontabile direttamente perché ha un'altra definizione di classe.").runs[0].font.size = Pt(9)
+        doc.add_heading(f"{n}.6 Emissività per classe", 2)
+        doc.add_paragraph("Emissività di zona = Σ f_c ε_c / Σ f_c (banda 31 di MODIS, 10,78-11,28 µm). Per la Tmr non entra (non si usa l'emissività del suolo da sola). "
+                          + ("Nella LST la parte non costruita dei pixel usa l'emissività per classe (EMISSIVITA_CLASSI = tabella, stessi valori); il costruito resta a 0,964. " if sup.get("eps_classi_attiva") else "La LST non la usa in questa elaborazione (EMISSIVITA_CLASSI = nessuna o ritaglio non disponibile): resta Sobrino sulla parte non costruita, 0,964 sul costruito. ")
+                          + "L'ultima colonna è l'emissività media dei pixel della LST Landsat, non confrontabile direttamente perché ha un'altra definizione di classe e un'altra scala (pixel di 30 m contro zone intere).").runs[0].font.size = Pt(9)
         R._table(doc, te, size=8)
     avvisi = [a for a in (sup.get("avvisi") or [])]
     if avvisi:

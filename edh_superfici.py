@@ -234,7 +234,7 @@ def carica_tabella(percorso=None):
     p = Path(percorso)
     info.update(origine="file", percorso=str(p), sha256=hashlib.sha256(p.read_bytes()).hexdigest(), classi_sostituite=sorted(visti, key=CLASSI.index))
     if "costruito" in visti and tab.loc["costruito", "eps_centro"] != EM.EPS_COSTRUITO:
-        info["avvisi"].append("L'emissività del costruito del file è solo informativa nel report: la LST usa sempre 0,964 (EMISSIVITA_COSTRUITO, edh_emissivita), non il valore del file.")
+        info["avvisi"].append("L'emissività del costruito del file è solo informativa nel report: la LST usa sempre 0,964 (EMISSIVITA_COSTRUITO, edh_emissivita), non il valore del file; le emissività delle altre classi del file entrano nella LST con EMISSIVITA_CLASSI = tabella.")
     return tab, info
 
 
@@ -317,6 +317,12 @@ def frazioni_zone(classi, tr, crs_classi, zones, min_frac_valida=MIN_FRAC_VALIDA
     return pd.DataFrame(righe)
 
 
+def eps_per_codice(tab, quale="centro"):
+    """Dict codice WorldCover -> emissività (`quale` = basso | centro | alto) per le classi tabulate NON costruite: serve all'emissività per classe della LST (edh_emissivita.eps_non_costruito).
+    Il costruito (50) è escluso: la sua quota viene dalla catena delle fonti e vale sempre 0,964."""
+    return {int(k): float(tab.loc[c, f"eps_{quale}"]) for c in CLASSI if c != "costruito" for k in CODICI[c]}
+
+
 def valori_zone(fr, tab):
     """Aggiunge a `fr` (frazioni_zone) albedo ed emissività di zona: alb_basso, alb_centro, alb_alto, eps_basso, eps_centro, eps_alto = Σ f_c v_c / Σ f_c (classi tabulate); NaN dove la zona non è usata."""
     out = fr.copy()
@@ -340,7 +346,8 @@ def prepara(zones, tabella_file=None, cache_dir=None, riscarica=False, bounds432
     fonte_classi (nome, anno, licenza, citazione, file in cache, da_cache), n_zone, n_zone_usate."""
     tab, info = carica_tabella(tabella_file)
     out = dict(stato="non_disponibile", motivo="", avvisi=list(info["avvisi"]), tabella=tab, info_tabella=info, frazioni=None, n_zone=int(len(zones)) if zones is not None else 0, n_zone_usate=0,
-               fonte_classi=dict(nome=EM.VERSIONE_DATO, anno=2021, licenza=EM.LICENZA, citazione=EM.CITAZIONE, file=None, da_cache=None), f_imp=None)
+               fonte_classi=dict(nome=EM.VERSIONE_DATO, anno=2021, licenza=EM.LICENZA, citazione=EM.CITAZIONE, file=None, da_cache=None), f_imp=None,
+               eps_classi_attiva=bool(emissivita) and EM.classi_attive(emissivita))
     if zones is None or len(zones) == 0:
         out["motivo"] = "nessuna zona"
         return out

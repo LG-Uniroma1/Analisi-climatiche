@@ -33,3 +33,20 @@ def _senza_rete_per_la_release_overture(monkeypatch):
     def _niente_rete(*a, **k):
         raise OSError("rete disabilitata nei test")
     monkeypatch.setattr(ov, "http_get", _niente_rete, raising=False)
+
+
+@pytest.fixture(autouse=True)
+def _senza_rete_per_worldcover(monkeypatch):
+    """I tasselli WorldCover (emissività per classe, attiva di base) non usano la rete nei test: _esiste fallisce subito sugli URL http(s),
+    quindi senza un finto `scarica` la fonte per classe risulta non disponibile e vale Sobrino. I percorsi locali funzionano come sempre."""
+    try:
+        import edh_emissivita as em
+    except Exception:
+        return
+    originale = em._esiste
+
+    def _esiste_senza_rete(url):
+        if str(url).startswith(("http://", "https://")):
+            raise OSError("rete disabilitata nei test")
+        return originale(url)
+    monkeypatch.setattr(em, "_esiste", _esiste_senza_rete, raising=False)

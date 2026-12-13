@@ -9,6 +9,11 @@ Catena «auto» (12/12/2026, in ordine; la prima fonte che copre tutte le zone v
        ferrovia, aeroporti, porti, altre aree impermeabili o pavimentate, serre pavimentate, discariche); NON costruito: suolo non consumato, reversibile (terra battuta, cantieri, cave, fotovoltaico a terra, strade non pavimentate)
        e altre coperture non consumate (corpi idrici artificiali, rotonde e svincoli, serre non pavimentate). Pixel senza dato o fuori dall'Italia: nessun dato.
     3. worldcover: ESA WorldCover 10 m 2021 v200, classe 50 Built-up, tasselli COG pubblici (ripiego finale e fuori dall'Italia).
+Emissività per classe (EMISSIVITA_CLASSI = tabella | nessuna, 13/12/2026, predefinito «tabella»): la parte NON costruita del pixel non usa più l'emissività di Sobrino da NDVI ma la media pesata, sui sotto-pixel WorldCover di 10 m
+dentro il pixel, delle emissività della tabella per classe di superficie (edh_superfici: alberi, arbusti, prato e coltivo, suolo nudo, acqua; valori MODIS banda 31, ipotesi di corrispondenza IGBP-WorldCover dichiarate):
+    eps = f x 0,964 + (1 - f) x eps_classi,   eps_classi = Σ n_c eps_c / Σ n_c sulle classi tabulate non costruite (il costruito di WorldCover è escluso: f viene dalla catena delle fonti).
+Dove i sotto-pixel non costruiti di classi tabulate sono meno di MIN_FRAC_NON_COSTRUITO (10 %) di quelli con dato, o WorldCover non è disponibile, resta Sobrino (dichiarato). La formula del costruito non cambia (0,964).
+Con «nessuna» la parte non costruita torna a Sobrino (comportamento del 12/12/2026). Non cambia nulla se EMISSIVITA_COSTRUITO = nessuno (nessuna correzione).
 La formula non cambia con la fonte e vale solo per la LST diurna Landsat; la fonte usata e l'anno sono nel manifest e nel report.
 
 Problema: l'emissività di Sobrino et al. (2004) dipende solo dall'NDVI (suolo nudo 0,97, vegetazione 0,99, acqua 0,991) e non distingue il costruito (tetti, asfalto, calcestruzzo),
@@ -83,6 +88,11 @@ FONTI = {
                        url="https://doi.org/10.5281/zenodo.7254221"),
 }
 SLSTR_NOTTE = "invariata"      # decisione dichiarata (vedi docstring del modulo)
+SCELTE_CLASSI = ("tabella", "nessuna")   # EMISSIVITA_CLASSI (13/12/2026): emissività per classe sui pixel non costruiti; «nessuna» = Sobrino
+MIN_FRAC_NON_COSTRUITO = 0.1   # frazione minima di sotto-pixel WorldCover di classi tabulate non costruite dentro il pixel per usare l'emissività per classe (altrimenti resta Sobrino): scelta di progetto
+BANDA_CLASSI = "MODIS banda 31 (10,78-11,28 µm)"
+AVVISO_IPOTESI_CLASSI = ("Le corrispondenze tra le classi MODIS (IGBP) e quelle di WorldCover per arbusti, prato e coltivo e suolo nudo sono ipotesi di progetto; "
+                         "i valori sono quelli della banda 31 di MODIS (10,78-11,28 µm), non quelli della banda 10 di Landsat (10,6-11,19 µm); il costruito resta a 0,964.")
 
 
 class ErroreFonte(Exception):
@@ -102,19 +112,21 @@ def controlla_scelta(valore):
 
 
 # ---------------------------------------------------------------- formule
-def emissivita_mista(f, eps_sobrino, eps_costruito=EPS_COSTRUITO):
-    """ε = f × eps_costruito + (1 - f) x eps_Sobrino (array); dove f non e definita (NaN) resta eps_Sobrino."""
+def emissivita_mista(f, eps_sobrino, eps_costruito=EPS_COSTRUITO, eps_base=None):
+    """ε = f × eps_costruito + (1 - f) x eps_base (array); eps_base = eps_Sobrino, oppure (EMISSIVITA_CLASSI = tabella) l'emissività per classe dove è definita e eps_Sobrino altrove.
+    Dove f non e definita (NaN) resta eps_Sobrino."""
     f = np.asarray(f, dtype=float)
     e0 = np.asarray(eps_sobrino, dtype=float)
-    return np.where(np.isfinite(f), np.clip(f, 0.0, 1.0) * float(eps_costruito) + (1.0 - np.clip(f, 0.0, 1.0)) * e0, e0)
+    base = e0 if eps_base is None else np.where(np.isfinite(np.asarray(eps_base, dtype=float)), np.asarray(eps_base, dtype=float), e0)
+    return np.where(np.isfinite(f), np.clip(f, 0.0, 1.0) * float(eps_costruito) + (1.0 - np.clip(f, 0.0, 1.0)) * base, e0)
 
 
-def correggi_lst(lst_c, eps_sobrino, f, eps_costruito=EPS_COSTRUITO):
+def correggi_lst(lst_c, eps_sobrino, f, eps_costruito=EPS_COSTRUITO, eps_base=None):
     """LST in gradi Celsius con l'emissività mista al posto di quella di Sobrino, a pari temperatura di brillanza:
-    1/T_nuova = 1/T + (lambda/rho) ln(eps_nuova/eps_Sobrino). Dove f, eps_Sobrino o LST mancano il valore non cambia."""
+    1/T_nuova = 1/T + (lambda/rho) ln(eps_nuova/eps_Sobrino). Dove f, eps_Sobrino o LST mancano il valore non cambia. `eps_base`: emissività per classe della parte non costruita (None = Sobrino)."""
     t = np.asarray(lst_c, dtype=float) + 273.15
     e0 = np.asarray(eps_sobrino, dtype=float)
-    e1 = emissivita_mista(f, e0, eps_costruito)
+    e1 = emissivita_mista(f, e0, eps_costruito, eps_base)
     ok = np.isfinite(t) & np.isfinite(e0) & (e0 > 0) & np.isfinite(e1) & (e1 > 0) & (t > 0)
     with np.errstate(all="ignore"):
         nuova = 1.0 / (1.0 / t + (LAMBDA_M / RHO_MK) * np.log(e1 / e0))
@@ -285,6 +297,26 @@ def frazione_continua(codificato, tr_src, crs_src, da_modello, crs_dst, min_frac
     return _come_raster(f, da_modello)
 
 
+def eps_non_costruito(classi, tr_src, crs_src, da_modello, crs_dst, eps_per_codice, min_frac=MIN_FRAC_NON_COSTRUITO):
+    """Emissività per classe della parte NON costruita di ogni pixel di `da_modello`: media, sui sotto-pixel di 10 m (stessa griglia di frazione_costruita), dei valori `eps_per_codice` (dict codice WorldCover -> ε;
+    i codici assenti, tra cui 50 = costruito e le classi non tabulate, non contano). NaN dove i sotto-pixel con un valore sono meno di `min_frac` di quelli con dato (classe > 0): li resta Sobrino.
+    Ritorna (DataArray ε (y, x), DataArray della frazione di sotto-pixel con valore (y, x))."""
+    dst, k = _ricampiona_10m(classi, tr_src, crs_src, da_modello, crs_dst)
+    h, w = len(da_modello["y"]), len(da_modello["x"])
+    tab = np.full(256, np.nan)
+    for c, e in eps_per_codice.items():
+        tab[int(c)] = float(e)
+    val = tab[dst]
+    ok = np.isfinite(val)
+    somma = np.where(ok, val, 0.0).reshape(h, k, w, k).sum(axis=(1, 3))
+    n = ok.reshape(h, k, w, k).sum(axis=(1, 3)).astype(float)
+    valido = (dst > 0).reshape(h, k, w, k).sum(axis=(1, 3)).astype(float)
+    with np.errstate(all="ignore"):
+        frac = np.where(valido > 0, n / valido, 0.0)
+        eps = np.where((n > 0) & (frac >= max(min_frac, 1e-9)), somma / np.where(n > 0, n, 1.0), np.nan)
+    return _come_raster(eps, da_modello, "eps_classi"), _come_raster(frac, da_modello, "frac_classi")
+
+
 def codifica_imd(valori):
     """Densita di impermeabilizzazione (0-100, intera o decimale) -> uint8: densita + 1 per i valori 0-100; 0 (senza dato) per 101-255 (254 = non classificabile, 255 = fuori area), NaN e valori negativi."""
     v = np.asarray(valori, dtype=float)
@@ -396,9 +428,10 @@ def _pixel_zone(da, crs, zones):
     return out
 
 
-def tabella_effetto(zones, lst_sob, lst_nuova, eps_sob, eps_nuova, f, crs, lst_basso=None, lst_alto=None, min_frac_valida=MIN_FRAC_VALIDA):
+def tabella_effetto(zones, lst_sob, lst_nuova, eps_sob, eps_nuova, f, crs, lst_basso=None, lst_alto=None, min_frac_valida=MIN_FRAC_VALIDA, extra=None, eps_classi=None):
     """Una riga per zona (zone_id, f_imp, eps_sobrino, eps_nuova, lst_sobrino_c, lst_nuova_c, delta_k, delta_k_eps_bassa, delta_k_eps_alta, n_pixel, n_validi, n_con_f, frac_f, usata, metodo).
-    Medie sui pixel con LST valida: f_imp, eps e LST sono medie degli STESSI pixel, cosi che delta_k = media(LST_nuova - LST_sobrino). Zona usata se almeno min_frac_valida dei pixel con LST valida ha anche f_imp."""
+    Medie sui pixel con LST valida: f_imp, eps e LST sono medie degli STESSI pixel, cosi che delta_k = media(LST_nuova - LST_sobrino). Zona usata se almeno min_frac_valida dei pixel con LST valida ha anche f_imp.
+    `extra`: dict colonna -> raster LST alternativo (delta rispetto a Sobrino sugli stessi pixel); `eps_classi`: raster dell'emissività per classe della parte non costruita (media sui pixel dove è definita; frac_eps_classi = quota di pixel con f che l'hanno)."""
     righe = []
     for zid, iy, ix, metodo in _pixel_zone(lst_sob, crs, zones):
         l0 = np.asarray(lst_sob.values, float)[iy, ix]
@@ -415,32 +448,99 @@ def tabella_effetto(zones, lst_sob, lst_nuova, eps_sob, eps_nuova, f, crs, lst_b
         if con_f.any():
             r.update(f_imp=float(ff[con_f].mean()), eps_sobrino=float(np.nanmean(e0[con_f])), eps_nuova=float(np.nanmean(e1[con_f])), lst_sobrino_c=float(l0[con_f].mean()),
                      lst_nuova_c=float(l1[con_f].mean()), delta_k=float((l1[con_f] - l0[con_f]).mean()))
-            for chiave, arr in (("delta_k_eps_bassa", lst_basso), ("delta_k_eps_alta", lst_alto)):
+            for chiave, arr in (("delta_k_eps_bassa", lst_basso), ("delta_k_eps_alta", lst_alto)) + tuple((extra or {}).items()):
                 r[chiave] = float((np.asarray(arr, float)[iy, ix][con_f] - l0[con_f]).mean()) if arr is not None else np.nan
+            ec = np.asarray(eps_classi.values if hasattr(eps_classi, "values") else eps_classi, float)[iy, ix] if eps_classi is not None else None
+            r["eps_classi"] = float(np.nanmean(ec[con_f])) if ec is not None and np.isfinite(ec[con_f]).any() else np.nan
+            r["frac_eps_classi"] = float(np.isfinite(ec[con_f]).mean()) if ec is not None else 0.0
         else:
-            r.update(f_imp=np.nan, eps_sobrino=np.nan, eps_nuova=np.nan, lst_sobrino_c=np.nan, lst_nuova_c=np.nan, delta_k=np.nan, delta_k_eps_bassa=np.nan, delta_k_eps_alta=np.nan)
+            r.update(f_imp=np.nan, eps_sobrino=np.nan, eps_nuova=np.nan, lst_sobrino_c=np.nan, lst_nuova_c=np.nan, delta_k=np.nan, delta_k_eps_bassa=np.nan, delta_k_eps_alta=np.nan, eps_classi=np.nan, frac_eps_classi=0.0)
+            for chiave in (extra or {}):
+                r[chiave] = np.nan
         righe.append(r)
     return pd.DataFrame(righe)
 
 
 # ---------------------------------------------------------------- oggetto EMISSIVITA (sezione 5e)
-def _valuta_fonte(fonte, f, lst, eps, crs, zones, min_frac_valida):
-    """Applica la formula con la quota costruita `f` della fonte e riassume per zona. Ritorna dict (fonte, f, lst_n, tab, offset, n_usate, f_media, copre)."""
+def _valuta_fonte(fonte, f, lst, eps, crs, zones, min_frac_valida, eps_classi=None):
+    """Applica la formula con la quota costruita `f` della fonte e riassume per zona. Ritorna dict (fonte, f, lst_n, tab, offset, n_usate, f_media, copre).
+    `eps_classi`: None (parte non costruita con Sobrino) o dict(centro, basso, alto) di DataArray con l'emissività per classe della parte non costruita (NaN dove resta Sobrino)."""
     import xarray as xr
     lv, ev, fv = np.asarray(lst.values, float), np.asarray(eps.values, float), np.asarray(f.values, float)
-    nuova = correggi_lst(lv, ev, fv)
-    basso = correggi_lst(lv, ev, fv, EPS_COSTRUITO_MIN)
-    alto = correggi_lst(lv, ev, fv, EPS_COSTRUITO_MAX)
+    base = None if eps_classi is None else np.asarray(eps_classi["centro"].values, float)
+    nuova = correggi_lst(lv, ev, fv, EPS_COSTRUITO, base)
+    basso = correggi_lst(lv, ev, fv, EPS_COSTRUITO_MIN, base)
+    alto = correggi_lst(lv, ev, fv, EPS_COSTRUITO_MAX, base)
     lst_n = lst.copy(data=np.where(np.isfinite(lv), nuova, np.nan))
-    eps_n = xr.DataArray(emissivita_mista(fv, ev), dims=lst.dims, coords=lst.coords)
-    tab = tabella_effetto(zones, lst, lst_n.values, eps, eps_n, f, crs, lst_basso=np.where(np.isfinite(lv), basso, np.nan), lst_alto=np.where(np.isfinite(lv), alto, np.nan), min_frac_valida=min_frac_valida)
+    eps_n = xr.DataArray(emissivita_mista(fv, ev, EPS_COSTRUITO, base), dims=lst.dims, coords=lst.coords)
+    extra = None
+    if eps_classi is not None:
+        m = np.isfinite(lv)
+        extra = {"delta_k_solo_costruito_lst": np.where(m, correggi_lst(lv, ev, fv), np.nan),
+                 "delta_k_classi_eps_bassa": np.where(m, correggi_lst(lv, ev, fv, EPS_COSTRUITO, np.asarray(eps_classi["basso"].values, float)), np.nan),
+                 "delta_k_classi_eps_alta": np.where(m, correggi_lst(lv, ev, fv, EPS_COSTRUITO, np.asarray(eps_classi["alto"].values, float)), np.nan)}
+    tab = tabella_effetto(zones, lst, lst_n.values, eps, eps_n, f, crs, lst_basso=np.where(np.isfinite(lv), basso, np.nan), lst_alto=np.where(np.isfinite(lv), alto, np.nan), min_frac_valida=min_frac_valida,
+                          extra=extra, eps_classi=None if eps_classi is None else eps_classi["centro"])
+    if eps_classi is None:
+        tab["delta_k_solo_costruito"] = tab["delta_k"]
+        tab["delta_k_classi"] = 0.0
+        tab["delta_k_classi_eps_bassa"] = np.nan
+        tab["delta_k_classi_eps_alta"] = np.nan
+    else:
+        tab["delta_k_solo_costruito"] = tab.pop("delta_k_solo_costruito_lst")
+        tab["delta_k_classi"] = tab["delta_k"] - tab["delta_k_solo_costruito"]
     usate = tab[tab["usata"]]
     ok = np.isfinite(lv) & np.isfinite(fv)
     return dict(fonte=fonte, f=f, lst_n=lst_n, tab=tab, n_usate=int(len(usate)), n_tab=int(len(tab)), f_media=float(np.nanmean(fv[ok])) if ok.any() else None,
                 offset={str(r.zone_id): float(r.delta_k) for r in usate.itertuples()}, copre=bool(len(tab) and len(usate) == len(tab)), ha_dato=bool(np.isfinite(fv).any()))
 
 
-def prepara(ris_raster, zones, scelta="auto", cache_dir=None, riscarica=False, base_url=BASE_URL, min_frac_valida=MIN_FRAC_VALIDA, motivo_assente=None, scarica=None, clms=None, suolo=None, in_italia=None):
+def controlla_classi(valore):
+    """Valore normalizzato di EMISSIVITA_CLASSI: tabella | nessuna."""
+    if valore not in SCELTE_CLASSI:
+        raise ValueError(f"EMISSIVITA_CLASSI: {valore!r} non valido (scegliere {', '.join(SCELTE_CLASSI)})")
+    return valore
+
+
+def _con_classi(scelto, lst, crs, eps, zones, tabella_file, cache_dir, riscarica, base_url, min_frac_valida, scarica):
+    """Rifà la valutazione della fonte scelta con l'emissività per classe sulla parte non costruita. Ritorna (candidato, dict classi); se WorldCover non è disponibile il candidato non cambia (Sobrino, dichiarato).
+    Il file della tabella non valido solleva edh_superfici.ErroreTabella (errore di configurazione)."""
+    import edh_superfici as SU
+    tabella, info = SU.carica_tabella(tabella_file)
+    cl = dict(richiesto="tabella", stato="non_disponibile", motivo="", frac_pixel=None, tabella=("file dell'utente" if tabella_file else "predefinita"), da_cache=None, avvisi_tabella=list(info.get("avvisi", [])))
+    try:
+        b = _bounds4326(lst, crs)
+        letto = SU.cerca_in_cache(cache_dir, b)
+        cl["da_cache"] = letto is not None
+        if letto is None:
+            classi, tr, crs_wc = (scarica or scarica_classi)(b, cache_dir, riscarica, base_url)
+        else:
+            classi, tr, crs_wc = letto[0], letto[1], letto[2]
+        mappe = {q: SU.eps_per_codice(tabella, q) for q in ("centro", "basso", "alto")}
+        ris = {q: eps_non_costruito(classi, tr, crs_wc, lst, crs, mappe[q]) for q in mappe}
+    except ErroreFonte as ex:
+        cl["motivo"] = f"WorldCover non disponibile ({str(ex)[:120]}): la parte non costruita resta con l'emissività di Sobrino"
+        return scelto, cl
+    except Exception as ex:
+        cl["motivo"] = f"emissività per classe non calcolabile ({type(ex).__name__}: {str(ex)[:120]}): la parte non costruita resta con l'emissività di Sobrino"
+        return scelto, cl
+    cand = _valuta_fonte(scelto["fonte"], scelto["f"], lst, eps, crs, zones, min_frac_valida, eps_classi={q: ris[q][0] for q in ris})
+    cand["dett"] = scelto["dett"]
+    fv = np.asarray(scelto["f"].values, float)
+    ec = np.asarray(ris["centro"][0].values, float)
+    con_f = np.isfinite(fv) & np.isfinite(np.asarray(lst.values, float)) & (fv < 1.0)
+    frac = float(np.isfinite(ec[con_f]).mean()) if con_f.any() else 0.0
+    cl["frac_pixel"] = frac
+    if frac <= 0:
+        cl["motivo"] = "nessun pixel con una parte non costruita di classi tabulate: resta l'emissività di Sobrino"
+        return scelto, cl
+    cl["stato"] = "ok" if frac >= 0.95 else "parziale"
+    if cl["stato"] == "parziale":
+        cl["motivo"] = f"emissività per classe sul {100 * frac:.0f} % dei pixel con una parte non costruita; sugli altri resta quella di Sobrino"
+    return cand, cl
+
+
+def prepara(ris_raster, zones, scelta="auto", cache_dir=None, riscarica=False, base_url=BASE_URL, min_frac_valida=MIN_FRAC_VALIDA, motivo_assente=None, scarica=None, clms=None, suolo=None, in_italia=None, eps_classi="tabella", tabella_file=None):
     """Oggetto EMISSIVITA del notebook (sezione 5e) dal risultato di edh_sentinel_raster.prepara(con_emissivita=True) (ris_raster['emissivita'] = {'lst': (DataArray C, crs), 'eps': (DataArray, crs)}).
     Fonti della quota costruita (vedi la catena nel docstring del modulo): `scelta` = auto (catena clms, ispra, worldcover) | clms | ispra | worldcover | nessuno («sobrino» = alias di nessuno). Con una scelta forzata si prova SOLO quella fonte
     (se non disponibile resta l'emissivita di Sobrino, dichiarato). In «auto» vince la prima fonte che copre tutte le zone; se nessuna le copre tutte vince quella con piu zone coperte (stato parziale; a parita la prima della catena).
@@ -448,16 +548,25 @@ def prepara(ris_raster, zones, scelta="auto", cache_dir=None, riscarica=False, b
     Ritorna dict: scelta, scelta_usata (clms | ispra | worldcover | sobrino), fonte_usata (None se sobrino), anno_fonte, nome_fonte, stato (ok | parziale | sobrino | non_richiesto), motivo, avvisi, tentativi (lista di dict fonte/esito/motivo),
     anno (della composita Landsat), tab (DataFrame per zona), offset (zone_id -> K da sommare alla LST diurna di zona; solo zone usate), lst (DataArray LST con emissivita mista, crs), f (DataArray f_imp 0-1, crs), eps_costruito, intervallo,
     fonti (fonti di eps_costruito), dato, licenza, citazione (della fonte usata). Mai eccezioni: il ripiego e dichiarato.
-    `scarica`: funzione (bounds4326, cache_dir, riscarica, base_url) -> (classi, tr, crs) per WorldCover, solo per i test."""
+    `scarica`: funzione (bounds4326, cache_dir, riscarica, base_url) -> (classi, tr, crs) per WorldCover, solo per i test.
+    `eps_classi` (EMISSIVITA_CLASSI): «tabella» (predefinito) = la parte non costruita del pixel usa l'emissività per classe di edh_superfici (ritaglio WorldCover in cache o letto una volta; `tabella_file` = file dell'utente, errore
+    edh_superfici.ErroreTabella se non valido), «nessuna» = Sobrino. Chiavi aggiuntive: classi = dict(richiesto, stato (ok | parziale | non_disponibile | non_richiesta), motivo, banda, ipotesi, frac_pixel, tabella)."""
     out = dict(scelta=scelta, scelta_usata="sobrino", fonte_usata=None, anno_fonte=None, nome_fonte=None, stato="sobrino", motivo="", avvisi=[], tentativi=[], anno=(ris_raster or {}).get("anno"), tab=None, offset={}, lst=None, f=None,
                eps_costruito=EPS_COSTRUITO, intervallo=(EPS_COSTRUITO_MIN, EPS_COSTRUITO_MAX), fonti=list(FONTI_EPS), dato=None, licenza=None, citazione=None, n_zone=int(len(zones)) if zones is not None else 0,
-               n_zone_usate=0, slstr=SLSTR_NOTTE, f_media=None)
+               n_zone_usate=0, slstr=SLSTR_NOTTE, f_media=None,
+               classi=dict(richiesto="nessuna", stato="non_richiesta", motivo="", banda=BANDA_CLASSI, ipotesi=AVVISO_IPOTESI_CLASSI, frac_pixel=None, tabella=None, da_cache=None))
     try:
         scelta = controlla_scelta(scelta)
     except ValueError as ex:
         out["motivo"] = str(ex)
         return out
     out["scelta"] = scelta
+    try:
+        eps_classi = controlla_classi(eps_classi)
+    except ValueError as ex:
+        out["motivo"] = str(ex)
+        return out
+    out["classi"]["richiesto"] = eps_classi
     if scelta == "nessuno":
         out.update(stato="non_richiesto", motivo="EMISSIVITA_COSTRUITO = nessuno: emissività di Sobrino et al. (2004) da NDVI (comportamento precedente)")
         return out
@@ -514,6 +623,11 @@ def prepara(ris_raster, zones, scelta="auto", cache_dir=None, riscarica=False, b
         return out
     fonte = scelto["fonte"]
     fi = FONTI[fonte]
+    if eps_classi == "tabella":
+        scelto, cl = _con_classi(scelto, lst, crs, eps, zones, tabella_file=tabella_file, cache_dir=cache_dir, riscarica=riscarica, base_url=base_url, min_frac_valida=min_frac_valida, scarica=scarica)
+        out["classi"].update(cl)
+    else:
+        out["classi"].update(stato="non_richiesta", motivo="EMISSIVITA_CLASSI = nessuna: la parte non costruita usa l'emissività di Sobrino")
     anno_f = scelto["dett"].get("anno", fi["anno"])
     out.update(tab=scelto["tab"], lst=(scelto["lst_n"], crs), f=(scelto["f"], crs), f_media=scelto["f_media"], offset=scelto["offset"], n_zone_usate=scelto["n_usate"], scelta_usata=fonte, fonte_usata=fonte,
                anno_fonte=anno_f, nome_fonte=fi["nome"], dato=fi["nome"], licenza=fi["licenza"], citazione=fi["citazione"],
@@ -531,6 +645,8 @@ def prepara(ris_raster, zones, scelta="auto", cache_dir=None, riscarica=False, b
         mot = f"{scelto['n_tab'] - scelto['n_usate']} zone con meno del {100 * min_frac_valida:.0f} % di pixel LST con f_imp: per quelle resta l'emissività di Sobrino"
         out["motivo"] = mot
         avvisi.append(mot)
+    if out["classi"]["stato"] in ("non_disponibile", "parziale") and out["classi"].get("motivo"):
+        avvisi.append("Emissività per classe: " + out["classi"]["motivo"])
     out["avvisi"] = avvisi
     return out
 
@@ -604,7 +720,34 @@ def testo_emissivita(em):
         u = t[t["usata"]]
         righe.append(f"Quota costruita media {_f(100 * u['f_imp'].mean(), 0)} % (da {_f(100 * u['f_imp'].min(), 0)} a {_f(100 * u['f_imp'].max(), 0)} % tra le zone); LST diurna di zona {_f(u['delta_k'].mean())} K in media "
                      f"(da {_f(u['delta_k'].min())} a {_f(u['delta_k'].max())} K) con {_f(EPS_COSTRUITO, 3)}, da {_f(u['delta_k_eps_alta'].mean())} a {_f(u['delta_k_eps_bassa'].mean())} K agli estremi dell'intervallo.")
+    righe += testo_classi(em)
     righe.append("LST notturna Sentinel-3 SLSTR (1 km): invariata (prodotto ufficiale con emissività propria, pixel misto).")
+    return righe
+
+
+def classi_attive(em):
+    """True se la parte non costruita della LST usa l'emissività per classe (EMISSIVITA_CLASSI = tabella e WorldCover letto)."""
+    return bool(em) and (em.get("classi") or {}).get("stato") in ("ok", "parziale") and em.get("scelta_usata") in CATENA
+
+
+def testo_classi(em):
+    """Righe di testo sull'emissività per classe (EMISSIVITA_CLASSI): stato, ipotesi dichiarate, banda, effetto sulla LST di zona."""
+    cl = (em or {}).get("classi") or {}
+    if not cl or cl.get("stato") == "non_richiesta":
+        return ["Emissività per classe (EMISSIVITA_CLASSI = nessuna): la parte non costruita usa l'emissività di Sobrino da NDVI."] if cl.get("richiesto") == "nessuna" else []
+    if not classi_attive(em):
+        return [f"Emissività per classe (EMISSIVITA_CLASSI = tabella) non applicata: {cl.get('motivo') or 'non indicato'}."]
+    t = em.get("tab")
+    righe = [f"Emissività per classe (EMISSIVITA_CLASSI = tabella, tabella {cl.get('tabella')}): la parte non costruita del pixel usa la media, sui sotto-pixel WorldCover di 10 m, delle emissività della tabella per classe "
+             f"(alberi, arbusti, prato e coltivo, suolo nudo, acqua) al posto di quella di Sobrino; il costruito resta a {_f(em['eps_costruito'], 3)}. {cl.get('ipotesi') or AVVISO_IPOTESI_CLASSI}"]
+    if cl.get("motivo"):
+        righe.append(cl["motivo"].rstrip(".") + ".")
+    if t is not None and len(t) and "delta_k_classi" in t.columns:
+        u = t[t["usata"] & t["delta_k"].notna()]
+        if len(u):
+            righe.append(f"Effetto sulla LST diurna di zona: {_f(u['delta_k_classi'].mean())} K in media per le classi (da {_f(u['delta_k_classi'].min())} a {_f(u['delta_k_classi'].max())} K), "
+                         f"{_f(u['delta_k_solo_costruito'].mean())} K per il costruito, {_f(u['delta_k'].mean())} K in totale rispetto a Sobrino; "
+                         f"agli estremi della tabella (ε basso e alto delle classi) il totale va da {_f(u['delta_k_classi_eps_alta'].mean())} a {_f(u['delta_k_classi_eps_bassa'].mean())} K.")
     return righe
 
 
@@ -620,6 +763,10 @@ def info_json(em):
     if not em:
         return None
     out = {k: em.get(k) for k in ("scelta", "scelta_usata", "fonte_usata", "anno_fonte", "nome_fonte", "stato", "motivo", "avvisi", "tentativi", "anno", "n_zone", "n_zone_usate", "eps_costruito", "dato", "licenza", "citazione", "slstr", "f_media")}
+    out["classi"] = dict(em.get("classi") or {}) or None
+    if out["classi"] is not None:
+        out["classi"]["attiva"] = bool(classi_attive(em))
+        out["classi"]["banda"] = BANDA_CLASSI
     out["catena"] = list(CATENA) if em.get("scelta") == "auto" else ([em["scelta"]] if em.get("scelta") in CATENA else [])
     out["intervallo_eps_costruito"] = list(em.get("intervallo") or ())
     out["fonti_eps"] = list(em.get("fonti") or ())

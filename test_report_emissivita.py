@@ -18,6 +18,13 @@ from test_emissivita import _ris, _scarica_meta, _zone_AB
 from test_report import out  # noqa: F401  (fixture)
 
 
+def _prepara(*a, **k):
+    """EM.prepara con l'emissività per classe spenta (EMISSIVITA_CLASSI = nessuna): questi test verificano la catena di fonti del costruito, con Sobrino sul resto; l'emissività per classe ha i suoi test."""
+    k.setdefault("eps_classi", "nessuna")
+    return EM.prepara(*a, **k)
+
+
+
 @pytest.fixture(autouse=True)
 def _ripristina():
     saved = matplotlib.rcParams.copy()
@@ -28,12 +35,12 @@ def _ripristina():
 
 
 def _em():
-    return EM.prepara(_ris(), _zone_AB(), "worldcover", scarica=_scarica_meta())
+    return _prepara(_ris(), _zone_AB(), "worldcover", scarica=_scarica_meta())
 
 
 def test_da_includere():
-    assert REM.da_includere(_em()) and REM.da_includere(EM.prepara(None, _zone_AB(), "worldcover"))          # ripiego: dichiarato nel report
-    assert not REM.da_includere(EM.prepara(_ris(), _zone_AB(), "nessuno")) and not REM.da_includere(None)
+    assert REM.da_includere(_em()) and REM.da_includere(_prepara(None, _zone_AB(), "worldcover"))          # ripiego: dichiarato nel report
+    assert not REM.da_includere(_prepara(_ris(), _zone_AB(), "nessuno")) and not REM.da_includere(None)
 
 
 def test_tabella_zone_valori_e_colonne():
@@ -47,7 +54,7 @@ def test_tabella_zone_valori_e_colonne():
 
 def test_mappa_senza_dati_non_disegna(tmp_path):
     assert REM.mappa_png({"tab": None}, _zone_AB(), tmp_path / "a.png") is None
-    em = EM.prepara(_ris(), _zone_AB(), "worldcover", scarica=_scarica_meta(destra=0))
+    em = _prepara(_ris(), _zone_AB(), "worldcover", scarica=_scarica_meta(destra=0))
     p = REM.mappa_png(em, _zone_AB().to_crs(4326), tmp_path / "b.png", dpi=50, basemap=False)
     assert p.exists() and p.stat().st_size > 1000
 
@@ -62,7 +69,7 @@ def test_sezione_del_report(tmp_path):
     assert state["fig"] == 1 and (tmp_path / REM.NOME_FILE).exists() and len(doc.tables) >= 1
     # ripiego sul valore di Sobrino: nessuna tabella, motivo dichiarato
     doc2 = Document()
-    REM.add_section(doc2, {"fig": 0}, 5, EM.prepara(None, _zone_AB(), "worldcover", motivo_assente="RUN_SENTINEL = False"), None, png_dir=str(tmp_path), basemap=False)
+    REM.add_section(doc2, {"fig": 0}, 5, _prepara(None, _zone_AB(), "worldcover", motivo_assente="RUN_SENTINEL = False"), None, png_dir=str(tmp_path), basemap=False)
     t2 = "\n".join(p.text for p in doc2.paragraphs)
     assert "RUN_SENTINEL = False" in t2 and not doc2.tables
 
@@ -75,7 +82,7 @@ def test_report_con_e_senza_la_sezione(out, tmp_path):  # noqa: F811
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         base = RL.build_report(out, tmp_path / "base.docx", location="Test", per_variable=False, basemap=False)
-        sob = RL.build_report(out, tmp_path / "sob.docx", location="Test", per_variable=False, basemap=False, emissivita=EM.prepara(_ris(), _zone_AB(), "nessuno"))
+        sob = RL.build_report(out, tmp_path / "sob.docx", location="Test", per_variable=False, basemap=False, emissivita=_prepara(_ris(), _zone_AB(), "nessuno"))
         con = RL.build_report(out, tmp_path / "con.docx", location="Test", per_variable=False, basemap=False, emissivita=_em())
     assert _titoli(base) == _titoli(sob)                                                             # con «sobrino» il report non cambia
     nuovi = [t for t in _titoli(con) if "Emissività del costruito (ESA WorldCover 2021)" in t]
@@ -97,7 +104,7 @@ def _imd_tif(tmp_path):
 
 def test_sezione_con_fonte_clms_e_ispra_dichiara_fonte_anno_e_limiti(tmp_path):
     from docx import Document
-    em = EM.prepara(_ris(), _zone_AB(), "auto", clms=_imd_tif(tmp_path))
+    em = _prepara(_ris(), _zone_AB(), "auto", clms=_imd_tif(tmp_path))
     assert em["scelta_usata"] == "clms" and REM.titolo(em) == "Emissività del costruito (CLMS Imperviousness Density 2024)"
     doc = Document()
     REM.add_section(doc, {"fig": 0}, 4, em, _zone_AB().to_crs(4326), png_dir=str(tmp_path), basemap=False, dpi=50)
@@ -106,12 +113,12 @@ def test_sezione_con_fonte_clms_e_ispra_dichiara_fonte_anno_e_limiti(tmp_path):
     assert "76,7" not in testo and "ISPRA/SNPA" not in testo.split("Limiti.")[1] and REM.tabella_zone(em).iloc[0]["Emissività usata"] == "CLMS IMD"
     codes = np.zeros((60, 60), "uint8")
     codes[:, :30] = 1                                                                 # meta sinistra in consumo permanente
-    ispra = EM.prepara(_ris(), _zone_AB(), "auto", clms=None, suolo={"codes": codes, "x0": 500000.0, "y_top": 4640000.0, "res": 10.0, "crs": 32633}, in_italia=True)
+    ispra = _prepara(_ris(), _zone_AB(), "auto", clms=None, suolo={"codes": codes, "x0": 500000.0, "y_top": 4640000.0, "res": 10.0, "crs": 32633}, in_italia=True)
     assert ispra["scelta_usata"] == "ispra" and REM.tabella_zone(ispra).iloc[0]["Emissività usata"] == "ISPRA"
     doc2 = Document()
     REM.add_section(doc2, {"fig": 0}, 4, ispra, None, png_dir=str(tmp_path), basemap=False)
     t2 = "\n".join(p.text for p in doc2.paragraphs)
     assert "4. Emissività del costruito (consumo di suolo ISPRA 2024)" in t2 and "PERMANENTE" in t2 and "Arpa Piemonte" in t2 and "CC BY 4.0" in t2 and "Imperviousness Density 2024 non usata" in t2
-    nessuna = EM.prepara(_ris(), _zone_AB(), "auto", clms=None, suolo=None, scarica=lambda *a: (_ for _ in ()).throw(EM.ErroreWorldCover("rete assente")))
+    nessuna = _prepara(_ris(), _zone_AB(), "auto", clms=None, suolo=None, scarica=lambda *a: (_ for _ in ()).throw(EM.ErroreWorldCover("rete assente")))
     assert REM.titolo(nessuna) == "Emissività del costruito" and all(x in REM.limiti(nessuna) for x in ("Imperviousness", "PERMANENTE", "76,7"))      # senza fonte usata: i limiti di tutta la catena
     assert "76,7" not in REM.limiti(em) and "PERMANENTE" not in REM.limiti(em)

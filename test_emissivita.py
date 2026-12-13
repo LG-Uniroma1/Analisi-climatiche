@@ -22,6 +22,13 @@ import edh_sentinel_analisi as SA
 import edh_sentinel_raster as SR
 from datetime import date
 
+
+def _prepara(*a, **k):
+    """EM.prepara con l'emissività per classe spenta (EMISSIVITA_CLASSI = nessuna): questi test verificano la catena di fonti del costruito, con Sobrino sul resto; l'emissività per classe ha i suoi test."""
+    k.setdefault("eps_classi", "nessuna")
+    return EM.prepara(*a, **k)
+
+
 OGGI = date(2025, 1, 10)
 needs_node = pytest.mark.skipif(shutil.which("node") is None, reason="node non disponibile")
 
@@ -203,7 +210,7 @@ def _scarica_meta(destra=30):
 
 
 def test_prepara_ok_correzione_per_zona():
-    em = EM.prepara(_ris(), _zone_AB(), "worldcover", scarica=_scarica_meta())
+    em = _prepara(_ris(), _zone_AB(), "worldcover", scarica=_scarica_meta())
     assert em["stato"] == "ok" and em["scelta_usata"] == "worldcover" and em["n_zone_usate"] == 2 and em["motivo"] == ""
     t = em["tab"].set_index("zone_id")
     assert t.loc["A", "f_imp"] == pytest.approx(1.0) and t.loc["B", "f_imp"] == pytest.approx(0.0)
@@ -226,17 +233,17 @@ def test_prepara_pixel_senza_lst_non_entrano_nella_media_di_zona():
     v[:, :5] = np.nan                                         # meta dei pixel di A senza LST
     da = xr.DataArray(v, dims=("y", "x"), coords=r["emissivita"]["lst"][0].coords)
     r["emissivita"]["lst"] = (da, CRS)
-    em = EM.prepara(r, _zone_AB(), "worldcover", scarica=_scarica_meta())
+    em = _prepara(r, _zone_AB(), "worldcover", scarica=_scarica_meta())
     t = em["tab"].set_index("zone_id")
     assert t.loc["A", "n_validi"] == 100 and t.loc["A", "f_imp"] == pytest.approx(1.0) and em["offset"]["A"] == pytest.approx(EM.correggi_lst(40.0, 0.97, 1.0) - 40.0)
     assert np.isnan(em["lst"][0].values[:, :5]).all()
 
 
 def test_prepara_parziale_e_senza_dato_worldcover():
-    em = EM.prepara(_ris(), _zone_AB(), "worldcover", scarica=_scarica_meta(destra=0))     # WorldCover senza dato a destra: B non ha f_imp
+    em = _prepara(_ris(), _zone_AB(), "worldcover", scarica=_scarica_meta(destra=0))     # WorldCover senza dato a destra: B non ha f_imp
     assert em["stato"] == "parziale" and em["scelta_usata"] == "worldcover" and set(em["offset"]) == {"A"} and em["n_zone_usate"] == 1
     assert "1 zone" in em["motivo"] and EM.avviso_fallback(em) == em["motivo"]
-    nessuno = EM.prepara(_ris(), _zone_AB(), "worldcover", scarica=lambda *a: (np.zeros((60, 60), "uint8"), Affine(10.0, 0, 500000.0, 0, -10.0, 4640000.0), CRS))
+    nessuno = _prepara(_ris(), _zone_AB(), "worldcover", scarica=lambda *a: (np.zeros((60, 60), "uint8"), Affine(10.0, 0, 500000.0, 0, -10.0, 4640000.0), CRS))
     assert nessuno["stato"] == "sobrino" and nessuno["scelta_usata"] == "sobrino" and nessuno["offset"] == {} and "resta l'emissività di Sobrino" in nessuno["motivo"]
     assert "non applicata" in EM.avviso_fallback(nessuno)
 
@@ -244,34 +251,34 @@ def test_prepara_parziale_e_senza_dato_worldcover():
 def test_prepara_ripiego_dichiarato_senza_eccezioni():
     def rete_assente(*a):
         raise EM.ErroreWorldCover("tassello N39E012 non raggiungibile (URLError)")
-    em = EM.prepara(_ris(), _zone_AB(), "worldcover", scarica=rete_assente)
+    em = _prepara(_ris(), _zone_AB(), "worldcover", scarica=rete_assente)
     assert em["stato"] == "sobrino" and "non disponibile" in em["motivo"] and "N39E012" in em["motivo"] and em["offset"] == {} and em["lst"] is None
-    em2 = EM.prepara(_ris(), _zone_AB(), "worldcover", scarica=lambda *a: 1 / 0)
+    em2 = _prepara(_ris(), _zone_AB(), "worldcover", scarica=lambda *a: 1 / 0)
     assert em2["stato"] == "sobrino" and "ZeroDivisionError" in em2["motivo"]
-    em3 = EM.prepara({"extra": {}, "avvisi": ["LST diurna Landsat 8-9 30 m (2024): raster saltato, quota di PU"]}, _zone_AB(), "worldcover")
+    em3 = _prepara({"extra": {}, "avvisi": ["LST diurna Landsat 8-9 30 m (2024): raster saltato, quota di PU"]}, _zone_AB(), "worldcover")
     assert em3["stato"] == "sobrino" and "quota di PU" in em3["motivo"] and em3["tab"] is None
-    em4 = EM.prepara(None, _zone_AB(), "worldcover", motivo_assente="RUN_SENTINEL = False")
+    em4 = _prepara(None, _zone_AB(), "worldcover", motivo_assente="RUN_SENTINEL = False")
     assert em4["stato"] == "sobrino" and em4["motivo"].startswith("RUN_SENTINEL = False")
-    em5 = EM.prepara(_ris(), _zone_AB(), "sobrino")
+    em5 = _prepara(_ris(), _zone_AB(), "sobrino")
     assert em5["stato"] == "non_richiesto" and em5["scelta_usata"] == "sobrino" and em5["offset"] == {} and EM.avviso_fallback(em5) is None
-    em6 = EM.prepara(_ris(), _zone_AB(), "boh")
+    em6 = _prepara(_ris(), _zone_AB(), "boh")
     assert em6["stato"] == "sobrino" and "non valido" in em6["motivo"]
 
 
 def test_zona_piu_piccola_di_un_pixel_usa_il_pixel_piu_vicino():
     z = _zone_utm([box(500010, 4639980, 500015, 4639985)], ["P"])          # dentro il pixel (0,0), senza centri di pixel
-    em = EM.prepara(_ris(), z, "worldcover", scarica=_scarica_meta())
+    em = _prepara(_ris(), z, "worldcover", scarica=_scarica_meta())
     assert em["tab"]["metodo"].iloc[0].startswith("pixel piu vicino") and em["offset"]["P"] == pytest.approx(EM.correggi_lst(40.0, 0.97, 1.0) - 40.0)
 
 
 def test_zone_in_wgs84_e_riproiettate():
     z = _zone_AB().to_crs(4326)
-    em = EM.prepara(_ris(), z, "worldcover", scarica=_scarica_meta())
+    em = _prepara(_ris(), z, "worldcover", scarica=_scarica_meta())
     assert em["n_zone_usate"] == 2 and em["offset"]["A"] > 0.3
 
 
 def test_applica_a_tab_somma_la_differenza_e_ricalcola_la_suhi():
-    em = EM.prepara(_ris(), _zone_AB(), "worldcover", scarica=_scarica_meta())
+    em = _prepara(_ris(), _zone_AB(), "worldcover", scarica=_scarica_meta())
     import pandas as pd
     tab = pd.DataFrame({"ndvi_estivo": [0.3, 0.5], "lst_giorno_c": [41.0, 39.0], "lst_notte_c": [22.0, 21.0]}, index=pd.Index(["A", "B"], name="zone_id"))
     t2 = EM.applica_a_tab(tab, em)
@@ -291,7 +298,7 @@ def test_applica_a_tab_somma_la_differenza_e_ricalcola_la_suhi():
 
 
 def test_applica_a_raster_lst_e_livello_f_costruito():
-    em = EM.prepara(_ris(), _zone_AB(), "worldcover", scarica=_scarica_meta())
+    em = _prepara(_ris(), _zone_AB(), "worldcover", scarica=_scarica_meta())
     da = _griglia_lst(20, 20)
     extra = {"lst_giorno": (da, CRS), "ndvi": ("n", CRS)}
     nuovo = EM.applica_a_raster(extra, em)
@@ -301,7 +308,7 @@ def test_applica_a_raster_lst_e_livello_f_costruito():
     solo_f = EM.applica_a_raster({"ndvi": ("n", CRS)}, em)                                                             # LST non richiesta come raster: solo il livello f_imp
     assert sorted(solo_f) == ["f_costruito", "ndvi"]
     assert EM.applica_a_raster(None, em).keys() == {"f_costruito"}
-    assert EM.applica_a_raster(extra, EM.prepara(_ris(), _zone_AB(), "sobrino")) is extra
+    assert EM.applica_a_raster(extra, _prepara(_ris(), _zone_AB(), "sobrino")) is extra
     assert EM.applica_a_raster(extra, None) is extra
     import edh_raster_nativo as RN
     r = RN.costruisci({}, _zone_AB(), extra=nuovo)
@@ -313,12 +320,12 @@ def test_applica_a_raster_lst_e_livello_f_costruito():
 
 # ---------------------------------------------------------------- testo, manifest, strati per zona
 def test_testo_manifest_e_strato_per_zona(tmp_path):
-    em = EM.prepara(_ris(), _zone_AB(), "worldcover", scarica=_scarica_meta())
+    em = _prepara(_ris(), _zone_AB(), "worldcover", scarica=_scarica_meta())
     righe = EM.testo_emissivita(em)
     assert "WorldCover" in righe[0] and "0,964" in righe[0] and "0,956-0,972" in righe[0] and "2 su 2" in righe[0]
     assert any("SLSTR" in r and "invariata" in r for r in righe)
-    assert "nessuno" in EM.testo_emissivita(EM.prepara(_ris(), _zone_AB(), "nessuno"))[0]
-    assert "resta quella di Sobrino" in EM.testo_emissivita(EM.prepara(None, _zone_AB(), "worldcover"))[0]
+    assert "nessuno" in EM.testo_emissivita(_prepara(_ris(), _zone_AB(), "nessuno"))[0]
+    assert "resta quella di Sobrino" in EM.testo_emissivita(_prepara(None, _zone_AB(), "worldcover"))[0]
     assert EM.testo_emissivita(None) == []
     info = EM.info_json(em)
     assert json.loads(json.dumps(info))["effetto_lst_diurna_k"]["massimo"] == pytest.approx(em["offset"]["A"], abs=1e-3) and len(info["zone"]) == 2 and info["intervallo_eps_costruito"] == [0.956, 0.972]
@@ -327,7 +334,7 @@ def test_testo_manifest_e_strato_per_zona(tmp_path):
     assert EM.aggiungi_al_manifest(str(tmp_path), None) is None and EM.aggiungi_al_manifest(None, em) is None
     s = EM.strati_zone(em, _zone_AB())
     assert len(s) == 1 and s[0]["key"] == "f_imp_pct" and s[0]["values"] == [100.0, 0.0] and s[0]["unit"] == "%"
-    assert EM.strati_zone(None, _zone_AB()) == [] and EM.strati_zone(EM.prepara(None, _zone_AB(), "worldcover"), _zone_AB()) == []
+    assert EM.strati_zone(None, _zone_AB()) == [] and EM.strati_zone(_prepara(None, _zone_AB(), "worldcover"), _zone_AB()) == []
 
 
 # ---------------------------------------------------------------- richiesta Landsat a due bande
@@ -442,7 +449,7 @@ def test_prepara_senza_credenziali_tetto_di_pu_e_risposta_a_una_banda(tmp_path):
     assert r2["emissivita"] is None and sess.richieste() == [] and r2["avvisi"]
     r3 = SR.prepara(_zones(), indicatori=[], margine_m=200.0, cache_dir=str(tmp_path / "c"), cliente=_cliente(tmp_path / "c", _Sess((31000,))), oggi=OGGI, con_emissivita=True)
     assert r3["emissivita"] is None and r3["avvisi"]                              # GeoTIFF a una banda: scartato, mai un'emissivita inventata
-    em = EM.prepara(r3, _zones(), "worldcover")
+    em = _prepara(r3, _zones(), "worldcover")
     assert em["stato"] == "sobrino" and "LST diurna" in em["motivo"]              # il motivo del salto arriva nel ripiego dichiarato
 
 
@@ -527,7 +534,7 @@ def test_f_clms_non_disponibile_motivi(tmp_path):
 
 
 def test_f_clms_file_dell_utente_senza_anno(tmp_path):
-    em = EM.prepara(_ris(), _zone_AB(), "clms", clms=_esito_clms(_imd_utm(tmp_path, 50, 10), stato="file"))
+    em = _prepara(_ris(), _zone_AB(), "clms", clms=_esito_clms(_imd_utm(tmp_path, 50, 10), stato="file"))
     assert em["stato"] == "ok" and em["scelta_usata"] == "clms" and em["anno_fonte"] is None and "utente" in em["nome_fonte"]
     assert "n.d." in EM.testo_emissivita(em)[0] and "anno non indicato" in EM.etichetta_fonte(em)
 
@@ -563,7 +570,7 @@ def test_f_ispra_non_disponibile_fuori_italia_o_senza_dato():
 
 
 def test_auto_prima_fonte_clms_e_le_altre_non_si_toccano(tmp_path, senza_rete):
-    em = EM.prepara(_ris(), _zone_AB(), "auto", clms=_esito_clms(_imd_utm(tmp_path, 80, 20)), suolo=_suolo(), in_italia=True)
+    em = _prepara(_ris(), _zone_AB(), "auto", clms=_esito_clms(_imd_utm(tmp_path, 80, 20)), suolo=_suolo(), in_italia=True)
     assert em["stato"] == "ok" and em["scelta_usata"] == "clms" and em["fonte_usata"] == "clms" and em["anno_fonte"] == 2024 and em["avvisi"] == []
     t = em["tab"].set_index("zone_id")
     assert t.loc["A", "f_imp"] == pytest.approx(0.80) and t.loc["B", "f_imp"] == pytest.approx(0.20)
@@ -576,7 +583,7 @@ def test_auto_prima_fonte_clms_e_le_altre_non_si_toccano(tmp_path, senza_rete):
 
 def test_auto_clms_fuori_linea_ripiega_su_ispra_con_avviso_nel_manifest(tmp_path, senza_rete):
     off = {"stato": "ispra", "path": None, "dettaglio": "Secret CLMS_SERVICE_KEY assente o vuoto", "risoluzione": "10m", "da_cache": False}
-    em = EM.prepara(_ris(), _zone_AB(), "auto", clms=off, suolo=_suolo(1, 0), in_italia=True)
+    em = _prepara(_ris(), _zone_AB(), "auto", clms=off, suolo=_suolo(1, 0), in_italia=True)
     assert em["stato"] == "ok" and em["scelta_usata"] == "ispra" and em["anno_fonte"] == 2024
     t = em["tab"].set_index("zone_id")
     assert t.loc["A", "f_imp"] == pytest.approx(1.0) and t.loc["B", "f_imp"] == pytest.approx(0.0)
@@ -591,25 +598,25 @@ def test_auto_clms_fuori_linea_ripiega_su_ispra_con_avviso_nel_manifest(tmp_path
 
 def test_auto_ispra_fuori_italia_ripiega_su_worldcover(tmp_path, senza_rete):
     off = {"stato": "ispra", "path": None, "dettaglio": "servizio non raggiungibile"}
-    em = EM.prepara(_ris(), _zone_AB(), "auto", clms=off, suolo=_suolo(0, 0), in_italia=False, scarica=_scarica_meta())
+    em = _prepara(_ris(), _zone_AB(), "auto", clms=off, suolo=_suolo(0, 0), in_italia=False, scarica=_scarica_meta())
     assert em["stato"] == "ok" and em["scelta_usata"] == "worldcover" and em["anno_fonte"] == 2021 and [x["fonte"] for x in em["tentativi"]] == ["clms", "ispra", "worldcover"]
     assert "Italia" in em["tentativi"][1]["motivo"] and len(em["avvisi"]) == 1 and "ESA WorldCover" in em["avvisi"][0]
     assert "10.5281/zenodo.7254221" in em["citazione"] and EM.etichetta_fonte(em) == "ESA WorldCover 2021"
     # senza il dato dell'Italia (None) un raster vuoto equivale a «nessuna informazione»
-    em2 = EM.prepara(_ris(), _zone_AB(), "auto", clms=None, suolo=_suolo(0, 0), in_italia=None, scarica=_scarica_meta())
+    em2 = _prepara(_ris(), _zone_AB(), "auto", clms=None, suolo=_suolo(0, 0), in_italia=None, scarica=_scarica_meta())
     assert em2["scelta_usata"] == "worldcover" and em2["tentativi"][1]["fonte"] == "ispra" and em2["tentativi"][1]["esito"] == "non_disponibile"
 
 
 def test_auto_sceglie_la_prima_fonte_che_copre_tutte_le_zone(tmp_path, senza_rete):
     parziale = _esito_clms(_imd_utm(tmp_path, 60, 255))                               # CLMS senza dato a destra: B scoperta
-    em = EM.prepara(_ris(), _zone_AB(), "auto", clms=parziale, suolo=_suolo(1, 0), in_italia=True)
+    em = _prepara(_ris(), _zone_AB(), "auto", clms=parziale, suolo=_suolo(1, 0), in_italia=True)
     assert em["scelta_usata"] == "ispra" and em["stato"] == "ok" and em["n_zone_usate"] == 2
     assert [x["esito"] for x in em["tentativi"]] == ["parziale", "usata"] and "1 zone su 2" in em["tentativi"][0]["motivo"] and em["avvisi"]
     # nessuna fonte copre tutte le zone: vince la migliore, a parita la prima della catena; le fonti non sono mescolate
     suolo_a = _suolo(1, 0)
     suolo_a["codes"][:, 30:] = 0
     suolo_a["x0"] += 300.0                                                            # raster ISPRA spostato: copre solo la zona B
-    em2 = EM.prepara(_ris(), _zone_AB(), "auto", clms=parziale, suolo=suolo_a, in_italia=True, scarica=_scarica_meta(destra=0))
+    em2 = _prepara(_ris(), _zone_AB(), "auto", clms=parziale, suolo=suolo_a, in_italia=True, scarica=_scarica_meta(destra=0))
     assert em2["stato"] == "parziale" and em2["scelta_usata"] == "clms" and set(em2["offset"]) == {"A"} and em2["n_zone_usate"] == 1
     assert [x["esito"] for x in em2["tentativi"]].count("usata_parziale") == 1 and "per quelle resta l'emissività di Sobrino" in em2["motivo"]
     assert np.isfinite(em2["f"][0].values[:, :10]).all() and np.isnan(em2["f"][0].values[:, 10:]).all()
@@ -618,32 +625,200 @@ def test_auto_sceglie_la_prima_fonte_che_copre_tutte_le_zone(tmp_path, senza_ret
 def test_scelta_forzata_non_ricade_su_altre_fonti(tmp_path, senza_rete):
     off = {"stato": "ispra", "path": None, "dettaglio": "chiave assente"}
     for scelta, kw in (("clms", dict(clms=off, suolo=_suolo(), in_italia=True)), ("ispra", dict(suolo=None, in_italia=True)), ("ispra", dict(suolo=_suolo(), in_italia=False))):
-        em = EM.prepara(_ris(), _zone_AB(), scelta, scarica=_scarica_meta(), **kw)
+        em = _prepara(_ris(), _zone_AB(), scelta, scarica=_scarica_meta(), **kw)
         assert em["stato"] == "sobrino" and em["scelta_usata"] == "sobrino" and em["fonte_usata"] is None and em["offset"] == {} and em["lst"] is None
         assert [x["fonte"] for x in em["tentativi"]] == [scelta] and "resta l'emissività di Sobrino" in em["motivo"] and "non applicata" in EM.avviso_fallback(em)
         assert em["citazione"] is None
-    forzata = EM.prepara(_ris(), _zone_AB(), "ispra", clms=_esito_clms(_imd_utm(tmp_path)), suolo=_suolo(), in_italia=True)    # CLMS disponibile, ma si e chiesto ISPRA
+    forzata = _prepara(_ris(), _zone_AB(), "ispra", clms=_esito_clms(_imd_utm(tmp_path)), suolo=_suolo(), in_italia=True)    # CLMS disponibile, ma si e chiesto ISPRA
     assert forzata["scelta_usata"] == "ispra" and forzata["tentativi"][0]["fonte"] == "ispra" and len(forzata["tentativi"]) == 1 and forzata["avvisi"] == []
-    wc = EM.prepara(_ris(), _zone_AB(), "worldcover", clms=_esito_clms(_imd_utm(tmp_path)), suolo=_suolo(), in_italia=True, scarica=_scarica_meta())
+    wc = _prepara(_ris(), _zone_AB(), "worldcover", clms=_esito_clms(_imd_utm(tmp_path)), suolo=_suolo(), in_italia=True, scarica=_scarica_meta())
     assert wc["scelta_usata"] == "worldcover" and wc["anno_fonte"] == 2021 and wc["avvisi"] == []
 
 
 def test_nessuno_e_alias_sobrino_non_leggono_nessuna_fonte(senza_rete):
     for v in ("nessuno", "sobrino"):
-        em = EM.prepara(_ris(), _zone_AB(), v, clms=_esito_clms("x"), suolo=_suolo(), in_italia=True)
+        em = _prepara(_ris(), _zone_AB(), v, clms=_esito_clms("x"), suolo=_suolo(), in_italia=True)
         assert em["stato"] == "non_richiesto" and em["scelta"] == "nessuno" and em["scelta_usata"] == "sobrino" and em["tentativi"] == [] and EM.avviso_fallback(em) is None
         assert "nessuno" in EM.testo_emissivita(em)[0] and EM.info_json(em)["catena"] == []
 
 
 def test_auto_senza_raster_lst_non_chiama_nessuna_fonte(senza_rete):
-    em = EM.prepara({"extra": {}, "avvisi": [], "anno": 2024}, _zone_AB(), "auto", clms=_esito_clms("x"), suolo=_suolo(), in_italia=True, motivo_assente="RUN_SENTINEL = False")
+    em = _prepara({"extra": {}, "avvisi": [], "anno": 2024}, _zone_AB(), "auto", clms=_esito_clms("x"), suolo=_suolo(), in_italia=True, motivo_assente="RUN_SENTINEL = False")
     assert em["stato"] == "sobrino" and em["motivo"].startswith("RUN_SENTINEL = False") and em["tentativi"] == []
 
 
 def test_auto_nessuna_fonte_disponibile_resta_sobrino_con_elenco(senza_rete):
     def rete_assente(*a):
         raise EM.ErroreWorldCover("tassello N39E012 non raggiungibile (URLError)")
-    em = EM.prepara(_ris(), _zone_AB(), "auto", clms=None, suolo=None, in_italia=None, scarica=rete_assente)
+    em = _prepara(_ris(), _zone_AB(), "auto", clms=None, suolo=None, in_italia=None, scarica=rete_assente)
     assert em["stato"] == "sobrino" and em["offset"] == {} and [x["fonte"] for x in em["tentativi"]] == ["clms", "ispra", "worldcover"]
     assert all(x["esito"] == "non_disponibile" for x in em["tentativi"]) and "N39E012" in em["motivo"] and "nessuna fonte" in em["motivo"]
     assert EM.info_json(em)["tentativi"][2]["fonte"] == "worldcover" and "non applicata" in EM.avviso_fallback(em)
+
+
+# ---------------------------------------------------------------- emissività per classe (EMISSIVITA_CLASSI = tabella, 13/12/2026)
+def _scarica_classi(sinistra=50, destra=10):
+    """Sorgente WorldCover finta: meta sinistra con la classe `sinistra`, destra con `destra` (un intero o una lista alternata per colonne di 10 m)."""
+    def f(b, cache, riscarica, base):
+        cl = np.zeros((60, 60), dtype="uint8")
+        cl[:, :30] = sinistra
+        d = np.atleast_1d(destra)
+        for j in range(30, 60):
+            cl[:, j] = d[(j - 30) % len(d)]
+        return cl, Affine(10.0, 0, 500000.0, 0, -10.0, 4640000.0), CRS
+    return f
+
+
+def test_eps_non_costruito_media_sui_sottopixel_e_soglia():
+    import edh_superfici as SU
+    lst = _ris()["emissivita"]["lst"][0]
+    cl = np.full((60, 60), 50, dtype="uint8")
+    cl[:3, :3] = [[10, 10, 10], [30, 30, 30], [80, 80, 80]]       # primo pixel Landsat: 3 classi non costruite in parti uguali
+    cl[:3, 3:6] = [[50, 50, 50], [50, 50, 50], [10, 50, 50]]      # secondo: un solo sotto-pixel di 9 non costruito (11 %)
+    cl[:3, 6:9] = [[10, 50, 50], [50, 50, 50], [50, 50, 50]]      # terzo: un sotto-pixel su 9 (11 %): sopra la soglia del 10 %
+    cl[:3, 9:12] = 60                                              # quarto: tutto suolo nudo
+    cl[:3, 12:15] = 0                                              # quinto: nessun dato
+    mappa = SU.eps_per_codice(SU.tabella_predefinita())
+    eps, frac = EM.eps_non_costruito(cl, Affine(10.0, 0, 500000.0, 0, -10.0, 4640000.0), CRS, lst, CRS, mappa)
+    v = eps.values[0]
+    media = (mappa[10] + mappa[30] + mappa[80]) / 3
+    assert v[0] == pytest.approx(media) and v[1] == pytest.approx(mappa[10]) and v[2] == pytest.approx(mappa[10])
+    assert v[3] == pytest.approx(mappa[60]) and np.isnan(v[4])
+    assert frac.values[0, 0] == pytest.approx(1.0) and frac.values[0, 1] == pytest.approx(1 / 9) and frac.values[0, 4] == 0.0
+    sotto, _ = EM.eps_non_costruito(cl, Affine(10.0, 0, 500000.0, 0, -10.0, 4640000.0), CRS, lst, CRS, mappa, min_frac=0.2)
+    assert np.isnan(sotto.values[0, 1]) and np.isnan(sotto.values[0, 2]) and sotto.values[0, 0] == pytest.approx(media)
+    assert 50 not in mappa and set(mappa) == {10, 20, 30, 40, 60, 80, 90}                      # il costruito e le classi non tabulate non entrano
+
+
+def test_formula_con_eps_base_e_invariata_senza():
+    f = np.array([0.0, 0.5, 1.0, np.nan])
+    base = np.array([0.988, np.nan, 0.98, 0.98])
+    e = EM.emissivita_mista(f, 0.97, 0.964, base)
+    assert e[0] == pytest.approx(0.988) and e[1] == pytest.approx(0.5 * 0.964 + 0.5 * 0.97) and e[2] == pytest.approx(0.964) and e[3] == pytest.approx(0.97)
+    assert np.allclose(EM.emissivita_mista(f, 0.97), EM.emissivita_mista(f, 0.97, 0.964, None))
+    assert EM.correggi_lst(40.0, 0.97, 0.0, 0.964, 0.988) < 40.0 < EM.correggi_lst(40.0, 0.97, 0.0, 0.964, 0.95)
+    assert EM.correggi_lst(40.0, 0.97, 0.3) == pytest.approx(EM.correggi_lst(40.0, 0.97, 0.3, 0.964, None))
+
+
+def test_prepara_classi_e_il_predefinito_e_cambia_solo_il_non_costruito():
+    import inspect
+    assert inspect.signature(EM.prepara).parameters["eps_classi"].default == "tabella"
+    em = EM.prepara(_ris(), _zone_AB(), "worldcover", scarica=_scarica_classi(50, 10))
+    t = em["tab"].set_index("zone_id")
+    nessuna = _prepara(_ris(), _zone_AB(), "worldcover", scarica=_scarica_classi(50, 10))
+    assert em["classi"]["stato"] == "ok" and em["classi"]["richiesto"] == "tabella" and em["classi"]["frac_pixel"] == pytest.approx(1.0) and EM.classi_attive(em)
+    assert t.loc["A", "eps_nuova"] == pytest.approx(0.964) and t.loc["A", "delta_k"] == pytest.approx(nessuna["tab"].set_index("zone_id").loc["A", "delta_k"])   # costruito invariato
+    assert t.loc["B", "eps_nuova"] == pytest.approx(0.988) and t.loc["B", "eps_classi"] == pytest.approx(0.988) and t.loc["B", "frac_eps_classi"] == pytest.approx(1.0)
+    atteso = EM.correggi_lst(40.0, 0.97, 0.0, 0.964, 0.988) - 40.0
+    assert em["offset"]["B"] == pytest.approx(atteso) and atteso < -0.5 and nessuna["offset"]["B"] == pytest.approx(0.0, abs=1e-12)
+    assert t.loc["B", "delta_k_solo_costruito"] == pytest.approx(0.0, abs=1e-12) and t.loc["B", "delta_k_classi"] == pytest.approx(atteso)
+    assert t.loc["B", "delta_k_classi_eps_bassa"] > t.loc["B", "delta_k"] > t.loc["B", "delta_k_classi_eps_alta"]     # alberi 0,983 / 0,988 / 0,992
+    assert np.allclose(em["lst"][0].values[:, 10:], 40.0 + atteso) and np.allclose(em["lst"][0].values[:, :10], 40.0 + em["offset"]["A"])
+
+
+def test_prepara_classi_miste_media_pesata_per_pixel():
+    import edh_superfici as SU
+    m = SU.eps_per_codice(SU.tabella_predefinita())
+    em = EM.prepara(_ris(), _zone_AB(), "worldcover", scarica=_scarica_classi(50, [30, 80, 60]))
+    atteso = (m[30] + m[80] + m[60]) / 3
+    assert em["tab"].set_index("zone_id").loc["B", "eps_classi"] == pytest.approx(atteso)
+
+
+def test_prepara_classi_nessuna_e_il_comportamento_precedente():
+    a = EM.prepara(_ris(), _zone_AB(), "worldcover", scarica=_scarica_classi(50, 10), eps_classi="nessuna")
+    b = EM.prepara(_ris(), _zone_AB(), "worldcover", scarica=_scarica_meta(30), eps_classi="nessuna")
+    assert a["classi"]["stato"] == "non_richiesta" and not EM.classi_attive(a) and a["offset"]["B"] == pytest.approx(0.0, abs=1e-12) and b["offset"]["A"] == pytest.approx(a["offset"]["A"])
+    assert "nessuna" in EM.testo_classi(a)[0] and "EMISSIVITA_CLASSI" in EM.testo_classi(a)[0]
+    assert a["tab"]["delta_k_classi"].eq(0.0).all() and a["tab"]["delta_k_classi_eps_bassa"].isna().all()
+    with pytest.raises(ValueError):
+        EM.controlla_classi("boh")
+    assert EM.prepara(_ris(), _zone_AB(), "worldcover", scarica=_scarica_classi(), eps_classi="boh")["stato"] == "sobrino"
+
+
+def test_classi_con_fonte_clms_leggono_worldcover_una_volta_e_la_cache(tmp_path):
+    import rasterio
+    em0 = _prepara(_ris(), _zone_AB(), "auto", clms=_esito_clms(_imd_utm(tmp_path, 80, 20)), suolo=_suolo(), in_italia=True)
+    assert em0["scelta_usata"] == "clms"
+    chiamate = []
+    sc = _scarica_classi(10, 10)
+
+    def conta(*a):
+        chiamate.append(a)
+        return sc(*a)
+    em = EM.prepara(_ris(), _zone_AB(), "auto", clms=_esito_clms(_imd_utm(tmp_path, 80, 20)), suolo=_suolo(), in_italia=True, scarica=conta, cache_dir=str(tmp_path / "c"))
+    assert em["scelta_usata"] == "clms" and len(chiamate) == 1 and em["classi"]["da_cache"] is False and em["classi"]["stato"] == "ok"
+    # ritaglio già in cache (WGS84, copre l'area): nessun download
+    b = EM._bounds4326(_ris()["emissivita"]["lst"][0], CRS)
+    cart = tmp_path / "c2" / "servizi" / "worldcover"
+    cart.mkdir(parents=True)
+    x0, y0, x1, y1 = b[0] - 0.01, b[1] - 0.01, b[2] + 0.01, b[3] + 0.01
+    n = 200
+    cl = np.full((n, n), 10, dtype="uint8")
+    with rasterio.open(cart / "worldcover_v200_2021_prova.tif", "w", driver="GTiff", height=n, width=n, count=1, dtype="uint8", crs="EPSG:4326", transform=from_bounds(x0, y0, x1, y1, n, n), nodata=0) as dst:
+        dst.write(cl, 1)
+
+    def vietato(*a):
+        raise AssertionError("download non atteso")
+    em2 = EM.prepara(_ris(), _zone_AB(), "auto", clms=_esito_clms(_imd_utm(tmp_path, 80, 20)), suolo=_suolo(), in_italia=True, scarica=vietato, cache_dir=str(tmp_path / "c2"))
+    assert em2["classi"]["da_cache"] is True and em2["classi"]["stato"] == "ok" and em2["tab"]["eps_classi"].notna().all()
+    assert em2["tab"].set_index("zone_id").loc["A", "eps_classi"] == pytest.approx(0.988)       # tutto alberi in cache
+
+
+def test_classi_worldcover_non_disponibile_resta_sobrino_dichiarato():
+    def rete(*a):
+        raise EM.ErroreWorldCover("tassello N39E012 non raggiungibile (URLError)")
+    em = EM.prepara(_ris(), _zone_AB(), "ispra", suolo=_suolo(), in_italia=True, scarica=rete)
+    assert em["scelta_usata"] == "ispra" and em["classi"]["stato"] == "non_disponibile" and "non disponibile" in em["classi"]["motivo"] and not EM.classi_attive(em)
+    assert any("Emissività per classe" in a for a in em["avvisi"]) and "non applicata" in EM.testo_classi(em)[0]
+    assert em["tab"]["delta_k_classi"].eq(0.0).all() and em["offset"]["A"] == pytest.approx(_prepara(_ris(), _zone_AB(), "ispra", suolo=_suolo(), in_italia=True)["offset"]["A"])
+
+
+def test_classi_tutto_costruito_o_non_tabulato_resta_sobrino():
+    em = EM.prepara(_ris(), _zone_AB(), "worldcover", scarica=_scarica_classi(50, 70))       # destra neve e ghiaccio: classe non tabulata
+    assert em["classi"]["stato"] == "non_disponibile" and "nessun pixel" in em["classi"]["motivo"]
+    assert em["offset"]["B"] == pytest.approx(0.0, abs=1e-12)
+
+
+def test_classi_con_tabella_dell_utente_e_errore_chiaro(tmp_path):
+    import edh_superfici as SU
+    p = tmp_path / "t.csv"
+    p.write_text("classe,albedo_basso,albedo_centro,albedo_alto,eps_basso,eps_centro,eps_alto,fonte,nota\nalberi,0.1,0.2,0.3,0.94,0.95,0.96,Misure proprie,test\n", encoding="utf-8")
+    em = EM.prepara(_ris(), _zone_AB(), "worldcover", scarica=_scarica_classi(50, 10), tabella_file=str(p))
+    assert em["tab"].set_index("zone_id").loc["B", "eps_classi"] == pytest.approx(0.95) and em["classi"]["tabella"] == "file dell'utente"
+    p.write_text("classe,albedo_basso,albedo_centro,albedo_alto,eps_basso,eps_centro,eps_alto,fonte,nota\nalberi,0.9,0.2,0.3,,,,Fonte,\n", encoding="utf-8")
+    with pytest.raises(SU.ErroreTabella):
+        EM.prepara(_ris(), _zone_AB(), "worldcover", scarica=_scarica_classi(50, 10), tabella_file=str(p))
+
+
+def test_classi_dichiarate_nel_testo_nel_manifest_e_nel_report(tmp_path):
+    import json as _json
+    import edh_report_emissivita as REM
+    em = EM.prepara(_ris(), _zone_AB(), "worldcover", scarica=_scarica_classi(50, 10))
+    testo = " ".join(EM.testo_emissivita(em))
+    assert "EMISSIVITA_CLASSI = tabella" in testo and "ipotesi di progetto" in testo and "banda 31 di MODIS" in testo and "0,964" in testo
+    info = EM.info_json(em)
+    assert info["classi"]["attiva"] is True and info["classi"]["banda"] == EM.BANDA_CLASSI and "ipotesi" in info["classi"]["ipotesi"] and info["classi"]["stato"] == "ok"
+    p = EM.aggiungi_al_manifest(str(tmp_path), em)
+    man = _json.loads(p.read_text(encoding="utf-8"))["emissivita"]
+    assert man["classi"]["attiva"] is True and "banda 31" in man["classi"]["ipotesi"] and "delta_k_classi" in man["zone"][0]
+    tc = REM.tabella_classi(em)
+    assert tc is not None and list(tc["Zona"]) == ["A", "B"] and tc.loc[1, "ε classi (non costruito)"] == "0,988"
+    import docx
+    doc = docx.Document()
+    REM.add_section(doc, {"fig": 0}, 5, em, _zone_AB(), png_dir=str(tmp_path), basemap=False)
+    t = "\n".join(p_.text for p_ in doc.paragraphs)
+    assert "Emissività per classe di superficie" in t and "ipotesi di progetto" in t and "banda 10 di Landsat" in t and len(doc.tables) >= 2
+    nessuna = EM.prepara(_ris(), _zone_AB(), "worldcover", scarica=_scarica_classi(50, 10), eps_classi="nessuna")
+    assert REM.tabella_classi(nessuna) is None and EM.info_json(nessuna)["classi"]["attiva"] is False
+
+
+def test_classi_nessuna_correzione_con_costruito_nessuno():
+    em = EM.prepara(_ris(), _zone_AB(), "nessuno", scarica=_scarica_classi(50, 10))
+    assert em["stato"] == "non_richiesto" and em["lst"] is None and not EM.classi_attive(em)
+
+
+def test_classi_parziale_dove_worldcover_e_tutto_costruito_e_la_fonte_dice_di_no(tmp_path):
+    em = EM.prepara(_ris(), _zone_AB(), "auto", clms=_esito_clms(_imd_utm(tmp_path, 80, 20)), suolo=_suolo(), in_italia=True, scarica=_scarica_classi(50, 10))
+    t = em["tab"].set_index("zone_id")
+    assert em["classi"]["stato"] == "parziale" and 0.4 < em["classi"]["frac_pixel"] < 0.6 and "sugli altri resta quella di Sobrino" in em["classi"]["motivo"]
+    assert t.loc["A", "frac_eps_classi"] == 0.0 and t.loc["B", "frac_eps_classi"] == pytest.approx(1.0) and EM.classi_attive(em)
