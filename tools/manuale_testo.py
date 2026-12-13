@@ -301,7 +301,7 @@ osservazioni: per questo la sezione 13 confronta lo storico con la rianalisi ERA
   di classe dal ritaglio WorldCover già in cache (se non c'è, una sola lettura dei tasselli pubblici) {cit('d_worldcover')} e si calcola α = Σ f α_c con la banda
   basso-alto. Con {codice('\"sentinel2\"')} la tabella vale solo per le zone senza Sentinel-2, prima del modello. Il report mostra la tabella, le frazioni, il confronto tra
   Sentinel-2, tabella e albedo del modello e la sensibilità della temperatura media radiante alla banda. Un file CSV o JSON dell'utente
-  ({codice('ALBEDO_TABELLA_FILE')}) sostituisce le classi presenti. L'emissività per classe è solo informativa: la formula della LST (0,964 per il costruito) non cambia.
+  ({codice('ALBEDO_TABELLA_FILE')}) sostituisce le classi presenti. L'emissività per classe entra nella LST dal 13/12/2026 (vedi sotto); il valore 0,964 del costruito non cambia.
   Non provata con una zona reale.
 - Emissività del costruito ({codice('EMISSIVITA_COSTRUITO')} = {codice('\"auto\"')}, predefinito): nella temperatura superficiale diurna di Landsat l'emissività
   non è più solo quella di Sobrino da NDVI. Per ogni pixel di 30 m si calcola la quota costruita f dai pixel di 10 m di una fonte scelta con una
@@ -320,6 +320,13 @@ osservazioni: per questo la sezione 13 confronta lo storico con la rianalisi ERA
   WorldCover è del 2021 con accuratezza globale 76,7 %. Con {codice('EMISSIVITA_COSTRUITO = \"nessuno\"')}, o se nessuna fonte è disponibile, il
   comportamento è quello precedente e il report lo dichiara. LST e SUHI non entrano nel rischio. Non provata con dati Landsat reali né con il servizio
   CLMS reale.
+- Emissività per classe nella LST ({codice('EMISSIVITA_CLASSI = \"tabella\"')}, predefinito dal 13/12/2026): la parte non costruita del pixel non usa più l'emissività
+  di Sobrino da NDVI ma la media, sui pixel WorldCover di 10 m dentro il pixel di 30 m, delle emissività della tabella per classe di superficie (alberi, arbusti, prato
+  e coltivo, suolo nudo, acqua), cioè ε = f x 0,964 + (1 - f) x ε delle classi. Il costruito di WorldCover non conta in questa media, perché la quota costruita viene dalla catena
+  delle fonti. Se i pixel non costruiti di classi tabulate sono meno del 10 % o WorldCover non è disponibile, nel pixel resta Sobrino e il report lo dichiara. Le emissività sono
+  quelle della banda 31 di MODIS {cit('snyder1998')}, non della banda 10 di Landsat, e le corrispondenze tra le classi IGBP e quelle di WorldCover per arbusti, prato e coltivo
+  e suolo nudo sono ipotesi. Il report ha una sezione con tabella per zona. Con {codice('EMISSIVITA_CLASSI = \"nessuna\"')} la parte non costruita torna a Sobrino.
+  Non provata con dati Landsat reali.
 - CAMS solar radiation time-series dall'Atmosphere Data Store {cit('d_cams', 'd_cams_licenza')}: radiazione globale e diffusa osservata
   da satellite, usata per tarare la frazione diffusa locale (sezione 5g).
 

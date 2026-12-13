@@ -56,3 +56,5 @@ Non provato: nessuna zona reale con la tabella, dati EDH reali, Sentinel-2 reale
 
 ## Fonti
 Quelle elencate sopra; bibliografia del progetto: `docs/BIBLIOGRAFIA.md`.
+
+Nota del 13/12/2026: l'«opzione proposta, non attivata» (emissività per classe nella LST) è ora attiva di base, con `EMISSIVITA_CLASSI = "tabella"` (vedi `docs/SAL_2026-12-13_emissivita_classi.md`). Il testo sopra descrive lo stato del 12/12/2026.
