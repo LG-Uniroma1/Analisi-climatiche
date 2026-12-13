@@ -46,11 +46,12 @@ Nota: esisteva una vecchia configurazione di pericolo per precipitazione intensa
 | 1 | Caldo diurno e comfort | H del rischio complessivo (peso 0,60) | `h_utci_ge32` 0,25; `h_utci_ge38` 0,15; `h_wbgt_ge28` 0,20; `h_wbgt_ge31` 0,10; `heat_index_ge32` 0,10; `h_tmr_sun_ge60` 0,10; `heat_index_max` 0,05 e `wbgt_shade_max` 0,05 se disponibili |
 | 2 | Caldo notturno e ondate | H del rischio complessivo (peso 0,40) | `tropical_nights` 0,30; `heatwave_days` 0,25; `EHF_giorni` 0,15; `lancet_giorni` 0,15; `TN90p` 0,15 |
 | 3 | Precipitazioni intense | pericolo a parte: H_sub e R_sub = H_sub x E x V, fuori dal rischio complessivo | `rx1day` 0,30; `rx5day` 0,20; `heavy_rain_days` 0,25; `R95pTOT` 0,25 |
-| 4 | Siccita e aridita | come sopra | `cdd_dry` 0,40; `prcptot_etccdi` 0,20 (basso = peggio); `aridity_index` 0,25 (basso = peggio); `cwb` 0,15 (basso = peggio) |
+| 4 | Siccita e aridita | come sopra | `cdd_dry` 0,32; `prcptot_etccdi` 0,16 (basso = peggio); `aridity_index` 0,20 (basso = peggio); `cwb` 0,12 (basso = peggio); `SPEI12_mesi_secchi` 0,12; `SPEI12_min` 0,08 (basso = peggio) (pesi aggiornati il 13/12/2026, vedi nota sotto) |
 | 5 | Vento | come sopra | `wind_max` 1,0 (`wind_mean` e `rh_mean` esclusi) |
 | 6 | Popolazione | E e V | densita 0,50 (E); anziani 0,35 (V) |
 | 7 | Servizi sensibili | E | conteggi separati per categoria, peso per punto: ospedali 1,5, strutture per anziani 1,5, scuole 1,0; E = 0,50 densita + 0,50 funzioni |
 | 8 | Suolo e verde | V | impermeabilizzazione 0,35; verde (inverso) 0,30; l'ombra resta in H |
+| 10 | Incendi (FWI), dal 13/12/2026 | come sopra | `FWI_giorni_alto` 0,60; `FWI_max` 0,40 |
 | 9 | Energia | solo informativo | `HDD`, `CDD`, Eurostat |
 
 Motivazione dei pesi: le soglie di maggiore diffusione (UTCI >= 32, WBGT >= 28) pesano piu delle soglie estreme (>= 38, >= 31) per evitare che pochi episodi dominino; il caldo notturno e le ondate sono in un sotto-indice distinto per non mescolare esposizione diurna all'aperto e carico notturno; `rx1day` pesa piu di `rx5day` per l'allagamento urbano; `cdd_dry` e l'indicatore piu diretto di siccita e prevale su aridita e bilancio idrico (derivati con altri input). La motivazione e di progetto, non un risultato empirico.
@@ -60,3 +61,5 @@ Il rischio complessivo del modello `multi` e solo caldo (H caldo x E x V); preci
 Doppio conteggio dichiarato (>= 38 dentro >= 32, UTCI e WBGT correlati, ombra in H e non in V). Bande disgiunte: non implementate, documentate come alternativa. Servizi: capacita e occupazione non sono stimate; dato mancante non e zero; i punti mostrati nelle mappe sono deduplicati come quelli contati.
 
 Pesi opzionali ottimizzati (`PESI_METODO`: preimpostati, uguali, entropia, critic, monte_carlo): mai applicati senza dichiararlo e sempre affiancati ai preimpostati; con meno di 5 zone distinte si torna ai preimpostati con avviso.
+
+Nota 13/12/2026: lo SPEI a 12 mesi è entrato nel sotto-indice siccità (`SPEI12_mesi_secchi` 0,12 con range 2-8 mesi, `SPEI12_min` 0,08 con range da -1 a -2; i quattro pesi precedenti sono scalati di 0,8, quindi senza SPEI il punteggio non cambia) ed è nato il sotto-indice «incendi» (`FWI_giorni_alto` 0,60 con range 0-90 giorni, soglia FWI >= 21,3; `FWI_max` 0,40 con range 11,2-70), a parte e fuori dal rischio complessivo. Motivazioni, soglie e fonti (McKee et al. 1993, classi EFFIS/JRC) in `docs/FORMULE.md`, sezione 13.1. Range e pesi sono scelte di progetto non validate.

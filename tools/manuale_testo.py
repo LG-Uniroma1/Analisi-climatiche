@@ -69,7 +69,7 @@ Per ogni zona dell'area di studio lo strumento:
 - raccoglie dati sul territorio: popolazione e anziani (Istituto nazionale di statistica, ISTAT), suolo impermeabilizzato, alberi,
   ospedali, scuole, strutture per anziani, strade, trasporto pubblico, quota e pendenza del terreno, ombra degli edifici;
 - combina tutto in un indice di rischio per zona, con classi da «molto basso» a «critico»;
-- riassume le criticità per l'adattamento in un radar a 12 assi e le collega alle famiglie d'intervento e alle azioni del Piano nazionale
+- riassume le criticità per l'adattamento in un radar a 13 assi e le collega alle famiglie d'intervento e alle azioni del Piano nazionale
   di adattamento ai cambiamenti climatici (PNACC) {cit('n_pnacc', 'n_pnacc_az')}. Indica anche quali pericoli dell'elenco UE
   (Appendice A del regolamento delegato (UE) 2021/2139) sono coperti {cit('n_tass_del', 'n_tass_app')};
 - produce mappe, grafici, un file Excel, il report Word «{H.esc(AD.TITOLO_REPORT)}» e un archivio ZIP con tutti i file.
@@ -754,8 +754,9 @@ report). Per ogni finestra il software riporta il minimo annuale e il numero di 
 Il Fire Weather Index canadese {cit('vanwagner1987', 'wang2015')} è calcolato a mezzogiorno locale dai dati orari (temperatura,
 umidità relativa, vento a 10 m e pioggia delle 24 ore) con i codici FFMC, DMC, DC, ISI, BUI e FWI. La stagione va dal 1° marzo al
 31 ottobre e ogni anno riparte dai valori standard 85, 6 e 15. Gli indicatori sono i massimi annuali dei codici e i giorni con FWI
-≥ 21,3 (pericolo alto) e ≥ 38,0 (molto alto), classi dell'EFFIS {cit('effis')}. SPI, SPEI e FWI non entrano nel rischio: l'inserimento è
-solo proposto (docs/SAL_2026-12-13_spi_spei_fwi.md). Non sono provati con dati EDH reali.
+≥ 21,3 (pericolo alto) e ≥ 38,0 (molto alto), classi dell'EFFIS {cit('effis')}. Dal 13/12/2026 lo SPEI a 12 mesi (mesi con indice ≤ −1 e minimo annuo) entra nel sotto-indice «siccità» e il FWI (giorni con FWI ≥ 21,3 e
+massimo stagionale) nel sotto-indice «incendi», con range e pesi dichiarati nel capitolo sul rischio; lo SPI, lo SPEI a 1, 3 e 6 mesi e
+gli altri codici del FWI restano fuori dal rischio. Non sono provati con dati EDH reali.
 
 ## 6.12 Correzione di quota
 

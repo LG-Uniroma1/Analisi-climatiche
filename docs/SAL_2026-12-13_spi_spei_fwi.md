@@ -32,6 +32,8 @@ SPI, SPEI e FWI non entrano nel rischio. Proposta da discutere con il proprietar
 2. Nuovo pericolo a parte «Incendi» con `FWI_giorni_alto` e `FWI_max`, come per precipitazioni, siccità e vento (non nel rischio complessivo).
 Servono soglie e pesi motivati e una taratura con dati reali; il codice di `edh_rischio_sottoindici.py` non è stato toccato.
 
+Nota 13/12/2026 (successiva): la proposta è stata approvata dal proprietario e attivata, vedi `docs/SAL_2026-12-13_rischio_incendi_siccita.md`.
+
 ## Altri documenti del lotto
 - Manuale utente, paragrafo 2.1.1 «Come ottenere le chiavi» (EDH_TOKEN, CDSE_CLIENT_ID e CDSE_CLIENT_SECRET, CLMS_SERVICE_KEY, ADS_API_KEY, GH_TOKEN), con lo stesso testo in `docs/MANUALE_NOTEBOOK.md` e per la chiave ADS in `docs/CAMS.md`; riga «licenza non accettata» nella tabella dei problemi. Le pagine ufficiali sono state controllate il 13/12/2026; la procedura non è stata eseguita con account reali.
 - `docs/PROPOSTA_APPLICATIVO_GRADIO.md` (solo analisi) e relativi rimandi in `docs/STATO_AVANZAMENTO.md`, `docs/PIANO_MAPPE_E_INDICI.md` e nel manuale.

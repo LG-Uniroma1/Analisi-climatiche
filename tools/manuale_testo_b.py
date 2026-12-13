@@ -105,14 +105,25 @@ sempre nulli, il sotto-indice è n.d.; se lo sono tutti quelli del caldo, il cal
 diverso da zero non si esclude.
 
 {formula(r"S_k = \frac{\sum_{i \in k} w_i\, n_i}{\sum_{i \in k,\ n_i \text{ noto}} w_i}",
-          [r"\(S_k\): sotto-indice k (caldo diurno, caldo notturno, precipitazioni, siccità, vento)", r"\(w_i\): peso interno dell'indicatore i", r"\(n_i\): valore normalizzato"],
+          [r"\(S_k\): sotto-indice k (caldo diurno, caldo notturno, precipitazioni, siccità, vento, incendi)", r"\(w_i\): peso interno dell'indicatore i", r"\(n_i\): valore normalizzato"],
           f"media pesata degli indicatori compositi {cit('oecd_jrc')}")}
 Il pericolo del caldo H combina i due sotto-indici del caldo con i pesi del blocco «Pesi»:
 
 {formula(rf"H = \frac{{w_d\, S_{{\text{{diurno}}}} + w_n\, S_{{\text{{notturno}}}}}}{{w_d + w_n}} \qquad w_d = {wH['caldo_diurno']:g},\ w_n = {wH['caldo_notturno']:g}",
           [r"\(w_d, w_n\): PESO_SI_CALDO_DIURNO e PESO_SI_CALDO_NOTTURNO"], "scelta di progetto (edh_rischio_sottoindici.MOTIVAZIONE)")}
-Gli altri sotto-indici (precipitazioni, siccità, vento) non entrano in H. Per ciascuno il software calcola un rischio separato Rk con la
+Gli altri sotto-indici (precipitazioni, siccità, vento, incendi) non entrano in H. Per ciascuno il software calcola un rischio separato Rk con la
 stessa formula del passo 4, usando Sk al posto di H. Gli indicatori dell'energia (gradi-giorno) sono solo informativi.
+
+Dal 13/12/2026 il sotto-indice della siccità comprende lo SPEI a 12 mesi {cit('mckee1993', 'vicente2010')} con due indicatori: i mesi con SPEI ≤ −1
+(siccità moderata o peggiore; nel periodo di base se ne attendono circa 1,9 all'anno; range 2–8 mesi; peso 0,12) e il minimo annuo (range da −1 a
+−2, cioè da siccità moderata a estrema, valori bassi peggiori; peso 0,08). I quattro pesi precedenti sono ridotti di un quinto e restano nelle
+stesse proporzioni, quindi senza SPEI il punteggio non cambia. Lo SPEI manca se il periodo di base ha meno di 10 anni: l'indicatore è escluso con
+avviso e i pesi si rinormalizzano. Il sotto-indice «incendi» (pericolo meteorologico di incendio, a parte, non nel rischio complessivo) usa il FWI
+canadese: giorni con FWI ≥ 21,3 (inizio della classe «alto» dell'EFFIS {cit('effis')}; range 0–90 giorni; peso 0,60) e massimo stagionale (range
+11,2–70, i limiti delle classi «basso» e «molto estremo»; peso 0,40). Range e pesi sono scelte di progetto non validate. Il FWI non si calcola per
+coppia zona-cella: con la correzione di quota si usa il valore della cella e il report lo dichiara. Il FWI non è la probabilità di incendio, perché
+non considera vegetazione, ignizioni e gestione. Nella calibrazione dei range (6b) questi indicatori sono esclusi, perché sono scale standardizzate
+o classi ufficiali.
 
 ## 7.3 Passo 3: esposizione e vulnerabilità
 
@@ -353,7 +364,7 @@ def cap10():
   aggiornato al momento dello scarico).
 - OpenStreetMap può essere incompleto, soprattutto per la sosta e le strutture per anziani.
 - Non sono implementati: correzione bootstrap dei percentili di Zhang 2005, incertezza tra modelli. Gli indici di siccità standardizzati
-  (SPI, SPEI a 1, 3, 6 e 12 mesi) e il FWI canadese ci sono dal 13/12/2026 ma non sono provati con dati reali; non entrano nel rischio.
+  (SPI, SPEI a 1, 3, 6 e 12 mesi) e il FWI canadese ci sono dal 13/12/2026 ma non sono provati con dati reali; solo lo SPEI a 12 mesi (siccità) e il FWI (incendi) entrano nel rischio, come sotto-indici a parte (capitolo 7).
   Lo SPI e lo SPEI usano l'ETP di Hargreaves-Samani e parametri stimati sul periodo di base (ultimi 30 anni dello storico), applicati
   anche al futuro: con meno di 30 anni sono poco affidabili (sotto i 10 non si calcolano) e per lo SPEI, se l'asimmetria del mese non
   è positiva, si ripiega sulla logistica generalizzata (scelta di progetto). Formule in {codice('docs/FORMULE.md')}, 11.3.
