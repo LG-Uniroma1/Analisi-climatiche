@@ -253,7 +253,7 @@ def test_indici_nuovi_dt_zero_uguali_alla_cella(clima_nuovi, coppie):
         warnings.simplefilter("ignore")
         r = IN.indici_nuovi_da_clim(clima_nuovi, base=(2000, 2005), coppie=c0)
     cella = _sel_cella(r["ind_h"], c0)
-    assert set(r["ind_h_coppie"].data_vars) == set(r["ind_h"].data_vars)
+    assert set(r["ind_h_coppie"].data_vars) == set(r["ind_h"].data_vars) - set(IN._FWI.INDICI)   # il FWI (dati orari) non si calcola per le coppie
     for v in r["ind_h_coppie"].data_vars:
         np.testing.assert_allclose(r["ind_h_coppie"][v].transpose("year", "coppia").values, cella[v].transpose("year", "coppia").values, equal_nan=True, rtol=1e-5, atol=1e-6, err_msg=v)
 
