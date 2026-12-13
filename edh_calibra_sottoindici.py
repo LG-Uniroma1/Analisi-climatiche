@@ -3,7 +3,7 @@
 """Calibrazione dei range degli indicatori del modello multi (sotto-indici), indicatore per indicatore e solo dove e coerente.
 
 Scopo dell'applicazione: screening del rischio climatico urbano e demaniale. Il rischio complessivo e il caldo (sotto-indici caldo diurno e caldo notturno);
-precipitazioni intense, siccita e vento sono rischi a parte (edh_rischio_sottoindici). I range preimpostati (INDICATORI_PREDEFINITI) sono segnaposto non validati:
+precipitazioni intense, siccita, vento e incendi (FWI) sono rischi a parte (edh_rischio_sottoindici). I range preimpostati (INDICATORI_PREDEFINITI) sono segnaposto non validati:
 con il futuro oltre il massimo il punteggio si satura a 1 e la variazione climatica scompare. Qui i range si ricavano dai quantili di un campione ampio di celle
 terrestri, STORICO E FUTURO INSIEME (dichiarato nei metadati), ma solo per gli indicatori per cui un campione locale ha senso. La decisione per ogni indicatore
 (calibrabile, parziale, non calibrabile) e in SPEC e nel documento docs/CALIBRAZIONE_SOTTOINDICI.md con le fonti.
@@ -14,7 +14,7 @@ Regole (criteri guida del proprietario, verificati e in parte corretti):
   a valori che esprimono gia un pericolo), [q05, q95] per le grandezze continue (rx1day, rx5day, cdd_dry).
 - parziale: EHF_giorni e lancet_giorni (soglia = percentile di base della cella: il punteggio misura lo scostamento dal clima locale), h_tmr_sun_ge55 e h_tmr_sun_ge60 (soglie di progetto non ufficiali),
   wind_max (il limite alto non scende sotto la soglia fisica di burrasca, 17,2 m/s, forza 8 Beaufort: il quantile locale di un massimo orario a 10 m e molto piu basso del danno).
-- non calibrabile: indici a percentile con base propria (TN90p, R95pTOT: range con significato per costruzione), aridita UNEP (classi a limiti normativi), bilancio idrico,
+- non calibrabile: indici a percentile con base propria (TN90p, R95pTOT: range con significato per costruzione), SPEI a 12 mesi e FWI (scale standardizzate o a classi ufficiali, e fuori dal campione della 6b: la 6b non calcola ne la famiglia siccita ne il FWI orario, 13/12/2026), aridita UNEP (classi a limiti normativi), bilancio idrico,
   precipitazione totale (la scarsita idrica e assoluta), massimi annui con scala fisiologica (indice di calore, WBGT all'ombra), energia (solo informativa, fuori dal rischio).
 - range degenere (quantili uguali), troppo stretto rispetto al segnaposto (meno di ampiezza_min_frac della sua ampiezza), campione troppo piccolo (celle o righe):
   si ripiega sul range preimpostato con avviso, senza errore.
@@ -42,6 +42,8 @@ FONTI = {
     "unep": "https://www.unccd.int/sites/default/files/2024-12/aridity_report.pdf",
     "lapse": "https://aty.sdsu.edu/explain/thermal/std_atm.html",
     "lancet": "https://data.lancetcountdown.org/data-explorer/1.1.1-heatwave-exposure",
+    "effis": "https://forest-fire.emergency.copernicus.eu/about-effis/technical-background/fire-danger-forecast",   # classi di pericolo del FWI (11,2, 21,3, 38, 50, 70)
+    "mckee": "https://climate.colostate.edu/pdfs/relationshipofdroughtfrequency.pdf",                              # McKee et al. 1993: classi SPI (-1, -1,5, -2)
 }
 QUOTA_GRADIENTE_K_KM = 6.5          # gradiente verticale standard della troposfera (ICAO/ISA)
 
@@ -78,8 +80,13 @@ SPEC = {
     "prcptot_etccdi": _s("siccita", "no", "continuo", "Precipitazione annua: la scarsita idrica e un fatto assoluto (disponibilita e domanda), non relativo a un campione locale; range invertito (basso = peggio).", FONTI["etccdi"]),
     "aridity_index": _s("siccita", "no", "continuo", "Indice di aridita UNEP (P/ET0): le classi hanno limiti normativi (0,65 umido, 0,05 iperarido), gli estremi del range sono quei limiti.", FONTI["unep"]),
     "cwb": _s("siccita", "no", "continuo", "Bilancio idrico climatico (P - ET0, mm): grandezza fisica con zero come discriminante fra surplus e deficit; un campione locale lo sposterebbe.", None),
+    "SPEI12_mesi_secchi": _s("siccita", "no", "conteggio", "Mesi per anno con SPEI a 12 mesi <= -1 (siccita almeno moderata, McKee et al. 1993): lo SPEI e standardizzato sul periodo di base, quindi il range ha significato per costruzione (circa 1,9 mesi attesi nel periodo di base); non e calcolato nel campione della 6b (famiglia siccita fuori da 6b) e un quantile locale ne cancellerebbe il significato.", FONTI["mckee"], zero=False),
+    "SPEI12_min": _s("siccita", "no", "continuo", "Minimo annuo dello SPEI a 12 mesi: scala standardizzata con classi fisse (-1 moderata, -1,5 severa, -2 estrema, McKee et al. 1993); un campione locale la sposterebbe. Non e calcolato nel campione della 6b.", FONTI["mckee"]),
     # ------------------------------------------------------------------ vento
     "wind_max": _s("vento", "parziale", "continuo", "Massimo annuo del vento orario a 10 m: il danno dipende dalla velocita assoluta (burrasca, forza 8 Beaufort, 17,2-20,7 m/s). Il quantile 95 % locale e molto piu basso: il limite alto non scende sotto 17,2 m/s (scelta di progetto da confermare).", FONTI["beaufort"], hi_min=17.2),
+    # ------------------------------------------------------------------ incendi (FWI, 13/12/2026)
+    "FWI_giorni_alto": _s("incendi", "no", "conteggio", "Giorni della stagione (1 marzo - 31 ottobre) con FWI >= 21,3 (inizio della classe «alto» EFFIS/JRC): soglia fissa ufficiale, ma il FWI richiede dati orari e non e calcolato nel campione della 6b (costo e nessuna base di calibrazione); range di progetto (0-90 giorni) non validato.", FONTI["effis"], zero=False),
+    "FWI_max": _s("incendi", "no", "continuo", "Massimo stagionale del FWI: scala con classi fisse EFFIS/JRC (11,2, 21,3, 38, 50, 70); gli estremi del range (11,2 e 70) sono limiti di classe, un quantile locale ne cambierebbe il significato. Non e calcolato nel campione della 6b.", FONTI["effis"]),
     # ------------------------------------------------------------------ energia (solo informativa, fuori dal rischio)
     "CDD": _s("energia_raffrescamento", "no", "conteggio", "Gradi-giorno di raffrescamento: indice energetico informativo, fuori dal rischio.", None),
     "CDD_eurostat": _s("energia_raffrescamento", "no", "conteggio", "Gradi-giorno di raffrescamento Eurostat: definizione ufficiale, informativo.", None),

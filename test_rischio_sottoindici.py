@@ -21,7 +21,8 @@ CLIMA = {"h_utci_sun_ge32": (100, 50), "h_utci_shade_tmr_ge32": (60, 30), "h_utc
          "tropical_nights": (10, 5), "heatwave_days": (5, 3),
          "rx1day": (40, 5), "rx5day": (80, 8), "heavy_rain_days": (2, 0.5), "cdd_dry": (40, 6), "prcptot_etccdi": (800, -40), "wind_max": (12, 1),
          "CDD": (100, 40), "HDD": (1500, -50), "CDD_eurostat": (120, 40), "HDD_eurostat": (1400, -50)}
-NUOVI = {"EHF_giorni": (5, 3), "lancet_giorni": (8, 4), "TN90p": (15, 3), "R95pTOT": (150, 10), "aridity_index": (0.5, -0.03), "cwb": (-300, -20)}
+NUOVI = {"EHF_giorni": (5, 3), "lancet_giorni": (8, 4), "TN90p": (15, 3), "R95pTOT": (150, 10), "aridity_index": (0.5, -0.03), "cwb": (-300, -20),
+         "SPEI12_mesi_secchi": (3, 0.5), "SPEI12_min": (-1.2, -0.1), "FWI_giorni_alto": (30, 5), "FWI_max": (35, 4)}
 FUT = 1.3   # il futuro vale il storico x 1,3
 
 
@@ -544,3 +545,101 @@ def test_tutto_il_caldo_nullo_errore_chiaro():
     r, n = _res_zero(set(CLIMA) | set(NUOVI))
     with pytest.raises(ValueError, match="sempre nullo nell'area"):
         _calcola(r, n)
+
+
+# ---------------------------------------------------------------------------------------------------- SPEI a 12 mesi e pericolo «incendi» (13/12/2026)
+def test_incendi_sottoindice_e_default_dichiarati():
+    assert "incendi" in M.SOTTOINDICI and M.SOTTOINDICI["incendi"][1] == "pericolo" and "incendi" in M.PERICOLI_A_PARTE and "incendi" not in M.CALDO
+    c = M.config_predefinita()
+    assert {k: (v["peso"], v["lo"], v["hi"]) for k, v in c["indicatori"]["incendi"].items()} == {"FWI_giorni_alto": (0.60, 0, 90), "FWI_max": (0.40, 11.2, 70)}
+    sic = {k: (v["peso"], v["lo"], v["hi"]) for k, v in c["indicatori"]["siccita"].items()}
+    assert sic["SPEI12_mesi_secchi"] == (0.12, 2, 8) and sic["SPEI12_min"] == (0.08, -1, -2)
+    assert sum(v[0] for v in sic.values()) == pytest.approx(1.0) and sum(v["peso"] for v in c["indicatori"]["incendi"].values()) == pytest.approx(1.0)
+    assert M.PESI_H_CALDO == {"caldo_diurno": 0.60, "caldo_notturno": 0.40}      # l'incendio non entra nel rischio complessivo
+
+
+def test_incendi_valori_a_mano(rischio):
+    # cella 0: FWI_giorni_alto 30 (storico), FWI_max 35; futuro x 1,3
+    s0 = 0.6 * (30 / 90) + 0.4 * ((35 - 11.2) / (70 - 11.2))
+    f0 = 0.6 * (39 / 90) + 0.4 * ((45.5 - 11.2) / (70 - 11.2))
+    assert rischio["SI_incendi_storico"].iloc[0] == pytest.approx(s0) and rischio["SI_incendi_futuro"].iloc[0] == pytest.approx(f0)
+    assert rischio["R_incendi_futuro"].notna().all()                    # R_incendi = H_incendi x E x V, a parte
+    assert not rischio["SI_incendi_futuro"].isna().any() and (rischio["SI_incendi_futuro"] > rischio["SI_incendi_storico"]).all()
+
+
+def test_il_rischio_complessivo_non_cambia_con_gli_incendi(dati, rischio):
+    r, n, z = dati
+    n2 = {"ind_h": n["ind_h"].drop_vars(["FWI_max", "FWI_giorni_alto"]), "ind_f": n["ind_f"].drop_vars(["FWI_max", "FWI_giorni_alto"])}
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        g = M.calcola_rischio_multi(z, r, n2)
+    assert g["R_futuro"].tolist() == pytest.approx(rischio["R_futuro"].tolist()) and g["H_futuro"].tolist() == pytest.approx(rischio["H_futuro"].tolist())
+    assert g["SI_incendi_futuro"].isna().all() and rischio["SI_incendi_futuro"].notna().all()     # senza FWI: n.d., mai zero
+    assert "incendi" in g.attrs["sottoindici"] and not g.attrs["sottoindici"]["incendi"]["usati"]
+
+
+def test_siccita_senza_spei_e_identica_a_prima(dati, rischio):
+    r, n, z = dati
+    n2 = {"ind_h": n["ind_h"].drop_vars(["SPEI12_mesi_secchi", "SPEI12_min"]), "ind_f": n["ind_f"].drop_vars(["SPEI12_mesi_secchi", "SPEI12_min"])}
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        g = M.calcola_rischio_multi(z, r, n2)
+    pesi_prima = {"cdd_dry": 0.40, "prcptot_etccdi": 0.20, "aridity_index": 0.25, "cwb": 0.15}
+    assert {k: round(v, 6) for k, v in g.attrs["sottoindici"]["siccita"]["usati"].items()} == pesi_prima            # rinormalizzazione: stessi pesi di prima
+    assert set(g.attrs["sottoindici"]["siccita"]["esclusi"]) == {"SPEI12_mesi_secchi", "SPEI12_min"}
+    u = rischio.attrs["sottoindici"]["siccita"]["usati"]
+    assert set(u) == set(pesi_prima) | {"SPEI12_mesi_secchi", "SPEI12_min"} and u["SPEI12_mesi_secchi"] == pytest.approx(0.12) and u["SPEI12_min"] == pytest.approx(0.08)
+    assert g["SI_siccita_futuro"].tolist() != rischio["SI_siccita_futuro"].tolist()
+
+
+def test_spei12_valori_a_mano():
+    ind = {k: dict(peso=v[0], lo=v[1], hi=v[2]) for k, v in {"SPEI12_mesi_secchi": (0.12, 2, 8), "SPEI12_min": (0.08, -1, -2)}.items()}
+    tab = pd.DataFrame({"SPEI12_mesi_secchi": [2.0, 5.0, 11.0], "SPEI12_min": [-1.0, -1.5, -2.0]}, index=["A", "B", "C"])
+    s, Z, usati, esclusi = M.punteggio_sottoindice(tab, ind)
+    assert Z["SPEI12_mesi_secchi"].iloc[:2].tolist() == pytest.approx([0.0, 0.5]) and Z["SPEI12_min"].tolist()[:3] == pytest.approx([0.0, 0.5, 1.0])   # basso = peggio
+    assert Z["SPEI12_mesi_secchi"].iloc[2] >= 1.0      # oltre il range: saturato (oltre 1 solo dentro valuta(), scala del pericolo)
+    assert usati == {"SPEI12_mesi_secchi": pytest.approx(0.6), "SPEI12_min": pytest.approx(0.4)} and not esclusi
+
+
+def test_spei_con_base_sotto_10_anni_escluso_con_avviso(dati):
+    r, n, z = dati
+    vuoto = lambda d: d.assign(SPEI12_mesi_secchi=d["SPEI12_mesi_secchi"] * np.nan, SPEI12_min=d["SPEI12_min"] * np.nan)
+    ih, i_f = vuoto(n["ind_h"]), vuoto(n["ind_f"])
+    ih.attrs.update(siccita_rif_anni=8, siccita_avviso="periodo di riferimento di 8 anni: sotto il minimo di 10 anni, SPEI non stimato")
+    nn = {"ind_h": ih, "ind_f": i_f}
+    with warnings.catch_warnings(record=True) as wl:
+        warnings.simplefilter("always")
+        g = M.calcola_rischio_multi(z, r, nn)
+    testo = " ".join(str(w.message) for w in wl)
+    assert "SPEI a 12 mesi" in testo and "8 anni" in testo and "minimo 10" in testo
+    es = g.attrs["sottoindici"]["siccita"]["esclusi"]
+    assert es["SPEI12_mesi_secchi"] == es["SPEI12_min"] == "senza valori nelle zone"
+    assert g["SI_siccita_futuro"].notna().all()                       # la siccita resta calcolata sugli altri indicatori
+    assert not {"SPEI12_mesi_secchi", "SPEI12_min"} & set(g.attrs["sottoindici"]["siccita"]["usati"])
+
+
+def test_spei_e_fwi_sempre_nulli_esclusi_automaticamente(dati):
+    r, n, z = dati
+    nulli = lambda d: d.assign(SPEI12_mesi_secchi=d["SPEI12_mesi_secchi"] * 0, FWI_giorni_alto=d["FWI_giorni_alto"] * 0)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        g = M.calcola_rischio_multi(z, r, {"ind_h": nulli(n["ind_h"]), "ind_f": nulli(n["ind_f"])})
+    assert g.attrs["sottoindici"]["siccita"]["esclusi"]["SPEI12_mesi_secchi"] == M.MOTIVO_NULLO
+    assert g.attrs["sottoindici"]["incendi"]["esclusi"]["FWI_giorni_alto"] == M.MOTIVO_NULLO
+    assert set(g.attrs["sottoindici"]["incendi"]["usati"]) == {"FWI_max"} and g["SI_incendi_futuro"].notna().all()
+
+
+def test_avvisi_del_contesto_arrivano_in_valuta(dati):
+    r, n, z = dati
+    C = M.prepara_contesto(z, r, n)
+    assert C["avvisi_contesto"] == []
+    C2 = dict(C, avvisi_contesto=["nota di prova"])
+    assert "nota di prova" in M.valuta(C2)["avvisi"]
+
+
+def test_pesi_ottimizzazione_comprende_incendi(dati, rischio):
+    import edh_pesi_ottimizzazione as PO
+    g = PO._gruppi(M.config_predefinita())
+    assert [p[2] for p in g["indicatori incendi"]] == ["FWI_giorni_alto", "FWI_max"]
+    u = PO.pesi_uguali(M.config_predefinita())
+    assert {k: v["peso"] for k, v in u["indicatori"]["incendi"].items()} == {"FWI_giorni_alto": 0.5, "FWI_max": 0.5}

@@ -3,11 +3,11 @@
 """Modello di rischio a sotto-indici (modello "multi"), l'unico del notebook (il modello a pericolo unico "legacy" e stato rimosso del tutto il 10/12/2026: compute_risk_abs, run_risk e funzioni collegate non esistono piu).
 
 Struttura (docs/SOTTOINDICI_PROPOSTA.md, risposte del proprietario dell'8/12/2026):
-- 9 sotto-indici: 1 caldo diurno e comfort, 2 caldo notturno e ondate, 3 precipitazioni intense, 4 siccita e aridita, 5 vento, 6 popolazione,
-  7 servizi sensibili, 8 suolo e verde, 9 energia (solo informativa).
+- 10 sotto-indici: 1 caldo diurno e comfort, 2 caldo notturno e ondate, 3 precipitazioni intense, 4 siccita e aridita, 5 vento, 6 incendi (pericolo
+  meteorologico, FWI; dal 13/12/2026), 7 popolazione, 8 servizi sensibili, 9 suolo e verde, 10 energia (solo informativa).
 - RISCHIO COMPLESSIVO = solo caldo: H = 0,60 x sotto-indice 1 + 0,40 x sotto-indice 2 (pesi configurabili), poi R = H x E x V con lo stesso
   metodo (geometric | product | sum) del modello legacy (edh_climate.risk_index). E e V sono calcolati come nel legacy (edh_risk_norm.ev_scores).
-- I pericoli diversi dal caldo (precipitazioni intense, siccita e aridita, vento) NON entrano nel rischio complessivo: ognuno ha il proprio H_sub
+- I pericoli diversi dal caldo (precipitazioni intense, siccita e aridita, vento, incendi) NON entrano nel rischio complessivo: ognuno ha il proprio H_sub
   (punteggio 0-1) e il proprio R_sub = H_sub x E x V (stesso metodo), pubblicati a parte. Lo stesso vale, per confronto, per i due sotto-indici del caldo.
 - Energia (CDD/HDD, anche Eurostat) e sotto-indici descrittivi 6-8 (popolazione, servizi, suolo e verde): punteggi 0-1 solo informativi, fuori dal rischio.
 - Indici agroclimatici (GDD, Winkler, Huglin, GSL, ET0 ...) e freddo (ID, TX10p, TN10p, CSDI, TXn): fuori dal modello, restano informativi nei grafici e nel report.
@@ -52,6 +52,7 @@ SOTTOINDICI = {
     "precipitazioni": ("Precipitazioni intense", "pericolo"),
     "siccita": ("Siccità e aridità", "pericolo"),
     "vento": ("Vento", "pericolo"),
+    "incendi": ("Pericolo di incendio (FWI)", "pericolo"),
 }
 INFO = {
     "energia_raffrescamento": ("Energia: fabbisogno di raffrescamento (CDD)", "info"),
@@ -85,12 +86,22 @@ INDICATORI_PREDEFINITI = {
         "R95pTOT": (0.25, 0, 400),                                                                  # SEGNAPOSTO: mm
     },
     "siccita": {
-        "cdd_dry": (0.40, 10, 120),                      # range ripreso dal vecchio HAZARD_CFG (rimosso)
-        "prcptot_etccdi": (0.20, 1200, 300),             # basso = peggio; range di prcptot dal vecchio HAZARD_CFG
-        "aridity_index": (0.25, 0.65, 0.05),             # basso = peggio; limiti UNEP umido / iperarido
-        "cwb": (0.15, 0, -800),                          # SEGNAPOSTO: basso = peggio (mm)
+        "cdd_dry": (0.32, 10, 120),                      # range ripreso dal vecchio HAZARD_CFG (rimosso)
+        "prcptot_etccdi": (0.16, 1200, 300),             # basso = peggio; range di prcptot dal vecchio HAZARD_CFG
+        "aridity_index": (0.20, 0.65, 0.05),             # basso = peggio; limiti UNEP umido / iperarido
+        "cwb": (0.12, 0, -800),                          # SEGNAPOSTO: basso = peggio (mm)
+        # SPEI a 12 mesi (edh_siccita, scelta di progetto del 13/12/2026, non validata). mesi_secchi = mesi per anno con SPEI12 <= -1 (siccita almeno moderata,
+        # McKee et al. 1993; classi SPI/SPEI): nel periodo di base ne sono attesi 12 x 0,159 = circa 1,9 per costruzione, quindi lo = 2 vale «come il periodo di base»;
+        # hi = 8 (due terzi dell'anno). min = minimo annuo di SPEI12: lo = -1 (inizio siccita moderata, 0), hi = -2 (siccita estrema, 1), basso = peggio.
+        # Pesi 0,12 e 0,08 (quota complessiva 0,20 del sotto-indice; i quattro pesi storici sono scalati di 0,8 e restano nelle stesse proporzioni: senza SPEI il punteggio e identico a prima). Senza SPEI (periodo di base sotto 10 anni, NaN) gli indicatori sono esclusi.
+        "SPEI12_mesi_secchi": (0.12, 2, 8), "SPEI12_min": (0.08, -1, -2),
     },
     "vento": {"wind_max": (1.0, 8, 30)},                 # range ripreso dal vecchio HAZARD_CFG (rimosso)
+    # Incendi (pericolo meteorologico, edh_fwi, 13/12/2026): classi EFFIS/JRC del FWI (https://forest-fire.emergency.copernicus.eu/about-effis/technical-background/fire-danger-forecast):
+    # moderato 11,2-21,3, alto 21,3-38, molto alto 38-50, estremo 50-70, molto estremo > 70. Range e pesi sono scelte di progetto non validate.
+    # FWI_giorni_alto = giorni della stagione (1 mar - 31 ott) con FWI >= 21,3 (inizio della classe «alto»); hi = 90 giorni (circa i 92 di giugno-agosto).
+    # FWI_max = massimo stagionale: lo = 11,2 (fine della classe «basso»), hi = 70 (inizio «molto estremo»). Pesi 0,6 (persistenza) e 0,4 (estremo di un solo giorno).
+    "incendi": {"FWI_giorni_alto": (0.60, 0, 90), "FWI_max": (0.40, 11.2, 70)},
     "energia_raffrescamento": {"CDD": (0.5, 0, 700), "CDD_eurostat": (0.5, 0, 700)},       # SEGNAPOSTO (CDD: range del vecchio HAZARD_CFG)
     "energia_riscaldamento": {"HDD": (0.5, 0, 3000), "HDD_eurostat": (0.5, 0, 3000)},       # SEGNAPOSTO
 }
@@ -470,6 +481,21 @@ def prepara_contesto(zones, res, indici_nuovi=None, shade_col="ombra_pct", shade
                 "nota": ("coppie zona-cella con DT = 0 (nessuna correzione di quota): servono solo all'albedo di zona di Sentinel-2 nella radiazione riflessa" if cq.get("solo_albedo") else
                          "correzione di quota esatta per coppia zona-cella sulle serie orarie (t2m e d2m + DT) prima di tutti gli indicatori; soglie percentili ricalcolate"),
                 "solo_albedo": bool(cq.get("solo_albedo"))}
+    avvisi_ctx = []
+    spei = [k for k in INDICATORI_PREDEFINITI["siccita"] if k.startswith("SPEI12_")]
+    if indici_nuovi is not None:   # SPEI: periodo di riferimento sotto 10 anni = NaN, indicatori esclusi con avviso (13/12/2026)
+        at = getattr(indici_nuovi.get("ind_h"), "attrs", {}) or {}
+        vuoti = [k for k in spei if k in tabs["storico"].columns and not (tabs["storico"][k].notna().any() or tabs["futuro"][k].notna().any())]
+        if vuoti:
+            avvisi_ctx.append(f"SPEI a 12 mesi ({', '.join(vuoti)}): nessun valore (periodo di riferimento di {at.get('siccita_rif_anni', 'n.d.')} anni, minimo 10): indicatori esclusi dalla siccita, "
+                              f"pesi rinormalizzati" + (f"; {at['siccita_avviso']}" if at.get("siccita_avviso") else ""))
+        elif at.get("siccita_avviso") and any(k in tabs["storico"].columns for k in spei):
+            avvisi_ctx.append(f"SPEI: {at['siccita_avviso']}")
+    fwi = [k for k in INDICATORI_PREDEFINITI["incendi"] if k in tabs["storico"].columns]
+    if corr is not None and fwi:   # il FWI e calcolato sulle serie orarie della cella (edh_fwi), non sulle serie corrette per quota per coppia
+        corr["indicatori_senza_correzione"] = fwi
+        avvisi_ctx.append(f"incendi ({', '.join(fwi)}): con la correzione di quota il FWI non e disponibile per coppia zona-cella; si usa il valore della cella del modello, "
+                          f"senza correzione di quota (stessa quota della cella: in zone molto piu alte o basse il pericolo e sovra- o sottostimato)")
     s = S._shade_fraction(zones, shade_col, shade_default, shade_override)
     tabs, _ = S.blend_tables(tabs, s, list(S.BLEND_PAIRS))
     sostituiti = {}
@@ -480,7 +506,7 @@ def prepara_contesto(zones, res, indici_nuovi=None, shade_col="ombra_pct", shade
                 sostituiti[k] = f"solo all'ombra ({ombra}): indicatore al sole non disponibile"
     attrs_z = zones.set_index("zone_id")
     return {"tabelle": tabs, "ombra": s, "attrs": attrs_z, "crs": zones.crs, "sostituiti": sostituiti, "area_km2": area_zone_km2(attrs_z, zones.crs),
-            "windows": res["windows"], "indici_nuovi": indici_nuovi is not None, "correzione_quota": corr}
+            "windows": res["windows"], "indici_nuovi": indici_nuovi is not None, "correzione_quota": corr, "avvisi_contesto": avvisi_ctx}
 
 
 def punteggi_mobilita(attrs, cfg, avvisi=None):
@@ -525,7 +551,7 @@ def _valuta(ctx, cfg=None, method=None, ridotto=False):
     method = method or cfg["metodo"]
     if method not in METODI:
         raise ValueError(f"method: {METODI}")
-    avvisi, info, si = [], {}, {}
+    avvisi, info, si = list(ctx.get("avvisi_contesto") or []), {}, {}
     idx = ctx["attrs"].index
     Zi = {}
     for sub in (list(CALDO) if ridotto else list(SOTTOINDICI) + list(INFO)):

@@ -398,6 +398,24 @@ def test_tabelle_clima_usano_le_coppie_e_il_resto_la_cella():
     json.dumps(cc["correzione_quota"]["delta_k"])
 
 
+def test_fwi_con_correzione_di_quota_usa_la_cella_e_lo_dichiara():
+    """Il FWI e calcolato sulle serie orarie della cella: non esiste per coppia zona-cella; si usa il valore della cella, dichiarato (13/12/2026)."""
+    zones = _zone()
+    rh, rf = _raw(2010, 2011), _raw(2030, 2031, seed=2, off=2.0)
+    ih, i_f = E.compute_indicators(rh), E.compute_indicators(rf)
+    res = {"raw_h": rh, "raw_f": rf, "ind_h": ih, "ind_f": i_f, "windows": ((2010, 2011), (2030, 2031))}
+    c = QS.calcola_clima_coppie(res, QS.prepara(zones, {"ind_h": ih, "orog": _orog(150.0)}, True))
+    mk = lambda ref, v: xr.Dataset({"FWI_max": ref["tropical_nights"] * 0 + v, "FWI_giorni_alto": ref["tropical_nights"] * 0 + v / 2})
+    nuovi = {"ind_h": mk(ih, 30.0), "ind_f": mk(i_f, 45.0)}
+    cc = RM.prepara_contesto(zones.assign(ombra_pct=0.0), dict(res, correzione_quota=c), nuovi)
+    assert cc["correzione_quota"]["indicatori_senza_correzione"] == ["FWI_giorni_alto", "FWI_max"]
+    assert any("incendi" in a and "FWI non e disponibile per coppia" in a for a in cc["avvisi_contesto"])
+    assert cc["tabelle"]["futuro"]["FWI_max"].tolist() == pytest.approx([45.0] * len(zones))     # valore della cella, non corretto
+    assert cc["tabelle"]["storico"]["FWI_giorni_alto"].tolist() == pytest.approx([15.0] * len(zones))
+    nc = RM.prepara_contesto(zones.assign(ombra_pct=0.0), res, nuovi)         # senza correzione di quota: nessuna nota
+    assert nc["correzione_quota"] is None and not nc["avvisi_contesto"]
+
+
 # ------------------------------------------------------------------------------------------------------------------ da capo a fondo (run_climate / run_pipeline)
 @pytest.fixture(scope="module")
 def e2e_dati():
