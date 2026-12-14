@@ -24,7 +24,7 @@ import numpy as np
 import xarray as xr
 
 METODI = ("liljegren", "approssimato")
-_STATO = {"metodo": "liljegren"}
+_STATO = {"metodo": "liljegren", "albedo_suolo": True}
 
 # costanti fisiche (Liljegren et al. 2008)
 SIGMA = 5.6696e-8          # Stefan-Boltzmann (W m-2 K-4)
@@ -55,6 +55,23 @@ def imposta_metodo(metodo):
         raise ValueError(f"WBGT_METODO deve essere uno tra {METODI} (ricevuto {metodo!r})")
     _STATO["metodo"] = metodo
     return metodo
+
+
+def imposta_albedo_suolo(attivo):
+    """WBGT_ALBEDO_SUOLO: True (predefinito) = la WBGT al sole usa l'albedo di zona (Sentinel-2, tabella) dove c'e; False = sempre ALB_SUOLO = 0,45 (risultati precedenti al 14/12/2026)."""
+    if not isinstance(attivo, (bool, np.bool_)):
+        raise ValueError(f"WBGT_ALBEDO_SUOLO deve essere True o False (ricevuto {attivo!r})")
+    _STATO["albedo_suolo"] = bool(attivo)
+
+
+def albedo_suolo_attiva():
+    return bool(_STATO["albedo_suolo"])
+
+
+def _alb(a):
+    """Albedo del suolo come array con ALB_SUOLO dove manca (None o NaN)."""
+    a = np.float64(ALB_SUOLO) if a is None else np.asarray(a, dtype=float)
+    return np.where(np.isfinite(a), a, ALB_SUOLO)
 
 
 def metodo_corrente():
@@ -133,9 +150,11 @@ def _iterazione(passo, x0):
     return out
 
 
-def temperatura_globo(ta_k, rh, p, v, sw, fdir, cosz):
-    """Temperatura del globo nero (K) dal bilancio di energia. rh frazione (0-1), p hPa, v m/s a 2 m, sw radiazione globale orizzontale (W m-2), fdir quota diretta."""
-    ta_k, rh, p, v, sw, fdir, cosz = (np.broadcast_arrays(*[np.asarray(a, dtype=float) for a in (ta_k, rh, p, v, sw, fdir, cosz)]))
+def temperatura_globo(ta_k, rh, p, v, sw, fdir, cosz, alb_suolo=None):
+    """Temperatura del globo nero (K) dal bilancio di energia. rh frazione (0-1), p hPa, v m/s a 2 m, sw radiazione globale orizzontale (W m-2), fdir quota diretta.
+    alb_suolo (facoltativo): albedo del suolo, scalare o array (NaN = predefinito); None o NaN usano ALB_SUOLO = 0,45 (Liljegren et al. 2008). Non e l'albedo del globo (ALB_GLOBO = 0,05)."""
+    ta_k, rh, p, v, sw, fdir, cosz, alb = (np.broadcast_arrays(*[np.asarray(a, dtype=float) for a in (ta_k, rh, p, v, sw, fdir, cosz, _alb(alb_suolo))]))
+    alb_ = alb.ravel()
     forma = ta_k.shape
     ta, rh_, p_, v_, sw_, cosz_ = (a.ravel() for a in (ta_k, rh, p, v, sw, cosz))
     fd = fdir.ravel()
@@ -146,14 +165,16 @@ def temperatura_globo(ta_k, rh, p, v, sw, fdir, cosz):
     def passo(i, tg):
         h = _h_sfera(0.5 * (tg + ta[i]), p_[i], v_[i])
         base = (0.5 * (emis[i] * ta[i] ** 4 + EMIS_SUOLO * ta[i] ** 4) - h / (SIGMA * EMIS_GLOBO) * (tg - ta[i])
-                + sw_[i] / (2.0 * SIGMA * EMIS_GLOBO) * (1.0 - ALB_GLOBO) * (fascio[i] + 1.0 + ALB_SUOLO))
+                + sw_[i] / (2.0 * SIGMA * EMIS_GLOBO) * (1.0 - ALB_GLOBO) * (fascio[i] + 1.0 + alb_[i]))
         return np.maximum(base, 1.0) ** 0.25
     return _iterazione(passo, ta).reshape(forma)
 
 
-def bulbo_umido_naturale(ta_k, rh, p, v, sw, fdir, cosz, radiazione=True):
-    """Temperatura di bulbo umido naturale (K) dal bilancio di energia del stoppino; radiazione=False da il bulbo umido psicrometrico ventilato naturalmente."""
-    ta_k, rh, p, v, sw, fdir, cosz = (np.broadcast_arrays(*[np.asarray(a, dtype=float) for a in (ta_k, rh, p, v, sw, fdir, cosz)]))
+def bulbo_umido_naturale(ta_k, rh, p, v, sw, fdir, cosz, radiazione=True, alb_suolo=None):
+    """Temperatura di bulbo umido naturale (K) dal bilancio di energia del stoppino; radiazione=False da il bulbo umido psicrometrico ventilato naturalmente.
+    alb_suolo: come in temperatura_globo (albedo del suolo; None o NaN = 0,45; non e l'albedo dello stoppino, ALB_STOPPINO = 0,4)."""
+    ta_k, rh, p, v, sw, fdir, cosz, alb = (np.broadcast_arrays(*[np.asarray(a, dtype=float) for a in (ta_k, rh, p, v, sw, fdir, cosz, _alb(alb_suolo))]))
+    alb_ = alb.ravel()
     forma = ta_k.shape
     ta, rh_, p_, v_, sw_, cosz_ = (a.ravel() for a in (ta_k, rh, p, v, sw, cosz))
     fd = fdir.ravel()
@@ -168,7 +189,7 @@ def bulbo_umido_naturale(ta_k, rh, p, v, sw, fdir, cosz, radiazione=True):
         h = _h_cilindro(tref, p_[i], v_[i])
         f_atm = (SIGMA * EMIS_STOPPINO * (0.5 * (emis[i] * ta[i] ** 4 + EMIS_SUOLO * ta[i] ** 4) - tw ** 4)
                  + (1.0 - ALB_STOPPINO) * sw_[i] * ((1.0 - fd[i]) * (1.0 + 0.25 * D_STOPPINO / L_STOPPINO)
-                                                    + fd[i] * (tan_sza[i] / np.pi + 0.25 * D_STOPPINO / L_STOPPINO) + ALB_SUOLO))
+                                                    + fd[i] * (tan_sza[i] / np.pi + 0.25 * D_STOPPINO / L_STOPPINO) + alb_[i]))
         e_stop = _esat(tw)
         rho = p_[i] * 100.0 / (R_ARIA * tref)
         sc = _viscosita(tref) / (rho * _diffusivita(tref, p_[i]))
@@ -188,11 +209,12 @@ def vento_2m(v10, cosz, sw):
     return np.maximum(np.maximum(v10, VENTO10_MIN) * (2.0 / 10.0) ** _ESP_URBANO[classe - 1], VENTO_MIN)
 
 
-def wbgt_np(t_c, rh_pct, v10, pressione_hpa, sw, dirh, cosz, con_sole=True):
+def wbgt_np(t_c, rh_pct, v10, pressione_hpa, sw, dirh, cosz, con_sole=True, alb_suolo=None):
     """WBGT (°C) con il sole (ISO 7243: 0,7 Tnw + 0,2 Tg + 0,1 Ta) oppure senza carico solare (0,7 Tnw + 0,3 Ta, con_sole=False).
     t_c °C, rh_pct %, v10 m/s a 10 m, sw radiazione globale orizzontale W m-2, dirh radiazione diretta sul piano orizzontale W m-2, cosz coseno dello zenit.
+    alb_suolo (facoltativo): albedo del suolo per la radiazione riflessa (scalare o array; None o NaN = 0,45); ignorata senza sole.
     NaN dove l'iterazione non converge."""
-    t_c, rh_pct, v10, p, sw, dirh, cosz = np.broadcast_arrays(*[np.asarray(a, dtype=float) for a in (t_c, rh_pct, v10, pressione_hpa, sw, dirh, cosz)])
+    t_c, rh_pct, v10, p, sw, dirh, cosz, alb = np.broadcast_arrays(*[np.asarray(a, dtype=float) for a in (t_c, rh_pct, v10, pressione_hpa, sw, dirh, cosz, _alb(alb_suolo))])
     ta = t_c + 273.15
     rh = np.clip(rh_pct / 100.0, 0.01, 1.0)
     if not con_sole:
@@ -203,9 +225,9 @@ def wbgt_np(t_c, rh_pct, v10, pressione_hpa, sw, dirh, cosz, con_sole=True):
         fd = np.where(sw > 0.0, np.clip(dirh / np.where(sw > 0.0, sw, 1.0), 0.0, FDIR_MAX), 0.0)
         fd = np.where(cosz < COS_MIN, 0.0, fd)
         v2 = vento_2m(v10, cosz, sw)
-    tnw = bulbo_umido_naturale(ta, rh, p, v2, sw, fd, cosz) - 273.15
+    tnw = bulbo_umido_naturale(ta, rh, p, v2, sw, fd, cosz, alb_suolo=alb) - 273.15
     if con_sole:
-        tg = temperatura_globo(ta, rh, p, v2, sw, fd, cosz) - 273.15
+        tg = temperatura_globo(ta, rh, p, v2, sw, fd, cosz, alb_suolo=alb) - 273.15
         return 0.7 * tnw + 0.2 * tg + 0.1 * t_c
     return 0.7 * tnw + 0.3 * t_c
 
@@ -218,13 +240,18 @@ def _pressione(da, quota=None, pressione=None):
     return xr.zeros_like(da) + 1013.25
 
 
-def wbgt_xr(t_c, rh, wind10, ghi=None, dirh=None, cosz=None, quota=None, pressione=None, nome="wbgt"):
-    """Versione xarray (ogni dimensione e conservata; funziona anche su dask con blocchi). Senza ghi: WBGT senza carico solare (ombra). Con ghi, dirh e cosz: WBGT al sole."""
+def wbgt_xr(t_c, rh, wind10, ghi=None, dirh=None, cosz=None, quota=None, pressione=None, nome="wbgt", alb_suolo=None):
+    """Versione xarray (ogni dimensione e conservata; funziona anche su dask con blocchi). Senza ghi: WBGT senza carico solare (ombra). Con ghi, dirh e cosz: WBGT al sole.
+    alb_suolo (facoltativo, DataArray o scalare, NaN = 0,45): albedo del suolo nella radiazione riflessa del globo e dello stoppino; None = 0,45 (Liljegren et al. 2008)."""
     p = _pressione(t_c, quota, pressione)
     if ghi is None:
         f = lambda t, r, v, pp: wbgt_np(t, r, v, pp, 0.0, 0.0, 0.0, con_sole=False)
         out = xr.apply_ufunc(f, t_c, rh, wind10, p, dask="parallelized", output_dtypes=[np.float32])
     else:
-        f = lambda t, r, v, pp, g, d, c: wbgt_np(t, r, v, pp, g, d, c, con_sole=True)
-        out = xr.apply_ufunc(f, t_c, rh, wind10, p, ghi, dirh, cosz, dask="parallelized", output_dtypes=[np.float32])
+        if alb_suolo is None:
+            f = lambda t, r, v, pp, g, d, c: wbgt_np(t, r, v, pp, g, d, c, con_sole=True)
+            out = xr.apply_ufunc(f, t_c, rh, wind10, p, ghi, dirh, cosz, dask="parallelized", output_dtypes=[np.float32])
+        else:
+            f = lambda t, r, v, pp, g, d, c, a: wbgt_np(t, r, v, pp, g, d, c, con_sole=True, alb_suolo=a)
+            out = xr.apply_ufunc(f, t_c, rh, wind10, p, ghi, dirh, cosz, alb_suolo, dask="parallelized", output_dtypes=[np.float32])
     return out.astype("float32").rename(nome)

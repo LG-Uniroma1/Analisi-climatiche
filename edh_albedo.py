@@ -16,7 +16,8 @@ Condizioni di validita dichiarate dagli autori: superficie lambertiana e cielo s
 Uso nel modello (edh_risk_sun, edh_radiation): la radiazione riflessa dal suolo nella Tmr, che con il Climate DT e refl = SW giu - SW netta (albedo implicita della cella, circa 5 km),
 diventa refl = albedo_zona x SW giu, dove albedo_zona e la media d'area dei pixel validi dentro la zona (centri dei pixel nel poligono) della composita estiva (mediana per pixel dell'ultima estate, maschera SCL).
 Dove la zona non ha abbastanza pixel validi (meno di MIN_FRAC_VALIDA) resta l'albedo del modello, dichiarata. Con ALBEDO_FONTE = modello nulla cambia.
-La WBGT di Liljegren (metodo predefinito) non usa l'albedo del suolo: cambia solo con WBGT_METODO = approssimato (che parte dalla Tmr).
+La WBGT di Liljegren (metodo predefinito) usa la stessa albedo di zona come albedo del suolo della radiazione riflessa (globo e stoppino) se WBGT_ALBEDO_SUOLO = True (predefinito dal 14/12/2026);
+senza albedo di zona (o con WBGT_ALBEDO_SUOLO = False) resta il valore fisso 0,45 di Liljegren et al. (2008). Con WBGT_METODO = approssimato la WBGT parte dalla Tmr e ne segue l'albedo.
 """
 import json
 import warnings
@@ -142,6 +143,7 @@ def applica_albedo(f, coppie, albedo_zona):
     vecchia = f["refl"] if "refl" in f else ALBEDO_PREDEFINITA_MODELLO * f["ghi"]
     out = f.copy()
     out["refl"] = xr.where(np.isfinite(alb), alb * f["ghi"], vecchia).transpose(*f["ghi"].dims)
+    out["alb_zona"] = alb   # albedo di zona (NaN senza albedo): la WBGT di Liljegren la usa come albedo del suolo (WBGT_ALBEDO_SUOLO), altrimenti 0,45
     return out
 
 
@@ -158,7 +160,7 @@ def albedo_implicita(f, ghi_min=GHI_RIF_MIN):
 def effetto_zone(g, f, coppie, albedo_zona, offset_min, with_utci=True, svf_shade=0.5, ghi_min=GHI_RIF_MIN, mesi=MESI_RIF):
     """Confronto prima/dopo per zona nelle ore estive di sole alto (mesi e ghi >= ghi_min) di UN anno di dati (g: estrazione fine dell'anno; f: radiation_fields su quella griglia):
     stesse ore, stessi dati, con refl del modello e con refl = albedo_zona x ghi. Ritorna DataFrame per zona (zone_id, n_ore, alpha_cella, alpha_s2, tmr_modello, tmr_s2, utci_*, wbgt_*, differenze)
-    oppure None se nessuna zona ha albedo o nessuna ora di riferimento. UTCI solo con with_utci. La WBGT di Liljegren non dipende da refl: differenza esattamente nulla, dichiarata."""
+    oppure None se nessuna zona ha albedo o nessuna ora di riferimento. UTCI solo con with_utci. La WBGT di Liljegren usa l'albedo di zona come albedo del suolo se WBGT_ALBEDO_SUOLO e acceso (wbgt_modello = 0,45 fisso, wbgt_s2 = albedo di zona: d_wbgt diverso da zero); se spento d_wbgt e esattamente nullo."""
     import edh_climate as E
     import edh_quota_serie as QS
     import edh_radiation as R
@@ -197,7 +199,7 @@ def effetto_zone(g, f, coppie, albedo_zona, offset_min, with_utci=True, svf_shad
     for k in ("tmr", "utci", "wbgt"):
         tab[f"d_{k}"] = tab[f"{k}_s2"] - tab[f"{k}_modello"]
     tab["d_alpha"] = tab["alpha_s2"] - tab["alpha_cella"]
-    tab.attrs.update(modello_refl=bool(da_modello), wbgt_metodo=metodo, ghi_min=float(ghi_min), mesi=list(mesi), n_coppie=int(len(coppie)), con_utci=bool(with_utci))
+    tab.attrs.update(modello_refl=bool(da_modello), wbgt_metodo=metodo, wbgt_albedo_suolo=bool(WL.albedo_suolo_attiva()), ghi_min=float(ghi_min), mesi=list(mesi), n_coppie=int(len(coppie)), con_utci=bool(with_utci))
     return tab
 
 
@@ -255,7 +257,7 @@ def testo_albedo(alb, max_righe=8):
         righe.append(f"Confronto nelle ore estive con sole alto (GHI >= {t.attrs.get('ghi_min', GHI_RIF_MIN):g} W/m2, un anno): albedo di Sentinel-2 {_f(t['alpha_s2'].mean())} contro "
                      f"{_f(t['alpha_cella'].mean())} del modello (media tra le zone); Tmr al sole {_f(t['d_tmr'].mean(), 2)} K in media (da {_f(t['d_tmr'].min(), 2)} a {_f(t['d_tmr'].max(), 2)})"
                      + (f"; UTCI {_f(t['d_utci'].mean(), 2)} K" if t["d_utci"].notna().any() else "") + f"; WBGT {_f(t['d_wbgt'].mean(), 2)} K"
-                     + (" (il metodo di Liljegren non usa l'albedo del suolo)" if t.attrs.get("wbgt_metodo") == "liljegren" else "") + ".")
+                     + (" (metodo di Liljegren: albedo del suolo di zona al posto di 0,45)" if t.attrs.get("wbgt_metodo") == "liljegren" and t.attrs.get("wbgt_albedo_suolo") else " (metodo di Liljegren con albedo del suolo fissa a 0,45: differenza nulla per costruzione, WBGT_ALBEDO_SUOLO = False)" if t.attrs.get("wbgt_metodo") == "liljegren" else "") + ".")
     elif alb.get("fonte_usata") in ("sentinel2", "tabella", "misto"):
         righe.append(alb.get("motivo_effetto") or "Confronto prima/dopo su Tmr, UTCI e WBGT non calcolato (serve la radiazione e le coppie zona-cella).")
     return righe[:max_righe]
@@ -293,6 +295,7 @@ def info_json(alb):
     e = alb.get("effetto")
     if e is not None and len(e):
         out["effetto"] = dict(ghi_min=e.attrs.get("ghi_min"), mesi=e.attrs.get("mesi"), wbgt_metodo=e.attrs.get("wbgt_metodo"),
+                              wbgt_albedo_suolo=e.attrs.get("wbgt_albedo_suolo"), wbgt_albedo_suolo_riferimento=0.45,
                               d_tmr_medio_k=round(float(e["d_tmr"].mean()), 3), d_utci_medio_k=(round(float(e["d_utci"].mean()), 3) if e["d_utci"].notna().any() else None),
                               d_wbgt_medio_k=round(float(e["d_wbgt"].mean()), 3), d_alpha_medio=round(float(e["d_alpha"].mean()), 4))
     return out

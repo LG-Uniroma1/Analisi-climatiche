@@ -323,9 +323,10 @@ def wbgt_outdoor_approx(t_c, rh, wind10, tmr):
 
 def wbgt_sun(d, f, geo):
     """WBGT al sole con il metodo di edh_wbgt_liljegren.metodo_corrente(): «liljegren» (predefinito: bilancio di energia di globo e bulbo umido naturale con ghi,
-    diretta orizzontale e coseno dello zenit; pressione dalla quota orog se presente) oppure «approssimato» (wbgt_outdoor_approx, da Tmr)."""
+    diretta orizzontale e coseno dello zenit; albedo del suolo = alb_zona di f se WBGT_ALBEDO_SUOLO e la zona ha un'albedo, altrimenti 0,45; pressione dalla quota orog se presente) oppure «approssimato» (wbgt_outdoor_approx, da Tmr)."""
     if WL.metodo_corrente() == "liljegren":
-        return WL.wbgt_xr(d["t2m_c"], d["rh"], d["wind10"], ghi=f["ghi"], dirh=geo["dirh"], cosz=geo["cosz"], quota=d["orog"] if "orog" in d else None, nome="wbgt_sun")
+        alb = f["alb_zona"] if (WL.albedo_suolo_attiva() and "alb_zona" in f) else None   # albedo di zona (Sentinel-2 o tabella, da edh_albedo.applica_albedo); altrimenti 0,45 di Liljegren
+        return WL.wbgt_xr(d["t2m_c"], d["rh"], d["wind10"], ghi=f["ghi"], dirh=geo["dirh"], cosz=geo["cosz"], quota=d["orog"] if "orog" in d else None, nome="wbgt_sun", alb_suolo=alb)
     return wbgt_outdoor_approx(d["t2m_c"], d["rh"], d["wind10"], d["tmr_sun"])
 
 

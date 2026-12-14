@@ -326,12 +326,17 @@ def test_sole_per_coppia_albedo_uguale_a_quella_del_modello_non_cambia_nulla_e_m
     base = S.compute_sun_indicators(r, rad, kind="climate_dt", coppie=coppie)
     uguale = S.compute_sun_indicators(r, rad, kind="climate_dt", coppie=coppie, albedo_zona={"A": 0.2, "B": 0.2})
     for v in base.data_vars:
+        if "wbgt_sun" in v:
+            continue      # la WBGT usa 0,45 senza albedo di zona e l'albedo di zona (0,2) con: vedi test_wbgt_albedo_suolo.py
         np.testing.assert_allclose(uguale[v].values, base[v].values, rtol=1e-5, atol=1e-5, equal_nan=True, err_msg=v)
     alto = S.compute_sun_indicators(r, rad, kind="climate_dt", coppie=coppie, albedo_zona={"A": 0.45})
     a, b = np.where(coppie["zone_id"].values == "A")[0], np.where(coppie["zone_id"].values == "B")[0]
     assert (alto["tmr_sun_max"].values[:, a] > base["tmr_sun_max"].values[:, a] + 0.5).all()      # albedo 0,45 contro 0,2 con cielo sereno: la Tmr sale
     np.testing.assert_allclose(alto["tmr_sun_max"].values[:, b], base["tmr_sun_max"].values[:, b])   # zona senza albedo: modello
-    np.testing.assert_allclose(alto["wbgt_sun_max"].values, base["wbgt_sun_max"].values)             # WBGT di Liljegren: non usa l'albedo del suolo
+    np.testing.assert_allclose(alto["wbgt_sun_max"].values[:, b], base["wbgt_sun_max"].values[:, b])   # zona senza albedo: WBGT a 0,45, invariata
+    np.testing.assert_allclose(alto["wbgt_sun_max"].values[:, a], base["wbgt_sun_max"].values[:, a])   # albedo di zona 0,45 = valore fisso di Liljegren: stessa WBGT
+    basso = S.compute_sun_indicators(r, rad, kind="climate_dt", coppie=coppie, albedo_zona={"A": 0.10})
+    assert (basso["wbgt_sun_max"].values[:, a] < base["wbgt_sun_max"].values[:, a] - 0.05).all()       # albedo di zona minore di 0,45: la WBGT al sole scende
     senza_coppie = S.compute_sun_indicators(r, rad, kind="climate_dt", albedo_zona={"A": 0.45})
     np.testing.assert_allclose(senza_coppie["tmr_sun_max"].values, S.compute_sun_indicators(r, rad, kind="climate_dt")["tmr_sun_max"].values)   # senza coppie ignorata
 
@@ -345,7 +350,8 @@ def test_effetto_albedo_prima_dopo_per_zona(coppie):
     assert t.loc["A", "d_tmr"] > 1.0 and t.loc["B", "d_tmr"] < -0.5                                        # albedo maggiore: Tmr sale; minore: scende
     assert t.loc["A", "tmr_s2"] == pytest.approx(t.loc["A", "tmr_modello"] + t.loc["A", "d_tmr"])
     assert t.loc["A", "d_utci"] > 0 > t.loc["B", "d_utci"] and abs(t.loc["A", "d_utci"]) < abs(t.loc["A", "d_tmr"])
-    assert (tab["d_wbgt"] == 0).all() and tab.attrs["wbgt_metodo"] in ("liljegren", "approssimato") and (tab["n_ore"] > 100).all()
+    assert tab.attrs["wbgt_metodo"] in ("liljegren", "approssimato") and (tab["n_ore"] > 100).all() and tab.attrs["wbgt_albedo_suolo"] is True
+    assert t.loc["A", "d_wbgt"] < -0.05 and t.loc["B", "d_wbgt"] < t.loc["A", "d_wbgt"]       # albedo 0,40 e 0,10 invece di 0,45: la WBGT scende, di piu con 0,10 (d_wbgt non e piu nullo)
     # con il metodo approssimato la WBGT dipende dalla Tmr e cambia
     import edh_wbgt_liljegren as WL
     prima = WL.metodo_corrente()

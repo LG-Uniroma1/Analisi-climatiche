@@ -92,14 +92,14 @@ LIMITI = (
     "con superficie lambertiana e cielo sereno: il valore e un'albedo di cielo sereno all'ora delle riprese (tarda mattinata), non una media di giornata, e non tiene conto dell'angolo solare ne dell'ombra di edifici e alberi. "
     "Il sensore vede dall'alto: l'albedo dei tetti pesa piu di quella delle strade e delle facciate, e la media di zona e una media d'area, non una media pesata sulla superficie che irradia la persona. "
     "La composita e la mediana per pixel delle osservazioni valide (maschera SCL) dell'ultima estate conclusa: se e piu recente o piu fresca del periodo storico, il confronto con il modello (periodo storico, cella di circa 5 km) e indicativo. "
-    "La WBGT con il metodo di Liljegren (predefinito) non usa l'albedo del suolo (usa un valore proprio per il globo nero): la sua differenza e nulla, cambia solo con WBGT_METODO = approssimato. "
+    "La WBGT con il metodo di Liljegren (predefinito) usa questa stessa albedo di zona come albedo del suolo nella radiazione riflessa del globo nero e dello stoppino (WBGT_ALBEDO_SUOLO = True, predefinito dal 14/12/2026), al posto del valore fisso 0,45 di Liljegren et al. (2008); senza albedo di zona resta 0,45, e con WBGT_ALBEDO_SUOLO = False la WBGT e identica a quella delle versioni precedenti (differenza nulla). L'albedo del globo (0,05) e quella dello stoppino (0,4) non cambiano. La differenza d_wbgt e quindi ora diversa da zero. "
     "L'albedo di Sentinel-2 entra negli indicatori per coppia zona-cella: con la correzione di quota applicata (QUOTA_CORREGGI_T) le coppie hanno anche la temperatura corretta, altrimenti hanno DT = 0 (temperature della cella) e cambia solo la radiazione riflessa. Serve la radiazione (WITH_RADIATION).")
 
 
 LIMITI_TABELLA = (
     "Limiti dell'albedo dalla tabella per classe di superficie. I valori per classe sono ipotesi con una banda larga (la variabilità dentro una classe è maggiore di quella tra le classi); WorldCover ha una sola classe di costruito e "
     "un'accuratezza globale del 65,9 % (utente) e del 73,2 % (produttore) su di essa (rapporto di validazione v2.0, citato nella sezione dedicata), quindi l'errore di classificazione si somma all'ipotesi di tabella. L'albedo di zona è una media d'area delle classi, "
-    "non una media pesata sulla superficie che irradia la persona. La WBGT con il metodo di Liljegren (predefinito) non usa l'albedo del suolo: la sua differenza è nulla, cambia solo con WBGT_METODO = approssimato. "
+    "non una media pesata sulla superficie che irradia la persona. La WBGT con il metodo di Liljegren (predefinito) usa la stessa albedo di zona come albedo del suolo della radiazione riflessa (WBGT_ALBEDO_SUOLO = True, predefinito dal 14/12/2026) al posto del valore fisso 0,45 di Liljegren et al. (2008); senza albedo di zona resta 0,45 e con WBGT_ALBEDO_SUOLO = False i risultati sono identici a quelli precedenti. "
     "L'albedo entra negli indicatori per coppia zona-cella: con la correzione di quota applicata (QUOTA_CORREGGI_T) le coppie hanno anche la temperatura corretta, altrimenti hanno DT = 0. Serve la radiazione (WITH_RADIATION).")
 
 
