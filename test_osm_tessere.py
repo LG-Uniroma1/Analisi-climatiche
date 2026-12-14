@@ -317,9 +317,10 @@ def test_la_cella_avanzate_2_porta_i_valori_nei_moduli_senza_rieseguire_la_cella
     ns.update(OSM_MAX_AREA_KM2=1500, OSM_MAX_TESSERE=7, PARALLELO_DOWNLOAD=2, SCADENZE_SERVIZI_GIORNI={"overpass": 3})
     CFG.applica(ns, "2", mostra=False)
     assert OG.CONFIG["max_area_km2"] == 1500.0 and OG.CONFIG["max_tessere"] == 7 and K.PARALLELO_DOWNLOAD == 2 and CS.scadenza("overpass") == 3.0
+    CS.SCADENZE_GIORNI["servizio_di_un_altro_modulo"] = 5.0         # aggiunta da un altro modulo: non si tocca
     ns["SCADENZE_SERVIZI_GIORNI"] = None            # scadenze tolte: tornano le predefinite
     CFG.applica(ns, "2", mostra=False)
-    assert CS.scadenza("overpass") == CS.SCADENZE_PREDEFINITE["overpass"]
+    assert CS.scadenza("overpass") == 30.0 and CS.SCADENZE_GIORNI["servizio_di_un_altro_modulo"] == 5.0
     ns["OSM_MAX_TESSERE"] = 0
     with pytest.raises(ValueError, match="OSM_MAX_TESSERE"):
         CFG.applica(ns, "2", mostra=False)

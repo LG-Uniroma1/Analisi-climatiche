@@ -23,7 +23,8 @@ SCADENZE_GIORNI = {          # scelte conservative: dati che cambiano poco -> sc
     "istat": 365, "overture": 90, "overpass": 30, "osm": 30, "ispra": 180, "copernicus": 30, "cdse": 30,
     "pun": 30, "nap": 30, "gba": 365, "ministero_salute": 180, "dati_gov": 7, "gtfs": 30, "predefinito": 30,
 }
-SCADENZE_PREDEFINITE = dict(SCADENZE_GIORNI)
+_ASSENTE = object()
+_ORIGINALI = {}               # valori che imposta_scadenze() ha sostituito (servizio -> valore precedente), per ripristinarli alla chiamata successiva
 _LOCK = threading.Lock()
 STATS = {"hit": 0, "miss": 0, "scaduti": 0, "quarantena": 0}
 
@@ -41,10 +42,17 @@ def configura(cache_dir=None, riscarica=None, scadenze=None):
 
 
 def imposta_scadenze(scadenze=None):
-    """Scadenze in vigore = predefinite piu quelle indicate (None o {} = solo le predefinite). A differenza di configura() toglie le scadenze di una modifica precedente:
-    serve alla cella Avanzate 2, che si puo rieseguire dopo aver cambiato o svuotato SCADENZE_SERVIZI_GIORNI."""
-    SCADENZE_GIORNI.clear()
-    SCADENZE_GIORNI.update(SCADENZE_PREDEFINITE)
+    """Scadenze in vigore = quelle di prima della chiamata precedente piu quelle indicate (None o {} = nessuna modifica). A differenza di configura() toglie le scadenze
+    impostate da una chiamata precedente di questa funzione: serve alla cella Avanzate 2, che si puo rieseguire dopo aver cambiato o svuotato SCADENZE_SERVIZI_GIORNI.
+    Le scadenze che altri moduli aggiungono da soli (per esempio overture_release) non si toccano."""
+    for k, v in _ORIGINALI.items():
+        if v is _ASSENTE:
+            SCADENZE_GIORNI.pop(k, None)
+        else:
+            SCADENZE_GIORNI[k] = v
+    _ORIGINALI.clear()
+    for k in dict(scadenze or {}):
+        _ORIGINALI[str(k)] = SCADENZE_GIORNI.get(str(k), _ASSENTE)
     configura(scadenze=scadenze)
     return dict(SCADENZE_GIORNI)
 
