@@ -390,6 +390,30 @@ def test_sotto_tempi_download_e_calcolo_nel_performance_json(amb, tmp_path):
     assert json.loads(open(p).read())["fasi"][0]["sotto_tempi_s"]["download"] == st["download"]
 
 
+def test_lettura_cache_non_include_il_download_e_download_parete_e_separato(amb):
+    import time as _t
+
+    import edh_cache as C
+    import edh_performance as P
+    rete, cache = amb
+    rete.latenza = 0.05
+    rec = P.ExecutionRecorder(memoria=False)
+    t0 = _t.perf_counter()
+    with rec.fase("primo"):
+        ext(cache, mk(1990, 1991), end="1991-12-31")
+    totale = _t.perf_counter() - t0
+    st = rec.to_dict()["fasi"][0]["sotto_tempi_s"]
+    assert st["download_parete"] >= 0.09 and st["download"] >= 0.09                      # due anni in rete con 0,05 s ciascuno
+    assert st.get("lettura_cache", 0.0) < st["download_parete"]                           # prima la lettura includeva il download e lo uguagliava
+    assert st.get("lettura_cache", 0.0) + st["download_parete"] <= totale + 0.01          # i due tempi sono disgiunti
+    rec2 = P.ExecutionRecorder(memoria=False)
+    with rec2.fase("secondo"):
+        ext(cache, mk(1990, 1991), end="1991-12-31")                                     # tutto in cache: nessuna rete
+    st2 = rec2.to_dict()["fasi"][0]["sotto_tempi_s"]
+    assert "download" not in st2 and "download_parete" not in st2
+    assert C.PARALLELO_DOWNLOAD == 4
+
+
 def test_cronometrata_somma_le_chiamate():
     import edh_cronometri as CR
     CR.azzera()

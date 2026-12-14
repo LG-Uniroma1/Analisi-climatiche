@@ -32,9 +32,9 @@ import edh_climate as E
 _DS = {}
 _ORIGINAL = {}
 _STATS = {"anni_hit": 0, "anni_miss": 0, "statiche_hit": 0, "statiche_miss": 0, "dataset_hit": 0, "dataset_miss": 0,
-          "secondi_download": 0.0, "secondi_lettura_cache": 0.0, "mb_scaricati": 0.0, "file_quarantena": 0, "ritentativi": 0}
+          "secondi_download": 0.0, "secondi_download_parete": 0.0, "secondi_lettura_cache": 0.0, "mb_scaricati": 0.0, "file_quarantena": 0, "ritentativi": 0}
 RISCARICA = False          # True: ignora la cache e riscarica (sostituisce i file); il notebook lo imposta dal parametro RISCARICA
-PARALLELO_DOWNLOAD = 2     # download di anni in parallelo (1 = sequenziale come prima; massimo 4)
+PARALLELO_DOWNLOAD = 4     # download di anni in parallelo (1 = sequenziale come prima; massimo 4; predefinito 4 dal 14/12/2026, ridotto da solo dopo gli errori e se la RAM non basta)
 RETRY = 3                  # tentativi per ogni lettura di rete
 BACKOFF_S = 1.0            # attesa prima del tentativo n: BACKOFF_S * 2**(n-1)
 _sleep = time.sleep
@@ -194,6 +194,10 @@ def _scarica_blocchi(compiti, scrivi, parallelo, stampa=True):
     (un solo writer). Ritentativi con backoff; a ogni errore la concorrenza scende di uno. `scrivi(chiave, risultato)` e chiamata in ordine di completamento;
     il risultato finale non dipende dall'ordine (un file per anno)."""
     n = max(1, min(int(parallelo or 1), 4))
+    try:
+        import dask.base, dask.array   # noqa: F401,E401  importati qui, nel thread chiamante: la prima importazione contemporanea dai thread di rete puo dare un deadlock dei blocchi di importazione
+    except ImportError:
+        pass
     coda = list(compiti)
     tentativi = {c[0]: 0 for c in coda}
     in_corso = {}
@@ -262,18 +266,22 @@ def extract(experiment, gdf, variables=None, start=None, end=None, mode="auto", 
 
     # ---- statiche (lsm, orog)
     t_lett = time.perf_counter()
+    t_rete = 0.0           # tempo di parete passato in rete (apertura del dataset, download dei blocchi, statiche): NON e lettura dalla cache
     note = ix.statiche_note(experiment, griglia)
     sv = ix.statico(experiment, griglia, bbox) if not (RISCARICA if riscarica is None else riscarica) else None
     static = [v for v in E.STATIC_VARS if (sv and v in sv["variabili"])]
     if sv is None and note != []:
         if p["anni_da_scaricare"] or note is None or (land_only and note):
+            t0 = time.perf_counter()
             dsx = _ds()
+            t_rete += time.perf_counter() - t0
             nomi = [v for v in E.STATIC_VARS if v in dsx.data_vars]
             ix.imposta_statiche(experiment, griglia, nomi)
             note = nomi
     sub = mask = None
     # ---- download dei mancanti
     if p["anni_da_scaricare"]:
+        t_blocco = time.perf_counter()
         dsx = _ds()
         stat_ds = [v for v in E.STATIC_VARS if v in dsx.data_vars]
         manc_tot = sorted({v for (_, m, _, _) in p["per_anno"].values() for v in m}, key=variables.index)
@@ -341,6 +349,7 @@ def extract(experiment, gdf, variables=None, start=None, end=None, mode="auto", 
             ix.salva()
         sv = ix.statico(experiment, griglia, bbox)
         static = [v for v in E.STATIC_VARS if (sv and v in sv["variabili"])]
+        t_rete += time.perf_counter() - t_blocco
     for y, (sc, m, _, _) in p["per_anno"].items():
         if not m:
             _somma("anni_hit", 1)
@@ -368,7 +377,9 @@ def extract(experiment, gdf, variables=None, start=None, end=None, mode="auto", 
         with xr.open_dataset(sf) as ds_:
             ref = ref.assign({v: ds_[v].load() for v in ds_.data_vars})
     _, mask = E.select_region(ref, gdf, land_only)
-    _somma("secondi_lettura_cache", time.perf_counter() - t_lett)
+    # tempo di lettura dalla cache = tempo totale della funzione meno il tempo passato in rete (prima contava anche il download); il tempo di parete in rete e a parte
+    _somma("secondi_download_parete", t_rete)
+    _somma("secondi_lettura_cache", max(0.0, time.perf_counter() - t_lett - t_rete))
     attrs = dict(experiment=experiment, mode=plan["mode"], start=start, end=end)
     if lazy:
         import edh_raw as RAW

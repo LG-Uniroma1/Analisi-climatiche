@@ -96,11 +96,12 @@ class ExecutionRecorder:
 
     @staticmethod
     def _sotto_tempi(c0, c1, k0):
-        """Sotto-tempi della fase (s): download (somma dei tempi dei thread di rete: con download paralleli puo superare la durata della fase),
-        lettura dalla cache su disco, e calcolo UTCI / Tmr / ombra (edh_cronometri)."""
+        """Sotto-tempi della fase (s): download (SOMMA dei tempi dei thread di rete: con download paralleli puo superare la durata della fase),
+        download_parete (tempo reale passato in rete: apertura del dataset, download e scrittura dei blocchi), lettura_cache (SOLO lettura dei file gia su disco; dal 14/12/2026
+        non include piu il download), e calcolo UTCI / Tmr / ombra (edh_cronometri)."""
         out = {}
         if c0 is not None and c1 is not None:
-            for k, nome in (("secondi_download", "download"), ("secondi_lettura_cache", "lettura_cache")):
+            for k, nome in (("secondi_download", "download"), ("secondi_download_parete", "download_parete"), ("secondi_lettura_cache", "lettura_cache")):
                 if k in c1:
                     out[nome] = c1[k] - c0.get(k, 0.0)
         for k, v in CR.totali().items():
