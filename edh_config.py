@@ -300,6 +300,9 @@ def cella_pesi():
     return "\n".join(righe)
 
 
+REPO_COLAB = "/content/Analisi-climatiche"   # dove la cella 1b clona il repository
+
+
 def cella(sezione):
     """Testo della cella «⚙️ Avanzate – sezione X» del notebook (form di Colab)."""
     d = SEZIONI[sezione]
@@ -311,7 +314,11 @@ def cella(sezione):
             continue
         n, v, ann, desc = p
         righe.append(f"{n} = {_lit(v)}  #@param {ann}" + (f"   # {desc}" if desc else ""))
-    righe += ["import edh_config as CFG", f"CFG.applica(globals(), {json.dumps(sezione)})   # controlla i valori, calcola i derivati e mostra il riepilogo"]
+    righe += [   # il repository va nel percorso anche dopo un riavvio del runtime (la cella 1b lo aggiunge una sola volta)
+        "import os, sys",
+        f"if os.path.isdir({json.dumps(REPO_COLAB)}) and {json.dumps(REPO_COLAB)} not in sys.path:   # runtime riavviato (per esempio dopo un esaurimento di RAM) senza rieseguire la cella 1b: il repository va rimesso nel percorso",
+        f"    sys.path.insert(0, {json.dumps(REPO_COLAB)})",
+        "import edh_config as CFG", f"CFG.applica(globals(), {json.dumps(sezione)})   # controlla i valori, calcola i derivati e mostra il riepilogo"]
     return "\n".join(righe)
 
 
