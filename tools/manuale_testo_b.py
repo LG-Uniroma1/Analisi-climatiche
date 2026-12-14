@@ -394,6 +394,12 @@ gli ultimi {num(_p('ERA5_ANNI_MAX'))} anni dello storico per contenere la memori
 Il rapporto segnala uno scarto quando la differenza relativa dei giorni sopra soglia supera il 25 % o la correlazione della stagionalità
 della pioggia scende sotto 0,5 (soglie di progetto).
 
+Il rapporto riporta due tabelle degli indici a soglia, con la stessa soglia. La prima è la media dei conteggi per cella: ogni cella fa il suo conteggio e
+poi si media, ed è la grandezza usata dal rischio. La seconda è il conteggio sulla serie oraria ridotta a una sola media d'area, lo stesso supporto spaziale di ERA5.
+Le due non sono confrontabili se le celle sono più di una, perché la media spaziale smorza gli estremi e i giorni oltre soglie alte risultano meno
+numerosi. Il rapporto dichiara il numero di celle del modello e di ERA5, avvisa se le celle del modello sono più di 4 e ricorda che nessuna correzione di quota
+è applicata al confronto.
+
 """
 
 

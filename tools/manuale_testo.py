@@ -322,12 +322,17 @@ osservazioni: per questo la sezione 13 confronta lo storico con la rianalisi ERA
   la mappa 7b. Usa la Process API: una sola immagine estiva composita dell'ultimo anno concluso (NDVI Sentinel-2 a 10 m, LST Landsat a
   30 m di giorno, SLSTR a 1 km di notte), salvata in cache. Prima di ogni richiesta stima le Processing Unit (PU) e la salta, dichiarandolo,
   se il costo supera il tetto {codice('SENTINEL_PU_MAX')}.
+- Risoluzione e Processing Unit (dal 14/12/2026): l'NDVI resta a 10 m. Se la stima, corretta con il rapporto tra PU lette e stimate delle richieste già
+  fatte, supera il tetto, il passo cresce al minimo necessario per stare nel budget (10, 20 o 30 m), prima per l'albedo e poi per l'NDVI; le serie della
+  temperatura superficiale non cambiano. Un'area che sta nel budget resta a 10 m. Il passo usato per ogni indicatore, le PU stimate e quelle lette e l'elenco
+  delle richieste (indicatore, zona, anno, stato, motivo) sono nel report, nel manifest e nella cella 5e. Il tetto conta il maggiore tra stima e PU lette.
+  Il consumo reale di PU a 20 e 30 m non è provato.
 - Albedo a onde corte da Sentinel-2 ({codice('ALBEDO_FONTE')} = {codice('"sentinel2"')}, predefinito): la stessa richiesta dell'NDVI porta una seconda
   banda con l'albedo, calcolata con i coefficienti di Bonafoni e Sekertekin {cit('bonafoni2020')} sulle bande B02, B03, B04, B08, B11 e B12
   (errore quadratico medio dichiarato circa 0,02, superficie lambertiana e cielo sereno). La media d'area dei pixel validi di ogni zona
   sostituisce l'albedo della cella del modello nella radiazione riflessa dal suolo della temperatura media radiante (circa 4 K ogni 0,1 di
   albedo al sole di mezzogiorno). Vale negli indicatori per coppia zona-cella (con la correzione di quota applicata o, se manca, con DT = 0: temperature della cella) e con la
-  radiazione; senza credenziali, quota o pixel validi resta l'albedo del modello e il report lo dichiara. La WBGT di Liljegren non dipende da questa albedo.
+  radiazione; senza credenziali, quota o pixel validi resta l'albedo del modello e il report lo dichiara. Dal 14/12/2026 anche la WBGT di Liljegren la usa come albedo del suolo (al posto del valore fisso 0,45), se {codice('WBGT_ALBEDO_SUOLO')} è acceso (predefinito); senza albedo di zona resta 0,45.
   Il report ha una sezione con mappa, tabella per zona e confronto prima e dopo; la 7b ha il livello «Albedo (Sentinel-2)». Con
   {codice('ALBEDO_FONTE = "modello"')} il comportamento è quello precedente. Non provata con dati Sentinel-2 reali.
 - Tabella per classe di superficie ({codice('ALBEDO_FONTE = \"tabella\"')}, e ripiego di {codice('\"sentinel2\"')}): il modulo {codice('edh_superfici.py')} ha una tabella
@@ -599,7 +604,7 @@ Il bilancio del globo nero, risolto per Tg in kelvin, è:
 {formula(r"\begin{aligned} T_g^4 = {} & \tfrac{1}{2}\left(\varepsilon_a + \varepsilon_s\right) T_a^4 - \frac{h_g}{\sigma\,\varepsilon_g}\,(T_g - T_a) \\ & + \frac{S}{2\,\sigma\,\varepsilon_g}\,(1 - \alpha_g)\left[f_{\text{dir}}\left(\frac{1}{2\cos z} - 1\right) + 1 + \alpha_s\right] \end{aligned}",
           [r"\(S\): radiazione globale orizzontale GHI [W/m²]", r"\(f_{\text{dir}}\): quota diretta della radiazione, limitata a 0–0,9 (0 se \(\cos z < 0.00873\))",
            r"\(z\): angolo zenitale", r"\(\varepsilon_a = 0.575\,e_a^{0.143}\): emissività dell'atmosfera (\(e_a\) in hPa); \(\varepsilon_s = 0.999\): del suolo; \(\varepsilon_g = 0.95\): del globo",
-           r"\(\alpha_g = 0.05\): albedo del globo; \(\alpha_s = 0.45\): albedo del suolo", r"\(h_g\): coefficiente di scambio convettivo di una sfera di 5,08 cm [W/(m²K)]"],
+           r"\(\alpha_g = 0.05\): albedo del globo (non è l'albedo del suolo); \(\alpha_s\): albedo del suolo, 0.45 di Liljegren et al. (2008) oppure l'albedo di zona (Sentinel-2, tabella) con WBGT_ALBEDO_SUOLO acceso", r"\(h_g\): coefficiente di scambio convettivo di una sfera di 5,08 cm [W/(m²K)]"],
           f"Liljegren et al. 2008 {cit('liljegren')}")}
 Il bulbo umido naturale segue il bilancio dello stoppino, un cilindro bagnato di 7 mm di diametro e 25,4 mm di lunghezza:
 
@@ -613,6 +618,7 @@ porta a 2 m con un profilo di potenza: l'esponente urbano, tra 0,15 e 0,30, dipe
 il profilo neutro (esponente 0,25). Il codice è scritto dalle equazioni dell'articolo. Il pacchetto thermofeel dell'ECMWF (licenza
 Apache-2.0, https://github.com/ecmwf/thermofeel) serve solo nei test, come riferimento indipendente: su 3.000 campioni la differenza
 massima è di 4 · 10⁻¹³ °C ({stato('sandbox')}). Il modello non conosce edifici e alberi: l'ombra è solo l'assenza di radiazione solare.
+{codice('WBGT_ALBEDO_SUOLO')} (Avanzate, sezione 6; predefinito {codice(str(CFG.predefiniti()['WBGT_ALBEDO_SUOLO']))}) sceglie l'albedo del suolo nella radiazione riflessa di globo e stoppino: acceso, dove la zona ha un'albedo di Sentinel-2 o della tabella per classe si usa quella (la stessa di Tmr e UTCI, riflessa = albedo · GHI), altrimenti 0,45 come Liljegren et al. (2008); spento, 0,45 sempre e risultati identici a quelli precedenti al 14/12/2026. L'albedo del globo (0,05) e dello stoppino (0,4) non cambiano. A parità di condizioni (T 32 °C, UR 40 %, GHI 800 W/m²) un'albedo di 0,2 invece di 0,45 abbassa il WBGT al sole di circa 1,2 °C ({stato('sandbox')}).
 
 Esempio. Con Ta = 34 °C e Tnw = 25 °C il WBGT all'ombra vale 0,7 · 25 + 0,3 · 34 = 27,7 °C, appena sotto la soglia di 28 °C usata per
 le ore di stress. In una serie oraria sintetica di tipo romano (giugno–settembre, 5 anni, clima storico) le ore all'anno con WBGT al sole ≥ 28 °C passano da
@@ -781,7 +787,8 @@ Esempio. Zona a 120 m, cella a 280 m: ΔT = −6,5 · (0,120 − 0,280) = +1,04 
 Con {codice('ERA5_COMPLETA')} la sezione 13 corregge le distribuzioni del modello con il Quantile Delta Mapping (QDM) di Cannon
 {cit('cannon')}: ogni valore futuro prende il quantile corrispondente di ERA5 e conserva il cambiamento del modello, in forma additiva per
 la temperatura e moltiplicativa per la precipitazione (rapporto massimo 10). Servono almeno 200 valori. La correzione non è applicata
-agli indicatori del rischio predefinito.
+agli indicatori del rischio predefinito. Con {codice('ERA5_COMPLETA')} la finestra storica resta intera in memoria e il futuro è estratto: se il runtime di Colab
+si riavvia da solo per esaurimento della RAM, le variabili e il percorso del repository si perdono e la prima cella eseguita dà «No module named edh_config»: basta rieseguire dalla cella 1b.
 
 {formula(r"\tau = \frac{\text{rango} - 0.5}{n} \qquad x^{*}_{\text{fut}} = F^{-1}_{\text{oss}}(\tau) + \left[x_{\text{fut}} - F^{-1}_{\text{mod,stor}}(\tau)\right]",
           [r"\(F^{-1}\): funzione quantile", r"forma additiva; per la precipitazione il termine tra parentesi è un rapporto"], f"Cannon et al. 2015 {cit('cannon')}")}
