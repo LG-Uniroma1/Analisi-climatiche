@@ -36,7 +36,7 @@ SEZIONI = {
         "per OpenStreetMap. La cache dei dati e sempre attiva: nessun secondo download."), parametri=[
         ("NOMI_IN_CHIARO", True, '{type:"boolean"}', "sigle e codici sostituiti da nomi in italiano in grafici e report (grafici CMCC esclusi)"),
         ("SCALA_COLORI", True, '{type:"boolean"}', "scala dei colori sempre visibile nelle mappe statiche"),
-        ("PARALLELO_DOWNLOAD", 2, '[1, 2, 3, 4]', "richieste Earth Data Hub in parallelo (1-4); scende da sola dopo un errore. 1 = sequenziale"),
+        ("PARALLELO_DOWNLOAD", 4, '[1, 2, 3, 4]', "richieste Earth Data Hub in parallelo (1-4, predefinito 4 dal 14/12/2026); scende da sola dopo un errore o se la RAM non basta. 1 = sequenziale"),
         ("SCADENZE_SERVIZI_GIORNI", None, '{type:"raw"}', 'None = predefiniti; oppure ad es. {"istat": 365, "overture": 90, "overpass": 7, "pun": 14}; None come valore = non scade'),
         ("OSM_MAX_AREA_KM2", 1000, '{type:"integer"}', "rettangolo massimo di una richiesta OpenStreetMap (Overpass), in km²"),
     ]),
@@ -151,6 +151,8 @@ SEZIONI = {
         ("PERICOLO_CAP", 3.0, '{type:"number"}', ""),
         _M + "**WBGT**: `liljegren` (predefinito) = temperatura di globo e di bulbo umido naturale dal bilancio di energia (Liljegren et al. 2008, edh_wbgt_liljegren.py: con il sole usa GHI, diretta, vento e pressione); `approssimato` = formula delle versioni precedenti all'11/12/2026 (bulbo umido psicrometrico di Stull, sottostima circa 3-4 °C al sole), per confronti.",
         ("WBGT_METODO", "liljegren", '["liljegren", "approssimato"]', ""),
+        _M + "**Albedo del suolo nella WBGT**: con `True` (predefinito dal 14/12/2026) la WBGT al sole di Liljegren usa, dove esiste, l'albedo di zona (Sentinel-2, poi tabella per classe, come per Tmr e UTCI) nella radiazione riflessa dal suolo di globo e stoppino; senza albedo di zona resta il valore fisso 0,45 di Liljegren et al. (2008). Con `False` la WBGT usa sempre 0,45 (risultati identici a quelli precedenti al 14/12/2026). Non cambia l'albedo del globo (0,05) né quella dello stoppino (0,4).",
+        ("WBGT_ALBEDO_SUOLO", True, '{type:"boolean"}', ""),
         _M + "**Scala dei servizi sensibili (esposizione E)**: assoluta, in funzioni sensibili pesate per km2 della zona (ospedali e strutture per anziani 1,5, scuole 1,0, divise per l'area della zona). `(lo, hi)`: `hi` e il valore di saturazione, predefinito 16,5 = 95 percentile delle celle di 1 km2 dei centri di Roma, Milano e Napoli (Overture Maps Places 2026-11-18 e elenco del Ministero della Salute 01/10/2026; docs/FORMULE.md): scelta empirica di progetto, non un limite di legge. Il punteggio non dipende dalle altre zone e funziona con una sola zona.",
         ("RANGE_FUNZIONI_SENSIBILI", (0.0, 16.5), '{type:"raw"}', ""),
     ]),
@@ -336,6 +338,9 @@ def deriva(ns, sezione=None):
     if s in (None, "6") and ns.get("WBGT_METODO") in ("liljegren", "approssimato"):
         import edh_wbgt_liljegren as WL
         WL.imposta_metodo(ns["WBGT_METODO"])   # metodo in vigore per tutti i calcoli WBGT (indicatori, mappe, report)
+    if s in (None, "6") and isinstance(ns.get("WBGT_ALBEDO_SUOLO"), bool):
+        import edh_wbgt_liljegren as WL
+        WL.imposta_albedo_suolo(ns["WBGT_ALBEDO_SUOLO"])   # albedo di zona nella WBGT al sole (True) oppure 0,45 fisso (False)
     if s in (None, "7b"):
         ns["SCALA_MAPPE_MODE"] = {"storico e futuro (stessa statistica)": "periodi", "storico, futuro e quattro statistiche": "periodi_e_statistiche",
                                   "una scala per ogni mappa (come prima)": "singola"}[ns["SCALA_MAPPE"]]
@@ -524,6 +529,8 @@ def controlla(ns, sezione):
             e.append("PESI_SEED: numero intero")
         if g("WBGT_METODO") not in ("liljegren", "approssimato"):
             e.append("WBGT_METODO: liljegren oppure approssimato")
+        if not isinstance(g("WBGT_ALBEDO_SUOLO"), bool):
+            e.append("WBGT_ALBEDO_SUOLO: True oppure False")
         r = g("RANGE_FUNZIONI_SENSIBILI")
         if not (isinstance(r, (tuple, list)) and len(r) == 2 and all(_numero(x) for x in r) and 0 <= r[0] < r[1]):
             e.append("RANGE_FUNZIONI_SENSIBILI: (lo, hi) con 0 <= lo < hi, in funzioni sensibili pesate per km2")

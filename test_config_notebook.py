@@ -239,7 +239,12 @@ def test_sezione_5e_con_credenziali_chiama_sentinel_senza_riscaricare(capsys, mo
     sr = types.ModuleType("edh_sentinel_raster")
     sr.prepara = lambda zones, **k: raster.append(k) or {"extra": {"ndvi": ("da", "crs")}, "avvisi": ["avviso di prova"], "esiti": [], "pu_stimate": 1.0, "anno": 2026}
     sr.sintesi = lambda r: ["NDVI prova"]
-    for nome, m in (("edh_sentinel", se), ("edh_sentinel_analisi", sa), ("edh_sentinel_raster", sr)):
+    piano, pianificato = {"passi_serie": {"ndvi": 10.0}, "voci": []}, []
+    sp = types.ModuleType("edh_sentinel_piano")
+    sp.pianifica = lambda zones, **k: pianificato.append(k) or piano
+    se.riepilogo_passi = lambda p: ["NDVI prova: passo 10 m"]
+    se.aggiorna_meta = lambda meta, cli, rr: meta.__setitem__("quota", cli.quota.riepilogo()) or meta
+    for nome, m in (("edh_sentinel", se), ("edh_sentinel_analisi", sa), ("edh_sentinel_raster", sr), ("edh_sentinel_piano", sp)):
         monkeypatch.setitem(sys.modules, nome, m)
     for k in ("CDSE_CLIENT_ID", "CDSE_CLIENT_SECRET"):
         monkeypatch.setenv(k, "x")      # il valore e poi ripristinato: la cella scrive i Secrets in os.environ
@@ -250,7 +255,11 @@ def test_sezione_5e_con_credenziali_chiama_sentinel_senza_riscaricare(capsys, mo
     assert len(chiamato) == 1 and chiamato[0]["riscarica"] is False and g["SENTINEL"]["meta"]["stato"] == "ok"
     assert len(raster) == 1 and raster[0]["cliente"] is chiamato[0]["cliente"] and chiamato[0]["cliente"] is not None   # una sola Quota condivisa
     assert g["RASTER_SENTINEL"] == {"ndvi": ("da", "crs")} and g["SENTINEL"]["meta"]["quota"]["richieste_esecuzione"] == 3
+    # il piano di PU e dei passi e fatto una volta, prima delle richieste, e condiviso da serie (5e) e raster (7b)
+    assert len(pianificato) == 1 and pianificato[0]["con_albedo"] is True and pianificato[0]["cliente"] is chiamato[0]["cliente"] and pianificato[0]["riscarica"] is False
+    assert chiamato[0]["piano"] is piano and raster[0]["piano"] is piano
     out = capsys.readouterr().out
+    assert "Passo e PU: NDVI prova: passo 10 m" in out
     assert "finto" not in out and "Raster satellitare: NDVI prova" in out and "AVVISO raster satellitare: avviso di prova" in out and "Emissività" in out   # i valori dei Secrets non sono stampati
     assert g["_cli"] is None and g["_cred"] is None
     # SENTINEL_RASTER = False: nessuna richiesta di raster e nessun livello
@@ -284,7 +293,11 @@ def test_sezione_5e_passa_alla_catena_l_esito_clms_il_suolo_ispra_e_l_italia(cap
     sa = types.ModuleType("edh_sentinel_analisi")
     sa.aggiungi_a_zone = lambda z, t: z
     sa.disponibili = lambda z: []
-    for nome, m in (("edh_sentinel", se), ("edh_sentinel_analisi", sa), ("edh_sentinel_raster", sr)):
+    sp = types.ModuleType("edh_sentinel_piano")
+    sp.pianifica = lambda zones, **k: {"passi_serie": {}, "voci": []}
+    se.riepilogo_passi = lambda p: []
+    se.aggiorna_meta = lambda meta, cli, rr: meta
+    for nome, m in (("edh_sentinel", se), ("edh_sentinel_analisi", sa), ("edh_sentinel_raster", sr), ("edh_sentinel_piano", sp)):
         monkeypatch.setitem(sys.modules, nome, m)
     orig = EM.prepara
     monkeypatch.setattr(EM, "prepara", lambda *a, **k: preso.append((a, k)) or orig(*a, **k))
@@ -459,3 +472,27 @@ def test_menu_discreti_validati_da_controlla():
     assert any("ORDINE_BBOX" in e for e in CFG.controlla(dict(base, ORDINE_BBOX="ESWN"), "5"))
     assert any("INDICI_LANCET_MIN_GIORNI" in e for e in CFG.controlla(dict(CFG.predefiniti("6c"), INDICI_LANCET_MIN_GIORNI=4), "6c"))
     assert any("ADDRESS_PICK" in e for e in CFG.controlla(dict(CFG.predefiniti("4"), ADDRESS_PICK=7), "4"))
+
+
+def test_celle_avanzate_rimettono_il_repository_nel_percorso_dopo_un_riavvio_del_runtime(tmp_path):
+    """Dopo un riavvio del runtime (per esempio per RAM esaurita con ERA5_COMPLETA = True) sys.path non contiene piu il repository, aggiunto solo dalla cella 1b:
+    la prima cella Avanzate falliva con «ModuleNotFoundError: No module named 'edh_config'». Ogni cella Avanzate ora rimette il repository nel percorso."""
+    import subprocess
+    avanzate = [c for c in CELLE if c["id"].startswith("cav")]
+    assert len(avanzate) == 20
+    for c in avanzate:
+        src = "".join(c["source"])
+        assert src.count("import edh_config as CFG") == 1
+        assert src.index('sys.path.insert(0, "/content/Analisi-climatiche")') < src.index("import edh_config as CFG"), c["id"]
+    finto = tmp_path / "Analisi-climatiche"
+    finto.symlink_to(ROOT, target_is_directory=True)       # nel sandbox non esiste /content: il percorso di Colab e sostituito da un collegamento al repository
+    codice = _src("cav013000").replace("/content/Analisi-climatiche", str(finto))
+    prova = ("import os, sys\nos.chdir(%r)\nsys.path = [p for p in sys.path if p not in ('', %r) and os.path.abspath(p) != %r]\n"
+             "assert 'edh_config' not in sys.modules\nexec(compile(%r, 'cav013', 'exec'), {})\nprint('OK', str(%r) in sys.path)\n") % (str(tmp_path), str(ROOT), str(ROOT), codice, str(finto))
+    env = {k: v for k, v in __import__("os").environ.items() if k != "PYTHONPATH"}
+    r = subprocess.run([sys.executable, "-c", prova], capture_output=True, text=True, env=env, cwd=str(tmp_path))
+    assert r.returncode == 0 and "OK True" in r.stdout, r.stdout + r.stderr
+    # la stessa cella senza la correzione (il repository non nel percorso) darebbe l'errore osservato in Colab
+    senza = codice.replace('sys.path.insert(0, "%s")' % finto, "pass")
+    r2 = subprocess.run([sys.executable, "-c", prova.replace(repr(codice), repr(senza))], capture_output=True, text=True, env=env, cwd=str(tmp_path))
+    assert r2.returncode != 0 and "No module named 'edh_config'" in r2.stderr
