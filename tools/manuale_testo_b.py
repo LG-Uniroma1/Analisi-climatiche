@@ -12,6 +12,12 @@ import manuale_capitoli as H
 from manuale_capitoli import cit, codice, figura, formula, nota, num, stato, tabella
 
 
+def _dpi_docx():
+    """Punti per pollice massimi delle immagini nel documento Word (edh_figure.DPI_DOCX)."""
+    import edh_figure as F
+    return int(F.DPI_DOCX)
+
+
 def _p(nome):
     """Valore predefinito di un parametro delle celle «Avanzate» (edh_config)."""
     return CFG.predefiniti()[nome]
@@ -282,6 +288,24 @@ L'impaginazione si sceglie con {codice('REPORT_LAYOUT')} (cella 11). Con {codice
 indicatori ha una tabella riassuntiva e figure a piccoli multipli (fino a 9 pannelli per pagina) e le schede dei singoli indicatori vanno
 nell'appendice «Schede degli indicatori»; con {codice('completo')} le schede, con le figure a piena pagina, restano nel corpo. I numeri
 sono gli stessi nei due modi.
+
+Ogni riquadro dei piccoli multipli di mappe è orientato come le mappe singole: nord in alto con la freccia e barra della scala (in una fascia
+bianca sotto i dati, così non coprono celle né zone), coordinate in gradi sui bordi, contorno blu delle zone e proporzione metrica; sopra la figura un'etichetta dice quante celle hanno un dato, il passo
+della griglia in gradi e in chilometri e il riquadro. Accanto alle tabelle con la media d'area c'è la tabella «Distribuzione tra le celle»
+(5° e 95° percentile e minimo-massimo tra le celle, storico, futuro e differenza) e le serie annue hanno la fascia tra il 5° e il 95°
+percentile delle celle. Nell'appendice ogni gruppo di schede comincia con le mappe per cella del valore storico e futuro (due indicatori
+per riga); la sezione dei sotto-indici del rischio mostra nove mappe per zona per pagina.
+
+Le mappe di dati satellitari e del terreno (impermeabilizzazione, NDVI, temperatura superficiale e anomalie, albedo, quota costruita,
+copertura erbacea, corpi idrici, quota e pendenza) mostrano il raster alla risoluzione nativa (10 m, 30 m per Landsat, circa 1 km per
+Sentinel-3), ritagliato sulle zone con un margine, con il contorno delle zone, una scala dei colori assoluta e la didascalia con risoluzione
+nativa, risoluzione mostrata e periodo; il valore per zona resta nella tabella. Il report usa i raster già in memoria (sezioni 5b2, 5e con
+{codice('SENTINEL_RASTER')}, 5f, 7b e 7c), senza nuovi download; se un raster manca, per esempio saltato per il tetto delle Processing
+Unit, la mappa è per zona e la didascalia dice perché. L'elenco completo delle figure per risoluzione del dato è in
+{codice('docs/RISOLUZIONE_FIGURE_REPORT.md')}.
+
+Le immagini del documento sono ridotte alla misura di stampa (al massimo {num(_dpi_docx())} punti per pollice) e salvate con una tavolozza
+di 256 colori: il file Word è molto più leggero e i testi delle figure restano leggibili.
 Ogni figura del report dichiara la fonte dei dati. Le sezioni senza dati (per esempio CAMS senza chiave) sono sostituite da una nota.
 
 {figura('report_pagina_riassunto.png', "Esempio di pagina della sintesi esecutiva del report Word. Dati sintetici.", 8)}
