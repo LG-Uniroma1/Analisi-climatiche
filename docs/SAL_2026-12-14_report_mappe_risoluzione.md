@@ -20,7 +20,7 @@ Riguarda `edh_report_compatto.multipli_mappe`. Ogni riquadro ha ora:
 - coordinate in gradi con la virgola, senza numeri sovrapposti nei riquadri stretti;
 - contorno blu delle zone e proporzione metrica;
 - barra dei colori per riquadro, con unità, corpo 8 pt e da 2 a 4 numeri tondi, con i decimali scelti in base al passo tra i numeri;
-- titolo con il nome italiano completo.
+- titolo con il nome italiano completo, mai troncato: va a capo su tutte le righe che servono sulla larghezza della colonna; se la figura supera una pagina si riducono le mappe (minimo 1,5 cm), non il corpo (8 pt). Vale anche per il nome sopra le coppie storico | futuro dell'appendice.
 
 Sotto la figura c'è l'etichetta del dominio: celle con dato, passo in gradi e in km, riquadro. Una differenza nulla ovunque usa la scala da −1 a 1 (prima i numeri erano dell'ordine di 1e-9).
 
@@ -72,10 +72,12 @@ Il report è prodotto da `tools/report_sintetico.py`, con raster sintetici: NDVI
 
 | | Prima (`2af3aec`) | Dopo |
 |---|---|---|
-| Dimensione del docx | 6,45 MB | 2,92 MB |
-| Pagine del PDF | 219 | 216 |
+| Dimensione del docx | 6,45 MB | 2,93 MB |
+| Pagine del PDF | 219 | 225 |
 | Sotto-indici (sezione 15) | 33 pagine | 9 pagine |
-| Appendice delle schede | 60 pagine | 74 pagine (con le mappe per cella storico e futuro, prima assenti) |
+| Appendice delle schede | 60 pagine | 82 pagine (con le mappe per cella storico e futuro, prima assenti, sei indicatori per pagina) |
+
+Le pagine in più vengono dalle mappe per cella dell'appendice e dalla fascia di nord e scala sotto i dati di ogni riquadro (richiesta del 14/12/2026: nord e barra della scala non devono coprire le celle), che porta le mappe dell'appendice da otto a sei indicatori per pagina; con la versione precedente, con nord e scala dentro i dati, il report sintetico aveva 216 pagine.
 
 Sul report del proprietario la sola compressione porta le immagini da 92,4 MB a 20,7 MB in 18 secondi (170 dpi, 256 colori). La prova è fatta in sandbox sul file docx esistente, senza rigenerarlo.
 

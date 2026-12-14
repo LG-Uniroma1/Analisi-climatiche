@@ -150,7 +150,10 @@ def _estensione_celle(das, zones=None):
     return F.estensione(*bb, margine=0.03)
 
 
-def _impagina(n, est, n_col=COLONNE, titoli=None, intestazione=None, mappa_max_cm=MAPPA_MAX_CM, dpi=150):
+_RIGA_TIT_CM = 0.30          # una riga di titolo a 8 pt (interlinea 1,05)
+
+
+def _impagina(n, est, n_col=COLONNE, titoli=None, intestazione=None, mappa_max_cm=MAPPA_MAX_CM, dpi=150, righe_extra=0):
     """Figura (larghezza utile) con n riquadri di mappa uguali in n_col colonne; misure in cm, proporzione metrica di est.
     Ritorna (fig, assi, barre): assi delle mappe e assi delle barre dei colori (uno per riquadro)."""
     import edh_figure as F
@@ -165,8 +168,20 @@ def _impagina(n, est, n_col=COLONNE, titoli=None, intestazione=None, mappa_max_c
         mh = mappa_max_cm; mw = mh / est["aspetto"]
     righe_int = F.a_capo(intestazione, W - 0.2, F.FS["nota"]).count("\n") + 1 if intestazione else 0
     h_int = righe_int * 0.36 + 0.15 if intestazione else 0.1
-    riga = _TIT_CM + mh + _FASCIA_CM + _TICK_CM + _BAR_CM
-    H = h_int + nr * riga + 0.1
+    # titoli mai troncati: tutte le righe che servono, a capo sulla larghezza fissa della colonna (non dipende dalla mappa); ogni riga di riquadri
+    # ha la fascia del titolo che le serve; se la figura supera l'altezza di una pagina si riducono le mappe, non il testo (minimo 1,5 cm)
+    slot = (W - _SX_CM - _DX_CM - (nc - 1) * _GAP_CM) / nc
+    largo_tit = slot + _GAP_CM - 0.05
+    tit_r = []
+    for r in range(nr):
+        tt = (titoli or [])[r * nc:(r + 1) * nc]
+        righe = max([F.a_capo(t, largo_tit, F.FS["tick"]).count("\n") + 1 for t in tt] or [1]) + int(righe_extra)
+        tit_r.append(max(_TIT_CM, 0.13 + righe * _RIGA_TIT_CM))
+    resto = _FASCIA_CM + _TICK_CM + _BAR_CM
+    mh_max = (F.ALTEZZA_MAX_CM - 0.15 - h_int - sum(tit_r)) / nr - resto
+    if mh > mh_max:
+        mh = max(mh_max, 1.5); mw = mh / est["aspetto"]
+    H = h_int + sum(tit_r) + nr * (mh + resto) + 0.1
     # la fascia allunga il riquadro verso sud: stessa scala in gradi per cm, quindi la proporzione metrica non cambia
     est_f = dict(est, y0=est["y0"] - _FASCIA_CM * (est["y1"] - est["y0"]) / mh, aspetto=(mh + _FASCIA_CM) / mw)
     est_f["y_dati"] = est["y0"]
@@ -175,19 +190,21 @@ def _impagina(n, est, n_col=COLONNE, titoli=None, intestazione=None, mappa_max_c
     fig.patch.set_facecolor("white")
     if intestazione:
         fig.text(0.1 / W, 1 - 0.08 / H, F.a_capo(intestazione, W - 0.2, F.FS["nota"]), ha="left", va="top", fontsize=F.FS["nota"], color="#333333", linespacing=1.15)
-    largo = nc * mw + (nc - 1) * _GAP_CM
-    x0 = _SX_CM + (W - _SX_CM - _DX_CM - largo) / 2
+    fig._edh_colonna_cm = slot
+    passo = slot + _GAP_CM                   # colonne a passo fisso: la mappa sta al centro della sua colonna, il titolo usa tutta la colonna
+    x0 = _SX_CM + (slot - mw) / 2
     assi, barre = [], []
     for k in range(n):
         r, c = divmod(k, nc)
-        xl = x0 + c * (mw + _GAP_CM)
-        yt = h_int + r * riga
-        ax = fig.add_axes([xl / W, 1 - (yt + _TIT_CM + mh + _FASCIA_CM) / H, mw / W, (mh + _FASCIA_CM) / H])
+        xl = x0 + c * passo
+        tit_cm = tit_r[r]
+        yt = h_int + sum(tit_r[:r]) + r * (mh + resto)
+        ax = fig.add_axes([xl / W, 1 - (yt + tit_cm + mh + _FASCIA_CM) / H, mw / W, (mh + _FASCIA_CM) / H])
         ax._edh_mappa = True
         ax._edh_est = est_f
         if titoli and k < len(titoli):
-            ax.set_title(F.a_capo(titoli[k], mw + _GAP_CM - 0.05, F.FS["tick"], max_righe=2), fontsize=F.FS["tick"], pad=2, linespacing=1.05)
-        bx = fig.add_axes([(xl + _BARRA_RIENTRO_CM) / W, 1 - (yt + _TIT_CM + mh + _FASCIA_CM + _TICK_CM + 0.28) / H, (mw - 2 * _BARRA_RIENTRO_CM) / W, 0.22 / H])
+            ax.set_title(F.a_capo(titoli[k], largo_tit, F.FS["tick"]), fontsize=F.FS["tick"], pad=2, linespacing=1.05)
+        bx = fig.add_axes([(xl + _BARRA_RIENTRO_CM) / W, 1 - (yt + tit_cm + mh + _FASCIA_CM + _TICK_CM + 0.28) / H, (mw - 2 * _BARRA_RIENTRO_CM) / W, 0.22 / H])
         assi.append(ax); barre.append(bx)
     return fig, assi, barre, nc
 
@@ -354,16 +371,21 @@ def mappe_gruppo(cards, path, zones=None, dpi=130, per_figura=PER_FIGURA_GRUPPO)
         for c in blocco:
             (h0, h1), (f0, f1) = c["d"]["h"]["window"], c["d"]["f"]["window"]
             titoli += [f"storico {h0}-{h1}", f"futuro {f0}-{f1}"]
-        fig, assi, barre, nc = _impagina(2 * len(blocco), est, n_col=4, titoli=titoli, intestazione=None, mappa_max_cm=MAPPA_SCHEDA_CM, dpi=dpi)
+        nomi, extra = None, 0
+        for _giro in range(3):     # nome dell'indicatore sopra la coppia, intero su piu righe se serve: la fascia del titolo si allarga
+            fig, assi, barre, nc = _impagina(2 * len(blocco), est, n_col=4, titoli=titoli, intestazione=None, mappa_max_cm=MAPPA_SCHEDA_CM, dpi=dpi,
+                                             righe_extra=extra)
+            largo = 2 * fig._edh_colonna_cm + _GAP_CM - 0.05     # il nome sta sopra le due colonne della coppia
+            nomi = [F.a_capo(c["label"] + (f" ({c['unit_d']})" if c.get("unit_d") else ""), largo, F.FS["tick"]) for c in blocco]
+            serve = max(t.count("\n") + 1 for t in nomi)
+            if serve <= extra:
+                break
+            extra = serve
         H = fig.get_figheight() * 2.54
-        for k, c in enumerate(blocco):      # nome dell'indicatore e unita su una riga sopra la coppia (la seconda riga del titolo dice il periodo)
+        for k, c in enumerate(blocco):
             p0, p1 = assi[2 * k].get_position(), assi[2 * k + 1].get_position()
-            largo = (p1.x1 - p0.x0) * fig.get_figwidth() * 2.54
-            u = f" ({c['unit_d']})" if c.get("unit_d") else ""
-            em = F.FS["tick"] * F.EM_CARATTERE * 2.54 / 72
-            nome = F.a_capo(c["label"], max(largo - len(u) * em, 1.0), F.FS["tick"], max_righe=1) + u   # se troppo lungo si accorcia il nome, non l'unita
-            fig.text((p0.x0 + p1.x1) / 2, p0.y1 + 0.38 / H, nome,
-                     ha="center", va="bottom", fontsize=F.FS["tick"], fontweight="bold")
+            fig.text((p0.x0 + p1.x1) / 2, p0.y1 + 0.38 / H, nomi[k],
+                     ha="center", va="bottom", fontsize=F.FS["tick"], fontweight="bold", linespacing=1.05)
         for k, c in enumerate(blocco):
             mh, mf = c["d"]["h"]["map"], c["d"]["f"]["map"]
             lo, hi = _scala_coppia(mh, mf)

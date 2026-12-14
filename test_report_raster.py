@@ -347,3 +347,36 @@ def test_scala_coppia_e_barra_con_campo_costante():
             plt.close(fig)
     finally:
         mpl.rcParams.update(prima)
+
+
+def test_titoli_lunghi_a_capo_senza_troncare(tmp_path):
+    """Nomi lunghi degli indicatori (fino a circa 100 caratteri) interi su più righe, mai con «…», nei piccoli multipli e nelle mappe di gruppo;
+    la figura resta entro l'altezza di una pagina con corpo 8 pt."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from PIL import Image
+    lungo = "Gradi-giorno di raffrescamento, definizione Eurostat (Tmedia − 21 °C nei giorni con Tmedia ≥ 24 °C)"
+    cs = [_scheda(f"v{i}", lungo if i % 2 == 0 else "Temperatura minima più alta (massimo annuo di Tmin)") for i in range(9)]
+    p = CP.multipli_mappe(cs, tmp_path / "m.png", dpi=50, zones=_zone())
+    out = CP.mappe_gruppo(cs[:6], tmp_path / "g.png", zones=_zone(), dpi=50)
+    for q in [p] + [o for o, _ in out]:
+        m = F.leggi_meta(q)
+        assert m["font_min_pt"] >= 8.0 and m["problemi_testo"] == 0 and m["problemi_scala"] == 0
+        assert Image.open(q).height / 50 * 2.54 <= F.ALTEZZA_MAX_CM + 0.05
+    fig_axes = []
+    orig = CP._chiudi_scala
+
+    def _cattura(fig, assi):
+        orig(fig, assi)
+        fig_axes.append(fig)
+    CP._chiudi_scala = _cattura
+    try:
+        CP.multipli_mappe(cs, tmp_path / "m2.png", dpi=50, zones=_zone())
+        CP.mappe_gruppo(cs[:6], tmp_path / "g2.png", zones=_zone(), dpi=50)
+    finally:
+        CP._chiudi_scala = orig
+    testi = [t.get_text() for fig in fig_axes for t in fig.findobj(matplotlib.text.Text)]
+    unito = " ".join(" ".join(t.split()) for t in testi)
+    assert "…" not in unito and "Tmedia ≥ 24 °C) (°C)" in unito
+    plt.close("all")
