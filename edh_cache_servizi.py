@@ -99,6 +99,12 @@ def fresco(percorso, servizio, riscarica=None, scadenza_giorni=None, ora=None):
     return True
 
 
+def presente(servizio, nome, cache_dir=None, riscarica=None, scadenza_giorni=None):
+    """True se `nome` (file della cache del servizio) e fresco, cioe una richiesta con quel nome non farebbe rete. Non legge il file e non tocca i contatori."""
+    cart = _cartella(servizio, cache_dir)
+    return cart is not None and fresco(cart / nome, servizio, riscarica, scadenza_giorni)
+
+
 def _quarantena(cartella, percorso, motivo):
     q = cartella / "_quarantena"
     q.mkdir(parents=True, exist_ok=True)

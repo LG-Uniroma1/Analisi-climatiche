@@ -113,3 +113,47 @@ def test_add_section_una_zona_correlazioni_non_calcolabili(tmp_path, monkeypatch
     celle = " ".join(c.text for t in doc.tables for row in t.rows for c in row.cells)
     assert "Non calcolabile: servono almeno 5 zone" in testo and "nessun valore sostitutivo" in testo
     assert "nan" not in celle.lower().split() and "rho di Spearman" not in celle
+
+
+def _meta_richieste():
+    v = lambda ind, z, a, st, **k: dict(tipo=k.pop("tipo", "serie"), indicatore=ind, zona=z, anno=a, passo_m=k.pop("passo", 20.0), pu_stimate=k.pop("stima", 100.0), pu_lette=k.pop("lette", None),
+                                          stato=st, motivo=k.pop("motivo", ""))
+    r = [v("ndvi", "A", 2024, "rete", lette=120.0), v("ndvi", "A", 2023, "saltata", motivo="tetto di 1000 PU per esecuzione raggiunto"), v("ndvi", "A", 2022, "cache", stima=None),
+         v("lst_giorno", "A", 2024, "rete", passo=30.0, lette=40.0), v("ndvi", "(area)", 2024, "rete", tipo="raster", passo=20.0, lette=300.0)]
+    return {"stato": "parziale", "anni": [2024], "avvisi": [], "richieste": r, "passi_m": {"ndvi": 20.0, "lst_giorno": 30.0}, "passi_raster_m": {"ndvi": 20.0},
+            "conteggi": S_conteggi(r), "quota": {"richieste_esecuzione": 3, "pu_stimate_esecuzione": 300.0, "pu_lette_esecuzione": 460.0, "pu_conteggiate_tetto": 460.0, "fattore_pu": 1.5,
+                                                  "limiti": {"pu_mese": 10000, "richieste_mese": 10000, "pu_max_esecuzione": 1000.0}}}
+
+
+def S_conteggi(r):
+    import edh_sentinel as S
+    return S.conteggi_richieste(r)
+
+
+def test_report_richiesti_e_ottenuti_passi_e_pu_lette():
+    t = " ".join(RSE.testo_meta(_meta_richieste()))
+    assert "NDVI (serie per zona): richieste 3, ottenute 2 (1 dalla rete, 1 dalla cache), saltate 1" in t and "passo 20 m" in t
+    assert "NDVI (raster): richieste 1, ottenute 1" in t
+    assert "PU lette dall'intestazione delle risposte: 460" in t and "fattore adattivo" in t and "invece di 10 m" in t
+
+
+def test_report_tabella_richieste_per_richiesta_e_aggregata_se_lunga():
+    tr = RSE.tabella_richieste(_meta_richieste())
+    assert list(tr.columns) == ["Indicatore", "Zona", "Anno", "Passo [m]", "Stima [PU]", "Lette [PU]", "Stato", "Motivo"] and len(tr) == 5
+    assert tr.loc[1, "Stato"] == "saltata" and "tetto di 1000 PU" in tr.loc[1, "Motivo"] and tr.loc[2, "Stima [PU]"] == "n.d." and tr.loc[0, "Lette [PU]"] == "120.0"
+    m = _meta_richieste()
+    m["richieste"] = [dict(m["richieste"][0], anno=2000 + i) for i in range(100)] + [m["richieste"][1]]
+    tl = RSE.tabella_richieste(m)
+    assert len(tl) == 2 and tl.iloc[0]["Stato"] == "saltata" and tl.iloc[1]["Zona"] == "100 richieste" and "manifest" in tl.iloc[1]["Motivo"]
+    assert RSE.tabella_richieste({}) is None
+
+
+def test_add_section_con_tabella_delle_richieste(tmp_path, monkeypatch):
+    monkeypatch.setattr(X, "_add_basemap", lambda ax, crs=4326, source="": True)
+    doc = Document()
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        RSE.add_section(doc, {"fig": 0}, 7, {"meta": _meta_richieste()}, _z(notte=False), png_dir=tmp_path, dpi=50)
+    testo = "\n".join(p.text for p in doc.paragraphs)
+    assert "Richieste a Copernicus Data Space (una riga per richiesta" in testo
+    assert any(t.rows[0].cells[0].text == "Indicatore" and len(t.rows) == 6 for t in doc.tables)

@@ -269,20 +269,53 @@ def _controlla(percorso, bande=1):
         src.read(1)
 
 
-# ---------------------------------------------------------------- scarico con cache
-def _uno(ind, zones, anno, margine_m, cliente, cache_dir, riscarica, soglie_ndvi, oggi, con_albedo=False, con_emissivita=False):
+# ---------------------------------------------------------------- costo, passo e scarico con cache
+def _passo_base(ind, passo_m=None):
+    """Passo richiesto: nativo del sensore; solo l'NDVI (e l'albedo nella sua richiesta) puo avere un passo piu grosso (20 o 30 m) deciso dal piano di PU."""
+    return float(passo_m) if (passo_m and ind == "ndvi") else RISOLUZIONE_M[ind]
+
+
+def costo_raster(ind, zones, anno, margine_m, passo_m=None, cache_dir=None, riscarica=False, soglie_ndvi=None, oggi=None, con_albedo=False, con_emissivita=False):
+    """Costo di una richiesta raster senza farla: dict(pu = PU stimate da spendere (0 se il GeoTIFF e in cache), pu_nominale = stima della richiesta, res, pixel, in_cache, applicabile).
+    applicabile = False se l'anno e prima della disponibilita del dato o l'estate non e conclusa (nessuna richiesta)."""
+    oggi = oggi or date.today()
+    con_albedo = bool(con_albedo) and ind == "ndvi"
+    con_emissivita = bool(con_emissivita) and ind == "lst_giorno"
+    if anno < S.ANNO_MIN[ind] or oggi < date(anno, 9, 1):
+        return {"pu": 0.0, "pu_nominale": 0.0, "res": None, "pixel": None, "in_cache": False, "applicabile": False}
+    epsg, bounds, w, h, res = riquadro(zones, margine_m, _passo_base(ind, passo_m))
+    pu = stima_pu(ind, w, h, con_albedo)
+    nome = _nome_file(ind, anno, epsg, bounds, res, soglie_ndvi, con_albedo, con_emissivita)
+    cache = CS.presente("cdse", nome, cache_dir=cache_dir, riscarica=riscarica, scadenza_giorni=365)
+    return {"pu": 0.0 if cache else pu, "pu_nominale": pu, "res": res, "pixel": [w, h], "in_cache": bool(cache), "applicabile": True}
+
+
+def passo_raster(ind, zones, anno, margine_m, cliente=None, cache_dir=None, riscarica=False, soglie_ndvi=None, oggi=None, con_albedo=False, con_emissivita=False, residuo=None):
+    """Passo del raster quando non c'e un piano: 10 m se la stima sta nelle PU residue del tetto o se il GeoTIFF e in cache; altrimenti 20 e poi 30 m (il minimo che ci sta; se nessuno ci sta, 30 m
+    e la richiesta sara saltata dal tetto). Solo per l'NDVI (con l'albedo); gli altri indicatori restano al passo nativo. Ritorna (passo, nel_budget, costi)."""
+    if ind != "ndvi":
+        return RISOLUZIONE_M[ind], True, []
+    costi = [(p, costo_raster(ind, zones, anno, margine_m, p, cache_dir, riscarica, soglie_ndvi, oggi, con_albedo, con_emissivita)["pu"]) for p in S.PASSI_NDVI_M]
+    if residuo is None:
+        residuo = cliente.quota.pu_residue() if cliente is not None else float("inf")
+    f = cliente.quota.fattore() if cliente is not None else 1.0
+    passo, ok = S.scegli_passo(costi, residuo, f)
+    return passo, ok, costi
+
+
+def _uno(ind, zones, anno, margine_m, cliente, cache_dir, riscarica, soglie_ndvi, oggi, con_albedo=False, con_emissivita=False, passo_m=None, riserva=0.0):
     """Raster di un indicatore. Ritorna (esito dict, (DataArray, crs) oppure None, dict di strati aggiuntivi: {"albedo": (DataArray, crs)} con con_albedo per l'NDVI,
     {"emissivita": (DataArray, crs)} con con_emissivita per la LST diurna; vuoto altrimenti). Non solleva: ogni problema e nell'esito."""
     con_albedo = bool(con_albedo) and ind == "ndvi"
     con_emissivita = bool(con_emissivita) and ind == "lst_giorno"
-    esito = {"indicatore": ind, "etichetta": ETICHETTA[ind], "anno": int(anno), "stato": "saltato", "motivo": "", "pu_stimate": None, "pixel": None, "risoluzione_m": None, "albedo": con_albedo, "emissivita": con_emissivita}
+    esito = {"indicatore": ind, "etichetta": ETICHETTA[ind], "anno": int(anno), "stato": "saltato", "motivo": "", "pu_stimate": None, "pu_lette": None, "pixel": None, "risoluzione_m": None, "passo_richiesto_m": _passo_base(ind, passo_m), "albedo": con_albedo, "emissivita": con_emissivita, "causa": ""}
     if anno < S.ANNO_MIN[ind]:
         esito["motivo"] = f"anno {anno} prima della disponibilita del dato (dal {S.ANNO_MIN[ind]})"
         return esito, None, {}
     if oggi < date(anno, 9, 1):
         esito["motivo"] = f"estate {anno} non ancora conclusa"
         return esito, None, {}
-    epsg, bounds, w, h, res = riquadro(zones, margine_m, RISOLUZIONE_M[ind])
+    epsg, bounds, w, h, res = riquadro(zones, margine_m, _passo_base(ind, passo_m))
     pu = stima_pu(ind, w, h, con_albedo)   # le bande in ingresso sono le stesse con l'emissivita: stessa stima
     esito.update(pu_stimate=round(pu, 2), pixel=[w, h], risoluzione_m=res)
     nome = _nome_file(ind, anno, epsg, bounds, res, soglie_ndvi, con_albedo, con_emissivita)
@@ -292,11 +325,11 @@ def _uno(ind, zones, anno, margine_m, cliente, cache_dir, riscarica, soglie_ndvi
         if cliente is None:
             raise S.ErroreCDSE("credenziali CDSE non disponibili (CDSE_CLIENT_ID e CDSE_CLIENT_SECRET) e immagine non in cache")
         cliente.token()   # senza credenziali o con autenticazione rifiutata: errore subito, nessuna richiesta
-        ok, motivo = cliente.quota.puo_spendere(pu)
+        ok, motivo = cliente.quota.puo_spendere(pu, riserva)
         if not ok:
             raise S.QuotaEsaurita(f"stima {pu:.1f} PU, {motivo}")
         stato["rete"] = True
-        r = cliente.post(URL, payload(ind, epsg, bounds, w, h, anno, soglie_ndvi, con_albedo=con_albedo, con_emissivita=con_emissivita), pu, accept="image/tiff")
+        r = cliente.post(URL, payload(ind, epsg, bounds, w, h, anno, soglie_ndvi, con_albedo=con_albedo, con_emissivita=con_emissivita), pu, accept="image/tiff", traccia=esito)
         with open(tmp, "wb") as f:
             f.write(r.content)
 
@@ -307,13 +340,13 @@ def _uno(ind, zones, anno, margine_m, cliente, cache_dir, riscarica, soglie_ndvi
         alb = leggi_geotiff(p, epsg_ripiego=epsg, bounds_ripiego=bounds, ind="albedo", banda=2) if con_albedo else None
         emi = leggi_geotiff(p, epsg_ripiego=epsg, bounds_ripiego=bounds, ind="emissivita", banda=2) if con_emissivita else None
     except S.QuotaEsaurita as ex:
-        esito["motivo"] = str(ex)
+        esito.update(motivo=str(ex), causa="quota")
         return esito, None, {}
     except S.ErroreCDSE as ex:
-        esito["motivo"] = str(ex)
+        esito.update(motivo=str(ex), causa="errore")
         return esito, None, {}
     except Exception as ex:   # rete, GeoTIFF illeggibile, disco: il resto del notebook prosegue
-        esito["motivo"] = f"{type(ex).__name__}: {S.pulisci(ex, 120)}"
+        esito.update(motivo=f"{type(ex).__name__}: {S.pulisci(ex, 120)}", causa="errore")
         return esito, None, {}
     ok_alb = alb is not None and bool(np.isfinite(alb[0].values).any())
     ok_emi = emi is not None and bool(np.isfinite(emi[0].values).any())
@@ -329,28 +362,46 @@ def _uno(ind, zones, anno, margine_m, cliente, cache_dir, riscarica, soglie_ndvi
     return esito, ((da, crs) if np.isfinite(da.values).any() else None), piu
 
 
-def prepara(zones, anni=None, indicatori=INDICATORI, margine_m=None, cache_dir=None, cliente=None, riscarica=False, soglie_ndvi=None, oggi=None, con_albedo=False, con_emissivita=False):
+def voce_richiesta(esito):
+    """Voce dell'elenco delle richieste (come le serie per zona di edh_sentinel.esegui): tipo raster, zona '(area)', stima, PU lette, stato (rete, cache, vuoto, saltata, errore) e motivo."""
+    st = esito.get("stato")
+    if st == "saltato":
+        st = "errore" if esito.get("causa") == "errore" else "saltata"
+    return {"tipo": "raster", "indicatore": esito["indicatore"], "zona": "(area)", "anno": esito["anno"], "passo_m": esito.get("risoluzione_m") or esito.get("passo_richiesto_m"),
+            "pu_stimate": esito.get("pu_stimate"), "pu_lette": esito.get("pu_lette"), "stato": st, "motivo": esito.get("motivo") or "",
+            "albedo": bool(esito.get("albedo")), "emissivita": bool(esito.get("emissivita")), "pixel": esito.get("pixel")}
+
+
+def prepara(zones, anni=None, indicatori=INDICATORI, margine_m=None, cache_dir=None, cliente=None, riscarica=False, soglie_ndvi=None, oggi=None, con_albedo=False, con_emissivita=False, piano=None):
     """Raster per la mappa 7b. `cliente`: edh_sentinel.Cliente con la Quota della sezione 5e (None: solo cache). Ritorna dict:
     extra (chiave -> (DataArray, crs), da passare a save_stat_map come raster_extra), avvisi (testo per il notebook), esiti (uno per indicatore), pu_stimate (somma delle richieste fatte), anno.
     con_albedo=True: la richiesta dell'NDVI (fatta anche se "ndvi" non e tra gli indicatori) ha una seconda banda con l'albedo a banda larga; extra["albedo"] = (DataArray, crs) e ris["albedo"] lo riporta.
     Con con_albedo=True e "ndvi" non richiesto, extra non contiene "ndvi" (solo "albedo").
     con_emissivita=True: la richiesta della LST diurna (fatta anche se "lst_giorno" non e tra gli indicatori) ha una seconda banda con l'emissivita di Sobrino; ris["emissivita"] = {"lst": (DataArray, crs), "eps": (DataArray, crs)} (LST e emissivita di Sobrino sulla stessa griglia)
     e extra["lst_giorno"] resta la LST con l'emissivita di Sobrino (la correzione della quota costruita e fatta da edh_emissivita). Con "lst_giorno" non richiesto, extra non lo contiene.
-    Mai eccezioni: indicatori non ottenuti sono negli avvisi."""
+    piano: risultato di edh_sentinel_piano.pianifica (passo del raster NDVI e dell'albedo deciso con le serie); None = passo scelto qui con le PU residue del tetto (passo_raster).
+    Ritorna anche voci (elenco delle richieste con stima, PU lette, stato, motivo). Mai eccezioni: indicatori non ottenuti sono negli avvisi."""
     oggi = oggi or date.today()
     anno = anno_raster(anni, oggi)
     margine_m = MARGINE_RASTER_M if margine_m is None else margine_m
     extra, avvisi, esiti, pu_rete, aggiuntivi = {}, [], [], 0.0, {}
     if zones is None or len(zones) == 0:
-        return {"extra": extra, "avvisi": ["raster saltato: nessuna zona"], "esiti": esiti, "pu_stimate": 0.0, "anno": anno, "emissivita": None}
+        return {"extra": extra, "avvisi": ["raster saltato: nessuna zona"], "esiti": esiti, "pu_stimate": 0.0, "anno": anno, "emissivita": None, "voci": []}
     chiesti = set(indicatori or [])
     if con_albedo:
         chiesti.add("ndvi")   # l'albedo viaggia nella richiesta dell'NDVI
     if con_emissivita:
         chiesti.add("lst_giorno")   # l'emissivita viaggia nella richiesta della LST diurna
+    voci = []
     for ind in [i for i in INDICATORI if i in chiesti]:
-        esito, ris, piu = _uno(ind, zones, anno, margine_m, cliente, cache_dir, riscarica, soglie_ndvi, oggi, con_albedo=con_albedo, con_emissivita=con_emissivita)
+        passo = None
+        if ind == "ndvi":
+            passo = ((piano or {}).get("passi_raster") or {}).get("ndvi")
+            if passo is None:
+                passo, _ok, _c = passo_raster(ind, zones, anno, margine_m, cliente, cache_dir, riscarica, soglie_ndvi, oggi, con_albedo, con_emissivita)
+        esito, ris, piu = _uno(ind, zones, anno, margine_m, cliente, cache_dir, riscarica, soglie_ndvi, oggi, con_albedo=con_albedo, con_emissivita=con_emissivita, passo_m=passo)
         esiti.append(esito)
+        voci.append(voce_richiesta(esito))
         alb = piu.get("albedo")
         if alb is not None:
             extra["albedo"] = alb
@@ -362,13 +413,17 @@ def prepara(zones, anni=None, indicatori=INDICATORI, margine_m=None, cache_dir=N
             if esito["stato"] == "rete":
                 pu_rete += esito["pu_stimate"] or 0.0
             if esito["risoluzione_m"] and esito["risoluzione_m"] > RISOLUZIONE_M[ind] * 1.001:
-                avvisi.append(f"{ETICHETTA[ind]}: area grande, passo richiesto {esito['risoluzione_m']:g} m invece di {RISOLUZIONE_M[ind]:g} m "
-                              f"(limite di {LATO_MAX_PX} pixel per richiesta)")
+                if esito["passo_richiesto_m"] > RISOLUZIONE_M[ind] * 1.001:
+                    avvisi.append(f"{ETICHETTA[ind]}: passo {esito['risoluzione_m']:g} m invece di {RISOLUZIONE_M[ind]:g} m (la stima a {RISOLUZIONE_M[ind]:g} m supera le PU residue del tetto; "
+                                  f"passo scelto dal piano: {esito['passo_richiesto_m']:g} m" + (f"; {LATO_MAX_PX} pixel per lato al massimo" if esito["risoluzione_m"] > esito["passo_richiesto_m"] * 1.001 else "") + ")")
+                else:
+                    avvisi.append(f"{ETICHETTA[ind]}: area grande, passo richiesto {esito['risoluzione_m']:g} m invece di {RISOLUZIONE_M[ind]:g} m "
+                                  f"(limite di {LATO_MAX_PX} pixel per richiesta)")
         elif esito["stato"] == "vuoto":
             avvisi.append(f"{ETICHETTA[ind]} ({anno}): {esito['motivo']}")
         else:
             avvisi.append(f"{ETICHETTA[ind]} ({anno}): raster saltato, {esito['motivo']}")
-    return {"extra": extra, "avvisi": avvisi, "esiti": esiti, "pu_stimate": round(pu_rete, 2), "anno": anno, "emissivita": aggiuntivi.get("emissivita")}
+    return {"extra": extra, "avvisi": avvisi, "esiti": esiti, "pu_stimate": round(pu_rete, 2), "anno": anno, "emissivita": aggiuntivi.get("emissivita"), "voci": voci}
 
 
 def sintesi(ris):

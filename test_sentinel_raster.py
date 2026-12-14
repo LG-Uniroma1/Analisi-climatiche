@@ -328,3 +328,45 @@ def test_quota_condivisa_con_la_sezione_5e(tmp_path):
     pu_5e = cli.quota.run["pu_stimate"]
     r = SR.prepara(_zones(), anni=[2024], cache_dir=str(tmp_path), cliente=cli, oggi=OGGI, indicatori=["ndvi"])
     assert cli.quota.run["richieste"] == 3 and cli.quota.run["pu_stimate"] == pytest.approx(pu_5e + r["esiti"][0]["pu_stimate"], abs=0.05)
+
+
+# ---------------------------------------------------------------- passo deciso dal tetto di PU, PU lette e elenco delle richieste
+def _grande():
+    return gpd.GeoDataFrame({"zone_id": ["G"]}, geometry=[box(12.0, 41.5, 12.2, 41.7)], crs=4326)
+
+
+def test_raster_area_nel_budget_resta_a_10_m_e_le_pu_lette_sono_nell_elenco(tmp_path):
+    cli, sess = _cliente(tmp_path)
+    r = SR.prepara(_zones(), margine_m=200.0, cache_dir=str(tmp_path), cliente=cli, oggi=OGGI, indicatori=["ndvi"])
+    e = r["esiti"][0]
+    assert e["risoluzione_m"] == 10.0 and e["passo_richiesto_m"] == 10.0 and r["avvisi"] == []
+    v = r["voci"][0]
+    assert v["tipo"] == "raster" and v["indicatore"] == "ndvi" and v["zona"] == "(area)" and v["anno"] == 2024 and v["stato"] == "rete" and v["albedo"] is False
+    assert v["pu_lette"] == 1.5 and v["pu_stimate"] > 0 and v["passo_m"] == 10.0
+
+
+def test_raster_area_grande_passo_minimo_che_sta_nel_tetto(tmp_path):
+    z = _grande()
+    pu = {p: SR.costo_raster("ndvi", z, 2024, 200.0, p, oggi=OGGI)["pu"] for p in S.PASSI_NDVI_M}
+    assert pu[10.0] > 400.0 > pu[20.0]
+    cli, sess = _cliente(tmp_path, pu_max=400.0)
+    r = SR.prepara(z, margine_m=200.0, cache_dir=str(tmp_path), cliente=cli, oggi=OGGI, indicatori=["ndvi"])
+    e = r["esiti"][0]
+    assert e["stato"] == "rete" and e["risoluzione_m"] == 20.0 and e["passo_richiesto_m"] == 20.0
+    assert sess.richieste()[0][1]["json"]["output"]["width"] == e["pixel"][0]
+    assert any("passo 20 m invece di 10 m" in a and "PU residue" in a for a in r["avvisi"])
+    # senza cliente (solo cache) e con tetto largo: 10 m; con un residuo troppo basso: 30 m e non nel budget
+    p, ok, _c = SR.passo_raster("ndvi", z, 2024, 200.0, cliente=None, oggi=OGGI)
+    assert p == 10.0 and ok
+    p2, ok2, _c2 = SR.passo_raster("ndvi", z, 2024, 200.0, residuo=10.0, oggi=OGGI)
+    assert p2 == 30.0 and not ok2
+
+
+def test_raster_tetto_su_max_stima_lette_salta_e_dichiara(tmp_path):
+    sess = _Sess(risposta=lambda p: _R(200, _tiff(p, _q_per_tipo(p)), headers={"x-processingunits-spent": "900"}))
+    cli, _s = _cliente(tmp_path, sess=sess, pu_max=1000.0)
+    r = SR.prepara(_zones(), margine_m=200.0, cache_dir=str(tmp_path), cliente=cli, oggi=OGGI, indicatori=["lst_giorno", "lst_notte"])
+    stati = {v["indicatore"]: v["stato"] for v in r["voci"]}
+    assert stati["lst_giorno"] == "rete" and stati["lst_notte"] == "saltata"
+    assert "tetto di 1000 PU" in [v for v in r["voci"] if v["indicatore"] == "lst_notte"][0]["motivo"]
+    assert cli.quota.pu_effettive() == 900.0 and cli.quota.fattore() > 1.0

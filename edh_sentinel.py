@@ -54,8 +54,9 @@ MIN_VALIDI_FRAZIONE = 0.5          # frazione minima di pixel validi di una zona
 MIN_GIORNI = {"ndvi": 2, "lst_giorno": 1, "lst_notte": 1}   # giorni validi minimi per anno
 SCL_VALIDE = (2, 4, 5, 7)          # topo non vegetato scuro, vegetazione, suolo nudo, bassa probabilita di nuvola; escluse 0,1,3,6(acqua),8,9,10,11
 SCENE_ATTESE = {"ndvi": 40, "lst_giorno": 14, "lst_notte": 50}   # giorni con dati attesi in giugno-agosto (stima prudente per le PU)
-BANDE_INPUT = {"ndvi": 3, "lst_giorno": 4, "lst_notte": 3}     # bande lette dall'evalscript, dataMask esclusa (SCL conta come banda)
+BANDE_INPUT = {"ndvi": 3, "lst_giorno": 5, "lst_notte": 3}     # bande lette dall'evalscript, dataMask esclusa (SCL conta come banda); Landsat: B03, B04, B05, B10 e BQA (come nel raster 7b)
 RISOLUZIONE_M = {"ndvi": 10.0, "lst_giorno": 30.0, "lst_notte": 100.0}   # risoluzione richiesta (m); SLSTR e nativa 1 km (upsampling NEAREST)
+PASSI_NDVI_M = (10.0, 20.0, 30.0)   # passi ammessi per l'NDVI: 10 m, e solo se la stima supera il tetto di PU 20 o 30 m (edh_sentinel_piano)
 TETTO_VERTICI = 4000
 
 
@@ -214,7 +215,7 @@ class Quota:
         self.oggi = oggi or date.today()
         self.mese = f"{self.oggi.year:04d}-{self.oggi.month:02d}"
         self.clock, self.sleep = clock, sleep
-        self.run = {"richieste": 0, "pu_stimate": 0.0, "pu_lette": 0.0, "pu_lette_n": 0}
+        self.run = {"richieste": 0, "pu_stimate": 0.0, "pu_lette": 0.0, "pu_lette_n": 0, "pu_effettive": 0.0, "pu_stimate_con_lettura": 0.0}
         self._finestra = deque()
         self._lock = threading.Lock()
         self.mensile = self._carica()
@@ -265,19 +266,40 @@ class Quota:
             self.run["pu_stimate"] += pu_stimate
             self.mensile["richieste"] += richieste
             self.mensile["pu_stimate"] += pu_stimate
+            self.run["pu_effettive"] += max(pu_stimate, pu_lette) if pu_lette is not None else pu_stimate   # tetto: il piu alto tra stima e lettura di ogni richiesta eseguita
             if pu_lette is not None:
                 self.run["pu_lette"] += pu_lette
                 self.run["pu_lette_n"] += 1
+                self.run["pu_stimate_con_lettura"] += pu_stimate
                 self.mensile["pu_lette"] += pu_lette
             self._salva()
 
     def pu_spese_mese(self):
         return max(self.mensile["pu_stimate"], self.mensile["pu_lette"])
 
-    def puo_spendere(self, pu):
-        """True se la richiesta resta dentro il tetto dell'esecuzione e il 90 % delle quote mensili. Ritorna (ok, motivo)."""
-        if self.run["pu_stimate"] + pu > self.pu_max:
-            return False, f"tetto di {self.pu_max:g} PU per esecuzione raggiunto"
+    def fattore(self):
+        """Fattore adattivo delle stime: PU lette / PU stimate sulle richieste che hanno restituito la lettura, mai sotto 1 (la stima non si abbassa).
+        1 finche nessuna richiesta ha restituito la spesa."""
+        st = self.run["pu_stimate_con_lettura"]
+        return max(1.0, self.run["pu_lette"] / st) if st > 0 else 1.0
+
+    def pu_effettive(self):
+        """PU contate contro il tetto dell'esecuzione: somma, sulle richieste eseguite, del piu alto tra stima e lettura."""
+        return self.run["pu_effettive"]
+
+    def pu_residue(self, riserva=0.0):
+        """PU ancora disponibili sotto il tetto dell'esecuzione (al netto di `riserva`, le PU riservate a richieste di priorita maggiore non ancora eseguite)."""
+        return max(self.pu_max - self.run["pu_effettive"] - float(riserva), 0.0)
+
+    def puo_spendere(self, pu, riserva=0.0):
+        """True se la richiesta resta dentro il tetto dell'esecuzione e il 90 % delle quote mensili. Ritorna (ok, motivo).
+        La stima `pu` e moltiplicata per il fattore adattivo (fattore()); il tetto conta max(stima, lettura) delle richieste gia eseguite; `riserva` = PU da lasciare
+        a richieste di priorita maggiore (piano di edh_sentinel_piano)."""
+        f = self.fattore()
+        pu = pu * f
+        if self.run["pu_effettive"] + pu + float(riserva) > self.pu_max:
+            extra = f" (stima {pu:.1f} PU con fattore {f:.2f}, gia contate {self.run['pu_effettive']:.1f}" + (f", riservate {float(riserva):.1f} a richieste di priorita maggiore" if riserva else "") + ")"
+            return False, f"tetto di {self.pu_max:g} PU per esecuzione raggiunto" + extra
         if self.pu_spese_mese() + pu > QUOTA_PU_MESE * MARGINE_QUOTA:
             return False, f"quota mensile di PU quasi esaurita ({self.pu_spese_mese():.0f} su {QUOTA_PU_MESE})"
         if self.mensile["richieste"] + 1 > QUOTA_RICHIESTE_MESE * MARGINE_QUOTA:
@@ -287,6 +309,7 @@ class Quota:
     def riepilogo(self):
         return {"mese": self.mese, "richieste_esecuzione": int(self.run["richieste"]), "pu_stimate_esecuzione": round(self.run["pu_stimate"], 2),
                 "pu_lette_esecuzione": (round(self.run["pu_lette"], 2) if self.run["pu_lette_n"] else None),
+                "pu_conteggiate_tetto": round(self.run["pu_effettive"], 2), "fattore_pu": round(self.fattore(), 3),
                 "richieste_mese_registrate": int(self.mensile["richieste"]), "pu_mese_registrate": round(self.pu_spese_mese(), 2),
                 "limiti": {"pu_mese": QUOTA_PU_MESE, "richieste_mese": QUOTA_RICHIESTE_MESE, "richieste_minuto": QUOTA_RICHIESTE_MINUTO,
                            "pu_max_esecuzione": self.pu_max},
@@ -342,8 +365,9 @@ class Cliente:
             self._auth_errore = str(ex)   # non si ripete la richiesta di token a ogni serie
             raise
 
-    def post(self, url, payload, pu_stimate, accept="application/json"):
-        """POST con ripetizioni. Ritorna la risposta (200). Ogni risposta ricevuta e una richiesta contata; le PU si contano solo sulle risposte 2xx."""
+    def post(self, url, payload, pu_stimate, accept="application/json", traccia=None):
+        """POST con ripetizioni. Ritorna la risposta (200). Ogni risposta ricevuta e una richiesta contata; le PU si contano solo sulle risposte 2xx.
+        traccia: dict facoltativo in cui si scrive `pu_lette` (intestazione x-processingunits-spent, None se assente) della risposta riuscita."""
         rinnovato = False
         ultimo = "nessuna risposta"
         for tentativo in range(self.max_retry + 1):
@@ -381,6 +405,8 @@ class Cliente:
             except (TypeError, ValueError):
                 pu = None
             self.quota.registra(pu_stimate, pu)
+            if traccia is not None:
+                traccia["pu_lette"] = pu
             return r
         raise ErroreCDSE(f"richiesta non riuscita dopo {self.max_retry + 1} tentativi ({ultimo})")
 
@@ -488,25 +514,47 @@ VERSIONE_CACHE = "1"
 VERSIONE_CACHE_LST = "2"   # emissivita Sobrino et al. 2004 (9/12/2026): le serie LST Landsat calcolate con la regola precedente non sono piu valide
 
 
-def serie_zona(cliente, ind, zid, geom, epsg, anno, cache_dir=None, riscarica=None, scl_valide=SCL_VALIDE, oggi=None, soglie_ndvi=None):
-    """Serie giornaliera (lista di dict) di una zona e un anno: cache JSON per (indicatore, geometria, anno, parametri); la rete serve solo se manca."""
+def _soglie_chiave(ind, soglie_ndvi):
+    return tuple(round(float(x), 4) for x in soglie_ndvi) if (soglie_ndvi and ind == "lst_giorno") else None
+
+
+def chiave_serie(ind, epsg, geom, anno, scl_valide=SCL_VALIDE, soglie_ndvi=None, risoluzione=None):
+    """Chiave di cache della serie di una zona e un anno (include il passo: un passo diverso e un'altra richiesta, quindi un'altra voce di cache)."""
+    soglie_ndvi = _soglie_chiave(ind, soglie_ndvi)
+    res = RISOLUZIONE_M[ind] if risoluzione is None else float(risoluzione)
+    return CS.chiave("sentinel", VERSIONE_CACHE_LST if ind == "lst_giorno" else VERSIONE_CACHE, ind, epsg, geom, anno, list(scl_valide) if ind == "ndvi" else None, res, _filtro(ind),
+                     *([list(soglie_ndvi)] if soglie_ndvi else []))
+
+
+def serie_in_cache(ind, epsg, geom, anno, cache_dir=None, riscarica=None, scl_valide=SCL_VALIDE, oggi=None, soglie_ndvi=None, risoluzione=None):
+    """True se la serie e in cache e fresca (nessuna richiesta di rete)."""
     oggi = oggi or date.today()
-    soglie_ndvi = tuple(round(float(x), 4) for x in soglie_ndvi) if (soglie_ndvi and ind == "lst_giorno") else None
-    chiave = CS.chiave("sentinel", VERSIONE_CACHE_LST if ind == "lst_giorno" else VERSIONE_CACHE, ind, epsg, geom, anno, list(scl_valide) if ind == "ndvi" else None, RISOLUZIONE_M[ind], _filtro(ind),
-                       *([list(soglie_ndvi)] if soglie_ndvi else []))
+    nome = f"sentinel_{chiave_serie(ind, epsg, geom, anno, scl_valide, soglie_ndvi, risoluzione)}.json"
+    return CS.presente("sentinel", nome, cache_dir=cache_dir, riscarica=riscarica, scadenza_giorni=(1 if oggi < date(anno, 9, 1) else 365))
+
+
+def serie_zona(cliente, ind, zid, geom, epsg, anno, cache_dir=None, riscarica=None, scl_valide=SCL_VALIDE, oggi=None, soglie_ndvi=None, risoluzione=None, voce=None, riserva=0.0):
+    """Serie giornaliera (lista di dict) di una zona e un anno: cache JSON per (indicatore, geometria, anno, parametri, passo); la rete serve solo se manca.
+    risoluzione: passo in metri (predefinito RISOLUZIONE_M[ind]; per l'NDVI 10, 20 o 30 m dal piano). voce: dict facoltativo riempito con pu_stimate (stima nominale della richiesta,
+    se calcolata) e pu_lette (spesa letta dal servizio, se restituita). riserva: PU da lasciare a richieste di priorita maggiore (vedi Quota.puo_spendere)."""
+    oggi = oggi or date.today()
+    soglie_ndvi = _soglie_chiave(ind, soglie_ndvi)
+    res = RISOLUZIONE_M[ind] if risoluzione is None else float(risoluzione)
+    chiave = chiave_serie(ind, epsg, geom, anno, scl_valide, soglie_ndvi, res)
     incompleto = oggi < date(anno, 9, 1)
     stato = {"rete": False}
+    voce = voce if voce is not None else {}
 
     def scarica():
-        res = RISOLUZIONE_M[ind]
         pu = _pu_richiesta(ind, geom, res)
+        voce["pu_stimate"] = round(pu, 3)
         cliente.token()   # senza credenziali o con autenticazione rifiutata: errore subito, nessuna richiesta
-        ok, motivo = cliente.quota.puo_spendere(pu)
+        ok, motivo = cliente.quota.puo_spendere(pu, riserva)
         if not ok:
             raise QuotaEsaurita(motivo)
         stato["rete"] = True
         payload = richiesta_statistica(geom, epsg, _TIPO[ind], _evalscript(ind, scl_valide, soglie_ndvi), anno, res, filtro=_filtro(ind))
-        r = cliente.post(STATISTICAL_URL, payload, pu)
+        r = cliente.post(STATISTICAL_URL, payload, pu, traccia=voce)
         try:
             return {"giorni": leggi_statistiche(r.json(), "lst" if ind != "ndvi" else "ndvi"), "anno": anno, "indicatore": ind}
         except ValueError:
@@ -524,21 +572,34 @@ def nuovo_cliente(cache_dir=None, pu_max=PU_MAX_PREDEFINITO, oggi=None, client_i
     return Cliente(cid, sec, session=session, quota=quota)
 
 
-def _non_eseguito(zones, motivo, anni, indicatori, quota=None):
+def scegli_passo(costi, residuo, fattore=1.0):
+    """Passo piu fine che sta nel budget. costi: lista di (passo_m, PU stimate non coperte dalla cache) dal passo piu fine al piu grossolano; residuo: PU ancora disponibili
+    sotto il tetto; fattore: fattore adattivo della Quota. Ritorna (passo, nel_budget): il primo passo con costo * fattore <= residuo; se nessuno ci sta, il piu grossolano e False
+    (le richieste che non entrano saranno saltate dal tetto e dichiarate). Un'area che sta nel budget resta al passo piu fine (10 m per l'NDVI)."""
+    for passo, pu in costi:
+        if pu * fattore <= residuo + 1e-9:
+            return passo, True
+    return costi[-1][0], False
+
+
+def _non_eseguito(zones, motivo, anni, indicatori, quota=None, voci=None, piano=None, passi=None):
     ids = zones["zone_id"].astype(str).tolist() if "zone_id" in zones.columns else [str(i) for i in zones.index]
     tab = pd.DataFrame(index=pd.Index(ids, name="zone_id"), columns=colonne_tab(), dtype=float)
     return {"tab": tab, "serie": {}, "meta": {"stato": "non_eseguito", "motivo": motivo, "avvisi": [f"Osservazioni satellitari non ottenute: {motivo}. Indicatori mancanti (n.d.), non zero."],
                                               "fonti": [], "anni": list(anni), "indicatori": list(indicatori), "quota": (quota.riepilogo() if quota else None),
-                                              "parametri": parametri_meta(anni)}}
+                                              "parametri": parametri_meta(anni), "richieste": list(voci or []), "piano": piano, "passi_m": dict(passi or {})}}
 
 
 def colonne_tab():
     return ["ndvi_estivo", "ndvi_giorni", "ndvi_anni", "lst_giorno_c", "lst_giorno_giorni", "lst_giorno_anni", "lst_notte_c", "lst_notte_giorni", "lst_notte_anni"]
 
 
-def parametri_meta(anni):
+def parametri_meta(anni, passi=None):
+    """Parametri della richiesta. risoluzione_m = passi richiesti per ciascun indicatore (quelli usati se `passi` e dato: l'NDVI puo essere a 20 o 30 m se la stima supera il tetto di PU)."""
+    ris = dict(RISOLUZIONE_M)
+    ris.update({k: float(v) for k, v in (passi or {}).items() if k in ris})
     return {"anni": list(anni), "mesi": list(MESI_ESTATE), "min_validi_frazione": MIN_VALIDI_FRAZIONE, "scl_valide": list(SCL_VALIDE),
-            "risoluzione_m": dict(RISOLUZIONE_M), "min_giorni": dict(MIN_GIORNI)}
+            "risoluzione_m": ris, "risoluzione_base_m": dict(RISOLUZIONE_M), "min_giorni": dict(MIN_GIORNI)}
 
 
 def credenziali(env=None):
@@ -547,13 +608,16 @@ def credenziali(env=None):
 
 
 def esegui(zones, anni=None, indicatori=INDICATORI_PREDEFINITI, cache_dir=None, riscarica=None, client_id=None, client_secret=None, session=None, cliente=None,
-           pu_max=PU_MAX_PREDEFINITO, recorder=None, oggi=None, min_validi=MIN_VALIDI_FRAZIONE, scl_valide=SCL_VALIDE, stampa=True, soglie_ndvi_istogramma=False):
+           pu_max=PU_MAX_PREDEFINITO, recorder=None, oggi=None, min_validi=MIN_VALIDI_FRAZIONE, scl_valide=SCL_VALIDE, stampa=True, soglie_ndvi_istogramma=False, piano=None):
     """Calcola per ogni zona NDVI estivo e LST estiva diurna/notturna. Ritorna dict: tab (indice zone_id; colonne di colonne_tab()), serie (giorni per indicatore/zona/anno),
     meta (stato: ok, parziale o non_eseguito; avvisi, fonti, quota, parametri). Non solleva per credenziali, rete o quota mancanti.
     cache_dir: cartella della cache indipendente (indice_cache); riscarica=False (predefinito) non richiede nulla che sia gia in cache.
     soglie_ndvi_istogramma=True (SOGLIE_NDVI_DA_ISTOGRAMMA, Sobrino et al. 2008): NDVIs e NDVIv dell'emissivita LST = percentili 5 e 95 dei valori NDVI estivi di zona della stessa esecuzione
     (approssimazione dell'istogramma dei pixel); senza NDVI valido restano 0,2 e 0,5, con avviso.
-    Una richiesta per (indicatore, zona, anno); il piano si ferma al tetto di PU (pu_max) o al 90 % delle quote mensili."""
+    Una richiesta per (indicatore, zona, anno); il piano si ferma al tetto di PU (pu_max) o al 90 % delle quote mensili.
+    piano: risultato di edh_sentinel_piano.pianifica (passi e riserve di PU, anche per i raster della 7b); None = piano delle sole serie di questa chiamata.
+    Passo: l'NDVI resta a 10 m; il passo cresce (20, poi 30 m) solo se la stima supera le PU residue del tetto, dopo le serie economiche (LST, albedo). Il meta riporta passi_m,
+    il piano e l'elenco delle richieste (indicatore, zona, anno, stima, PU lette, stato, motivo)."""
     oggi = oggi or date.today()
     anni = list(anni) if anni else anni_predefiniti(oggi)
     indicatori = [i for i in indicatori if i in INDICATORI_PREDEFINITI]
@@ -565,6 +629,13 @@ def esegui(zones, anni=None, indicatori=INDICATORI_PREDEFINITI, cache_dir=None, 
     epsg, geoms = _geometrie_utm(zones)
     ids = [g[0] for g in geoms]
     tab = pd.DataFrame(index=pd.Index(ids, name="zone_id"), columns=colonne_tab(), dtype=float)
+    if piano is None:
+        import edh_sentinel_piano as SP
+        piano = SP.pianifica(zones, anni=anni, indicatori=indicatori, cache_dir=cache_dir, riscarica=riscarica, cliente=cliente, oggi=oggi, scl_valide=scl_valide,
+                             soglie_ndvi_istogramma=soglie_ndvi_istogramma, geometrie=(epsg, geoms))
+    passi = dict(RISOLUZIONE_M)
+    passi.update({k: float(v) for k, v in (piano.get("passi_serie") or {}).items() if k in passi})
+    voci = []
     serie, avvisi, errori, saltati = {}, [], [], []
     n_cache = n_rete = 0
     soglie_usate = None   # soglie NDVI dell'emissivita LST usate (None = predefinite 0,2 e 0,5): il raster LST 7b usa le stesse
@@ -582,19 +653,32 @@ def esegui(zones, anni=None, indicatori=INDICATORI_PREDEFINITI, cache_dir=None, 
                 avvisi.append(f"SOGLIE_NDVI_DA_ISTOGRAMMA: NDVIs = {soglie[0]:.3f} e NDVIv = {soglie[1]:.3f} (percentili 5 e 95 dell'NDVI estivo di zona).")
         if ind == "lst_giorno":
             soglie_usate = soglie
+        riserva = 0.0
+        if ind == "ndvi":   # l'NDVI e a priorita piu bassa: lascia le PU previste per i raster di LST e albedo e per le serie LST non ancora eseguite
+            riserva = float(piano.get("riserva_raster_pu") or 0.0) + sum(float((piano.get("pu_serie") or {}).get(i, 0.0)) for i in indicatori[indicatori.index("ndvi") + 1:])
         for zid, geom, _area in geoms:
             for a in sorted(anni_ok, reverse=True):
+                voce = {"tipo": "serie", "indicatore": ind, "zona": zid, "anno": int(a), "passo_m": float(passi[ind]), "pu_stimate": None, "pu_lette": None, "stato": "", "motivo": ""}
                 try:
-                    giorni, da_cache = serie_zona(cliente, ind, zid, geom, epsg, a, cache_dir=cache_dir, riscarica=riscarica, scl_valide=scl_valide, oggi=oggi, soglie_ndvi=soglie)
+                    giorni, da_cache = serie_zona(cliente, ind, zid, geom, epsg, a, cache_dir=cache_dir, riscarica=riscarica, scl_valide=scl_valide, oggi=oggi, soglie_ndvi=soglie,
+                                                  risoluzione=passi[ind], voce=voce, riserva=riserva)
                 except QuotaEsaurita as ex:
                     saltati.append(str(ex))
+                    voce.update(stato="saltata", motivo=str(ex))
+                    voci.append(voce)
                     continue
                 except ErroreCDSE as ex:
                     errori.append(f"{ind} {zid} {a}: {ex}")
+                    voce.update(stato="errore", motivo=str(ex))
+                    voci.append(voce)
                     continue
                 except Exception as ex:
                     errori.append(f"{ind} {zid} {a}: {type(ex).__name__}: {pulisci(ex, 120)}")
+                    voce.update(stato="errore", motivo=f"{type(ex).__name__}: {pulisci(ex, 120)}")
+                    voci.append(voce)
                     continue
+                voce.update(stato="cache" if da_cache else "rete")
+                voci.append(voce)
                 n_cache += int(da_cache)
                 n_rete += int(not da_cache)
                 serie[(ind, zid, a)] = giorni
@@ -612,7 +696,7 @@ def esegui(zones, anni=None, indicatori=INDICATORI_PREDEFINITI, cache_dir=None, 
         motivo = errori[0].split(": ", 1)[-1] if errori else (saltati[0] if saltati else "nessun dato")
         if any("credenziali" in e for e in errori):
             motivo = "credenziali CDSE non disponibili (CDSE_CLIENT_ID e CDSE_CLIENT_SECRET) e nessun dato in cache"
-        return _non_eseguito(zones, motivo, anni, indicatori, quota)
+        return _non_eseguito(zones, motivo, anni, indicatori, quota, voci, piano, passi)
     if errori:
         avvisi.append(f"{len(errori)} richieste non riuscite (prime: " + "; ".join(errori[:3]) + ").")
     if saltati:
@@ -623,8 +707,10 @@ def esegui(zones, anni=None, indicatori=INDICATORI_PREDEFINITI, cache_dir=None, 
         avvisi.append("Nessun valore ottenuto: indicatori mancanti (n.d.), non zero.")
     colonna = {"ndvi": "ndvi_estivo", "lst_giorno": "lst_giorno_c", "lst_notte": "lst_notte_c"}
     meta = {"stato": stato, "avvisi": avvisi, "fonti": [FONTI[i] for i in indicatori if tab[colonna[i]].notna().any()],
-            "anni": anni, "indicatori": indicatori, "richieste_da_cache": n_cache, "richieste_rete": n_rete, "quota": quota.riepilogo(), "parametri": parametri_meta(anni),
-            "errori": errori[:10], "soglie_ndvi": (list(soglie_usate) if soglie_usate else None)}
+            "anni": anni, "indicatori": indicatori, "richieste_da_cache": n_cache, "richieste_rete": n_rete, "quota": quota.riepilogo(), "parametri": parametri_meta(anni, passi),
+            "errori": errori[:10], "soglie_ndvi": (list(soglie_usate) if soglie_usate else None),
+            "passi_m": {i: float(passi[i]) for i in indicatori}, "piano": piano, "richieste": voci, "conteggi": conteggi_richieste(voci)}
+    avvisi += avvisi_passo(piano, indicatori)
     if recorder is not None:
         try:
             recorder.nota("sentinel", dict(meta["quota"], stato=stato, da_cache=n_cache, da_rete=n_rete, anni=list(anni), indicatori=list(indicatori)))
@@ -636,8 +722,84 @@ def esegui(zones, anni=None, indicatori=INDICATORI_PREDEFINITI, cache_dir=None, 
     return {"tab": tab, "serie": serie, "meta": meta}
 
 
+def conteggi_richieste(voci):
+    """Richiesti e ottenuti per indicatore e tipo: richieste previste (una per zona e anno, raster uno per indicatore), ottenute (rete + cache), da rete, da cache, saltate (quota o dato non disponibile), non riuscite."""
+    out = {}
+    for v in voci or []:
+        c = out.setdefault(f"{v['tipo']}:{v['indicatore']}", {"richieste": 0, "ottenute": 0, "da_rete": 0, "da_cache": 0, "saltate": 0, "non_riuscite": 0, "vuote": 0})
+        c["richieste"] += 1
+        st = v.get("stato")
+        c["ottenute"] += int(st in ("rete", "cache"))
+        c["da_rete"] += int(st == "rete")
+        c["da_cache"] += int(st == "cache")
+        c["saltate"] += int(st == "saltata")
+        c["non_riuscite"] += int(st == "errore")
+        c["vuote"] += int(st == "vuoto")
+    return out
+
+
+def avvisi_passo(piano, indicatori=None):
+    """Avvisi sui passi del piano diversi dal passo base (20 o 30 m al posto di 10 m per l'NDVI) o su richieste che non entrano nel budget."""
+    out = []
+    for v in (piano or {}).get("voci") or []:
+        if indicatori is not None and v.get("tipo") == "serie" and v.get("indicatore") not in indicatori:
+            continue
+        if v.get("passo_m") and v.get("passo_base_m") and v["passo_m"] > v["passo_base_m"] * 1.001 and v.get("motivo"):
+            out.append(v["motivo"])
+        elif v.get("esito") == "oltre_budget" and v.get("motivo"):
+            out.append(v["motivo"])
+    return out
+
+
+def riepilogo_passi(piano):
+    """Righe di testo con il passo effettivo per ciascun indicatore (serie e raster) e il motivo se diverso dal base."""
+    righe = []
+    for v in (piano or {}).get("voci") or []:
+        t = "serie per zona" if v["tipo"] == "serie" else "raster"
+        righe.append(f"{v.get('etichetta', v['indicatore'])} ({t}): passo {v['passo_m']:g} m" + (f" (base {v['passo_base_m']:g} m)" if v.get("passo_base_m") and v["passo_m"] != v["passo_base_m"] else "")
+                     + (f"; stima {v['pu_stimate']:.1f} PU" if v.get("pu_stimate") else "; nessuna richiesta di rete prevista") + (f"; {v['motivo']}" if v.get("motivo") else ""))
+    return righe
+
+
+def aggiorna_meta(meta, cliente=None, raster=None):
+    """Completa il meta di esegui dopo i raster (7b): quota con le PU dei raster, elenco delle richieste e passi dei raster, conteggi. `raster` = risultato di edh_sentinel_raster.prepara."""
+    if meta is None:
+        return meta
+    if cliente is not None:
+        meta["quota"] = cliente.quota.riepilogo()
+    if raster:
+        meta["richieste"] = [v for v in meta.get("richieste", []) if v.get("tipo") != "raster"] + list(raster.get("voci") or [])
+        meta["passi_raster_m"] = {e["indicatore"]: e.get("risoluzione_m") for e in raster.get("esiti", []) if e.get("risoluzione_m")}
+    meta["conteggi"] = conteggi_richieste(meta.get("richieste"))
+    return meta
+
+
+def sezione_manifest(meta):
+    """Voce 'sentinel' del manifest: richiesti e ottenuti per indicatore, passi usati, piano, PU stimate, lette e conteggiate contro il tetto, elenco delle richieste. Nessuna credenziale."""
+    meta = meta or {}
+    q = meta.get("quota") or {}
+    return {"stato": meta.get("stato"), "anni": list(meta.get("anni") or []), "indicatori": list(meta.get("indicatori") or []),
+            "passi_serie_m": dict(meta.get("passi_m") or {}), "passi_raster_m": dict(meta.get("passi_raster_m") or {}),
+            "richiesti_e_ottenuti": dict(meta.get("conteggi") or conteggi_richieste(meta.get("richieste"))),
+            "pu": {"stimate": q.get("pu_stimate_esecuzione"), "lette": q.get("pu_lette_esecuzione"), "conteggiate_nel_tetto": q.get("pu_conteggiate_tetto"),
+                   "fattore": q.get("fattore_pu"), "tetto": (q.get("limiti") or {}).get("pu_max_esecuzione"), "richieste": q.get("richieste_esecuzione")},
+            "piano": meta.get("piano"), "richieste": list(meta.get("richieste") or []), "avvisi": list(meta.get("avvisi") or [])}
+
+
+def aggiungi_al_manifest(outdir, meta, name="pipeline_manifest.json"):
+    """Aggiunge a pipeline_manifest.json la voce 'sentinel' (sezione_manifest); le altre voci restano. None se non c'e niente da scrivere."""
+    if not meta or not outdir:
+        return None
+    import edh_metadata as MD
+    p = Path(outdir) / name
+    data = json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
+    data["sentinel"] = MD.sanitize(sezione_manifest(meta))
+    return MD.write_json_atomic(p, data)
+
+
 def nota_performance(meta):
     """Dizionario per performance.json (ExecutionRecorder.nota): stato, richieste e PU (stimate e, se lette, reali), cache, anni. Nessuna credenziale."""
     q = (meta or {}).get("quota") or {}
     return dict(q, stato=(meta or {}).get("stato"), da_cache=(meta or {}).get("richieste_da_cache"), da_rete=(meta or {}).get("richieste_rete"),
-                anni=list((meta or {}).get("anni") or []), indicatori=list((meta or {}).get("indicatori") or []))
+                anni=list((meta or {}).get("anni") or []), indicatori=list((meta or {}).get("indicatori") or []),
+                passi_m=dict((meta or {}).get("passi_m") or {}), passi_raster_m=dict((meta or {}).get("passi_raster_m") or {}), richieste_per_indicatore=dict((meta or {}).get("conteggi") or {}))

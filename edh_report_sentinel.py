@@ -84,10 +84,66 @@ def testo_meta(meta):
     if q:
         f.append(f"Richieste a Copernicus Data Space in questa esecuzione: {q['richieste_esecuzione']}; Processing Unit stimate: {q['pu_stimate_esecuzione']:g} "
                  f"(quota mensile utenti generali: {q['limiti']['pu_mese']} PU e {q['limiti']['richieste_mese']} richieste). Le serie gia in cache non producono richieste.")
+    if q and q.get("pu_lette_esecuzione") is not None:
+        f.append(f"PU lette dall'intestazione delle risposte: {q['pu_lette_esecuzione']:g}; PU contate contro il tetto di {q['limiti']['pu_max_esecuzione']:g} "
+                 f"(per ogni richiesta eseguita il piu alto tra stima e lettura): {q.get('pu_conteggiate_tetto', 0):g}; fattore adattivo sulle stime delle richieste successive: {q.get('fattore_pu', 1):g}.")
+    f += frasi_richieste(meta)
     if meta.get("fonti"):
         f.append("Fonti: " + "; ".join(dict.fromkeys(meta["fonti"])) + ".")
     f += list(meta.get("avvisi") or [])
     return list(dict.fromkeys(f))
+
+
+_ETICHETTA_IND = {"ndvi": "NDVI", "lst_giorno": "LST diurna", "lst_notte": "LST notturna"}
+
+
+def frasi_richieste(meta):
+    """Richiesti e ottenuti per indicatore e passo effettivo (10 m restano 10 m; 20 o 30 m solo se la stima supera il tetto di PU, dopo LST e albedo)."""
+    meta = meta or {}
+    f = []
+    c = meta.get("conteggi") or {}
+    passi = meta.get("passi_m") or {}
+    for chiave, n in c.items():
+        tipo, ind = chiave.split(":", 1)
+        passo = passi.get(ind) if tipo == "serie" else (meta.get("passi_raster_m") or {}).get(ind)
+        et = _ETICHETTA_IND.get(ind, ind) + (" (raster)" if tipo == "raster" else " (serie per zona)")
+        f.append(f"{et}: richieste {n['richieste']}, ottenute {n['ottenute']} ({n['da_rete']} dalla rete, {n['da_cache']} dalla cache), saltate {n['saltate']}, non riuscite {n['non_riuscite']}"
+                 + (f", passo {passo:g} m" if passo else "") + ".")
+    if passi.get("ndvi") and passi["ndvi"] > 10.0 + 1e-9:
+        f.append(f"Passo dell'NDVI: {passi['ndvi']:g} m invece di 10 m perche la stima a 10 m supera il tetto di PU dell'esecuzione; il passo cresce (10, 20, 30 m) solo per stare nel budget, dopo le serie "
+                 "economiche (LST, albedo). Con un passo piu grosso la media di zona usa pixel piu grandi: e un'altra misura, non un arrotondamento.")
+    return f
+
+
+def tabella_richieste(meta, max_righe=60):
+    """DataFrame con una riga per richiesta (indicatore, zona, anno, passo, stima, PU lette, stato, motivo); oltre `max_righe` le richieste riuscite sono aggregate
+    per indicatore e stato e restano per esteso quelle saltate o non riuscite (l'elenco completo e nel manifest). None se non ci sono richieste."""
+    r = list((meta or {}).get("richieste") or [])
+    if not r:
+        return None
+
+    def riga(v):
+        return [_ETICHETTA_IND.get(v["indicatore"], v["indicatore"]) + (" raster" if v.get("tipo") == "raster" else ""), str(v.get("zona", "")), str(v.get("anno", "")),
+                "n.d." if not v.get("passo_m") else f"{v['passo_m']:g}", "n.d." if v.get("pu_stimate") is None else f"{v['pu_stimate']:.1f}",
+                "n.d." if v.get("pu_lette") is None else f"{v['pu_lette']:.1f}", str(v.get("stato", "")), str(v.get("motivo") or "")[:140]]
+    col = ["Indicatore", "Zona", "Anno", "Passo [m]", "Stima [PU]", "Lette [PU]", "Stato", "Motivo"]
+    if len(r) <= max_righe:
+        return pd.DataFrame([riga(v) for v in r], columns=col)
+    righe = [riga(v) for v in r if v.get("stato") not in ("rete", "cache")][:max_righe]
+    agg = {}
+    for v in r:
+        if v.get("stato") in ("rete", "cache"):
+            k = (v["indicatore"], v.get("tipo"), v.get("passo_m"), v["stato"])
+            a = agg.setdefault(k, [0, 0.0, 0.0, 0])
+            a[0] += 1
+            a[1] += v.get("pu_stimate") or 0.0
+            if v.get("pu_lette") is not None:
+                a[2] += v["pu_lette"]
+                a[3] += 1
+    for (ind, tipo, passo, st), (n, pe, pl, nl) in agg.items():
+        righe.append([_ETICHETTA_IND.get(ind, ind) + (" raster" if tipo == "raster" else ""), f"{n} richieste", "tutti", "n.d." if not passo else f"{passo:g}", f"{pe:.1f}",
+                      (f"{pl:.1f}" if nl else "n.d."), st, "somma delle richieste riuscite; elenco completo nel manifest"])
+    return pd.DataFrame(righe, columns=col)
 
 
 def add_section(doc, state, n, sentinel, zones, png_dir=None, basemap=True, basemap_source="Esri.WorldImagery", dpi=150, risk=None):
@@ -103,6 +159,10 @@ def add_section(doc, state, n, sentinel, zones, png_dir=None, basemap=True, base
                       "maggiore di zero (predefinito 0).")
     for fr in testo_meta(meta):
         doc.add_paragraph(fr).runs[0].font.size = Pt(9)
+    tr = tabella_richieste(meta)
+    if tr is not None:
+        doc.add_paragraph("Richieste a Copernicus Data Space (una riga per richiesta; n.d. = nessuna stima o lettura):").runs[0].font.size = Pt(9)
+        R._table(doc, tr, widths=[2.4, 1.6, 1.1, 1.3, 1.5, 1.5, 1.5, 6], size=7)
     disp = SN.disponibili(z)
     sv = SN.sintesi_valori(z)
     if len(sv):
