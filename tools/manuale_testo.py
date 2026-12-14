@@ -306,6 +306,12 @@ osservazioni: per questo la sezione 13 confronta lo storico con la rianalisi ERA
 - Mobilità: rete stradale e sosta da OpenStreetMap, fermate del trasporto pubblico, punti di ricarica dalla Piattaforma Unica Nazionale
   (PUN) {cit('d_pun')}, taxi; se è disponibile un feed GTFS, anche le partenze per ora. Le richieste a OpenStreetMap (Overpass) usano gli
   stessi server della sezione 5b ({codice('OVERPASS_MIRRORS')}): se uno risponde con un errore si prova il successivo.
+  Un rettangolo (zone più margine) più grande di {codice('OSM_MAX_AREA_KM2')} non ferma più la pipeline: si divide in tessere di lato al massimo
+  15 km (area al massimo {codice('OSM_MAX_AREA_KM2')}), si interrogano solo quelle che toccano le zone più il margine, una alla volta con una pausa
+  di 2 s, al massimo {codice('OSM_MAX_TESSERE')}; ogni tessera ha la sua cache (nessun secondo download), i risultati si uniscono eliminando i
+  duplicati per id OSM. Se una tessera non risponde le altre proseguono, l'esito è dichiarato parziale con le tessere mancanti nel manifest
+  (voce {codice('osm_tessere')}) e nel report, e un conteggio nullo non prova l'assenza di strutture. Oltre il tetto di tessere si interrogano quelle
+  con più superficie di zona e le altre sono dichiarate mancanti, con la stima del tempo. Provato con risposte simulate, non su Overpass reale.
 - Terreno: modello digitale del terreno TINITALY a 10 m dell'Istituto nazionale di geofisica e vulcanologia (INGV) {cit('d_tinitaly', 'tarquini2007', 'tarquini2012')};
   fuori Italia o se il servizio non risponde, Copernicus DEM a 30 m {cit('d_copdem')}, che però è un modello della superficie (include
   edifici e alberi).
@@ -489,7 +495,9 @@ relative si saltano da sole quando manca un Secret.
 ## 5.4 Celle «Avanzate»
 
 Le tabelle seguenti riportano tutti i parametri delle celle «Avanzate», sezione per sezione, letti da {codice('edh_config.SEZIONI')}.
-Per cambiare un valore si modifica la cella «Avanzate» sopra la sezione e si riesegue la sezione.
+Per cambiare un valore si modifica la cella «Avanzate» sopra la sezione e si riesegue la sezione. Nella sezione 2 basta rieseguire la sola cella
+«Avanzate» per {codice('PARALLELO_DOWNLOAD')}, {codice('SCADENZE_SERVIZI_GIORNI')}, {codice('OSM_MAX_AREA_KM2')} e {codice('OSM_MAX_TESSERE')} (i moduli leggono i valori a ogni chiamata);
+{codice('DATI_DIR')}, {codice('NOMI_IN_CHIARO')}, {codice('SCALA_COLORI')} e {codice('RUN_CMCC')} richiedono di rieseguire anche la cella 2, che installa i ganci e la cartella della cache.
 
 {avanzate}
 ## 5.5 Pesi personalizzati

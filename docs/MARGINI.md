@@ -10,7 +10,7 @@ Valore predefinito: **1 km** (scelta di progetto, non una soglia ufficiale). Mot
 
 - almeno il doppio del raggio massimo di accessibilita (500 m): una fermata a 500 m fuori dal bordo serve ancora una zona, e il margine non deve tagliare l'area utile del calcolo;
 - copre l'abbinamento degli ospedali (distanza massima 400 m), il riconoscimento dei duplicati tra fonti (50 m) e il pixel dei raster (10 m);
-- e piccolo rispetto al limite dell'area di una richiesta Overpass (`OSM_MAX_AREA_KM2` = 1000 km2) e alla quota di elaborazioni Copernicus (per zone di pochi km2 un margine di 1 km moltiplica l'area richiesta, quindi i costi, per circa 4: con zone piccole si puo scendere a 0,5 km, minimo del cursore).
+- e piccolo rispetto al limite dell'area di una richiesta (o tessera) Overpass (`OSM_MAX_AREA_KM2` = 1000 km2; oltre, il rettangolo si divide in tessere) e alla quota di elaborazioni Copernicus (per zone di pochi km2 un margine di 1 km moltiplica l'area richiesta, quindi i costi, per circa 4: con zone piccole si puo scendere a 0,5 km, minimo del cursore).
 
 Le funzioni di libreria hanno `margin_km=None`, che vuol dire «usa `MARGINE_RICERCA_KM`»: nessuna ha piu un margine numerico proprio (lo verifica un test statico). Il notebook passa il valore in modo esplicito a ogni ricerca.
 
@@ -40,7 +40,8 @@ Al primo avvio dopo questa modifica i dati con margine diverso dal precedente ve
 | `BUFFER_KM` | scelta utente km | separato | raggio dell'area di studio attorno al punto o all'indirizzo (definisce le zone) | definisce le zone stesse, non una ricerca attorno ad esse |
 | `margine delle mappe` | 0,08 frazione del lato | separato | spazio bianco attorno alle zone nelle mappe (edh_figure.estensione) | solo cartografia: non cambia i dati |
 | `RASTER_MARGINE_M` | 200,0 m | separato | margine attorno alle zone per il ritaglio dei raster alla risoluzione nativa della mappa 7b e dei raster Sentinel (NDVI, LST) richiesti con `SENTINEL_RASTER` | solo visualizzazione e ritaglio della mappa: non entra nei calcoli delle zone; le statistiche delle zone restano dentro i poligoni (nota dell'11/12/2026) |
-| `OSM_MAX_AREA_KM2` | 1000,0 km2 | separato | area massima del rettangolo di una richiesta Overpass (zone piu margine) | limite di protezione del servizio, non un margine |
+| `OSM_MAX_AREA_KM2` | 1000,0 km2 | separato | area massima del rettangolo di una richiesta Overpass (zone piu margine): oltre, il rettangolo si divide in tessere | limite di protezione del servizio, non un margine; il margine di ricerca resta lo stesso e decide quali tessere toccano le zone |
+| `OSM_MAX_TESSERE` | 40 tessere | separato | numero massimo di tessere OpenStreetMap interrogate per richiesta (circa 15 km di lato) | tetto di protezione del servizio e del tempo, non un margine |
 
 Restano separati perche hanno un significato fisico o metodologico diverso: i raggi di accessibilita 300/500 m sono la definizione degli indicatori; `SHADE_MARGIN_M` (e i 50 m in piu per la ricerca degli edifici GBA) e la lunghezza massima dell'ombra; `CAL_BUFFER_KM` e il campione statistico della calibrazione; `PAD_CELLS` e il margine della griglia climatica in celle (ERA5 apre il dataset con 2 celle di margine).
 
