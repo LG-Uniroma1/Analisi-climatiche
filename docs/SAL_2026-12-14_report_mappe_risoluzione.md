@@ -95,7 +95,9 @@ Controllo a vista delle pagine: piccoli multipli, NDVI e LST diurna a raster nat
 
 - **Provato in sandbox:**
   - test sintetici nuovi: `test_report_raster.py`, aggiunto a TEST_FILES; test aggiornati in `test_mappe_esposizione.py`, `test_report_compatto.py` e `test_report_sottoindici.py`;
-  - `py_compile`, controlli del notebook, reuse lint e suite completa (esito in `STATO_AVANZAMENTO.md` e nel messaggio di consegna);
+  - `py_compile`, controlli del notebook e reuse lint (459/459 file conformi);
+  - suite completa su df1393f + questi commit: 1853 passati, 2 saltati, 2 falliti in 1 h 14 min. I due fallimenti non dipendono da questo lavoro: `test_cache_indice.py::test_parallelo_e_piu_veloce_con_latenza` è una prova di tempi (3,95 s contro 4,34 s con la macchina carica) e passa da sola; `test_config_notebook.py::test_ogni_sezione_ha_la_sua_cella_avanzate_subito_prima_della_cella_che_la_esegue` è corretto da f163009 (`edh_config.py`);
+  - dopo il ribase su f163009, che cambia solo `edh_config.py` senza conflitti: `test_config*.py`, `test_cache_indice.py` e i file di prova del report e delle mappe, 151 passati e 1 saltato;
   - report sintetico reso con LibreOffice e controllato a vista;
   - compressione delle immagini del report del proprietario.
 - **Non provato:**
