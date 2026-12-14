@@ -141,10 +141,11 @@ def test_scarica_specchi_e_cache(tmp_path):
     assert list((tmp_path / "servizi" / "overpass").glob("overpass_*.json"))
 
 
-def test_scarica_rifiuta_riquadro_grande(tmp_path):
+def test_scarica_riquadro_grande_non_e_rifiutato_ma_diviso_in_tessere(tmp_path):
     grande = gpd.GeoDataFrame({"zone_id": [1]}, geometry=[box(12.0, 41.5, 13.0, 42.5)], crs=4326)
-    with pytest.raises(RuntimeError, match="km2"):
-        ON.scarica(grande, cache_dir=tmp_path, session=_Sess([]))
+    s = _Sess([_Risp(200, {"elements": []})] * 200)
+    df, info = ON.scarica(grande, cache_dir=tmp_path, session=s, pause=0.0, max_area_km2=1000, max_tessere=2, pausa_tessere=0.0)
+    assert len(s.chiamate) == 2 and info["tessere"]["parziale"] and len(info["tessere"]["tessere_mancanti"]) > 0 and len(df) == 0
 
 
 # ---------------------------------------------------------------- integrazione con edh_salute

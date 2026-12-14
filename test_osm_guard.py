@@ -39,14 +39,15 @@ def test_margine_di_ricerca_unico_di_default_e_argomenti_passati_all_originale()
     assert calls[1]["margin"] == 2.0
 
 
-def test_rettangolo_troppo_grande_e_rifiutato_senza_chiamare_overpass():
+def test_rettangolo_grande_non_e_piu_rifiutato_ma_diviso_in_tessere():
     calls = []
-    g = OG.make_guarded(_fake(calls))
-    with pytest.raises(RuntimeError, match="km2"):
-        g(_zones((12.0, 41.4, 12.8, 42.2)))
-    assert calls == []
+    g = OG.make_guarded(_fake(calls), sleep=lambda s: None)
+    with pytest.warns(UserWarning):         # tessera non ottenuta o zone sparse: comunque nessuna eccezione
+        out = g(_zones((12.0, 41.4, 12.8, 42.2)))
+    assert len(calls) > 1 and out.attrs["tessere"]["suddivisa"] and all(c["margin"] == 0.0 for c in calls)
+    calls.clear()
     OG.make_guarded(_fake(calls), max_area_km2=20000)(_zones((12.0, 41.4, 12.8, 42.2)))
-    assert len(calls) == 1
+    assert len(calls) == 1          # con un limite alto resta una sola richiesta
 
 
 def test_avviso_con_zone_sparse():

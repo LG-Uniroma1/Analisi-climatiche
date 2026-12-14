@@ -7,7 +7,7 @@ geocodifica degli indirizzi né da Overture. Le strutture sanitarie OSM non sono
 qui c'è una richiesta Overpass piccola e dedicata, nel riquadro delle zone con il margine unico MARGINE_RICERCA_KM:
     nwr["amenity"~"^(hospital|clinic)$"] e nwr["healthcare"~"^(hospital|clinic|centre)$"], out center tags.
 La risposta passa dalla cache dei servizi (edh_cache_servizi, servizio «overpass», scadenza 30 giorni, RISCARICA), dagli specchi OVERPASS_MIRRORS provati in
-ordine e dal limite d'area di edh_osm_guard (MAX_AREA_KM2).
+ordine e dal limite d'area di edh_osm_guard (OSM_MAX_AREA_KM2): un riquadro piu grande si divide in tessere (edh_osm_tessere, dal 14/12/2026), non e piu rifiutato.
 
 Regole di abbinamento (abbina):
 - nome normalizzato (normalizza_nome): minuscole, senza accenti e punteggiatura, sigle puntate unite (I.D.I. -> idi), senza parole generiche
@@ -142,56 +142,94 @@ def parse(data):
 
 
 def scarica(zones, margin_km=None, cache_dir=None, urls=None, session=None, timeout=TIMEOUT_S, retries=2, pause=5.0, max_area_km2=None,
-            riscarica=None, user_agent=None):
+            riscarica=None, user_agent=None, max_tessere=None, pausa_tessere=None, sleep=None):
     """(DataFrame delle strutture sanitarie OSM con nome, info). Riquadro delle zone con il margine unico; cache «overpass» di edh_cache_servizi;
-    specchi provati in ordine (urls; None = edh_open_data.OVERPASS_URLS); RuntimeError se il riquadro supera max_area_km2 (edh_osm_guard.MAX_AREA_KM2)."""
+    specchi provati in ordine (urls; None = edh_open_data.OVERPASS_URLS). Un riquadro oltre max_area_km2 (None = OSM_MAX_AREA_KM2 impostato da edh_osm_guard.apply)
+    non e piu rifiutato: si divide in tessere (edh_osm_tessere: solo quelle che toccano le zone, al massimo max_tessere, pausa tra le richieste, cache per tessera,
+    deduplica per id OSM, tessera fallita = esito parziale in info['tessere'])."""
     import time
     import edh_osm_guard as G
+    import edh_osm_tessere as OT
     import edh_open_data as O
     bbox = MG.bbox_swne(zones, margin_km)
     area = G.bbox_area_km2(*bbox)
-    lim = G.MAX_AREA_KM2 if max_area_km2 is None else float(max_area_km2)
-    if area > lim:
-        raise RuntimeError(f"Riquadro OpenStreetMap di {area:.0f} km2 (> {lim:.0f} km2): ricerca per nome non eseguita")
-    q = query(bbox, timeout)
+    lim = G.CONFIG["max_area_km2"] if max_area_km2 is None else float(max_area_km2)
+    mt = G.CONFIG["max_tessere"] if max_tessere is None else int(max_tessere)
+    if pausa_tessere is None:
+        pausa_tessere = G.CONFIG["pausa_s"]
     urls = tuple(urls) if urls else tuple(O.OVERPASS_URLS)
-    usato = {}
 
-    def _rete():
-        import requests
-        s = session
-        if s is None:
-            s = requests.Session()
-            if user_agent:
-                s.headers["User-Agent"] = user_agent
-        last = None
-        for tentativo in range(max(1, int(retries))):
-            for url in urls:
-                try:
-                    r = s.post(url, data={"data": q}, timeout=timeout + 30)
-                except Exception as ex:
-                    last = f"{type(ex).__name__}: {ex}"
-                    continue
-                if r.status_code == 200:
+    def _una(bb):
+        """(DataFrame, risposta, da_rete, url) per un riquadro: cache oppure rete."""
+        q = query(bb, timeout)
+        usato = {}
+
+        def _rete():
+            import requests
+            s = session
+            if s is None:
+                s = requests.Session()
+                if user_agent:
+                    s.headers["User-Agent"] = user_agent
+            last = None
+            for tentativo in range(max(1, int(retries))):
+                for url in urls:
                     try:
-                        d = r.json()
-                    except ValueError as ex:
-                        last = f"risposta non JSON: {ex}"
+                        r = s.post(url, data={"data": q}, timeout=timeout + 30)
+                    except Exception as ex:
+                        last = f"{type(ex).__name__}: {ex}"
                         continue
-                    usato["url"] = url
-                    return d
-                last = f"HTTP {r.status_code} da {url}"
-                if r.status_code not in (429, 502, 503, 504):
-                    raise RuntimeError(f"Overpass ha risposto {r.status_code} ({url})")
-            if tentativo + 1 < retries:
-                time.sleep(pause * (tentativo + 1))
-        raise RuntimeError(f"Overpass non raggiungibile ({len(urls)} specchi, {retries} tentativi): {last}")
+                    if r.status_code == 200:
+                        try:
+                            d = r.json()
+                        except ValueError as ex:
+                            last = f"risposta non JSON: {ex}"
+                            continue
+                        usato["url"] = url
+                        return d
+                    last = f"HTTP {r.status_code} da {url}"
+                    if r.status_code not in (429, 502, 503, 504):
+                        raise RuntimeError(f"Overpass ha risposto {r.status_code} ({url})")
+                if tentativo + 1 < retries:
+                    time.sleep(pause * (tentativo + 1))
+            raise RuntimeError(f"Overpass non raggiungibile ({len(urls)} specchi, {retries} tentativi): {last}")
 
-    data = CS.ottieni_json("overpass", CS.chiave("sanita_per_nome", [round(float(v), 5) for v in bbox]), _rete, cache_dir=cache_dir,
-                           riscarica=riscarica, url=urls[0])
-    df = parse(data)
-    info = dict(riquadro_swne=[round(float(v), 5) for v in bbox], riquadro_km2=round(area, 1), n_elementi=int(len(df)),
-                url=usato.get("url"), da_cache="url" not in usato, osm_base=((data or {}).get("osm3s") or {}).get("timestamp_osm_base"))
+        data = CS.ottieni_json("overpass", CS.chiave("sanita_per_nome", [round(float(v), 5) for v in bb]), _rete, cache_dir=cache_dir,
+                               riscarica=riscarica, url=urls[0])
+        return parse(data), data, "url" in usato, usato.get("url")
+
+    if area <= lim:
+        df, data, da_rete, url = _una(bbox)
+        info = dict(riquadro_swne=[round(float(v), 5) for v in bbox], riquadro_km2=round(area, 1), n_elementi=int(len(df)),
+                    url=url, da_cache=not da_rete, osm_base=((data or {}).get("osm3s") or {}).get("timestamp_osm_base"), tessere=None)
+        return df, info
+
+    p = OT.piano(zones, bbox, MG.risolvi(margin_km), lim, mt)
+    print(f"Ricerca per nome su OpenStreetMap: riquadro di {area:.0f} km2 (> {lim:.0f} km2). " + OT.avviso_iniziale(p, 0, pausa_tessere,
+                                                                                                               "Tessere"), flush=True)
+    parti, basi, urls_usati = [], [], []
+
+    def _tessera(bb):
+        df, data, da_rete, url = _una(bb)
+        parti.append(df)
+        b = ((data or {}).get("osm3s") or {}).get("timestamp_osm_base")
+        if b:
+            basi.append(b)
+        if url:
+            urls_usati.append(url)
+        return len(df), da_rete
+
+    _, riep = OT.esegui(p, _tessera, pausa=pausa_tessere, sleep=sleep or time.sleep)
+    cols = ["osm_id", "nomi", "nome", "lat", "lon", "citta", "cap", "via"]
+    piene = [d for d in parti if len(d)]
+    df = pd.concat(piene, ignore_index=True).drop_duplicates(subset="osm_id", keep="first").reset_index(drop=True) if piene else pd.DataFrame(columns=cols)
+    riep["rettangolo_km2"] = round(area, 1)
+    riep["elementi"] = int(len(df))
+    riep["elementi_duplicati_scartati"] = int(sum(len(d) for d in parti) - len(df))
+    info = dict(riquadro_swne=[round(float(v), 5) for v in bbox], riquadro_km2=round(area, 1), n_elementi=int(len(df)), url=(urls_usati[-1] if urls_usati else None),
+                da_cache=riep["tessere_da_rete"] == 0 and riep["tessere_ottenute"] > 0, osm_base=(max(basi) if basi else None), tessere=riep)
+    if riep["tessere_ottenute"] == 0:
+        raise RuntimeError("Overpass: nessuna tessera ottenuta (" + "; ".join(m["motivo"] for m in riep["tessere_mancanti"][:3]) + ")")
     return df, info
 
 
