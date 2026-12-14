@@ -540,7 +540,9 @@ def build_report(out, path, location="Area di studio", figures=None, title="Repo
     import edh_wbgt_liljegren as _WL
     doc.add_paragraph(("Impaginazione compatta: nel corpo tabelle riassuntive e piccoli multipli per famiglia di indicatori, schede complete nell'appendice «Schede degli indicatori». " if compat else
                        "Impaginazione completa: ogni indicatore ha la sua scheda nel corpo del report. ")
-                      + "Metodo WBGT: " + ("bilancio di energia di globo e bulbo umido naturale (Liljegren et al. 2008)." if _WL.metodo_corrente() == "liljegren" else "approssimato (bulbo umido psicrometrico di Stull; sottostima la WBGT al sole di circa 3-4 °C).")).runs[0].font.size = Pt(9)
+                      + "Metodo WBGT: " + ("bilancio di energia di globo e bulbo umido naturale (Liljegren et al. 2008); albedo del suolo: "
+                         + ("albedo di zona (WBGT_ALBEDO_SUOLO = True), 0,45 senza albedo di zona." if _WL.albedo_suolo_attiva() else "fissa 0,45 (WBGT_ALBEDO_SUOLO = False).")
+                         if _WL.metodo_corrente() == "liljegren" else "approssimato (bulbo umido psicrometrico di Stull; sottostima la WBGT al sole di circa 3-4 °C).")).runs[0].font.size = Pt(9)
     for v in [v for v in map_vars if v in tab.index and "latitude" in clim["ind_h"].dims]:
         p = (screens or {}).get(v) or (R._have(images_dir, f"delta_{v}.png") if reuse else None) or R.delta_map_png(clim, v, tmp / f"mappa_{v}.png", zones, basemap=basemap, basemap_source=basemap_source)
         _picture(doc, p, 11)
