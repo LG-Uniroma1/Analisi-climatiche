@@ -60,8 +60,9 @@ def test_piccoli_multipli_leggibili(schede, tmp_path):
 def test_compatto_ha_meno_figure_e_schede_in_appendice(out, tmp_path):
     dc, _ = _build(out, tmp_path, "compatto")
     dp, _ = _build(out, tmp_path, "completo")
-    n_c, n_p = len(dc.inline_shapes), len(dp.inline_shapes)
-    assert 0 < n_c < n_p
+    # le schede dell'appendice compatta hanno una riga bassa di mappe per cella: si confronta l'area delle figure, non il loro numero
+    area = lambda d: sum(s.width.cm * s.height.cm for s in d.inline_shapes)
+    assert 0 < area(dc) < area(dp) and len(dc.inline_shapes) > 0
     tit = _titoli(dc)
     assert any(re.match(r"\d+\. Schede degli indicatori", t) for t in tit)
     assert not any("Schede degli indicatori" in t for t in _titoli(dp))

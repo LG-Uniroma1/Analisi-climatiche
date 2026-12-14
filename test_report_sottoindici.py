@@ -146,3 +146,24 @@ def test_metodi_e_riferimenti_nel_report_multi(ctx):
     tm, tl = _testo(ctx["pm"]), _testo(ctx["pl"])
     assert "Rischio a sotto-indici (modello multi)" in tm and "Diakoulaki" in tm and "doi.org/10.1016/0305-0548(94)00059-H" in tm
     assert "Rischio a sotto-indici (modello multi)" not in tl and "Diakoulaki" not in tl           # il report legacy resta invariato
+
+
+def test_sezione_compatta_mappe_per_zona_in_piccoli_multipli(ctx, tmp_path):
+    """Report compatto: le mappe per zona dei sotto-indici sono piccoli multipli (nove per figura), non una mappa per pagina; stessi titoli."""
+    import edh_figure as F
+    saved = matplotlib.rcParams.copy()
+    try:
+        risk = ctx["multi"]["risk"]
+        files = RS.mappe(risk, tmp_path / "si", basemap=False, dpi=40)
+        doc_c, doc_p = Document(), Document()
+        RS.add_section(doc_c, {"fig": 0}, 15, risk, files, compatto_png=tmp_path)
+        RS.add_section(doc_p, {"fig": 0}, 15, risk, files)
+    finally:
+        matplotlib.rcParams.update(saved)
+    n = len(files)
+    assert len(doc_p.inline_shapes) == n and len(doc_c.inline_shapes) == -(-n // 9)
+    cap = [p.text for p in doc_c.paragraphs if p.text.startswith("Figura")]
+    assert all("Punteggi per zona" in c for c in cap) and all(f["titolo"] in " ".join(cap) for f in files)
+    for p in sorted(tmp_path.glob("sottoindici_multipli*.png")):
+        m = F.leggi_meta(p)
+        assert m["sottotipo"] == "mappe_zone" and m["problemi_testo"] == 0 and m["problemi_scala"] == 0 and m["font_min_pt"] >= 8.0

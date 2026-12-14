@@ -180,8 +180,10 @@ def avvisi_normalizzazione(risk):
     return [str(a) for a in av if "normalizzazione relativa tra zone non calcolabile" in str(a) or str(a).startswith("SI_servizi non calcolabile")]
 
 
-def add_section(doc, state, n, risk, files=None, sens=None):
-    """Aggiunge la sezione n «Rischio per sotto-indice» (files: risultato di mappe(), facoltativo)."""
+def add_section(doc, state, n, risk, files=None, sens=None, compatto_png=None):
+    """Aggiunge la sezione n «Rischio per sotto-indice» (files: risultato di mappe(), facoltativo).
+    compatto_png: cartella dei PNG del report compatto: le mappe per zona diventano piccoli multipli (nove per pagina, edh_report_compatto.multipli_zone)
+    invece di una mappa per pagina; stessi valori e stessa scala 0-1."""
     import edh_report as R
     from docx.shared import Cm, Pt
     from docx.enum.text import WD_ALIGN_PARAGRAPH
@@ -282,9 +284,23 @@ def add_section(doc, state, n, risk, files=None, sens=None):
             doc.add_paragraph("Valori d'area tra le zone dei sotto-indici descrittivi (costanti nel tempo, punteggi 0-1):").runs[0].font.size = Pt(9)
             nd_ = pd.DataFrame({t: pd.to_numeric(risk[c], errors="coerce").to_numpy() for c, t in descr})
             R._table(doc, tabella_sintesi_testo(nd_), widths=[4.5, 1.6, 2.4, 2.4, 2.4, 2.4], size=8)
-        for f in files:
-            if Path(f["file"]).exists():
-                import edh_figure as F
-                F.inserisci(doc, f["file"])
-                R._caption(doc, state, f"{f['titolo']}" + F.testo_valori(f["file"]) + ".")
+        figure = None
+        if compatto_png is not None:
+            try:
+                import edh_report_compatto as CP
+                figure = CP.multipli_zone(risk, [(f["colonna"], f["titolo"]) for f in files], Path(compatto_png) / "sottoindici_multipli.png")
+            except Exception as ex:    # ripiego: una mappa per pagina
+                doc.add_paragraph(f"Piccoli multipli non prodotti ({type(ex).__name__}: {ex}): mappe singole.").runs[0].font.size = Pt(9)
+                figure = None
+        import edh_figure as F
+        if figure:
+            for p_, blocco in figure:
+                F.inserisci(doc, p_)
+                R._caption(doc, state, "Punteggi per zona (0-1, adimensionali; scala fissa 0-1, estesa al massimo se superato): " + "; ".join(t for _, t in blocco)
+                           + f". Contorno grigio scuro: {len(risk)} zone; nord in alto, barra della scala in ogni riquadro; valori numerici nelle tabelle per zona sopra.")
+        else:
+            for f in files:
+                if Path(f["file"]).exists():
+                    F.inserisci(doc, f["file"])
+                    R._caption(doc, state, f"{f['titolo']}" + F.testo_valori(f["file"]) + ".")
     return n

@@ -126,12 +126,14 @@ def testo_meta(meta, nome="Gli indicatori"):
     return list(dict.fromkeys(f))
 
 
-def add_section(doc, state, n, mod, risultato, zones, titolo, intro, png_dir=None, basemap=True, basemap_source="Esri.WorldImagery", dpi=150, colonne=None, note=(), extra=None):
+def add_section(doc, state, n, mod, risultato, zones, titolo, intro, png_dir=None, basemap=True, basemap_source="Esri.WorldImagery", dpi=150, colonne=None, note=(), extra=None, raster=None):
     """Sezione del report Word. risultato: dict con 'meta' (come edh_erba_acqua.esegui). colonne: sottoinsieme di mod.COLONNE (predefinito tutte). extra: funzione(doc, numero) che aggiunge una sottosezione dopo i valori per zona."""
     import edh_descrizioni as DD
     import edh_figure as F
     import edh_report as R
     from docx.shared import Pt
+    import edh_report_raster as RR
+    ras = RR.raccogli(dict(raster or {}), (risultato or {}).get("strati"))   # quota, pendenza, erba e acqua alla risoluzione nativa (stessi strati della 7c)
     colonne = tuple(colonne or mod.COLONNE)
     meta = (risultato or {}).get("meta", {})
     doc.add_heading(f"{n}. {titolo}", 1)
@@ -165,14 +167,12 @@ def add_section(doc, state, n, mod, risultato, zones, titolo, intro, png_dir=Non
         if pg is not None:
             F.inserisci(doc, pg)
             R._caption(doc, state, f"{mod.ETICHETTE[col]}: valore per zona (valori della tabella sopra: zone con dato, minimo, mediana, media e massimo)" + F.testo_valori(pg) + ".")
-        try:
-            pm = mappa_png(mod, zones, col, base / mod.NOME_FILE[col], dpi=dpi, basemap=basemap, basemap_source=basemap_source)
+        try:   # raster alla risoluzione nativa (strati del risultato o `raster`) se l'indicatore viene da un raster, altrimenti mappa per zona
+            RR.mappa_o_ripiego(doc, state, RR.chiave(col), ras, zones, base / ("raster_" + mod.NOME_FILE[col]),
+                               lambda: mappa_png(mod, zones, col, base / mod.NOME_FILE[col], dpi=dpi, basemap=basemap, basemap_source=basemap_source),
+                               f"{mod.ETICHETTE[col]} {DIDASCALIA}", meta=meta, dpi=dpi, basemap=basemap, basemap_source=basemap_source)
         except Exception as ex:
-            pm = None
             doc.add_paragraph(f"Mappa non prodotta ({type(ex).__name__}: {ex}).").runs[0].font.size = Pt(9)
-        if pm is not None:
-            F.inserisci(doc, pm)
-            R._caption(doc, state, f"{mod.ETICHETTE[col]} {DIDASCALIA}" + F.testo_valori(pm) + ".")
     if disp:
         doc.add_heading(f"{n}.{k + 1} Valori per zona", 2)
         R._table(doc, tabella_zone(mod, zones, disp), size=7)

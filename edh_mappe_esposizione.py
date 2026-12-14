@@ -486,6 +486,22 @@ NOTA_PROXY = ("Fonte: consumo di suolo permanente 2024 (SNPA/ISPRA), quota per z
               "Copernicus HRL Imperviousness Density. Con il GeoTIFF HRL indicato in IMPERVIOUS_TIF_PATH la mappa e i calcoli usano il raster.")
 
 
+NOTA_PROXY_RASTER = ("Fonte: consumo di suolo permanente 2024 (SNPA/ISPRA), pixel del raster (classi consumo permanente e viabilita); la quota per zona, ripiego (proxy) "
+                     "dell'impermeabilizzazione e non dato Copernicus HRL Imperviousness Density, e nella tabella. Con il GeoTIFF HRL indicato in IMPERVIOUS_TIF_PATH "
+                     "la mappa e i calcoli usano il raster.")
+
+
+def passo_overlay_m(ov):
+    """Passo in metri (medio tra x e y, alla latitudine centrale) di un overlay {'valori', 'bounds' (w, s, e, n) in gradi}; None se non calcolabile."""
+    try:
+        w, s, e, n = [float(x) for x in ov["bounds"]]
+        h, l = np.asarray(ov["valori"]).shape[:2]
+        cl = max(np.cos(np.radians(0.5 * (s + n))), 0.05)
+        return float(0.5 * ((e - w) * 111_320.0 * cl / l + (n - s) * 111_320.0 / h))
+    except Exception:
+        return None
+
+
 def _estensione_strati(strati):
     import edh_figure as F
     zone = strati.get("zone")
@@ -542,7 +558,14 @@ def spec_tema(strati, tema):
                 t += ", non usato nei calcoli delle zone"
             return dict(titolo=t, tipo="raster", overlay=ov, etichetta="Impermeabilizzazione del suolo (%)", statistiche="pixel",
                         nota="Codici HRL 254 e 255 esclusi (trasparenti).")
-        if stato in ("proxy", "proxy_con_raster_visualizzato", None) or str((getattr(zone, "attrs", None) or {}).get("impermeabilizzazione_fonte") or "").startswith("proxy"):
+        proxy = stato in ("proxy", "proxy_con_raster_visualizzato", None) or str((getattr(zone, "attrs", None) or {}).get("impermeabilizzazione_fonte") or "").startswith("proxy")
+        su = strati.get("suolo")
+        if proxy and su is not None and np.isin(np.asarray(su["valori"]), [1, 2]).any():
+            # proxy alla risoluzione del raster: pixel con consumo permanente (classi 1 e 2 ISPRA); la quota per zona resta nella tabella
+            vv = np.asarray(su["valori"], float)
+            perm = dict(su, valori=np.where(np.isin(vv, [1, 2]), vv, np.nan), classi={k: v for k, v in su["classi"].items() if k in (1, 2)})
+            return dict(titolo=TITOLO_PROXY + ", pixel con consumo permanente", tipo="classi", overlay=perm, nota=NOTA_PROXY_RASTER)
+        if proxy:
             return coropleta(zone, "impermeabilizzazione_pct", TITOLO_PROXY, "magma_r", "Consumo di suolo permanente per zona (% della superficie)", "zone", 0.0, 100.0, NOTA_PROXY)
         return coropleta(zone, "impermeabilizzazione_pct", "Impermeabilizzazione (%), valori per zona", "magma_r", "Impermeabilizzazione del suolo (%)", "zone", 0.0, 100.0)
     if tema == "verde":
@@ -622,6 +645,8 @@ def png_tema(strati, tema, path, dpi=150, basemap=True, basemap_source="Esri.Wor
         F.voci(lax, [Patch(color=c, label=nm) for nm, c in d["overlay"]["classi"].values()])
         meta["legenda"] = "classi"
     L.chiudi(ok, basemap_source)
+    if d["tipo"] in ("raster", "classi") and passo_overlay_m(d["overlay"]):
+        meta["res_mostrata_m"] = round(passo_overlay_m(d["overlay"]), 1)
     meta.update(sfondo=basemap_source if basemap else None, sfondo_ok=ok, nota=d.get("nota"))
     meta["didascalia"] = d["titolo"] + F.testo_valori(meta) + "."
     F.salva(L.fig, path, dpi, meta)
@@ -713,6 +738,8 @@ def didascalia_png(path):
         t += F.testo_valori(m)
         if m.get("tema") == "impermeabilizzazione" and str(m.get("titolo", "")).startswith(TITOLO_PROXY):
             t += "; fonte SNPA/ISPRA, ripiego in assenza del raster Copernicus HRL Imperviousness"
+        if m.get("res_mostrata_m"):
+            t += f"; raster mostrato con pixel di circa {m['res_mostrata_m']:.0f} m (dato nativo 10 m, ricampionato per la pagina se l'area e grande)".replace(".", ",")
         return t + " (bordo blu: zone di analisi)."
     return "Dati di esposizione e vulnerabilità: sezioni ISTAT, funzioni sensibili, impermeabilizzazione, copertura arborea e consumo di suolo (bordo blu: zone di analisi)."
 

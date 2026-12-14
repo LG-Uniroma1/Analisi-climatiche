@@ -70,7 +70,19 @@ def _annual(clim, v):
         res[k] = dict(x=ds["year"].values, mean=am.values.astype(float), window=w,
                       map=da.sel(year=slice(*w)).mean("year").transpose("latitude", "longitude") if sp else None)
         res[k]["series"] = pd.Series(res[k]["mean"], index=res[k]["x"]).loc[w[0]:w[1]]
+        if sp:   # 5° e 95° percentile tra le celle di ogni anno (pesati cos lat): fascia dei piccoli multipli degli andamenti
+            res[k]["p05"], res[k]["p95"] = percentili_annui(da)
     return res
+
+
+def percentili_annui(da, q=(0.05, 0.95)):
+    """Per ogni anno di `da` (year, latitude, longitude; NaN fuori maschera) i quantili q tra le celle, pesati con cos(latitudine) come le tabelle tra le celle.
+    Ritorna una tupla di array (uno per quantile, lunghi quanto gli anni); NaN negli anni senza celle valide."""
+    import edh_pesature as P
+    a = da.transpose("year", "latitude", "longitude")
+    v = np.asarray(a.values, dtype=float)
+    w = np.broadcast_to(np.cos(np.deg2rad(a["latitude"].values))[:, None], v.shape[1:])
+    return tuple(np.array([P.quantile_pesato(v[i], w, qq) for i in range(v.shape[0])]) for qq in q)
 
 
 def _hourly(clim, v):
@@ -145,16 +157,19 @@ def nota_variazione(doc, pt=8):
 
 
 def valori_celle(mh, mf):
-    """Valori rappresentativi tra le celle: DataFrame (Periodo, Celle, Min, Mediana, Media, Max) per storico, futuro e differenza futuro - storico.
-    Mediana e media sono pesate con cos(latitudine) (edh_report_indici_nuovi.statistiche_spaziali). None se manca la griglia."""
+    """Valori rappresentativi tra le celle: DataFrame (Periodo, Celle, Min, P5, Mediana, Media, P95, Max) per storico, futuro e differenza futuro - storico.
+    P5 e P95 (5° e 95° percentile), mediana e media sono pesati con cos(latitudine) (edh_report_indici_nuovi.statistiche_spaziali). None se manca la griglia."""
     if mh is None or mf is None:
         return None
     import edh_report_indici_nuovi as RN
+    import edh_pesature as P
     rows = []
     for nome, m in (("Storico", mh), ("Futuro", mf), ("Differenza", mf - mh)):
         s = RN.statistiche_spaziali(m)
-        rows.append([nome, s["n"], s["minimo"], s["mediana"], s["media"], s["massimo"]])
-    return pd.DataFrame(rows, columns=["Periodo", "Celle", "Min", "Mediana", "Media", "Max"])
+        mm = m.transpose("latitude", "longitude")
+        v, w = mm.values.astype(float), RN._pesi(mm)
+        rows.append([nome, s["n"], s["minimo"], P.quantile_pesato(v, w, 0.05), s["mediana"], s["media"], P.quantile_pesato(v, w, 0.95), s["massimo"]])
+    return pd.DataFrame(rows, columns=["Periodo", "Celle", "Min", "P5", "Mediana", "Media", "P95", "Max"])
 
 
 def _card(clim, v, kind, zones, outdir, images_dir, reuse, basemap, basemap_source, screens, dpi):
@@ -216,9 +231,14 @@ def variable_cards(clim, zones=None, variables=None, outdir="report_png", images
     return cards
 
 
-def add_cards(doc, cards, state, number, con_figure=True, livello=2):
+LEGENDA_CELLE = "Valori tra le celle dell'area (media di finestra di ogni cella; P5 e P95: 5° e 95° percentile; percentili, mediana e media pesati con cos lat):"
+
+
+def add_cards(doc, cards, state, number, con_figure=True, livello=2, mappe_celle=None):
     """Aggiunge al documento le schede: sottosezioni numerate, descrizione, lettura, tabella, mappa e grafico.
-    con_figure=False: scheda senza mappa e grafico (appendice del report compatto, dove stanno nei piccoli multipli); livello: livello del titolo."""
+    con_figure=False: scheda senza mappa e grafico (appendice del report compatto, dove stanno nei piccoli multipli); livello: livello del titolo.
+    mappe_celle: cartella dei PNG dell'appendice compatta (solo con con_figure=False; le mappe per cella del gruppo le inserisce edh_report_compatto.appendice_schede);
+    in questo caso NOTA_VARIAZIONE e LEGENDA_CELLE non si ripetono in ogni scheda (stanno nell'introduzione dell'appendice)."""
     for i, c in enumerate(cards, 1):
         doc.add_heading(f"{number}.{i} {c['label']}", livello)
         DD.aggiungi(doc, c["var"])
@@ -230,15 +250,17 @@ def add_cards(doc, cards, state, number, con_figure=True, livello=2):
         for col in tb.columns[1:]:
             tb[col] = tb[col].map(lambda x: "-" if not np.isfinite(x) else R.fnum(x, 2))
         R._table(doc, tb, widths=[4, 2.4, 2.4, 2.4, 2.4, 2.4], size=8)
-        nota_variazione(doc)
+        if mappe_celle is None:     # nell'appendice compatta la nota e la legenda della tabella tra le celle sono una volta sola, nell'introduzione
+            nota_variazione(doc)
         if c.get("valori") is not None and len(c["valori"]):
-            doc.add_paragraph("Valori tra le celle dell'area (media di finestra di ogni cella; mediana e media pesate con cos lat):").runs[0].font.size = Pt(9)
+            doc.add_paragraph(LEGENDA_CELLE if mappe_celle is None else "Valori tra le celle dell'area:").runs[0].font.size = Pt(9)
             vt = c["valori"].copy()
             vt["Celle"] = vt["Celle"].astype(int).astype(str)
-            for col in ("Min", "Mediana", "Media", "Max"):
+            num = [col for col in ("Min", "P5", "Mediana", "Media", "P95", "Max") if col in vt.columns]
+            for col in num:
                 vt[col] = vt[col].map(lambda x: "-" if not np.isfinite(x) else R.fnum(x, 2))
-            R._table(doc, vt, widths=[4, 1.8, 2.4, 2.4, 2.4, 2.4], size=8)
-        if not con_figure:
+            R._table(doc, vt, widths=[3.4, 1.4] + [11.8 / len(num)] * len(num), size=8)
+        if not con_figure:          # appendice compatta: le mappe per cella del gruppo sono all'inizio del gruppo (edh_report_compatto.inserisci_mappe_gruppo)
             continue
         if c["map_png"] is not None:
             F.inserisci(doc, c["map_png"])

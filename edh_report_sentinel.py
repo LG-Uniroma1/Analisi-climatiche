@@ -146,8 +146,10 @@ def tabella_richieste(meta, max_righe=60):
     return pd.DataFrame(righe, columns=col)
 
 
-def add_section(doc, state, n, sentinel, zones, png_dir=None, basemap=True, basemap_source="Esri.WorldImagery", dpi=150, risk=None):
-    """Sezione «Osservazioni satellitari» del report Word (richiamata da edh_report_layout.build_report con sentinel=...). sentinel: risultato di edh_sentinel.esegui (o dict con 'meta')."""
+def add_section(doc, state, n, sentinel, zones, png_dir=None, basemap=True, basemap_source="Esri.WorldImagery", dpi=150, risk=None, raster=None, esito_raster=None):
+    """Sezione «Osservazioni satellitari» del report Word (richiamata da edh_report_layout.build_report con sentinel=...). sentinel: risultato di edh_sentinel.esegui (o dict con 'meta').
+    raster: dict chiave -> (DataArray, crs) (edh_report_raster.raccogli): NDVI e LST alla risoluzione nativa al posto della mappa per zona; esito_raster: risultato di
+    edh_sentinel_raster.prepara (anno e motivi dei raster saltati, per la didascalia del ripiego)."""
     import edh_report as R
     from docx.shared import Cm, Pt
     from docx.enum.text import WD_ALIGN_PARAGRAPH
@@ -184,15 +186,13 @@ def add_section(doc, state, n, sentinel, zones, png_dir=None, basemap=True, base
             continue
         R._table(doc, tabella_indicatore(z, col), widths=[7, 1.5, 2, 2, 2, 2], size=8)
         if png_dir is not None or zones is not None:
+            import edh_report_raster as RR
             try:
-                pm = mappa_png(z, col, Path(png_dir or ".") / NOME_FILE[col], dpi=dpi, basemap=basemap, basemap_source=basemap_source)
+                RR.mappa_o_ripiego(doc, state, RR.chiave(col), raster, z, Path(png_dir or ".") / ("raster_" + NOME_FILE[col]),
+                                   lambda: mappa_png(z, col, Path(png_dir or ".") / NOME_FILE[col], dpi=dpi, basemap=basemap, basemap_source=basemap_source),
+                                   f"{SN.ETICHETTE[col]} {DIDASCALIA}", esito_sentinel=esito_raster, dpi=dpi, basemap=basemap, basemap_source=basemap_source)
             except Exception as ex:
-                pm = None
                 doc.add_paragraph(f"Mappa non prodotta ({type(ex).__name__}: {ex}).").runs[0].font.size = Pt(9)
-            if pm is not None:
-                import edh_figure as F
-                F.inserisci(doc, pm)
-                R._caption(doc, state, f"{SN.ETICHETTE[col]} {DIDASCALIA}" + F.testo_valori(pm) + ".")
     if disp:
         doc.add_heading(f"{n}.{k + 1} Valori per zona", 2)
         R._table(doc, tabella_zone(z, disp), size=7)

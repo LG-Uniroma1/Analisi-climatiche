@@ -89,6 +89,68 @@ def inserisci(doc, path, larghezza_cm=None, max_altezza_cm=None):
     return w, h
 
 
+DPI_DOCX = 170                 # risoluzione massima delle immagini nel documento alla misura di stampa (comprimi_docx)
+COLORI_DOCX = 256              # colori della tavolozza dei PNG nel documento (comprimi_docx)
+
+
+def comprimi_png(blob, larghezza_px=None, colori=COLORI_DOCX):
+    """PNG piu leggero per il documento: se larghezza_px e indicata e l'immagine e piu larga del 10 %, ridotta (Lanczos) a quella larghezza;
+    poi tavolozza di `colori` colori (quantizzazione FASTOCTREE con diffusione dell'errore). I metadati testuali (CHIAVE_META) restano.
+    Ritorna i nuovi byte, o i byte originali se non e un PNG o se il risultato non e piu piccolo."""
+    import io
+    from PIL import Image, PngImagePlugin
+    try:
+        im = Image.open(io.BytesIO(blob))
+        if im.format != "PNG":
+            return blob
+        testi = {k: v for k, v in (getattr(im, "text", None) or {}).items() if isinstance(v, str)}
+        im.load()
+        if im.mode == "P":
+            return blob
+        if larghezza_px and im.width > 1.1 * larghezza_px:
+            h = max(1, int(round(im.height * larghezza_px / im.width)))
+            im = im.resize((int(larghezza_px), h), Image.LANCZOS)
+        if im.mode in ("RGBA", "LA"):
+            a = np.asarray(im.getchannel("A"))
+            im = im.convert("RGB") if a.min() == 255 else im.convert("RGBA")
+        elif im.mode != "RGB":
+            im = im.convert("RGB")
+        q = im.quantize(int(colori), method=Image.Quantize.FASTOCTREE)
+        info = PngImagePlugin.PngInfo()
+        for k, v in testi.items():
+            info.add_text(k, v)
+        buf = io.BytesIO()
+        q.save(buf, format="PNG", optimize=True, pnginfo=info)
+        out = buf.getvalue()
+        return out if len(out) < len(blob) else blob
+    except Exception:
+        return blob
+
+
+def comprimi_docx(doc, dpi=DPI_DOCX, colori=COLORI_DOCX):
+    """Riduce i PNG gia inseriti nel documento (python-docx): larghezza in pixel al piu dpi alla misura di stampa dell'immagine e tavolozza di `colori` colori.
+    Un'immagine usata piu volte si riduce alla misura maggiore. Ritorna dict(immagini, byte_prima, byte_dopo). Il testo e le tabelle non cambiano."""
+    largh = {}
+    for sh in doc.inline_shapes:
+        try:
+            rid = sh._inline.graphic.graphicData.pic.blipFill.blip.embed
+            largh[rid] = max(largh.get(rid, 0), int(sh.width))
+        except Exception:
+            continue
+    prima = dopo = n = 0
+    for rid, rel in doc.part.rels.items():
+        if "image" not in rel.reltype or rel.is_external:
+            continue
+        part = rel.target_part
+        blob = part.blob
+        px = int(round(largh[rid] / 914400 * dpi)) if rid in largh else None
+        nuovo = comprimi_png(blob, px, colori)
+        prima += len(blob); dopo += len(nuovo); n += 1
+        if nuovo is not blob:
+            part._blob = nuovo
+    return dict(immagini=n, byte_prima=prima, byte_dopo=dopo)
+
+
 # ---------------------------------------------------------------- numeri e testi
 def fmt(x, nd=None):
     """Numero con la virgola decimale e decimali adatti alla grandezza (etichette di scala e assi)."""

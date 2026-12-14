@@ -108,8 +108,9 @@ def _metodo_s2(doc, Pt):
                       f"Fonte dei coefficienti: {AL.RIFERIMENTO}.").runs[0].font.size = Pt(9)
 
 
-def add_section(doc, state, n, alb, zones, png_dir=None, basemap=True, basemap_source="Esri.WorldImagery", dpi=150):
-    """Sezione «Albedo da Sentinel-2» (chiamata da edh_report_layout.build_report con albedo=...). Ritorna n."""
+def add_section(doc, state, n, alb, zones, png_dir=None, basemap=True, basemap_source="Esri.WorldImagery", dpi=150, raster=None, esito_raster=None):
+    """Sezione «Albedo da Sentinel-2» (chiamata da edh_report_layout.build_report con albedo=...). raster: dict di edh_report_raster.raccogli (albedo a 10 m al posto
+    della mappa per zona); esito_raster: risultato di edh_sentinel_raster.prepara (motivo del ripiego). Ritorna n."""
     import edh_report as R
     from docx.shared import Pt
     doc.add_heading(f"{n}. {titolo(alb)}", 1)
@@ -124,15 +125,13 @@ def add_section(doc, state, n, alb, zones, png_dir=None, basemap=True, basemap_s
     if ta is not None:
         doc.add_heading(f"{n}.1 Albedo per zona", 2)
         R._table(doc, ta, widths=[2.6, 2.6, 2.6, 2.2, 2.4, 2.6], size=8)
-        pm = None
-        try:
-            pm = mappa_png(alb, zones, Path(png_dir or ".") / NOME_FILE, dpi=dpi, basemap=basemap, basemap_source=basemap_source)
+        import edh_report_raster as RR
+        try:   # raster Sentinel-2 a 10 m se in memoria (ALBEDO_FONTE = sentinel2), altrimenti mappa per zona con il motivo
+            RR.mappa_o_ripiego(doc, state, "albedo" if alb.get("fonte") != "tabella" else None, raster, zones, Path(png_dir or ".") / ("raster_" + NOME_FILE),
+                               lambda: mappa_png(alb, zones, Path(png_dir or ".") / NOME_FILE, dpi=dpi, basemap=basemap, basemap_source=basemap_source),
+                               f"Albedo (Sentinel-2) {DIDASCALIA}", esito_sentinel=esito_raster, dpi=dpi, basemap=basemap, basemap_source=basemap_source)
         except Exception as ex:
             doc.add_paragraph(f"Mappa non prodotta ({type(ex).__name__}: {ex}).").runs[0].font.size = Pt(9)
-        if pm is not None:
-            import edh_figure as F
-            F.inserisci(doc, pm)
-            R._caption(doc, state, f"Albedo (Sentinel-2) {DIDASCALIA}" + F.testo_valori(pm) + ".")
     te = tabella_effetto(alb)
     doc.add_heading(f"{n}.2 Effetto su Tmr, UTCI e WBGT al sole", 2)
     if te is not None:

@@ -763,6 +763,7 @@ def add_section(doc, state, n, clim, res, cards, location=None, compatto=False, 
             # report compatto: piccoli multipli degli indici continui; le schede (e la mappa a classi degli indici di classe) sono nell'appendice
             import edh_report_compatto as CP
             cont = [c for c in cg if c.get("tipo") != "classe"]
+            CP.tabella_distribuzione(doc, cont)
             CP.figure_famiglia(doc, state, cont, png_dir or ".", f"nuovi{k}", nome)
             if len(cont) < len(cg):
                 doc.add_paragraph("Gli indici di classe (" + ", ".join(c["label"] for c in cg if c.get("tipo") == "classe") + ") hanno la scheda con mappa a classi nell'appendice.").runs[0].font.size = Pt(9)

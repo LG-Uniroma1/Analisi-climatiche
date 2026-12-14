@@ -444,7 +444,7 @@ def build_report(out, path, location="Area di studio", figures=None, title="Repo
                  map_vars=("tmean", "tropical_nights"), key_indicators=None, author=None, images_dir=None, reuse=True,
                  per_variable=True, variables=None, screens=None, basemap=True, basemap_source="Esri.WorldImagery", png_dir=None, png_dpi=170, frame_png=None, esposizione_png=None, esposizione_strati=None,
                  indici_nuovi=None, indici_nuovi_kw=None, sottoindici="auto", mobilita=None, sentinel=None, validazione=None, erba_acqua=None, terreno=None, correzione_quota=None, cams=None,
-                 layout=None, albedo=None, emissivita=None, superfici=None):
+                 layout=None, albedo=None, emissivita=None, superfici=None, raster_strati=None, raster_sentinel=None, esito_raster=None, comprimi_immagini=True):
     """Come edh_report.build_report, con inquadramento iniziale e grafici CMCC sotto le variabili inerenti. frame_png: schermata GIS dell'area (facoltativa).
     esposizione_png: PNG (o elenco di PNG) di edh_mappe_esposizione; se indicato aggiunge la sezione «Dati di esposizione e vulnerabilità» prima del rischio (default None: report invariato).
     esposizione_strati: dict di edh_mappe_esposizione.prepara_strati per la tabella dei conteggi (facoltativo).
@@ -461,7 +461,11 @@ def build_report(out, path, location="Area di studio", figures=None, title="Repo
     layout: None o "completo" (default: ogni indicatore ha la scheda nel corpo del report) oppure "compatto" (nel corpo tabelle riassuntive per famiglia e piccoli multipli, schede in appendice;
     edh_report_compatto). Il notebook passa REPORT_LAYOUT (predefinito «compatto»).
     indici_nuovi: None (default: report invariato), dict di edh_indici_nuovi.indici_nuovi_da_clim oppure True/'auto' (calcolato qui con indici_nuovi_kw); aggiunge la sezione
-    «Indici climatici aggiuntivi» dopo gli indici composti, con schede, statistiche tra celle e metodo in appendice. out['climate'] e gli indicatori esistenti non cambiano."""
+    «Indici climatici aggiuntivi» dopo gli indici composti, con schede, statistiche tra celle e metodo in appendice. out['climate'] e gli indicatori esistenti non cambiano.
+    raster_strati, raster_sentinel: raster gia in memoria (STRATI_MAPPA e RASTER_SENTINEL del notebook, chiave -> (DataArray, crs)): le sezioni satellitari, albedo,
+    quota costruita, erba e acqua, terreno mostrano il raster alla risoluzione nativa (edh_report_raster) al posto della mappa per zona; senza raster la mappa per zona
+    resta con la nota del motivo. esito_raster: risultato di edh_sentinel_raster.prepara (anno della composita e motivi dei raster saltati).
+    comprimi_immagini: True (predefinito) riduce i PNG del documento a 256 colori e al piu 170 dpi alla larghezza di pagina (edh_figure.comprimi_docx); i numeri non cambiano."""
     import edh_report as R
     import edh_report_sections as S
     import edh_report_compatto as CP
@@ -485,7 +489,9 @@ def build_report(out, path, location="Area di studio", figures=None, title="Repo
     import edh_figure as F
     F.imposta_a4(doc)                     # A4 verticale (python-docx crea Letter): area utile 16,6 x 24,7 cm
     fp = sec.footer.paragraphs[0]; fp.alignment = WD_ALIGN_PARAGRAPH.CENTER; fp.add_run("Pagina "); R._field(fp, "PAGE")
-    state = {"fig": 0}
+    state = {"fig": 0, "zone_mappe": zones}
+    import edh_report_raster as RR
+    ras = RR.raccogli(raster_strati, raster_sentinel)
     import edh_report_stato as ST
     import edh_report_limiti as LIM; ctx["validazione"] = state["validazione"] = LIM.prepara(validazione, [images_dir, png_dir, Path(out.get("outdir")) if out.get("outdir") else None, Path(path).parent], ctx.get("qdm"))   # rapporto di validazione ERA5: avvisi nelle schede e numeri nei limiti
     tmp = Path(path).parent / "report_figure"; tmp.mkdir(parents=True, exist_ok=True)
@@ -548,6 +554,7 @@ def build_report(out, path, location="Area di studio", figures=None, title="Repo
     if cards is not None and compat:
         base_cards = [c for c in cards if c["kind"] == "oraria"]
         CP.tabella_orarie(doc, base_cards)
+        CP.tabella_distribuzione(doc, base_cards)
         CP.figure_famiglia(doc, state, base_cards, tmp, "base", "Variabili orarie")
         CP.nota_appendice(doc, "«Schede degli indicatori»")
         section_cards(doc, state, None, n, "base", placement, windows, V)       # grafici CMCC e dati inerenti, senza le schede
@@ -597,6 +604,7 @@ def build_report(out, path, location="Area di studio", figures=None, title="Repo
         doc.add_paragraph("Nessun indice composto presente in questa elaborazione.")
     if cards is not None and compat:
         comp_cards = order_cards([c for c in cards if c["kind"] == "annuale" and S.is_composite(c["var"])], "comp")
+        CP.tabella_distribuzione(doc, comp_cards)
         CP.figure_famiglia(doc, state, comp_cards, tmp, "comp", "Indici composti")
         CP.nota_appendice(doc, "«Schede degli indicatori»")
         section_cards(doc, state, None, n, "comp", placement, windows, V)
@@ -627,12 +635,13 @@ def build_report(out, path, location="Area di studio", figures=None, title="Repo
     if sentinel is not None and sentinel is not False:
         import edh_report_sentinel as RSE
         n += 1
-        RSE.add_section(doc, state, n, sentinel, zones, png_dir=png_dir, basemap=basemap, basemap_source=basemap_source, dpi=min(int(png_dpi), 150), risk=risk if has_risk else None)
+        RSE.add_section(doc, state, n, sentinel, zones, png_dir=png_dir, basemap=basemap, basemap_source=basemap_source, dpi=min(int(png_dpi), 150), risk=risk if has_risk else None,
+                        raster=ras, esito_raster=esito_raster)
 
     import edh_report_albedo as RAL
     if RAL.da_includere(albedo):
         n += 1
-        RAL.add_section(doc, state, n, albedo, zones, png_dir=png_dir, basemap=basemap, basemap_source=basemap_source, dpi=min(int(png_dpi), 150))
+        RAL.add_section(doc, state, n, albedo, zones, png_dir=png_dir, basemap=basemap, basemap_source=basemap_source, dpi=min(int(png_dpi), 150), raster=ras, esito_raster=esito_raster)
 
     import edh_report_superfici as RSU
     if RSU.da_includere(superfici):
@@ -642,7 +651,8 @@ def build_report(out, path, location="Area di studio", figures=None, title="Repo
     import edh_report_emissivita as REM
     if REM.da_includere(emissivita):
         n += 1
-        REM.add_section(doc, state, n, emissivita, zones, png_dir=png_dir, basemap=basemap, basemap_source=basemap_source, dpi=min(int(png_dpi), 150))
+        REM.add_section(doc, state, n, emissivita, zones, png_dir=png_dir, basemap=basemap, basemap_source=basemap_source, dpi=min(int(png_dpi), 150), raster=ras,
+                        esito_raster=esito_raster)
 
     if cams is not None and cams is not False:
         import edh_report_cams as RCA
@@ -654,14 +664,14 @@ def build_report(out, path, location="Area di studio", figures=None, title="Repo
         import edh_report_indicatori as RI
         n += 1
         RI.add_section(doc, state, n, EA, erba_acqua, zones, "Copertura erbacea e corpi idrici", EA.INTRO_REPORT, png_dir=png_dir, basemap=basemap, basemap_source=basemap_source,
-                       dpi=min(int(png_dpi), 150), note=(EA.MOTIVAZIONE_PESO,))
+                       dpi=min(int(png_dpi), 150), note=(EA.MOTIVAZIONE_PESO,), raster=ras)
 
     if terreno is not None and terreno is not False:
         import edh_terreno as TR
         import edh_report_indicatori as RI
         n += 1
         RI.add_section(doc, state, n, TR, terreno, zones, "Quota, pendenza ed esposizione", TR.INTRO_REPORT, png_dir=png_dir, basemap=basemap, basemap_source=basemap_source,
-                       dpi=min(int(png_dpi), 150), extra=(lambda d, num: _correzione_quota(d, num, correzione_quota, bool(ctx.get("qdm")))) if correzione_quota else None)
+                       dpi=min(int(png_dpi), 150), extra=(lambda d, num: _correzione_quota(d, num, correzione_quota, bool(ctx.get("qdm")))) if correzione_quota else None, raster=ras)
 
     n += 1
     doc.add_heading(f"{n}. {AD.TITOLO_CRITICITA}", 1)
@@ -708,13 +718,14 @@ def build_report(out, path, location="Area di studio", figures=None, title="Repo
         import edh_report_sottoindici as RS
         n += 1
         files_si = RS.mappe(risk, Path(png_dir or images_dir or (Path(path).parent / "report_png")) / "sottoindici", basemap=basemap, basemap_source=basemap_source, dpi=min(int(png_dpi), 150))
-        RS.add_section(doc, state, n, risk, files_si, sens)
+        RS.add_section(doc, state, n, risk, files_si, sens, compatto_png=(tmp if compat else None))   # compatto: nove mappe per pagina
 
     if compat and cards is not None:
         n += 1
         CP.appendice_schede(doc, state, n, [("Dati di base: variabili orarie", order_cards([c for c in cards if c["kind"] == "oraria"], "base")),
                                             ("Indicatori derivati dai dati di base", order_cards([c for c in cards if c["kind"] == "annuale" and not S.is_composite(c["var"])], "ind")),
-                                            ("Indici composti di comfort e stress termico", order_cards([c for c in cards if c["kind"] == "annuale" and S.is_composite(c["var"])], "comp"))], cards_nuovi)
+                                            ("Indici composti di comfort e stress termico", order_cards([c for c in cards if c["kind"] == "annuale" and S.is_composite(c["var"])], "comp"))], cards_nuovi,
+                            png_dir=tmp)
     n = S.add_appendices(doc, n, tab, cards, risk, sens, out.get("outdir"), path, images_dir, png_dir, figures, ctx, **({"cards_extra": cards_nuovi} if cards_nuovi else {}))
 
     n += 1
@@ -723,6 +734,9 @@ def build_report(out, path, location="Area di studio", figures=None, title="Repo
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     import edh_toc as _TOC; _TOC.popola_indice(doc)   # sommario con i titoli gia scritti (il PDF da LibreOffice non aggiorna i campi)
     finalizza_tabelle(doc)
+    if comprimi_immagini:
+        import edh_figure as F
+        F.comprimi_docx(doc)
     doc.save(path)
     try:
         import edh_adattamento as AD; AD.aggiorna_manifest(out.get("outdir"), title, path)   # titolo e cornice del report nel manifest (chiave «report»; il resto invariato)

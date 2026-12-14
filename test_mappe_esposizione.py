@@ -206,16 +206,31 @@ def test_mappe_singole_per_tema_a_larghezza_utile_con_valori_in_didascalia(tmp_p
         ME.spec_tema(st, "nessuno")
 
 
-def test_senza_raster_la_mappa_e_il_proxy_ispra_per_zona(tmp_path):
+def test_senza_raster_hrl_il_proxy_ispra_e_mostrato_per_pixel(tmp_path):
+    """Proxy ISPRA con il raster del consumo di suolo in memoria: la mappa mostra i pixel di consumo permanente (classi 1 e 2), non un colore per zona;
+    la quota per zona resta nella tabella e la didascalia dichiara il passo mostrato."""
     import edh_figure as F
     st = ME.prepara_strati(_zones_proxy(), None, suolo=_suolo(), max_px=40)
     assert st["impermeabilizzazione"] is None and st["impermeabilizzazione_stato"]["stato"] == "proxy"
     assert st["impermeabilizzazione_stato"]["testo"].startswith("Impermeabilizzazione: consumo di suolo ISPRA 2024 (proxy). Non e un errore")
+    d = ME.spec_tema(st, "impermeabilizzazione")
+    assert d["tipo"] == "classi" and set(d["overlay"]["classi"]) == {1, 2}
+    assert set(np.unique(d["overlay"]["valori"][np.isfinite(d["overlay"]["valori"])])) <= {1.0, 2.0}
+    p = ME.png_tema(st, "impermeabilizzazione", tmp_path / "i.png", dpi=50, basemap=False)
+    m = F.leggi_meta(p)
+    assert m["titolo"].startswith("Impermeabilizzazione: consumo di suolo ISPRA 2024 (proxy)") and m["legenda"] == "classi"
+    assert "SNPA/ISPRA" in m["nota"] and "nella tabella" in m["nota"] and m["res_mostrata_m"] > 0
+    assert "pixel di circa" in ME.didascalia_png(p) and "ripiego" in ME.didascalia_png(p)
+    assert "raster non indicato" not in json_testi(p)
+
+
+def test_senza_nessun_raster_il_proxy_ispra_resta_per_zona(tmp_path):
+    import edh_figure as F
+    st = ME.prepara_strati(_zones_proxy(), None, suolo=None, max_px=40)
     p = ME.png_tema(st, "impermeabilizzazione", tmp_path / "i.png", dpi=50, basemap=False)
     m = F.leggi_meta(p)
     assert m["titolo"] == "Impermeabilizzazione: consumo di suolo ISPRA 2024 (proxy)" and m["statistiche"] == "zone"
     assert m["dati_min"] == pytest.approx(35.0) and m["dati_max"] == pytest.approx(60.0) and "SNPA/ISPRA" in m["nota"]
-    assert "raster non indicato" not in json_testi(p)
 
 
 def json_testi(p):

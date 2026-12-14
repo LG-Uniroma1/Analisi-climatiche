@@ -126,8 +126,9 @@ def limiti(em):
     return LIMITI_COMUNI.format(fonte=fonte)
 
 
-def add_section(doc, state, n, em, zones, png_dir=None, basemap=True, basemap_source="Esri.WorldImagery", dpi=150):
-    """Sezione «Emissività del costruito (fonte e anno)» (chiamata da edh_report_layout.build_report con emissivita=...). Ritorna n."""
+def add_section(doc, state, n, em, zones, png_dir=None, basemap=True, basemap_source="Esri.WorldImagery", dpi=150, raster=None, esito_raster=None):
+    """Sezione «Emissività del costruito (fonte e anno)» (chiamata da edh_report_layout.build_report con emissivita=...). raster: dict di edh_report_raster.raccogli
+    (quota costruita per pixel di 30 m al posto della mappa per zona); esito_raster: risultato di edh_sentinel_raster.prepara. Ritorna n."""
     import edh_report as R
     from docx.shared import Pt
     doc.add_heading(f"{n}. {titolo(em)}", 1)
@@ -142,15 +143,14 @@ def add_section(doc, state, n, em, zones, png_dir=None, basemap=True, basemap_so
         doc.add_paragraph("Medie sui pixel Landsat con LST valida dentro la zona; «LST estate» è la composita dell'ultima estate (stessi pixel prima e dopo), «LST pluriennale» è il valore di zona della Statistics API prima e dopo "
                           "la correzione (somma della differenza della composita).").runs[0].font.size = Pt(9)
         R._table(doc, tz, size=7)
-        pm = None
-        try:
-            pm = mappa_png(em, zones, Path(png_dir or ".") / NOME_FILE, dpi=dpi, basemap=basemap, basemap_source=basemap_source)
+        import edh_report_raster as RR
+        try:   # quota costruita per pixel Landsat di 30 m se in memoria (RASTER_SENTINEL["f_costruito"]), altrimenti mappa per zona con il motivo
+            RR.mappa_o_ripiego(doc, state, "f_costruito", raster, zones, Path(png_dir or ".") / ("raster_" + NOME_FILE),
+                               lambda: mappa_png(em, zones, Path(png_dir or ".") / NOME_FILE, dpi=dpi, basemap=basemap, basemap_source=basemap_source),
+                               f"Quota costruita ({EM.etichetta_fonte(em) or 'emissività'}) {didascalia(em)}", esito_sentinel=esito_raster, dpi=dpi, basemap=basemap,
+                               basemap_source=basemap_source)
         except Exception as ex:
             doc.add_paragraph(f"Mappa non prodotta ({type(ex).__name__}: {ex}).").runs[0].font.size = Pt(9)
-        if pm is not None:
-            import edh_figure as F
-            F.inserisci(doc, pm)
-            R._caption(doc, state, f"Quota costruita ({EM.etichetta_fonte(em) or 'emissività'}) {didascalia(em)}" + F.testo_valori(pm) + ".")
     tc = tabella_classi(em)
     if tc is not None:
         doc.add_heading(f"{n}.2 Emissività per classe di superficie", 2)
