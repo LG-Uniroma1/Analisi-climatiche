@@ -50,7 +50,7 @@ METRICHE_NON_USATE = ("RMSE giornaliero sincronizzato", "errore assoluto medio g
 AVVERTENZE = ("Il modello climatico e una simulazione libera: non riproduce il tempo meteorologico osservato giorno per giorno, quindi nessuna metrica qui e sincronizzata.",
               "ERA5 e una rianalisi, non una verita osservativa: scarti dal riferimento includono i suoi errori (in particolare per precipitazione, vento e aree complesse).",
               "Le soglie di accettazione non sono definite dal codice; le tolleranze, se indicate, sono scelte di chi usa l'harness.",
-              "Media d'area (se usata) pesata cos(lat): su aree piccole il campo ridotto mescola celle diverse.")
+              "Media d'area (se usata) pesata cos(lat): i conteggi sopra soglia sono fatti sulla serie ridotta a media d'area, non cella per cella, e su aree piccole il campo ridotto mescola celle diverse.")
 NOMI_VAR = {"tx": "Temperatura massima giornaliera [degC]", "tn": "Temperatura minima giornaliera [degC]", "tmedia": "Temperatura media giornaliera [degC]",
             "rr": "Precipitazione giornaliera [mm]", "rh": "Umidita relativa media giornaliera [%]", "wind10": "Vento a 10 m medio giornaliero [m/s]"}
 
@@ -359,7 +359,16 @@ def _software():
             "edh_validazione": VERSIONE_HARNESS}
 
 
-def valida(modello, riferimento, etichette=None, tolleranze=None, giornalieri=False):
+def _celle_per_rapporto(celle):
+    """Dict serializzabile (n celle, due tabelle come record, frasi) da era5_compare.confronto_celle; None se manca."""
+    if not celle:
+        return None
+    rec = lambda d: [] if d is None else [{k: (None if (isinstance(v, float) and not np.isfinite(v)) else (v.item() if hasattr(v, "item") else v)) for k, v in r.items()} for r in d.to_dict("records")]
+    return {"n_celle_modello": int(celle["n_celle_modello"]), "n_celle_era5": int(celle["n_celle_era5"]), "per_cella": rec(celle.get("per_cella")),
+            "serie_area": rec(celle.get("serie_area")), "avvisi": list(celle.get("avvisi") or [])}
+
+
+def valida(modello, riferimento, etichette=None, tolleranze=None, giornalieri=False, celle=None):
     """Rapporto di validazione (dict serializzabile) di modello contro riferimento.
     modello, riferimento: Dataset di campi orari ridotti (t2m_c, rh, wind10, pr_mm_h; giornalieri=False) oppure di serie giornaliere gia pronte (tx, tn, tmedia, rr; giornalieri=True).
     etichette: dict con modello, riferimento, area, note (testo libero registrato nel rapporto). tolleranze: vedi CHIAVI_TOLLERANZA (facoltative)."""
@@ -374,9 +383,10 @@ def valida(modello, riferimento, etichette=None, tolleranze=None, giornalieri=Fa
     parametri = {"quantili": list(QUANTILI), "giorno_umido_mm": GIORNO_UMIDO_MM, "min_anni_variabilita": MIN_ANNI_VARIABILITA, "min_eventi_ks": MIN_EVENTI_KS,
                  "frequenze": [list(f) for f in FREQUENZE], "ore_minime_per_giorno": None if giornalieri else 24, "tolleranze": tolleranze or {}, "metodo_quantile": "median_unbiased (tipo 8)"}
     risultati = {s: valida_sito(sm[s], so[s]) for s in sm}
-    corpo = MD.sanitize({"ingressi": ingressi, "parametri": parametri, "risultati": risultati})
+    c = _celle_per_rapporto(celle)
+    corpo = MD.sanitize({"ingressi": ingressi, "parametri": parametri, "risultati": risultati, **({"confronto_celle": c} if c else {})})
     h = hashlib.sha256(json.dumps(corpo, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
-    rep = {"schema": "edh_validazione/1", "etichette": dict(etichette or {}), "contenuto_sha256": h, "software": _software(), "avvertenze": list(AVVERTENZE),
+    rep = {"schema": "edh_validazione/1", "etichette": dict(etichette or {}), "contenuto_sha256": h, "software": _software(), "avvertenze": list(AVVERTENZE) + (list(c["avvisi"]) if c else []),
            "metriche_non_usate": list(METRICHE_NON_USATE), "esiti": MD.sanitize(esiti(risultati, tolleranze)), **corpo}
     rep["giudizio"] = "nessuna tolleranza indicata: il rapporto non da alcun giudizio" if not tolleranze else "esiti per le sole tolleranze indicate"
     return rep
@@ -398,7 +408,7 @@ def valida_da_confronto(confronto, etichette=None, tolleranze=None, area=None):
         et["finestra_validata"] = f"{av['finestra_validata'][0]}-{av['finestra_validata'][1]}"
         et["anni_validati"] = av["anni_validati"]
         et["note"] = (str(et.get("note") or "").rstrip(". ") + ". " if et.get("note") else "") + av["testo"]
-    return valida(confronto["fields_m"], confronto["fields_o"], et, tolleranze)
+    return valida(confronto["fields_m"], confronto["fields_o"], et, tolleranze, celle=confronto.get("confronto_celle"))
 
 
 def descrivi_area(gdf=None, nome=None):
@@ -415,6 +425,32 @@ def descrivi_area(gdf=None, nome=None):
 
 def _f(x, n=3):
     return "-" if x is None or (isinstance(x, float) and not np.isfinite(x)) else (f"{x:.{n}f}" if isinstance(x, float) else str(x))
+
+
+INDICATORI_CELLE = (("tmean", "temperatura media annua [degC]"), ("summer_days", "giorni estivi (Tmax > 25 degC)"), ("hot_days", "giorni con Tmax > 30 degC"),
+                    ("very_hot_days", "giorni con Tmax > 35 degC"), ("tropical_nights", "notti tropicali (Tmin > 20 degC)"), ("frost_days", "giorni di gelo (Tmin < 0 degC)"))
+
+
+def _righe_celle(c):
+    """Sezione Markdown con i conteggi sopra soglia nei due modi (media dei conteggi per cella; conteggio sulla serie d'area) e il numero di celle. Vuota se il confronto per celle manca."""
+    if not c:
+        return []
+    L = ["", "## Indici a soglia: per cella e su serie d'area", "",
+         f"Celle nella media d'area: modello {c['n_celle_modello']}, ERA5 {c['n_celle_era5']}. Soglie dell'indice (`>`), le stesse per le due colonne; giorni per anno, media del periodo validato. "
+         "«Per cella» e la media dei conteggi calcolati cella per cella (la grandezza usata dal rischio); «serie d'area» conta le soglie sulla serie ridotta a una sola media d'area (cos(lat)), "
+         "stesso supporto spaziale della cella ERA5. Nessuna correzione di quota.", "",
+         "| indicatore | modello per cella | ERA5 per cella | differenza per cella | modello serie d'area | ERA5 serie d'area | differenza serie d'area |", "|---|---|---|---|---|---|---|"]
+    ps = {(r["site"], r["indicatore"]): r for r in c.get("serie_area") or []}
+    nomi = dict(INDICATORI_CELLE)
+    for r in c.get("per_cella") or []:
+        if r["indicatore"] not in nomi:
+            continue
+        q = ps.get((r["site"], r["indicatore"])) or {}
+        sito = "" if r["site"] == "area" else f" [{r['site']}]"
+        L.append(f"| {nomi[r['indicatore']]}{sito} | {_f(r.get('model_celle'), 1)} | {_f(r.get('era5_celle'), 1)} | {_f(r.get('bias_celle'), 1)} | "
+                 f"{_f(q.get('model_serie'), 1)} | {_f(q.get('era5_serie'), 1)} | {_f(q.get('bias_serie'), 1)} |")
+    L += [""] + [f"- {a}" for a in c.get("avvisi") or []]
+    return L
 
 
 def rapporto_markdown(rep):
@@ -451,6 +487,7 @@ def rapporto_markdown(rep):
         for d in r["variabilita_interannuale"]:
             L.append(f"| {d['variabile']} | {d['anni_modello']} | {d['anni_riferimento']} | {_f(d['std_modello'])} | {_f(d['std_riferimento'])} | {_f(d['rapporto'])} |" if d["valutabile"]
                      else f"| {d['variabile']} | {d['anni_modello']} | {d['anni_riferimento']} | non valutabile (meno di {MIN_ANNI_VARIABILITA} anni completi) | | |")
+    L += _righe_celle(rep.get("confronto_celle"))
     if rep["esiti"]:
         L += ["", "## Esiti rispetto alle tolleranze indicate", "", "| sito | variabile | criterio | soglia | valore | esito |", "|---|---|---|---|---|---|"]
         L += [f"| {e['sito']} | {e['variabile']} | {e['criterio']} | {e['soglia']} | {_f(e['valore'])} | {e['esito']} |" for e in rep["esiti"]]
@@ -472,5 +509,5 @@ def archivia(rep, cartella, nome="validazione"):
 
 def ricalcola_impronta(rep):
     """Ricalcola contenuto_sha256 da ingressi, parametri e risultati di un rapporto (anche riletto da JSON): True se coincide con quello registrato."""
-    corpo = MD.sanitize({"ingressi": rep["ingressi"], "parametri": rep["parametri"], "risultati": rep["risultati"]})
+    corpo = MD.sanitize({"ingressi": rep["ingressi"], "parametri": rep["parametri"], "risultati": rep["risultati"], **({"confronto_celle": rep["confronto_celle"]} if rep.get("confronto_celle") else {})})
     return hashlib.sha256(json.dumps(corpo, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest() == rep["contenuto_sha256"]

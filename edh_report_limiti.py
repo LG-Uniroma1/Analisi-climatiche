@@ -93,6 +93,11 @@ def numeri_validazione(rep):
     out["modello"] = et.get("modello") or None
     out["riferimento"] = et.get("riferimento") or None
     out["n_siti"] = len(rep["risultati"])
+    cc = rep.get("confronto_celle")
+    if isinstance(cc, dict) and cc.get("per_cella"):
+        out["celle"] = {"n_modello": int(cc.get("n_celle_modello") or 0), "n_era5": int(cc.get("n_celle_era5") or 0), "avvisi": list(cc.get("avvisi") or []),
+                        "per_cella": {r["indicatore"]: {"modello": r.get("model_celle"), "era5": r.get("era5_celle"), "differenza": r.get("bias_celle")} for r in cc["per_cella"] if r.get("site") == "area"},
+                        "serie_area": {r["indicatore"]: {"modello": r.get("model_serie"), "era5": r.get("era5_serie"), "differenza": r.get("bias_serie")} for r in (cc.get("serie_area") or []) if r.get("site") == "area"}}
     out["anni"] = et.get("anni_validati") or (int(min(anni_siti)) if anni_siti else None)
     if not out["finestra"]:
         ini = [str(((x.get("area") or {}).get("inizio") or ""))[:4] for x in (rep.get("ingressi") or {}).values() if isinstance(x, dict)]
@@ -182,9 +187,22 @@ def avviso_indice(v, chiave):
     cosa = f"giorni con {grandezza} {cond_txt}{unita}"
     t = (f"Attenzione, confronto con {rif}: {cosa}: {e['bias_pct']:+.0f} % rispetto a {rif} nel periodo {_periodo(num)} ({e['modello']:.1f} contro {e['riferimento']:.1f} giorni/anno".replace(".", ",") + f"; avviso oltre ±{SOGLIA_BIAS_PCT:g} %"
          + ("; la soglia del rapporto è «≥», quella dell'indice «>»" if ">=" in cond else "") + "). ")
+    t += _frase_celle(num, chiave)
     t += ("La correzione QDM è attiva in questa elaborazione: lo scarto indicato è quello del modello prima della correzione." if v.get("qdm") else
           "Considerare la correzione QDM o leggere la variazione futuro-storico, più robusta del valore assoluto.")
     return t
+
+
+def _frase_celle(num, chiave):
+    """Frase sul conteggio per cella (la grandezza usata dagli indicatori del rischio) quando il rapporto contiene il confronto per celle; vuota altrimenti."""
+    c = (num or {}).get("celle")
+    r = ((c or {}).get("per_cella") or {}).get(chiave)
+    if not c or not r or r.get("modello") is None or r.get("era5") is None:
+        return ""
+    mo, er, di = (f"{r[k]:.1f}".replace(".", ",") for k in ("modello", "era5", "differenza"))
+    di = f"{r['differenza']:+.1f}".replace(".", ",")
+    return (f"Il conteggio del rapporto è sulla serie ridotta a media d'area ({c['n_modello']} celle del modello, {c['n_era5']} di ERA5); per cella, la grandezza usata dal rischio, "
+            f"il modello ha {mo} contro {er} giorni/anno di ERA5 (differenza {di}). ")
 
 
 def avviso_precipitazioni(v):
@@ -225,6 +243,21 @@ def testo_validazione(v):
         out.append("Rapporto di variabilità interannuale non valutabile nel rapporto (anni insufficienti).")
     c = num.get("corr_stagionalita_pr")
     out.append("Correlazione della stagionalità mensile della precipitazione tra modello e ERA5: " + (f"{c:.2f}".replace(".", ",") + (f" (sotto {SOGLIA_CORR_STAGIONALITA:g}: avviso sul sotto-indice precipitazioni)".replace(".", ",") + "." if c < SOGLIA_CORR_STAGIONALITA else ".") if c is not None else "non presente nel rapporto."))
+    cl = num.get("celle")
+    if cl:
+        out.append(f"Celle nel confronto con ERA5: {cl['n_modello']} del modello contro {cl['n_era5']} di ERA5. I conteggi sopra soglia del rapporto (giorni estivi, giorni con Tmax ≥ 30 °C, notti tropicali, giorni di gelo) "
+                   "sono calcolati sulla serie ridotta a media d'area, che smorza gli estremi; gli indicatori del rischio usano invece il conteggio cella per cella, per cui i due valori non sono confrontabili tra loro e la differenza è in parte effetto di risoluzione, non solo bias. "
+                   "Nessuna correzione di quota è applicata al confronto.")
+        righe = []
+        for k, nome in (("summer_days", "giorni estivi (Tmax > 25 °C)"), ("hot_days", "giorni con Tmax > 30 °C"), ("tropical_nights", "notti tropicali (Tmin > 20 °C)"), ("frost_days", "giorni di gelo (Tmin < 0 °C)")):
+            a, b = cl["per_cella"].get(k), cl["serie_area"].get(k)
+            if a and b and None not in (a["modello"], a["era5"], b["modello"], b["era5"]):
+                righe.append(f"{nome}: per cella {a['modello']:.1f} contro {a['era5']:.1f} giorni/anno (modello contro ERA5), sulla serie d'area {b['modello']:.1f} contro {b['era5']:.1f}".replace(".", ","))
+        if righe:
+            out.append("Conteggi nei due modi (media dei conteggi per cella; conteggio sulla serie d'area), giorni/anno: " + "; ".join(righe) + ".")
+        for a in cl.get("avvisi") or []:
+            if a.startswith("Avviso:"):
+                out.append(a)
     n = len(v.get("avvisi") or {})
     out.append(f"Avvisi nelle schede degli indici a soglia assoluta: {n} (scarto relativo dei giorni sopra soglia oltre ±{SOGLIA_BIAS_PCT:g} %, con riferimento di almeno {MIN_GIORNI_RIFERIMENTO:g} giorno/anno).")
     out.append("La correzione QDM " + ("risulta attiva in questa elaborazione: i numeri del rapporto sono quelli del modello prima della correzione." if v.get("qdm") else "non è attiva: le soglie fisse restano influenzate dal bias."))

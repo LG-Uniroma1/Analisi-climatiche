@@ -147,20 +147,87 @@ def diagnostics(m, o, site=None):
                 quantiles=cat(quant).round(3))
 
 
-def indicator_bias(raw_m, raw_o, mask_m=None, mask_o=None, thr=E.THR):
-    """Indicatori annuali (stessa definizione) calcolati su modello e ERA5: media nel periodo, bias e dev. std. interannua."""
-    im, io = E.compute_indicators(raw_m, thr), E.compute_indicators(raw_o, thr)
-    am, ao = E.area_mean(im, mask_m) if "latitude" in im.dims else im, E.area_mean(io, mask_o) if "latitude" in io.dims else io
+N_CELLE_AVVISO = 4          # oltre questo numero di celle del modello per cella ERA5 il confronto per cella e quello su serie d'area divergono (soglie non lineari)
+METODO_CELLE = "media dei conteggi per cella"
+METODO_SERIE = "conteggio sulla serie d'area"
+
+
+def _n_celle(ind, mask):
+    """Celle (o siti) che entrano nella media d'area di un dataset di indicatori: celle con il centro nella geometria; per i punti, il numero di siti."""
+    if "latitude" not in ind.dims:
+        return int(ind.sizes.get("site", 1))
+    if mask is not None:
+        return int(np.asarray(mask.values if hasattr(mask, "values") else mask).sum())
+    return int(ind.sizes["latitude"] * ind.sizes["longitude"])
+
+
+def _tabella_bias(am, ao, suffisso, metodo, n_m, n_o):
+    """Tabella modello contro ERA5 da due dataset di indicatori annui gia ridotti a una sola serie per area (o per sito): media nel periodo, bias e dev. std. interannua.
+    Le colonne portano il suffisso del metodo (`_celle`, `_serie`) cosi le due tabelle non si confondono."""
     rows = []
     for v in am.data_vars:
         for s in (am["site"].values if "site" in am[v].dims else [None]):
             a = am[v] if s is None else am[v].sel(site=s)
             b = ao[v] if s is None else ao[v].sel(site=s)
             ma, mb = float(a.mean("year")), float(b.mean("year"))
-            rows.append(dict(site=s or "area", indicatore=v, model=ma, era5=mb, bias=ma - mb,
-                             bias_pct=100 * (ma - mb) / mb if mb else np.nan,
-                             std_inter_model=float(a.std("year")), std_inter_era5=float(b.std("year"))))
-    return pd.DataFrame(rows).round(3)
+            rows.append({"site": s or "area", "indicatore": v, "metodo": metodo, "n_celle_modello": int(n_m), "n_celle_era5": int(n_o),
+                         f"model{suffisso}": ma, f"era5{suffisso}": mb, f"bias{suffisso}": ma - mb,
+                         f"bias_pct{suffisso}": 100 * (ma - mb) / mb if mb else np.nan,
+                         f"std_inter_model{suffisso}": float(a.std("year")), f"std_inter_era5{suffisso}": float(b.std("year"))})
+    d = pd.DataFrame(rows).round(3)
+    d.attrs.update(metodo=metodo, n_celle_modello=int(n_m), n_celle_era5=int(n_o))
+    return d
+
+
+def indicator_bias(raw_m, raw_o, mask_m=None, mask_o=None, thr=E.THR):
+    """Indicatori annuali (stessa definizione, soglie `>` di E.THR) calcolati su modello e ERA5 CELLA PER CELLA e poi mediati sull'area (cos(lat), celle con il centro nella geometria):
+    media nel periodo, bias e dev. std. interannua DELLA MEDIA DEI CONTEGGI PER CELLA (e la grandezza usata dagli indicatori del rischio, indicators_year per cella). Colonne con suffisso `_celle`,
+    colonne `n_celle_modello` e `n_celle_era5`. Con piu celle del modello per cella ERA5 NON e confrontabile con il rapporto di validazione (soglie sulla serie mediata): vedi indicator_bias_serie_area.
+    Nessuna correzione di quota da nessuna delle due parti."""
+    im, io = E.compute_indicators(raw_m, thr), E.compute_indicators(raw_o, thr)
+    n_m, n_o = _n_celle(im, mask_m), _n_celle(io, mask_o)
+    am, ao = E.area_mean(im, mask_m) if "latitude" in im.dims else im, E.area_mean(io, mask_o) if "latitude" in io.dims else io
+    return _tabella_bias(am, ao, "_celle", METODO_CELLE, n_m, n_o)
+
+
+def indicator_bias_serie_area(raw_m, raw_o, mask_m=None, mask_o=None, thr=E.THR):
+    """Tabella gemella di indicator_bias: STESSE soglie (E.THR, `>`) ma conteggiate sulla serie oraria ridotta a una sola media d'area (cos(lat), stessa maschera), come fa il rapporto
+    di validazione (edh_validazione.frequenze, che usa `>=` e giorni con 24 ore). Il supporto spaziale del modello e quello di ERA5 coincidono (una serie ciascuno): e il confronto piu
+    omogeneo per il bias, ma sottostima gli estremi del modello a risoluzione fine perche la media spaziale li smorza. Per i punti (dim site) coincide con indicator_bias.
+    Colonne con suffisso `_serie`. Nessuna correzione di quota."""
+    rm, ro = reduce_raw(raw_m, mask_m), reduce_raw(raw_o, mask_o)
+    im, io = E.compute_indicators(rm, thr), E.compute_indicators(ro, thr)
+    n_m, n_o = _conta_celle(raw_m, mask_m), _conta_celle(raw_o, mask_o)
+    return _tabella_bias(im, io, "_serie", METODO_SERIE, n_m, n_o)
+
+
+def _conta_celle(raw, mask):
+    """Numero di celle (o siti) di un raw, anche lazy (legge solo il primo anno)."""
+    import edh_raw as RAW
+    return _n_celle(RAW.primo_anno(raw), mask)
+
+
+def avvisi_celle(n_modello, n_era5, soglia=N_CELLE_AVVISO):
+    """Frasi sul confronto per celle: numero di celle, soglie sulla serie mediata, differenza con il conteggio per cella del rischio, assenza di correzione di quota; avviso se le
+    celle del modello sono piu di `soglia`."""
+    t = [f"Celle nella media d'area: modello {int(n_modello)}, ERA5 {int(n_era5)}.",
+         "I conteggi sopra soglia di questo rapporto (frequenze, giorni per anno) sono calcolati sulla serie oraria ridotta a una sola media d'area (cos(lat)), non cella per cella: "
+         "la media spaziale smorza gli estremi, quindi i giorni oltre soglie alte (per esempio Tmax 30 gradi) e le notti tropicali risultano meno numerosi del conteggio per cella.",
+         "Gli indicatori del rischio usano invece il conteggio per cella (indicators_year per cella, poi aggregazione per zona): la tabella «media dei conteggi per cella» (indicator_bias) e quella "
+         "«conteggio sulla serie d'area» (indicator_bias_serie_area) non sono confrontabili tra loro se le celle del modello sono piu di una per cella ERA5; la differenza e effetto di risoluzione, non solo bias.",
+         "Nessuna correzione di quota ne di orografia e applicata al confronto, ne al modello ne a ERA5 (la correzione di 6,5 K/km vale solo per le coppie zona-cella del rischio)."]
+    if int(n_modello) > int(soglia):
+        t.append(f"Avviso: il modello ha {int(n_modello)} celle contro {int(n_era5)} di ERA5 (oltre {int(soglia)}): i due metodi di conteggio possono differire molto sugli indici a soglia; "
+                 "confrontare i soli valori sulla serie d'area con ERA5 e leggere i conteggi per cella solo come esposizione locale.")
+    return t
+
+
+def confronto_celle(raw_m, raw_o, mask_m, mask_o, thr=E.THR):
+    """Dict con le due tabelle (record), il numero di celle e le frasi di dichiarazione: serve a edh_validazione.valida_da_confronto e al report."""
+    pc = indicator_bias(raw_m, raw_o, mask_m, mask_o, thr)
+    ps = indicator_bias_serie_area(raw_m, raw_o, mask_m, mask_o, thr)
+    n_m, n_o = int(pc.attrs["n_celle_modello"]), int(pc.attrs["n_celle_era5"])
+    return {"n_celle_modello": n_m, "n_celle_era5": n_o, "per_cella": pc, "serie_area": ps, "avvisi": avvisi_celle(n_m, n_o)}
 
 
 # ---------------------------- grafici ----------------------------
@@ -295,8 +362,8 @@ def _confronto_storico(gdf, hist_window, token, cache_dir, ds_hist, ds_era5, thr
     fm, fo = reduce_fields(raw_m, mask_m), reduce_fields(raw_o, mask_o)
     sites = list(fm.site.values) if "site" in fm.dims else [None]
     diag = {s or "area": diagnostics(fm, fo, s) for s in sites}
-    ind_bias = indicator_bias(raw_m, raw_o, mask_m, mask_o, thr)
-    return raw_m, mask_m, raw_o, mask_o, fm, fo, diag, ind_bias
+    cel = confronto_celle(raw_m, raw_o, mask_m, mask_o, thr)
+    return raw_m, mask_m, raw_o, mask_o, fm, fo, diag, cel["per_cella"], cel
 
 
 def _area_descrizione(gdf):
@@ -329,11 +396,11 @@ def run_era5_validazione(gdf, hist_window=(1990, 2014), token=None, cache_dir="/
                                      anni_max=anni_max)
     dich.update(blocco_anni=blocco, workers=int(workers))
     lz = {} if retain_raw else dict(lazy=True)
-    raw_m, _, raw_o, _, fm, fo, diag, ind_bias = _confronto_storico(gdf, finestra, token, cache_dir, ds_hist, ds_era5, thr, lz, blocco, workers)
+    raw_m, _, raw_o, _, fm, fo, diag, ind_bias, cel = _confronto_storico(gdf, finestra, token, cache_dir, ds_hist, ds_era5, thr, lz, blocco, workers)
     del raw_m, raw_o
     import gc
     gc.collect()
-    return dict(diag=diag, indicator_bias=ind_bias, correction_effect=None, validation=None, fields_m=fm, fields_o=fo,
+    return dict(diag=diag, indicator_bias=ind_bias, indicator_bias_serie_area=cel["serie_area"], confronto_celle=cel, correction_effect=None, validation=None, fields_m=fm, fields_o=fo,
                 raw_corrected=None, raw_future=None, completo=False, anni_validazione=dich, area_descrizione=_area_descrizione(gdf))
 
 
@@ -355,7 +422,7 @@ def run_era5_comparison(gdf, hist_window=(1990, 2014), fut_window=(2030, 2049), 
     if not completo:
         return run_era5_validazione(gdf, hist_window, token, cache_dir, ds_hist, ds_era5, thr, retain_raw, anni_max, blocco_anni, workers)
     lz = {} if retain_raw else dict(lazy=True)
-    raw_m, mask_m, raw_o, mask_o, fm, fo, diag, ind_bias = _confronto_storico(gdf, hist_window, token, cache_dir, ds_hist, ds_era5, thr, lz)
+    raw_m, mask_m, raw_o, mask_o, fm, fo, diag, ind_bias, cel = _confronto_storico(gdf, hist_window, token, cache_dir, ds_hist, ds_era5, thr, lz)
     raw_f, _, _ = E.extract("SSP3-7.0", gdf, start=f"{fut_window[0]}-01-01", end=f"{fut_window[1]}-12-31",
                             cache_dir=cache_dir, token=token, ds=ds_fut, **lz)
     rm, ro, rf = reduce_raw(raw_m, mask_m), reduce_raw(raw_o, mask_o), reduce_raw(raw_f, mask_m)
@@ -366,7 +433,7 @@ def run_era5_comparison(gdf, hist_window=(1990, 2014), fut_window=(2030, 2049), 
     tab = _indicator_effect(E.window_mean(E.compute_indicators(rm, thr), *hw), E.window_mean(ind_h_o, *hw),
                             E.window_mean(ind_f_raw, *fw), E.window_mean(ind_f_cor, *fw))
     val = split_sample_validation(ro, rm, hour_blocks) if (hist_window[1] - hist_window[0]) >= 9 else None
-    return dict(diag=diag, indicator_bias=ind_bias, correction_effect=tab, validation=val, fields_m=fm, fields_o=fo,
+    return dict(diag=diag, indicator_bias=ind_bias, indicator_bias_serie_area=cel["serie_area"], confronto_celle=cel, correction_effect=tab, validation=val, fields_m=fm, fields_o=fo,
                 raw_corrected=rf_cor, raw_future=rf, area_descrizione=_area_descrizione(gdf))
 
 
