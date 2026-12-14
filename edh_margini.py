@@ -103,6 +103,9 @@ def tabella_margini(km=None):
              significato="margine attorno alle zone per il ritaglio dei raster alla risoluzione nativa della mappa 7b e dei raster Sentinel (NDVI, LST) richiesti con SENTINEL_RASTER",
              nota="solo visualizzazione e ritaglio della mappa: non entra nei calcoli delle zone; le statistiche delle zone restano dentro i poligoni"),
         dict(nome="OSM_MAX_AREA_KM2", valore=1000.0, unita="km2", gruppo="separato",
-             significato="area massima del rettangolo di una richiesta Overpass (zone piu margine)",
-             nota="limite di protezione del servizio, non un margine"),
+             significato="area massima del rettangolo di una richiesta Overpass (zone piu margine): oltre, il rettangolo si divide in tessere",
+             nota="limite di protezione del servizio, non un margine; il margine di ricerca resta lo stesso e decide quali tessere toccano le zone"),
+        dict(nome="OSM_MAX_TESSERE", valore=40, unita="tessere", gruppo="separato",
+             significato="numero massimo di tessere OpenStreetMap interrogate per richiesta (circa 15 km di lato)",
+             nota="tetto di protezione del servizio e del tempo, non un margine"),
     ]

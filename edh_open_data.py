@@ -316,6 +316,8 @@ def enrich_zones_open(zones, census, total_col="pop_tot", elderly_col="pop_65p",
         "verde": "raster indicato dall'utente" if tre is not None else None,
         "funzioni_sensibili_osm": (osm.attrs if osm is not None else None),
     }
+    if osm is not None and isinstance(osm.attrs.get("tessere"), dict):
+        tbl.attrs["osm_tessere"] = dict(osm.attrs["tessere"])   # riquadro OSM diviso in tessere (edh_osm_tessere): lo legge il report e il manifest
     if isinstance(getattr(census, "attrs", None), dict) and census.attrs.get("sezioni_istat"):
         tbl.attrs["sezioni_istat"] = census.attrs["sezioni_istat"]   # sezioni fittizie escluse o mantenute e anomalie: le legge il report (edh_istat.testo_sezioni)
     stato_fonti = getattr(sensitive_official, "attrs", {}).get("stato_fonti") if sensitive_official is not None else None

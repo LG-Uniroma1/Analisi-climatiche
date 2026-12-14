@@ -23,6 +23,7 @@ SCADENZE_GIORNI = {          # scelte conservative: dati che cambiano poco -> sc
     "istat": 365, "overture": 90, "overpass": 30, "osm": 30, "ispra": 180, "copernicus": 30, "cdse": 30,
     "pun": 30, "nap": 30, "gba": 365, "ministero_salute": 180, "dati_gov": 7, "gtfs": 30, "predefinito": 30,
 }
+SCADENZE_PREDEFINITE = dict(SCADENZE_GIORNI)
 _LOCK = threading.Lock()
 STATS = {"hit": 0, "miss": 0, "scaduti": 0, "quarantena": 0}
 
@@ -37,6 +38,15 @@ def configura(cache_dir=None, riscarica=None, scadenze=None):
     if scadenze:
         for k, v in dict(scadenze).items():
             SCADENZE_GIORNI[str(k)] = None if v is None else float(v)
+
+
+def imposta_scadenze(scadenze=None):
+    """Scadenze in vigore = predefinite piu quelle indicate (None o {} = solo le predefinite). A differenza di configura() toglie le scadenze di una modifica precedente:
+    serve alla cella Avanzate 2, che si puo rieseguire dopo aver cambiato o svuotato SCADENZE_SERVIZI_GIORNI."""
+    SCADENZE_GIORNI.clear()
+    SCADENZE_GIORNI.update(SCADENZE_PREDEFINITE)
+    configura(scadenze=scadenze)
+    return dict(SCADENZE_GIORNI)
 
 
 def scadenza(servizio):

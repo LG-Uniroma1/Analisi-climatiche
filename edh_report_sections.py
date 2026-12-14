@@ -86,7 +86,8 @@ def provenance(zones):
             "margine_km": float(at["margine_ricerca_km"]) if isinstance(at.get("margine_ricerca_km"), (int, float)) and not isinstance(at.get("margine_ricerca_km"), bool) else None,
             "sezioni": at["sezioni_istat"] if isinstance(at.get("sezioni_istat"), dict) and at["sezioni_istat"].get("fittizie") else None,
             "pun": dict(at["mobilita_pun"]) if isinstance(at.get("mobilita_pun"), dict) and at["mobilita_pun"].get("testo") else None,
-            "sens": {"presente": "funzioni_sensibili" in zones.columns, "report": at.get("sensitive_report"), "stato": at.get("funzioni_sensibili_stato")}}
+            "sens": {"presente": "funzioni_sensibili" in zones.columns, "report": at.get("sensitive_report"), "stato": at.get("funzioni_sensibili_stato"),
+                     "osm_tessere": at.get("osm_tessere") if isinstance(at.get("osm_tessere"), dict) else None}}
 
 
 def _nc(lic):
@@ -181,6 +182,20 @@ def _split_ufficiali(rep, st):
     return tot - ov, ov
 
 
+def osm_tessere_lines(t, ambito="OpenStreetMap"):
+    """Frasi sul riquadro OpenStreetMap suddiviso in tessere (edh_osm_tessere): tessere interrogate, da cache e da rete, mancanti (esito parziale). Lista vuota se il riquadro non e stato suddiviso."""
+    if not isinstance(t, dict) or not t.get("suddivisa"):
+        return []
+    mc = t.get("tessere_mancanti") or []
+    out = [f"{ambito}: riquadro di {t.get('rettangolo_km2')} km2 oltre il limite di {t.get('max_area_km2'):g} km2 per richiesta, interrogato a tessere di circa {t.get('lato_km')} km: "
+           f"{t.get('tessere_interrogate')} tessere su {t.get('tessere_vicine')} vicine alle zone ({t.get('tessere_nel_riquadro')} nel riquadro), {t.get('tessere_da_cache')} da cache, "
+           f"{t.get('tessere_da_rete')} da rete, {t.get('elementi')} elementi senza duplicati ({t.get('elementi_duplicati_scartati', 0)} duplicati tra tessere scartati)."]
+    if mc:
+        out.append(f"Esito PARZIALE: {len(mc)} tessere mancanti (" + "; ".join(f"{m.get('idx')}: {m.get('motivo')}" for m in mc[:5]) + (" ..." if len(mc) > 5 else "")
+                   + "). I conteggi di strutture OpenStreetMap nelle aree mancanti sono sottostimati; un conteggio nullo non prova l'assenza di strutture.")
+    return out
+
+
 def ospedali_localizzazione_lines(st):
     """Righe sulla localizzazione degli ospedali del Ministero (edh_salute): metodi usati, strutture trovate per nome su OpenStreetMap
     («da verificare») e strutture non localizzate, elencate per nome. Lista vuota se lo stato non c'e."""
@@ -202,6 +217,7 @@ def ospedali_localizzazione_lines(st):
     r = o.get("osm_per_nome") or {}
     if r.get("stato") == "errore":
         out.append("Ricerca per nome su OpenStreetMap non riuscita: " + "; ".join(str(x) for x in r.get("note") or [])[:200] + ".")
+    out.extend(osm_tessere_lines((r.get("overpass") or {}).get("tessere"), "Ricerca per nome su OpenStreetMap"))
     return out
 
 
@@ -223,6 +239,7 @@ def sens_lines(prov):
     else:
         out.append("Stato per fonte ufficiale non registrato (zones.attrs['funzioni_sensibili_stato']).")
     out.extend(overture_release_lines(st))
+    out.extend(osm_tessere_lines(s.get("osm_tessere")))
     out.extend(ospedali_localizzazione_lines(st))
     out.append("Un conteggio pari a zero non prova l'assenza di strutture: gli elenchi ufficiali possono coprire solo una parte (per esempio, le scuole paritarie non risultano nell'elenco MIM delle scuole statali) e OSM è incompleto.")
     return out

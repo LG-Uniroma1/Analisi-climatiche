@@ -33,12 +33,14 @@ _M = "#@markdown "
 SEZIONI = {
     "2": dict(titolo="moduli di supporto, cache e download", descrizione=(
         "Nomi in chiaro e scala dei colori nelle mappe, richieste in parallelo a Earth Data Hub, scadenza delle cache dei servizi esterni e limite di area "
-        "per OpenStreetMap. La cache dei dati e sempre attiva: nessun secondo download."), parametri=[
+        "per OpenStreetMap, che sopra il limite divide l'area in tessere. La cache dei dati e sempre attiva: nessun secondo download. "
+        "Dopo una modifica: per richieste in parallelo, scadenze e limiti OpenStreetMap basta rieseguire questa cella; per nomi in chiaro, scala dei colori e font va rieseguita anche la cella 2."), parametri=[
         ("NOMI_IN_CHIARO", True, '{type:"boolean"}', "sigle e codici sostituiti da nomi in italiano in grafici e report (grafici CMCC esclusi)"),
         ("SCALA_COLORI", True, '{type:"boolean"}', "scala dei colori sempre visibile nelle mappe statiche"),
         ("PARALLELO_DOWNLOAD", 4, '[1, 2, 3, 4]', "richieste Earth Data Hub in parallelo (1-4, predefinito 4 dal 14/12/2026); scende da sola dopo un errore o se la RAM non basta. 1 = sequenziale"),
         ("SCADENZE_SERVIZI_GIORNI", None, '{type:"raw"}', 'None = predefiniti; oppure ad es. {"istat": 365, "overture": 90, "overpass": 7, "pun": 14}; None come valore = non scade'),
-        ("OSM_MAX_AREA_KM2", 1000, '{type:"integer"}', "rettangolo massimo di una richiesta OpenStreetMap (Overpass), in km²"),
+        ("OSM_MAX_AREA_KM2", 1000, '{type:"integer"}', "area massima di una richiesta OpenStreetMap (Overpass), in km²: un rettangolo piu grande NON ferma la pipeline, si divide in tessere (lato al massimo 15 km, solo quelle che toccano le zone, una alla volta con pausa, cache per tessera, duplicati uniti per id OSM; tessera fallita = esito parziale dichiarato)"),
+        ("OSM_MAX_TESSERE", 40, '{type:"integer"}', "tetto di tessere OpenStreetMap interrogate per richiesta (circa 20 s a tessera piu 2 s di pausa); oltre il tetto si interrogano le tessere con piu superficie di zona e le altre sono dichiarate mancanti"),
     ]),
     "4": dict(titolo="area di studio", descrizione=(
         "Contatto per Nominatim e OpenStreetMap, scelta del candidato dell'indirizzo, sfondo della mappa di disegno, anteprima dell'area e, solo per esecuzioni "
@@ -327,9 +329,26 @@ def _testo_o_none(x):
     return (x.strip() or None) if isinstance(x, str) else x
 
 
+def _imposta_sezione_2(ns):
+    """Porta nei moduli i valori della sezione 2 (parallelo, scadenze dei servizi, limiti OpenStreetMap): rieseguire la sola cella Avanzate 2 basta, non serve la cella 2.
+    Prima questi valori erano congelati quando la cella 2 li applicava (un OSM_MAX_AREA_KM2 cambiato dopo restava a 1000). DATI_DIR e i ganci (nomi in chiaro, scala dei colori,
+    font) restano della cella 2."""
+    if "PARALLELO_DOWNLOAD" in ns:
+        import edh_cache as K
+        K.PARALLELO_DOWNLOAD = int(ns["PARALLELO_DOWNLOAD"])
+    if "SCADENZE_SERVIZI_GIORNI" in ns:
+        import edh_cache_servizi as CS
+        CS.imposta_scadenze(ns["SCADENZE_SERVIZI_GIORNI"])
+    if "OSM_MAX_AREA_KM2" in ns and "OSM_MAX_TESSERE" in ns:
+        import edh_osm_guard as OG
+        OG.configura(max_area_km2=ns["OSM_MAX_AREA_KM2"], max_tessere=ns["OSM_MAX_TESSERE"])
+
+
 def deriva(ns, sezione=None):
     """Valori derivati dai parametri avanzati (percorsi vuoti -> None, scelte dei menu -> codici). Modifica ns sul posto."""
     s = sezione
+    if s in (None, "2"):
+        _imposta_sezione_2(ns)
     if s in (None, "5c"):
         ns["BUILDINGS_PATH"] = _testo_o_none(ns.get("BUILDINGS_PATH"))
         ns["HEIGHT_RASTER"] = _testo_o_none(ns.get("HEIGHT_RASTER_PATH"))
@@ -398,6 +417,8 @@ def controlla(ns, sezione):
             e.append("SCADENZE_SERVIZI_GIORNI: None oppure un dizionario {servizio: giorni}")
         if not _numero(g("OSM_MAX_AREA_KM2")) or g("OSM_MAX_AREA_KM2") <= 0:
             e.append("OSM_MAX_AREA_KM2: numero maggiore di zero")
+        if not _numero(g("OSM_MAX_TESSERE")) or g("OSM_MAX_TESSERE") < 1 or g("OSM_MAX_TESSERE") != int(g("OSM_MAX_TESSERE")):
+            e.append("OSM_MAX_TESSERE: numero intero maggiore o uguale a 1")
     elif sezione == "4":
         ua = str(g("USER_AGENT") or "")
         if "INSERISCI-CONTATTO" in ua and (g("AOI_MODE") == "indirizzo" or g("USE_OSM", True)):
