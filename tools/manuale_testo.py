@@ -184,7 +184,7 @@ Il disco di Colab (/content) è temporaneo: tutto si cancella alla chiusura dell
 
 La durata dipende dall'area, dai periodi e dalla rete. Il passo più lungo è lo scarico dei dati orari (sezione 6): per ogni anno e ogni
 variabile il software scarica solo le celle che servono e le salva in una cache su disco. Se la sessione si interrompe, rieseguendo il
-notebook gli anni già scaricati non si scaricano di nuovo. L'ottimizzazione della memoria è sempre attiva: i dati orari restano su disco e
+notebook gli anni già scaricati non si scaricano di nuovo; se l'area cambia di poco (per esempio un bordo spostato), si scaricano solo le celle che mancano e il log dice il motivo di ogni anno da scaricare. La cella «6-0» ({codice('edh_cache.diagnostica')}) mostra cosa c'è nella cache e il confronto con l'area richiesta. Con {codice('CACHE_SU_DRIVE')} acceso (sezione 2, solo Colab) la cache è specchiata su Google Drive e sopravvive a un riavvio. L'ottimizzazione della memoria è sempre attiva: i dati orari restano su disco e
 si leggono un anno alla volta, con gli stessi risultati (verificato da un test di equivalenza). Con poca memoria conviene ridurre
 {codice('IMG_DPI')} a 120–150 e i periodi a 10–15 anni; sotto i 10 anni il notebook avvisa che gli indicatori sono poco robusti.
 
@@ -497,7 +497,7 @@ relative si saltano da sole quando manca un Secret.
 Le tabelle seguenti riportano tutti i parametri delle celle «Avanzate», sezione per sezione, letti da {codice('edh_config.SEZIONI')}.
 Per cambiare un valore si modifica la cella «Avanzate» sopra la sezione e si riesegue la sezione. Nella sezione 2 basta rieseguire la sola cella
 «Avanzate» per {codice('PARALLELO_DOWNLOAD')}, {codice('SCADENZE_SERVIZI_GIORNI')}, {codice('OSM_MAX_AREA_KM2')} e {codice('OSM_MAX_TESSERE')} (i moduli leggono i valori a ogni chiamata);
-{codice('DATI_DIR')}, {codice('NOMI_IN_CHIARO')}, {codice('SCALA_COLORI')} e {codice('RUN_CMCC')} richiedono di rieseguire anche la cella 2, che installa i ganci e la cartella della cache.
+{codice('DATI_DIR')}, {codice('NOMI_IN_CHIARO')}, {codice('SCALA_COLORI')}, {codice('CACHE_SU_DRIVE')} e {codice('RUN_CMCC')} richiedono di rieseguire anche la cella 2, che installa i ganci e la cartella della cache.
 
 {avanzate}
 ## 5.5 Pesi personalizzati
