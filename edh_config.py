@@ -32,12 +32,14 @@ _M = "#@markdown "
 # (nome, predefinito, annotazione #@param, descrizione) oppure una riga "#@markdown ..." da riportare cosi com'e
 SEZIONI = {
     "2": dict(titolo="moduli di supporto, cache e download", descrizione=(
-        "Nomi in chiaro e scala dei colori nelle mappe, richieste in parallelo a Earth Data Hub, scadenza delle cache dei servizi esterni e limite di area "
+        "Nomi in chiaro e scala dei colori nelle mappe, richieste in parallelo a Earth Data Hub, scadenza delle cache dei servizi esterni, cache su Google Drive (facoltativa) e limite di area "
         "per OpenStreetMap, che sopra il limite divide l'area in tessere. La cache dei dati e sempre attiva: nessun secondo download. "
-        "Dopo una modifica: per richieste in parallelo, scadenze e limiti OpenStreetMap basta rieseguire questa cella; per nomi in chiaro, scala dei colori e font va rieseguita anche la cella 2."), parametri=[
+        "Dopo una modifica: per richieste in parallelo, scadenze e limiti OpenStreetMap basta rieseguire questa cella; per nomi in chiaro, scala dei colori, font e CACHE_SU_DRIVE (montaggio di Drive) va rieseguita anche la cella 2."), parametri=[
         ("NOMI_IN_CHIARO", True, '{type:"boolean"}', "sigle e codici sostituiti da nomi in italiano in grafici e report (grafici CMCC esclusi)"),
         ("SCALA_COLORI", True, '{type:"boolean"}', "scala dei colori sempre visibile nelle mappe statiche"),
         ("PARALLELO_DOWNLOAD", 4, '[1, 2, 3, 4]', "richieste Earth Data Hub in parallelo (1-4, predefinito 4 dal 14/12/2026); scende da sola dopo un errore o se la RAM non basta. 1 = sequenziale"),
+        ("CACHE_SU_DRIVE", False, '{type:"boolean"}', "specchio della cache dei dati EDH su Google Drive (solo Colab; spento = solo disco locale): all'avvio i file mancanti si copiano da Drive al disco locale, a fine di ogni download quelli nuovi si copiano su Drive; la cache viva resta locale (Drive e lento con tanti file piccoli). Occupa spazio nel tuo Drive: i MB sono dichiarati. Un errore di Drive non ferma la pipeline"),
+        ("CACHE_DRIVE_CARTELLA", "edh_cache_clima", '{type:"string"}', "nome della cartella dedicata in MyDrive (usata solo con CACHE_SU_DRIVE acceso)"),
         ("SCADENZE_SERVIZI_GIORNI", None, '{type:"raw"}', 'None = predefiniti; oppure ad es. {"istat": 365, "overture": 90, "overpass": 7, "pun": 14}; None come valore = non scade'),
         ("OSM_MAX_AREA_KM2", 1000, '{type:"integer"}', "area massima di una richiesta OpenStreetMap (Overpass), in km²: un rettangolo piu grande NON ferma la pipeline, si divide in tessere (lato al massimo 15 km, solo quelle che toccano le zone, una alla volta con pausa, cache per tessera, duplicati uniti per id OSM; tessera fallita = esito parziale dichiarato)"),
         ("OSM_MAX_TESSERE", 40, '{type:"integer"}', "tetto di tessere OpenStreetMap interrogate per richiesta (circa 20 s a tessera piu 2 s di pausa); oltre il tetto si interrogano le tessere con piu superficie di zona e le altre sono dichiarate mancanti"),
@@ -339,6 +341,9 @@ def _imposta_sezione_2(ns):
     if "SCADENZE_SERVIZI_GIORNI" in ns:
         import edh_cache_servizi as CS
         CS.imposta_scadenze(ns["SCADENZE_SERVIZI_GIORNI"])
+    if "CACHE_SU_DRIVE" in ns:
+        import edh_cache_drive as DRV
+        DRV.configura(bool(ns["CACHE_SU_DRIVE"]), (ns.get("CACHE_DRIVE_CARTELLA") or "").strip() or None)
     if "OSM_MAX_AREA_KM2" in ns and "OSM_MAX_TESSERE" in ns:
         import edh_osm_guard as OG
         OG.configura(max_area_km2=ns["OSM_MAX_AREA_KM2"], max_tessere=ns["OSM_MAX_TESSERE"])
@@ -419,6 +424,11 @@ def controlla(ns, sezione):
             e.append("OSM_MAX_AREA_KM2: numero maggiore di zero")
         if not _numero(g("OSM_MAX_TESSERE")) or g("OSM_MAX_TESSERE") < 1 or g("OSM_MAX_TESSERE") != int(g("OSM_MAX_TESSERE")):
             e.append("OSM_MAX_TESSERE: numero intero maggiore o uguale a 1")
+        if not isinstance(g("CACHE_SU_DRIVE"), bool):
+            e.append("CACHE_SU_DRIVE: True oppure False")
+        c = g("CACHE_DRIVE_CARTELLA")
+        if not isinstance(c, str) or not c.strip() or any(x in c for x in ("/", "\\", "..")) or c.strip() in (".", ".."):
+            e.append("CACHE_DRIVE_CARTELLA: un nome di cartella semplice (senza / ne ..), per esempio edh_cache_clima")
     elif sezione == "4":
         ua = str(g("USER_AGENT") or "")
         if "INSERISCI-CONTATTO" in ua and (g("AOI_MODE") == "indirizzo" or g("USE_OSM", True)):
