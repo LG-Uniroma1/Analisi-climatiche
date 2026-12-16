@@ -19,6 +19,7 @@ Nessuna rete: solo file locali. Provato con dati sintetici; non in Colab.
 """
 import hashlib
 import json
+import math
 import os
 import shutil
 import threading
@@ -36,6 +37,8 @@ CARTELLE_ESCLUSE = ("_quarantena", "_viste")
 PASSO_PREDEFINITO = {"fine": 0.044, "standard": 0.35, "era5": 0.25}
 EPS = 1e-6
 STATICHE = ("lsm", "orog")
+MAX_PEZZI = 4              # oltre questi rettangoli di celle mancanti si scarica il rettangolo che li contiene
+SOGLIA_INTERA = 0.9        # se i pezzi mancanti sono almeno questa quota dell'area richiesta si scarica l'intera area (come prima)
 
 
 def classe_griglia(mode):
@@ -328,6 +331,159 @@ class IndiceCache:
                     scelte[x] = best
                     rimaste.remove(x)
         return scelte, rimaste
+
+
+    # ------------------------------------------------------------ copertura per unione di file
+    @staticmethod
+    def _indici_intervallo(rif, iv):
+        """((k0, k1), (m0, m1)): indici interi (rispetto al reticolo del file di riferimento) delle celle globali il cui centro cade nell'intervallo richiesto;
+        stessa tolleranza EPS di copre_area. None se nessuna cella."""
+        la0, la1, lo0, lo1 = iv
+        pl, po = rif["passo_lat"], rif["passo_lon"]
+        k0, k1 = math.ceil((la0 - EPS - rif["lat_min"]) / pl - 1e-9), math.floor((la1 + EPS - rif["lat_min"]) / pl + 1e-9)
+        m0, m1 = math.ceil((lo0 - EPS - rif["lon_min"]) / po - 1e-9), math.floor((lo1 + EPS - rif["lon_min"]) / po + 1e-9)
+        return ((k0, k1), (m0, m1)) if k1 >= k0 and m1 >= m0 else None
+
+    @staticmethod
+    def _rett_indici(rif, v):
+        """(k0, k1, m0, m1): rettangolo di un file nel reticolo del file di riferimento."""
+        return (int(round((v["lat_min"] - rif["lat_min"]) / rif["passo_lat"])), int(round((v["lat_max"] - rif["lat_min"]) / rif["passo_lat"])),
+                int(round((v["lon_min"] - rif["lon_min"]) / rif["passo_lon"])), int(round((v["lon_max"] - rif["lon_min"]) / rif["passo_lon"])))
+
+    @staticmethod
+    def _sottrai(r, f):
+        """Rettangoli (k0, k1, m0, m1) di r non coperti da f (estremi inclusi)."""
+        a0, a1, b0, b1 = r
+        f0, f1, g0, g1 = f
+        if f1 < a0 or f0 > a1 or g1 < b0 or g0 > b1:
+            return [r]
+        out = []
+        if f0 > a0:
+            out.append((a0, f0 - 1, b0, b1))
+        if f1 < a1:
+            out.append((f1 + 1, a1, b0, b1))
+        r0, r1 = max(a0, f0), min(a1, f1)
+        if g0 > b0:
+            out.append((r0, r1, b0, g0 - 1))
+        if g1 < b1:
+            out.append((r0, r1, g1 + 1, b1))
+        return out
+
+    @staticmethod
+    def intervallo_reale(rif, rett):
+        """Intervallo (lat_a, lat_b, lon_a, lon_b) per `sel(slice)` che prende esattamente le celle del rettangolo di indici (mezzo passo di tolleranza per lato)."""
+        k0, k1, m0, m1 = rett
+        return (rif["lat_min"] + (k0 - 0.5) * rif["passo_lat"], rif["lat_min"] + (k1 + 0.5) * rif["passo_lat"],
+                rif["lon_min"] + (m0 - 0.5) * rif["passo_lon"], rif["lon_min"] + (m1 + 0.5) * rif["passo_lon"])
+
+    def mancanti_area(self, voci, iv, rif=None):
+        """Celle dell'intervallo richiesto non contenute in nessun file di `voci` (unione dei rettangoli, stesso reticolo).
+        Ritorna dict(rif, richieste, mancanti, rettangoli=[(k0, k1, m0, m1)], intervalli=[(lat_a, lat_b, lon_a, lon_b)], sovrapposte (celle richieste gia presenti)).
+        Con `voci` vuoto non c'e reticolo: dict(rif=None, richieste=None, ...)."""
+        voci = list(voci)
+        rif = rif or (voci[0] if voci else None)
+        if rif is None:
+            return dict(rif=None, richieste=None, mancanti=None, rettangoli=[], intervalli=[], sovrapposte=0)
+        ind = self._indici_intervallo(rif, iv)
+        if ind is None:
+            return dict(rif=rif, richieste=0, mancanti=0, rettangoli=[], intervalli=[], sovrapposte=0)
+        (k0, k1), (m0, m1) = ind
+        resto = [(k0, k1, m0, m1)]
+        for v in voci:
+            f = self._rett_indici(rif, v)
+            resto = [q for r in resto for q in self._sottrai(r, f)]
+            if not resto:
+                break
+        ric = (k1 - k0 + 1) * (m1 - m0 + 1)
+        man = sum((r[1] - r[0] + 1) * (r[3] - r[2] + 1) for r in resto)
+        return dict(rif=rif, richieste=ric, mancanti=man, rettangoli=resto, intervalli=[self.intervallo_reale(rif, r) for r in resto], sovrapposte=ric - man)
+
+    def candidati_tempo(self, esperimento, griglia, ys, ye):
+        """Voci 'anno' dello stesso esperimento e griglia il cui tempo contiene [ys, ye], qualunque sia l'area."""
+        return [v for v in self.voci.values() if v["tipo"] == "anno" and v["esperimento"] == esperimento and v["griglia"] == griglia
+                and v["inizio"][:10] <= ys[:10] and v["fine"][:10] >= ye[:10]]
+
+    def copertura_anno(self, esperimento, griglia, ys, ye, variabili, bbox, max_pezzi=MAX_PEZZI, soglia_intera=SOGLIA_INTERA):
+        """Piano completo di un anno con copertura per unione di file. Ritorna dict:
+        scelte {variabile: voce} (primo file della copertura: stessa scelta di piano_anno dove un solo file basta), copertura {variabile: [voci]},
+        mancanti [variabili da scaricare] (intere o in parte), parziali {variabile: [intervalli reali da scaricare]} (le variabili senza nessuna celle in cache
+        non compaiono: si scarica l'intera area come prima), celle {variabile: (richieste, mancanti)}, unione [variabili coperte solo dall'unione di piu file].
+        Se i pezzi mancanti sono piu di `max_pezzi` si scarica il rettangolo che li contiene; se questo e almeno `soglia_intera` dell'area richiesta si scarica tutto."""
+        scelte, rimaste = self.piano_anno(esperimento, griglia, ys, ye, variabili, bbox)
+        cop = {x: [v] for x, v in scelte.items()}
+        parziali, celle, unione, mancanti = {}, {}, [], []
+        cand = self.candidati_tempo(esperimento, griglia, ys, ye)
+        for x in rimaste:
+            cv = [v for v in cand if x in v["variabili"]]
+            if not cv:
+                mancanti.append(x)
+                continue
+            iv = self.intervallo_richiesto(bbox, cv[0]["passo_lat"], cv[0]["passo_lon"])
+            m = self.mancanti_area(cv, iv)
+            celle[x] = (m["richieste"], m["mancanti"])
+            if not m["richieste"] or m["sovrapposte"] <= 0:
+                mancanti.append(x)               # nessuna cella gia presente: scarico intero come prima
+                continue
+            if not m["rettangoli"]:
+                # coperta dall'unione: si tengono solo i file che aggiungono celle (i piu grandi per primi)
+                ordine = sorted(cv, key=lambda v: (-(v["n_lat"] * v["n_lon"]), v["file"]))
+                scelti, resto = [], m["richieste"]
+                for v in ordine:
+                    nuovo = self.mancanti_area(scelti + [v], iv, rif=cv[0])["mancanti"]
+                    if nuovo < resto:
+                        scelti.append(v)
+                        resto = nuovo
+                    if resto == 0:
+                        break
+                cop[x] = scelti
+                scelte[x] = scelti[0]
+                unione.append(x)
+                continue
+            rett = m["rettangoli"]
+            if len(rett) > max_pezzi:
+                rett = [(min(r[0] for r in rett), max(r[1] for r in rett), min(r[2] for r in rett), max(r[3] for r in rett))]
+            bb = rett[0] if len(rett) == 1 else None
+            if bb is not None and m["richieste"] and (bb[1] - bb[0] + 1) * (bb[3] - bb[2] + 1) >= soglia_intera * m["richieste"]:
+                mancanti.append(x)               # il rettangolo mancante e quasi tutta l'area: tanto vale l'intera area
+                continue
+            parziali[x] = [self.intervallo_reale(m["rif"], r) for r in rett]
+            mancanti.append(x)
+        return dict(scelte=scelte, copertura=cop, mancanti=mancanti, parziali=parziali, celle=celle, unione=unione)
+
+    def diagnosi_anno(self, esperimento, griglia, ys, ye, variabili, bbox, copertura=None):
+        """Elenco di frasi che spiegano perche un anno (o parte) non e in cache: esperimento o griglia senza file, periodo, variabili mancanti, area non coperta
+        (richiesta e file, in gradi e in celle) con l'esito (solo le celle mancanti). Lista vuota se tutto e coperto."""
+        cp = copertura or self.copertura_anno(esperimento, griglia, ys, ye, variabili, bbox)
+        if not cp["mancanti"]:
+            return []
+        stessi = [v for v in self.voci.values() if v["tipo"] == "anno" and v["esperimento"] == esperimento and v["griglia"] == griglia]
+        if not stessi:
+            presenti = sorted({f"{v['esperimento']}/{v['griglia']}" for v in self.voci.values() if v["tipo"] == "anno" and v["esperimento"]})
+            nc = sum(1 for v in self.voci.values() if v["tipo"] == "anno" and v["esperimento"] is None)
+            return [f"nessun file per l'esperimento {esperimento} con griglia {griglia} (in cache: {', '.join(presenti) or 'nulla'}"
+                    + (f"; {nc} file non classificabili, mai riusati" if nc else "") + ")"]
+        cand = self.candidati_tempo(esperimento, griglia, ys, ye)
+        if not cand:
+            anni = sorted({v["anno"] for v in stessi if v["anno"] is not None})
+            return [f"nessun file per il periodo {ys[:10]} - {ye[:10]} ({esperimento}/{griglia}: in cache gli anni {anni[0]}-{anni[-1]}, {len(anni)} anni)" if anni else
+                    f"nessun file per il periodo {ys[:10]} - {ye[:10]}"]
+        out = []
+        senza_nulla = [x for x in cp["mancanti"] if x not in cp["parziali"] and x not in cp["celle"]]
+        if senza_nulla:
+            hanno = sorted({x for v in cand for x in v["variabili"]})
+            out.append(f"variabili mancanti: {', '.join(senza_nulla)} (i file dell'anno hanno: {', '.join(hanno)})")
+        w, s, e, n = (float(x) for x in bbox)
+        for x in cp["mancanti"]:
+            if x not in cp["celle"]:
+                continue
+            ric, man = cp["celle"][x]
+            fil = sorted((v for v in cand if x in v["variabili"]), key=lambda v: -(v["n_lat"] * v["n_lon"]))
+            d = "; ".join(f"file lat {v['lat_min']:.3f}-{v['lat_max']:.3f}, lon {v['lon_min']:.3f}-{v['lon_max']:.3f}" for v in fil[:3])
+            if man == ric or not ric:
+                out.append(f"area non coperta per {x}: richiesta lat {s:.3f}-{n:.3f}, lon {w:.3f}-{e:.3f}; {d}; nessuna cella in comune: si scarica l'intera area")
+            else:
+                out.append(f"area non coperta per {x}: richiesta lat {s:.3f}-{n:.3f}, lon {w:.3f}-{e:.3f}; {d}; mancano {man} celle su {ric}: si scaricano solo quelle")
+        return out
 
     def statico(self, esperimento, griglia, bbox):
         """Voce del file delle variabili statiche (lsm, orog) che copre l'area, o None."""

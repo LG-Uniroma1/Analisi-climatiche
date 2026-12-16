@@ -26,6 +26,7 @@ from pathlib import Path
 import pandas as pd
 import xarray as xr
 
+import edh_cache_drive as DRV
 import edh_cache_indice as IX
 import edh_climate as E
 
@@ -126,9 +127,10 @@ def _file_valido(ix, rel, anno):
     return False
 
 
-def piano(experiment, gdf, variables=None, start=None, end=None, mode="auto", cache_dir="/content/edh_cache", riscarica=None):
+def piano(experiment, gdf, variables=None, start=None, end=None, mode="auto", cache_dir="/content/edh_cache", riscarica=None, diagnosi=True):
     """Piano senza scaricare nulla: per ogni anno le variabili che si leggono dalla cache e quelle da scaricare.
-    Ritorna dict(anni_cache, anni_da_scaricare, per_anno={anno: (scelte, mancanti)}, griglia, mode)."""
+    Ritorna dict(anni_cache, anni_da_scaricare, per_anno={anno: (scelte, mancanti, ys, ye)}, griglia, mode, copertura {anno: {variabile: [file]}},
+    parziali {anno: {variabile: [intervalli di celle da scaricare]}}, anni_parziali (anni con celle gia in cache: si scarica solo il resto), motivi {anno: [frasi]})."""
     variables = list(variables or E.CORE_VARS)
     p0, p1 = E.PERIODS[experiment]
     start, end = start or p0, end or p1
@@ -137,33 +139,75 @@ def piano(experiment, gdf, variables=None, start=None, end=None, mode="auto", ca
     cache_dir = radice(cache_dir)
     ix = IX.indice(cache_dir)
     riscarica = RISCARICA if riscarica is None else riscarica
-    per_anno = {}
+    per_anno, coperture, parziali, motivi = {}, {}, {}, {}
     for y in range(int(start[:4]), int(end[:4]) + 1):
         ys, ye = max(start, f"{y}-01-01"), min(end, f"{y}-12-31")
         for _ in range(4):                          # un file incoerente va in quarantena e il piano si rifa senza di lui
-            scelte, manc = ({}, list(variables)) if riscarica else ix.piano_anno(experiment, griglia, ys, ye, variables, gdf.total_bounds)
-            cattivi = [v for v in {id(v): v for v in scelte.values()}.values() if not _file_valido(ix, v["file"], v["anno"])]
+            if riscarica:
+                cp = dict(scelte={}, copertura={}, mancanti=list(variables), parziali={}, celle={}, unione=[])
+            else:
+                cp = ix.copertura_anno(experiment, griglia, ys, ye, variables, gdf.total_bounds)
+            voci_usate = {id(v): v for lista in cp["copertura"].values() for v in lista}
+            cattivi = [v for v in voci_usate.values() if not _file_valido(ix, v["file"], v["anno"])]
             if not cattivi:
                 break
-        per_anno[y] = (scelte, manc, ys, ye)
+        per_anno[y] = (cp["scelte"], cp["mancanti"], ys, ye)
+        coperture[y], parziali[y] = cp["copertura"], cp["parziali"]
+        if cp["mancanti"] and diagnosi:
+            motivi[y] = ["RISCARICA attivo: la cache e ignorata"] if riscarica else ix.diagnosi_anno(experiment, griglia, ys, ye, variables, gdf.total_bounds, cp)
     da_scaricare = sorted(y for y, (sc, m, _, _) in per_anno.items() if m)
+    solo_parte = [y for y in da_scaricare if parziali[y]]
     return dict(anni_cache=len(per_anno) - len(da_scaricare), anni_da_scaricare=len(da_scaricare), anni=da_scaricare, per_anno=per_anno, griglia=griglia,
-                mode=plan["mode"], plan=plan, start=start, end=end, variables=variables)
+                mode=plan["mode"], plan=plan, start=start, end=end, variables=variables, copertura=coperture, parziali=parziali, motivi=motivi,
+                anni_parziali=solo_parte, usa_unione=any(len(lista) > 1 for cv in coperture.values() for lista in cv.values()))
+
+
+def _anni_testo(anni):
+    """'1990-2014' per anni consecutivi, altrimenti l'elenco (al massimo 8 anni)."""
+    a = sorted(anni)
+    if len(a) > 2 and a[-1] - a[0] + 1 == len(a):
+        return f"{a[0]}-{a[-1]}"
+    return ", ".join(str(x) for x in a[:8]) + ("..." if len(a) > 8 else "")
+
+
+def motivi_raggruppati(p):
+    """[(testo anni, frase)] dei motivi per cui gli anni non sono in cache, con gli anni che hanno lo stesso motivo raggruppati."""
+    per_frase = {}
+    for y, frasi in sorted(p.get("motivi", {}).items()):
+        for f in frasi:
+            per_frase.setdefault(f, []).append(y)
+    return [(_anni_testo(a), f) for f, a in per_frase.items()]
 
 
 def _annuncia(experiment, p, stampa=True):
     msg = (f"[cache] {experiment} ({p['griglia']}) {p['start'][:4]}-{p['end'][:4]}: da cache: {p['anni_cache']} anni, da scaricare: {p['anni_da_scaricare']} anni"
            + (f" ({', '.join(str(a) for a in p['anni'][:6])}{'...' if len(p['anni']) > 6 else ''})" if p["anni_da_scaricare"] else ""))
+    if p.get("anni_parziali"):
+        msg += f"; di questi {len(p['anni_parziali'])} hanno gia una parte delle celle in cache: si scaricano solo le celle mancanti"
     if stampa:
         print(msg, flush=True)
+        for anni, frase in motivi_raggruppati(p):
+            print(f"[cache]   motivo ({anni}): {frase}", flush=True)
     return msg
 
 
-def _vista(ix, cache_dir, voci, variables, iv, ys, ye, nome):
+def _hash_coord(d):
+    lat, lon = d.latitude.values, d.longitude.values
+    return hashlib.md5(json.dumps([round(float(lat.min()), 5), round(float(lat.max()), 5), int(lat.size), round(float(lon.min()), 5),
+                                   round(float(lon.max()), 5), int(lon.size)]).encode()).hexdigest()[:8]
+
+
+def _pezzo(dsx, vs, iv):
+    """Rettangolo di celle (intervallo reale lat_a, lat_b, lon_a, lon_b) delle variabili vs: la parte mancante da scaricare."""
+    return dsx[vs].sel(latitude=slice(iv[0], iv[1]), longitude=slice(iv[2], iv[3]))
+
+
+def _vista(ix, cache_dir, voci, variables, iv, ys, ye, nome, per_var=None):
     """Percorso di un file con ESATTAMENTE le celle, il periodo e le variabili richiesti: il file della cache se coincide, altrimenti una vista ritagliata
     (cache_dir/_viste/<impronta>/<nome>, scritta una volta e riusata). Nessun dato di rete."""
     voci = sorted(voci, key=lambda v: v["file"])
     uniche = {v["file"]: v for v in voci}
+    per_var = {x: {v["file"] for v in l} for x, l in (per_var or {}).items()}      # file da usare per ciascuna variabile (copertura per unione)
     if len(uniche) == 1:
         v = next(iter(uniche.values()))
         p = ix.percorso_voce(v["file"])
@@ -172,18 +216,29 @@ def _vista(ix, cache_dir, voci, variables, iv, ys, ye, nome):
                 n = len(_ritaglia(d, iv, None, None).latitude), len(_ritaglia(d, iv, None, None).longitude)
                 if n == (v["n_lat"], v["n_lon"]):
                     return p
-    h = hashlib.md5(json.dumps([[v["file"], v["byte"], v["mtime"]] for v in uniche.values()] + [sorted(variables), [round(x, 6) for x in iv], ys, ye, nome],
+    h = hashlib.md5(json.dumps([[v["file"], v["byte"], v["mtime"]] for v in uniche.values()] + [sorted(variables), [round(x, 6) for x in iv], ys, ye, nome] + ([sorted((x, sorted(f)) for x, f in per_var.items())] if len(uniche) > 1 else []),
                                 default=str).encode()).hexdigest()[:12]
     dest = Path(cache_dir) / "_viste" / h / nome
     if dest.exists() and IX.valida_file(dest, None if nome.startswith("static") else int(ys[:4]))[0]:
         return dest
     dest.parent.mkdir(parents=True, exist_ok=True)
-    parti = []
+    pezzi, attrs_glob = {}, None
     for v in uniche.values():
         with xr.open_dataset(ix.percorso_voce(v["file"])) as d:
-            vs = [x for x in variables if x in d.data_vars]
-            parti.append(_ritaglia(d[vs], iv, None if v["tipo"] == "statico" else ys, None if v["tipo"] == "statico" else ye).load())
-    out = xr.merge(parti, compat="override") if len(parti) > 1 else parti[0]
+            attrs_glob = dict(d.attrs) if attrs_glob is None else attrs_glob
+            vs = [x for x in variables if x in d.data_vars and (x not in per_var or v["file"] in per_var[x])]
+            taglio = _ritaglia(d[vs], iv, None if v["tipo"] == "statico" else ys, None if v["tipo"] == "statico" else ye).load()
+            for x in vs:
+                pezzi.setdefault(x, []).append(taglio[x])
+    parti = {}
+    for x, lista in pezzi.items():
+        # un solo file: il ritaglio com'e; piu file (area coperta dall'unione): le celle di uno riempiono quelle che mancano all'altro (valori identici dove si sovrappongono)
+        r = lista[0]
+        for altro in lista[1:]:
+            r = r.combine_first(altro)
+        r.attrs = lista[0].attrs
+        parti[x] = r.astype(lista[0].dtype, copy=False) if r.dtype != lista[0].dtype else r
+    out = xr.Dataset(parti, attrs=attrs_glob)
     out = out[[x for x in variables if x in out.data_vars]]
     IX.scrivi_netcdf_atomico(out, dest)
     return dest
@@ -278,6 +333,23 @@ def extract(experiment, gdf, variables=None, start=None, end=None, mode="auto", 
             nomi = [v for v in E.STATIC_VARS if v in dsx.data_vars]
             ix.imposta_statiche(experiment, griglia, nomi)
             note = nomi
+    if sv is None and note and p["usa_unione"] and not p["anni_da_scaricare"]:
+        # anni coperti dall'unione di piu file ma nessun file statico copre tutta l'area: le statiche (senza tempo, pochi KB) si leggono una volta sull'intera area
+        t0 = time.perf_counter()
+        dsx = _ds()
+        t_rete += time.perf_counter() - t0
+        nomi = [v for v in note if v in dsx.data_vars]
+        if nomi:
+            st_, _m = E.select_region(dsx[nomi], gdf, False)
+            st_ = (st_.isel(time=0, drop=True) if "time" in st_.dims else st_).load()
+            f = Path(cache_dir) / "anni" / f"{experiment}_{griglia}" / f"static_{_hash_coord(st_)}.nc"
+            f.parent.mkdir(parents=True, exist_ok=True)
+            IX.scrivi_netcdf_atomico(st_, f)
+            ix.registra(f, experiment, griglia, origine="nuovo")
+            ix.salva()
+            _somma("statiche_miss", 1)
+            sv = ix.statico(experiment, griglia, bbox)
+            static = [v for v in E.STATIC_VARS if (sv and v in sv["variabili"])]
     sub = mask = None
     # ---- download dei mancanti
     if p["anni_da_scaricare"]:
@@ -287,19 +359,21 @@ def extract(experiment, gdf, variables=None, start=None, end=None, mode="auto", 
         manc_tot = sorted({v for (_, m, _, _) in p["per_anno"].values() for v in m}, key=variables.index)
         sub, mask = E.select_region(dsx[manc_tot + stat_ds], gdf, land_only)
         anni_m = p["anni"]
-        E.controllo_volume(sub, manc_tot, f"{anni_m[0]}-01-01", f"{anni_m[-1]}-12-31", lazy=True, max_gb=max_gb, anni_blocco=blocco_anni)
-        lat, lon = sub.latitude.values, sub.longitude.values
-        ha = hashlib.md5(json.dumps([round(float(lat.min()), 5), round(float(lat.max()), 5), int(lat.size), round(float(lon.min()), 5),
-                                      round(float(lon.max()), 5), int(lon.size)]).encode()).hexdigest()[:8]
         cartella = Path(cache_dir) / "anni" / f"{experiment}_{griglia}"
         cartella.mkdir(parents=True, exist_ok=True)
-        # raggruppa per insieme di variabili mancanti e per blocchi di anni consecutivi
+        # lavori di ogni anno: (variabili, rettangolo) con rettangolo None = intera area richiesta, altrimenti il solo rettangolo di celle mancanti
         gruppi = {}
         for y in anni_m:
-            gruppi.setdefault(tuple(p["per_anno"][y][1]), []).append(y)
+            per_rett = {}
+            parz = p["parziali"].get(y, {})
+            for x in p["per_anno"][y][1]:
+                for key in (parz.get(x) or [None]):
+                    per_rett.setdefault(key, []).append(x)
+            for key, vs in per_rett.items():
+                gruppi.setdefault((tuple(vs), key), []).append(y)
         B = max(1, int(blocco_anni or 1))
         compiti, meta = [], {}
-        for vs, ys_ in sorted(gruppi.items()):
+        for (vs, key), ys_ in sorted(gruppi.items(), key=lambda kv: (kv[0][0], str(kv[0][1]))):
             blocchi, cur = [], []
             for y in ys_:
                 if cur and (y != cur[-1] + 1 or len(cur) >= B):
@@ -309,10 +383,16 @@ def extract(experiment, gdf, variables=None, start=None, end=None, mode="auto", 
             if cur:
                 blocchi.append(cur)
             for b in blocchi:
-                chiave = f"{vs}:{b[0]}-{b[-1]}"
+                chiave = f"{vs}:{b[0]}-{b[-1]}" + ("" if key is None else f":celle {tuple(round(x, 4) for x in key)}")
                 bs, be = p["per_anno"][b[0]][2], p["per_anno"][b[-1]][3]
-                meta[chiave] = (list(vs), b)
-                compiti.append((chiave, (lambda vs=list(vs), bs=bs, be=be: E.carica_anno(sub, vs, bs, be, ds=dsx, workers=workers))))
+                meta[chiave] = (list(vs), b, key)
+                pezzo = sub if key is None else _pezzo(dsx, list(vs), key)
+                compiti.append((chiave, (lambda vs=list(vs), bs=bs, be=be, pezzo=pezzo: E.carica_anno(pezzo, vs, bs, be, ds=dsx, workers=workers))))
+        if any(k is None for (_, k) in gruppi):
+            E.controllo_volume(sub, manc_tot, f"{anni_m[0]}-01-01", f"{anni_m[-1]}-12-31", lazy=True, max_gb=max_gb, anni_blocco=blocco_anni)
+        else:                                                    # solo pezzi: il volume e quello del pezzo piu grande
+            gr = max((_pezzo(dsx, list(vs), key) for (vs, key) in gruppi), key=lambda d: d.sizes["latitude"] * d.sizes["longitude"])
+            E.controllo_volume(gr, manc_tot, f"{anni_m[0]}-01-01", f"{anni_m[-1]}-12-31", lazy=True, max_gb=max_gb, anni_blocco=blocco_anni)
         par = PARALLELO_DOWNLOAD if parallelo is None else parallelo
         try:
             import edh_era5_memoria as EM
@@ -324,8 +404,13 @@ def extract(experiment, gdf, variables=None, start=None, end=None, mode="auto", 
             pass
 
         def _scrivi(chiave, blocco):
-            vs, anni_b = meta[chiave]
+            vs, anni_b, key = meta[chiave]
             _somma("mb_scaricati", float(blocco.nbytes) / 1e6)
+            if not blocco.sizes.get("latitude") or not blocco.sizes.get("longitude"):
+                return                                           # rettangolo fuori dal dominio del dataset: niente da scrivere
+            lat, lon = blocco.latitude.values, blocco.longitude.values
+            ha = hashlib.md5(json.dumps([round(float(lat.min()), 5), round(float(lat.max()), 5), int(lat.size), round(float(lon.min()), 5),
+                                          round(float(lon.max()), 5), int(lon.size)]).encode()).hexdigest()[:8]
             for y in anni_b:
                 _, _, ys, ye = p["per_anno"][y]
                 anno = blocco.sel(time=slice(ys, ye))
@@ -343,13 +428,16 @@ def extract(experiment, gdf, variables=None, start=None, end=None, mode="auto", 
             _somma("statiche_miss", 1)
             st_ = sub[stat_ds]
             st_ = (st_.isel(time=0, drop=True) if "time" in st_.dims else st_).load()
-            f = Path(cache_dir) / "anni" / f"{experiment}_{griglia}" / f"static_{ha}.nc"
+            f = Path(cache_dir) / "anni" / f"{experiment}_{griglia}" / f"static_{_hash_coord(st_)}.nc"
             IX.scrivi_netcdf_atomico(st_, f)
             ix.registra(f, experiment, griglia, origine="nuovo")
             ix.salva()
         sv = ix.statico(experiment, griglia, bbox)
         static = [v for v in E.STATIC_VARS if (sv and v in sv["variabili"])]
         t_rete += time.perf_counter() - t_blocco
+        t0 = time.perf_counter()
+        DRV.dopo_download(cache_dir, stampa)                      # CACHE_SU_DRIVE: specchio su Drive dei file nuovi (errori = solo avviso)
+        t_rete += time.perf_counter() - t0
     for y, (sc, m, _, _) in p["per_anno"].items():
         if not m:
             _somma("anni_hit", 1)
@@ -363,7 +451,9 @@ def extract(experiment, gdf, variables=None, start=None, end=None, mode="auto", 
     for y, (sc, m, ys, ye) in p2["per_anno"].items():
         res = sc[variables[0]]["passo_lat"]
         iv = _intervallo(bbox, res)
-        files[y] = _vista(ix_pass, cache_dir, list(sc.values()), variables, iv, ys, ye, f"{y}.nc")
+        cop = p2["copertura"][y]
+        voci_y = list({v["file"]: v for lista in cop.values() for v in lista}.values())
+        files[y] = _vista(ix_pass, cache_dir, voci_y, variables, iv, ys, ye, f"{y}.nc", per_var=cop if len(voci_y) > 1 else None)
         res0 = res
     sf = None
     if static:
@@ -557,3 +647,75 @@ def cache_indice_report(cache_dir="/content/edh_cache"):
     df = pd.DataFrame(rows, columns=["esperimento", "griglia", "file", "anni", "variabili", "mb"])
     df.attrs["quarantena"] = len(list(q.glob("*"))) if q.exists() else 0
     return df
+
+
+def _estensione_file(vs):
+    if not vs:
+        return "-"
+    return (f"lat {min(v['lat_min'] for v in vs):.3f}-{max(v['lat_max'] for v in vs):.3f}, "
+            f"lon {min(v['lon_min'] for v in vs):.3f}-{max(v['lon_max'] for v in vs):.3f}")
+
+
+def diagnostica(zones, cache_dir="/content/edh_cache", hist_window=(1990, 2014), fut_window=(2026, 2049), variabili=None, variabili_standard=None,
+                pad_cells=1, standard=True, stampa=True, buffer_km=1.0):
+    """Riepilogo della cache e confronto con l'area richiesta, senza scaricare nulla e senza aprire il dataset: per ogni finestra e griglia dice quanti anni sono in cache,
+    quanti hanno solo una parte delle celle (si scaricano le sole celle mancanti) e quanti si scaricano per intero, con il MOTIVO (variabili mancanti, area non coperta con
+    lat/lon richiesti e del file, nessun file per l'esperimento o il periodo, file in quarantena o non classificabili). zones: GeoDataFrame delle zone (come nella
+    sezione 6); l'area richiesta e quella dell'estrazione della pipeline (zone piu pad_cells celle da 0,044 gradi, come edh_contract.extraction_bbox; la radiazione standard usa lo stesso rettangolo). Ritorna dict(riepilogo, blocchi, motivi, testo).
+    Provato con cache sintetiche; l'esito sui dati EDH reali dipende dal contenuto della cache dell'utente."""
+    import edh_contract as CT
+    cache_dir = radice(cache_dir)
+    root = Path(cache_dir)
+    righe = []
+    ix = IX.indice(cache_dir)
+    files = [f for f in root.rglob("*.nc") if not ({"_viste", "_quarantena"} & set(f.relative_to(root).parts))] if root.exists() else []
+    mb = sum(f.stat().st_size for f in files) / 1e6
+    indicizzati = {v["file"] for v in ix.voci.values()}
+    n_ind = sum(1 for f in files if str(f.relative_to(root)) in indicizzati or str(f) in indicizzati)
+    q = root / "_quarantena"
+    n_q = len(list(q.glob("*"))) if q.exists() else 0
+    n_nc = sum(1 for v in ix.voci.values() if v["tipo"] == "anno" and v["esperimento"] is None)
+    righe.append(f"Cache: {cache_dir} - {'esiste' if root.exists() else 'NON ESISTE'}; {len(files)} file .nc, {mb:.1f} MB; indicizzati {n_ind}; "
+                 f"in quarantena {n_q}; non classificabili (mai riusati) {n_nc}")
+    rep = cache_indice_report(cache_dir)
+    for _, r in rep.iterrows():
+        righe.append(f"  {r['esperimento']}|{r['griglia']}: {r['file']} file, anni {r['anni']}, variabili {r['variabili']}, {r['mb']} MB")
+    vf = list(variabili or E.CORE_VARS)
+    vs_std = list(variabili_standard) if variabili_standard else None
+    if standard and vs_std is None:
+        try:
+            import edh_radiation as RAD
+            vs_std = list(RAD.STD_WANTED)
+        except Exception:
+            vs_std = ["skt", "avg_sdswrf", "avg_sdlwrf", "avg_snswrf", "avg_snlwrf", "avg_tdswrf", "tcc"]
+    blocchi, motivi = [], {}
+    try:
+        import edh_pipeline as PIPE
+        zone = PIPE.prepare_zones(zones, buffer_km=buffer_km)
+    except Exception:
+        zone = zones
+    bbox = CT.extraction_bbox(zone, pad_cells=pad_cells, res_deg=E.RES_DEG["timeseries"])
+    for esp, (a0, a1) in (("historical", hist_window), ("SSP3-7.0", fut_window)):
+        for modo, vv in (("timeseries", vf),) + ((("standard", vs_std),) if standard else ()):
+            try:
+                p = piano(esp, bbox, vv, f"{int(a0)}-01-01", f"{int(a1)}-12-31", modo, cache_dir, riscarica=False)
+            except Exception as e:                           # es. periodo fuori dai limiti dell'esperimento
+                righe.append(f"{esp} ({modo}) {a0}-{a1}: piano non calcolabile: {type(e).__name__}: {str(e)[:160]}")
+                continue
+            w, s_, e_, n_ = (float(x) for x in bbox.total_bounds)
+            n_anni = len(p["per_anno"])
+            parz = len(p["anni_parziali"])
+            interi = p["anni_da_scaricare"] - parz
+            ixc = IX.indice(cache_dir, sincronizza=False)
+            fv = [v for v in ixc.voci.values() if v["tipo"] == "anno" and v["esperimento"] == esp and v["griglia"] == p["griglia"]]
+            righe.append(f"{esp} ({p['griglia']}) {a0}-{a1}: richiesta lat {s_:.3f}-{n_:.3f}, lon {w:.3f}-{e_:.3f}; variabili {', '.join(vv)}")
+            righe.append(f"  anni {n_anni}: in cache {p['anni_cache']}, con solo una parte delle celle {parz}, da scaricare per intero {interi}; file in cache: {_estensione_file(fv)}")
+            for anni, frase in motivi_raggruppati(p):
+                righe.append(f"  motivo ({anni}): {frase}")
+            motivi[f"{esp}|{p['griglia']}"] = motivi_raggruppati(p)
+            blocchi.append(dict(esperimento=esp, griglia=p["griglia"], anni=n_anni, in_cache=p["anni_cache"], parziali=parz, da_scaricare_interi=interi,
+                                area_richiesta=f"lat {s_:.3f}-{n_:.3f}, lon {w:.3f}-{e_:.3f}", area_file=_estensione_file(fv)))
+    testo = "\n".join(righe)
+    if stampa:
+        print(testo, flush=True)
+    return dict(riepilogo=rep, blocchi=pd.DataFrame(blocchi), motivi=motivi, testo=testo)
