@@ -39,11 +39,15 @@ PRIMA_DI = {"2": "c02e00001", "4": "c0872dfee", "5": "c1030aa02", "5b": "c1030aa
             "9": "c2039bd6b", "10": "c2266c525", "11": "c241e1b60", "13": "c28a38d08"}
 
 
+# celle di solo download tra le Avanzate e la cella della sezione (17/12/2026): 6-1 (modello) e 13-1 (ERA5)
+INTERPOSTE = {"6": ["c61scar001"], "13": ["c131scar01"]}
+
+
 def test_ogni_sezione_ha_la_sua_cella_avanzate_subito_prima_della_cella_che_la_esegue():
     assert set(PRIMA_DI) == set(CFG.ORDINE)
     for sez, cid in PRIMA_DI.items():
         i = IDS.index(_id_avanzate(sez))
-        assert IDS[i + 1] == cid, sez
+        assert IDS[i + 1:i + 2 + len(INTERPOSTE.get(sez, []))] == INTERPOSTE.get(sez, []) + [cid], sez
         assert CELLE[i]["cell_type"] == "code" and CELLE[i]["outputs"] == [] and CELLE[i]["execution_count"] is None
         testo = _src(_id_avanzate(sez))
         assert testo.splitlines()[0].startswith(f"#@title ⚙️ Avanzate – sezione {sez}:") and 'display-mode: "form"' in testo.splitlines()[0]
