@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: EUPL-1.2
 """Specchio della cache su Google Drive (CACHE_SU_DRIVE): Drive simulato con cartelle locali e un modulo google.colab finto. Nessuna rete, nessun Drive reale."""
 import os
+import re
 import sys
 import types
 from pathlib import Path
@@ -118,7 +119,9 @@ def test_copia_idempotente_e_solo_file_nuovi(amb, colab, capsys):
     assert es["copiati"] == 0 and es["gia_presenti"] == 2                 # niente da ricopiare
     E.extract("historical", area(), variables=VARS, start="1990-01-01", end="1991-12-31", mode="timeseries", cache_dir=str(cache), ds=ds)
     out = capsys.readouterr().out
-    assert "1 file copiati" in out and "MB" in out and "Drive" in out
+    righe = re.findall(r"\[drive\] copiati (\d+) file, ([\d.]+) MB su Drive in \d+ s; errori 0", out)
+    assert righe and int(righe[-1][0]) == 1 and "Drive" in out            # una riga di riepilogo per fase (la salva() dell'inizio ha chiuso quella del primo anno), nessuna riga per file
+    assert len(righe) <= 2 and "in sfondo" not in out
 
 
 def test_errore_di_drive_non_ferma_la_pipeline(amb, colab, monkeypatch, capsys):

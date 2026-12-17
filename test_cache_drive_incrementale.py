@@ -64,6 +64,24 @@ def amb(monkeypatch, tmp_path):
     IX._INDICI.clear()
 
 
+def _su_drive(radice):
+    """{percorso relativo: byte} di quanto c'e su Drive sotto `radice`: file singoli e membri degli archivi tar (cartelle _archivi), senza temporanei."""
+    import tarfile
+    out = {}
+    radice = Path(radice)
+    for f in radice.rglob("*"):
+        if not f.is_file() or f.name.startswith("."):
+            continue
+        if f.parent.name == D.ARCHIVI_DIR and f.suffix == ".tar":
+            base = f.parent.parent
+            with tarfile.open(f) as tf:
+                for m in tf:
+                    out[str((base / m.name).relative_to(radice))] = m.size
+        else:
+            out[str(f.relative_to(radice))] = f.stat().st_size
+    return out
+
+
 def _scrivi(p, n=1000, byte=b"x"):
     p = Path(p)
     p.parent.mkdir(parents=True, exist_ok=True)
@@ -284,11 +302,12 @@ def test_radiazione_standard_e_cartelle_storiche_si_specchiano_e_si_ripristinano
     _scrivi(cache / "_quarantena" / "q.nc")
     D.salva(str(cache), stampa=False)
     dd = _drive(mnt)
-    rel = sorted(str(f.relative_to(dd)) for f in dd.rglob("*") if f.is_file())
+    rel = sorted(_su_drive(dd))
     assert any(r.startswith("anni/historical_standard") or "standard" in r for r in rel)
     assert "std/anni/historical_standard/1985_a.nc" in rel and "era5rad/anni/ERA5_era5/1985_b.nc" in rel
     assert "chiave_punti/1990.nc" in rel and "quota_serie/abc/1990.json" in rel
     assert not [r for r in rel if "indice_cache" in r or "_viste" in r or "_quarantena" in r]
+    assert [f.name for f in (dd / "_archivi").glob("*.tar")] == ["quota_serie.000001.tar"]      # i JSON piccoli di quota_serie: un archivio, non un file per coppia
     shutil.rmtree(cache)
     IX._INDICI.clear()
     rete.reset()
@@ -309,10 +328,12 @@ def test_dati_dir_servizi_a_quota_si_specchiano_con_limiti_e_senza_temporanei(co
         _scrivi(dati / rel, n)
     D.DATI_MAX_FILE_MB = 1.0
     D.avvia(str(cache), stampa=False)
+    D.salva(str(cache), stampa=False)
     assert D.attendi(20) == 0
     dd = _drive(mnt, "c") / "dati"
-    rel = sorted(str(f.relative_to(dd)) for f in dd.rglob("*") if f.is_file())
+    rel = sorted(_su_drive(dd))
     assert rel == ["osm/tessera_1.parquet", "servizi/cams/punto_1.nc", "servizi/cdse/quota_2026-12.json", "servizi/sentinel/serie_1.json"]
+    assert sorted(f.name for f in dd.rglob("*.tar")) == ["osm.000001.tar", "servizi.000001.tar"]       # i piccoli in un archivio per sezione
     assert D.stato()["saltati"] == 1 and "non copiati" in D.dichiara(str(cache), stampa=False)
 
 
@@ -324,8 +345,8 @@ def test_limite_totale_dei_dati(colab, tmp_path):
         _scrivi(dati / "osm" / f"t{i}.bin", 400_000)
     D.DATI_MAX_TOT_MB = 1.0
     D.avvia(str(cache), stampa=False)
-    D.attendi(20)
-    n = len(list((_drive(mnt, "c") / "dati").rglob("*.bin")))
+    D.salva(str(cache), stampa=False)
+    n = len([r for r in _su_drive(_drive(mnt, "c") / "dati") if r.endswith(".bin")])
     assert n == 2 and D.stato()["saltati"] == 3
 
 
@@ -335,11 +356,11 @@ def test_contatore_di_quota_si_riaggiorna_e_si_ripristina_in_un_runtime_nuovo(co
     D.configura(True, "c", True, str(dati))
     q = _scrivi(dati / "servizi" / "cdse" / "quota_2026-12.json", 40, b"1")
     D.avvia(str(cache), stampa=False)
-    D.attendi(10)
+    D.salva(str(cache), stampa=False)
     q.write_bytes(b"2" * 44)                                               # il contatore di PU cresce
     os.utime(q, (time.time() + 30, time.time() + 30))
     D.salva(str(cache), stampa=False)
-    assert (_drive(mnt, "c") / "dati" / "servizi" / "cdse" / "quota_2026-12.json").read_bytes() == b"2" * 44
+    assert _su_drive(_drive(mnt, "c") / "dati")["servizi/cdse/quota_2026-12.json"] == 44
     # runtime nuovo
     D.configura(False)
     D.ferma(2)
@@ -380,20 +401,22 @@ def test_scansione_copia_file_senza_gancio_ma_non_quelli_in_scrittura(colab, tmp
     D.configura(True, "c", True, str(dati))
     D.avvia(str(cache), stampa=False)
     monkeypatch.setattr(D, "ETA_MIN_S", 1.0)
+    monkeypatch.setattr(D, "ARCHIVIO_INTERVALLO_S", 0.1)
     vecchio = _scrivi(dati / "servizi" / "cams" / "vecchio.nc")
     os.utime(vecchio, (time.time() - 100, time.time() - 100))
     _scrivi(dati / "servizi" / "cams" / "nuovo.nc")                         # appena scritto: forse ancora in scrittura
+    dd = _drive(mnt, "c") / "dati"
     for _ in range(40):
         time.sleep(0.1)
-        if (_drive(mnt, "c") / "dati" / "servizi" / "cams" / "vecchio.nc").exists():
+        if "servizi/cams/vecchio.nc" in _su_drive(dd):
             break
-    dd = _drive(mnt, "c") / "dati" / "servizi" / "cams"
-    assert (dd / "vecchio.nc").exists() and not (dd / "nuovo.nc").exists()
+    su = _su_drive(dd)
+    assert "servizi/cams/vecchio.nc" in su and "servizi/cams/nuovo.nc" not in su
     for _ in range(60):                                                     # dopo ETA_MIN_S anche il nuovo
         time.sleep(0.1)
-        if (dd / "nuovo.nc").exists():
+        if "servizi/cams/nuovo.nc" in _su_drive(dd):
             break
-    assert (dd / "nuovo.nc").exists()
+    assert "servizi/cams/nuovo.nc" in _su_drive(dd)
 
 
 # ------------------------------------------------------------------ errori, sospensione, montaggio
