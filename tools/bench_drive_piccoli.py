@@ -77,6 +77,7 @@ def esegui(modo, n=120, mb=1.0, latenza=0.03, banda=20.0):
     """modo 'singoli' (SOGLIA_PICCOLI_MB = 0) o 'archivi'. Ritorna dict(copia_s, ripristino_s, op_copia, op_ripristino, file_su_drive)."""
     base = Path(tempfile.mkdtemp(prefix="bench_drive_"))
     aveva_colab = "google.colab" in sys.modules
+    config = (D.CON_DATI, D.DATI_DIR, D.CARTELLA, D.DATI_MAX_FILE_MB)
     salvato = (D.MONTAGGIO, D.SOGLIA_PICCOLI_MB, D.ETA_MIN_S, D.INTERVALLO_SCANSIONE_S, D.ATTESA_FINE_S, D.LAVORATORI, D.DATI_MAX_TOT_MB)
     try:
         mnt = base / "mnt"
@@ -112,6 +113,9 @@ def esegui(modo, n=120, mb=1.0, latenza=0.03, banda=20.0):
         return dict(modo=modo, copia_s=round(copia, 1), ripristino_s=round(rip, 1), op_copia=op_c, op_ripristino=op_r, file_su_drive=n_file, ripristino_completo=ok)
     finally:
         D.configura(False)
+        D.ferma(2)
+        D._azzera_stato()
+        D.CON_DATI, D.DATI_DIR, D.CARTELLA, D.DATI_MAX_FILE_MB = config   # non lasciare la configurazione del banco (cartella «bench», DATI_DIR temporanea)
         if not aveva_colab:
             sys.modules.pop("google.colab", None)                   # non lasciare il finto modulo (falserebbe il rilevamento di Colab)
         D.MONTAGGIO, D.SOGLIA_PICCOLI_MB, D.ETA_MIN_S, D.INTERVALLO_SCANSIONE_S, D.ATTESA_FINE_S, D.LAVORATORI, D.DATI_MAX_TOT_MB = salvato
