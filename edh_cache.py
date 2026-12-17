@@ -17,6 +17,7 @@ corrotto va cancellato a mano. Provato solo con dati sintetici, non con il serve
 """
 import hashlib
 import json
+import contextlib
 import os
 import threading
 import time
@@ -39,7 +40,29 @@ PARALLELO_DOWNLOAD = 4     # download di anni in parallelo (1 = sequenziale come
 RETRY = 3                  # tentativi per ogni lettura di rete
 BACKOFF_S = 1.0            # attesa prima del tentativo n: BACKOFF_S * 2**(n-1)
 _sleep = time.sleep
+AVANZAMENTO = None         # edh_avanzamento.Avanzamento attivo (impostato da con_avanzamento): se presente, ogni download riporta anni, MB e tempo residuo; mai cambia i risultati
 _NON_RIPROVARE = (MemoryError, ValueError, KeyError, TypeError, AttributeError, AssertionError, NotImplementedError)
+
+
+@contextlib.contextmanager
+def con_avanzamento(av):
+    """Attiva per la durata del blocco l'avanzamento a video dei download (edh_avanzamento.Avanzamento)."""
+    global AVANZAMENTO
+    prima = AVANZAMENTO
+    AVANZAMENTO = av
+    try:
+        yield av
+    finally:
+        AVANZAMENTO = prima
+
+
+def _avanza(nome, k=1):
+    """Una unita di avanzamento del contatore `nome` per il recorder in ascolto (lettura per anno dalla cache). Non fa nulla senza ascoltatori."""
+    try:
+        import edh_performance as PF
+        PF.avanza(nome, k)
+    except Exception:
+        pass
 
 
 def stats():
@@ -137,6 +160,7 @@ def piano(experiment, gdf, variables=None, start=None, end=None, mode="auto", ca
     plan = E.plan_request(gdf, variables, start, end, mode, 1e9)
     griglia = "era5" if experiment == "ERA5" else IX.classe_griglia(plan["mode"])
     cache_dir = radice(cache_dir)
+    DRV.assicura(cache_dir)                                       # CACHE_SU_DRIVE: ripristino da Drive PRIMA di leggere l'indice (no-op se spento o gia fatto)
     ix = IX.indice(cache_dir)
     riscarica = RISCARICA if riscarica is None else riscarica
     per_anno, coperture, parziali, motivi = {}, {}, {}, {}
@@ -284,6 +308,8 @@ def _scarica_blocchi(compiti, scrivi, parallelo, stampa=True):
                     _somma("ritentativi", 1)
                     n = max(1, n - 1)                       # meno concorrenza dopo un errore
                     if stampa:
+                        if AVANZAMENTO is not None:
+                            AVANZAMENTO.a_capo()
                         print(f"[cache] errore su {chiave} ({type(e).__name__}); tentativo {tentativi[chiave] + 1} di {RETRY}, concorrenza {n}", flush=True)
                     _sleep(BACKOFF_S * 2 ** (tentativi[chiave] - 1))
                     coda.insert(0, (chiave, fn))
@@ -294,13 +320,15 @@ def _scarica_blocchi(compiti, scrivi, parallelo, stampa=True):
 
 def extract(experiment, gdf, variables=None, start=None, end=None, mode="auto", token=None,
             cache_dir="/content/edh_cache", ds=None, max_gb=3.0, land_only=False, lazy=False, blocco_anni=1, workers=None,
-            parallelo=None, riscarica=None, stampa=True):
+            parallelo=None, riscarica=None, stampa=True, solo_scarico=False):
     """Come edh_climate.extract (stessi argomenti e risultato: raw, mask, plan) con la cache per anno INDIPENDENTE da finestra, area e ordine delle variabili.
     Per ogni anno e variabile si cerca nell'indice (edh_cache_indice) un file che contenga il periodo e l'area richiesti (anche piu grande: si ritaglia) e si
     scaricano SOLO gli anni, le variabili e l'area che mancano. Prima di partire stampa 'da cache: N anni, da scaricare: M anni'.
     ds puo essere un Dataset o una funzione senza argomenti che lo apre solo se serve scaricare (con tutto in cache non si tocca la rete).
     parallelo: letture di rete in parallelo (predefinito PARALLELO_DOWNLOAD, massimo 4; la scrittura su disco e di un solo thread); riscarica=True ignora la cache.
-    Per i punti (dim 'site') si usa la cartella con chiave esatta, come prima. lazy, blocco_anni, workers come in edh_climate.extract."""
+    Per i punti (dim 'site') si usa la cartella con chiave esatta, come prima. lazy, blocco_anni, workers come in edh_climate.extract.
+    solo_scarico=True: scarica e salva in cache SOLO quanto manca (stesso piano, stesse variabili) e ritorna (None, None, plan) senza costruire viste ne leggere i dati: RAM minima,
+    serve alla cella «6-1 Scarica i dati del modello» del notebook."""
     if E.is_points(gdf):
         return _extract_chiave(experiment, gdf, variables, start, end, mode, token, cache_dir, ds if not callable(ds) or hasattr(ds, "data_vars") else ds(),
                                max_gb, land_only, lazy, blocco_anni, workers)
@@ -346,6 +374,7 @@ def extract(experiment, gdf, variables=None, start=None, end=None, mode="auto", 
             f.parent.mkdir(parents=True, exist_ok=True)
             IX.scrivi_netcdf_atomico(st_, f)
             ix.registra(f, experiment, griglia, origine="nuovo")
+            DRV.notifica(f)
             ix.salva()
             _somma("statiche_miss", 1)
             sv = ix.statico(experiment, griglia, bbox)
@@ -393,6 +422,13 @@ def extract(experiment, gdf, variables=None, start=None, end=None, mode="auto", 
         else:                                                    # solo pezzi: il volume e quello del pezzo piu grande
             gr = max((_pezzo(dsx, list(vs), key) for (vs, key) in gruppi), key=lambda d: d.sizes["latitude"] * d.sizes["longitude"])
             E.controllo_volume(gr, manc_tot, f"{anni_m[0]}-01-01", f"{anni_m[-1]}-12-31", lazy=True, max_gb=max_gb, anni_blocco=blocco_anni)
+        blk = None
+        if AVANZAMENTO is not None:
+            pezzi = {}
+            for _vs, _b, _k in meta.values():
+                for y in _b:
+                    pezzi[y] = pezzi.get(y, 0) + 1
+            blk = AVANZAMENTO.blocco(f"{experiment} griglia {griglia}", pezzi)
         par = PARALLELO_DOWNLOAD if parallelo is None else parallelo
         try:
             import edh_era5_memoria as EM
@@ -405,8 +441,11 @@ def extract(experiment, gdf, variables=None, start=None, end=None, mode="auto", 
 
         def _scrivi(chiave, blocco):
             vs, anni_b, key = meta[chiave]
-            _somma("mb_scaricati", float(blocco.nbytes) / 1e6)
+            mb_blocco = float(blocco.nbytes) / 1e6
+            _somma("mb_scaricati", mb_blocco)
             if not blocco.sizes.get("latitude") or not blocco.sizes.get("longitude"):
+                if blk is not None:
+                    blk.scritto(anni_b, mb_blocco)
                 return                                           # rettangolo fuori dal dominio del dataset: niente da scrivere
             lat, lon = blocco.latitude.values, blocco.longitude.values
             ha = hashlib.md5(json.dumps([round(float(lat.min()), 5), round(float(lat.max()), 5), int(lat.size), round(float(lon.min()), 5),
@@ -418,11 +457,21 @@ def extract(experiment, gdf, variables=None, start=None, end=None, mode="auto", 
                 f = cartella / f"{y}_{ys[5:]}_{ye[5:]}_{hv}_{ha}.nc"
                 IX.scrivi_netcdf_atomico(anno, f)
                 ix.registra(f, experiment, griglia, origine="nuovo", hash_contenuto=True)
+                DRV.notifica(f)                                   # CACHE_SU_DRIVE: copia in sfondo subito dopo ogni anno (non aspetta)
                 _somma("anni_miss", 1)
                 del anno
             ix.salva()
+            if blk is not None:
+                blk.scritto(anni_b, mb_blocco)
 
-        _scarica_blocchi(compiti, _scrivi, par, stampa)
+        try:
+            _scarica_blocchi(compiti, _scrivi, par, stampa)
+        except BaseException:
+            if blk is not None:
+                blk.chiudi(errore=True)
+            raise
+        if blk is not None:
+            blk.chiudi()
         # statiche non ancora in cache: una sola lettura
         if stat_ds and (ix.statico(experiment, griglia, bbox) is None or (RISCARICA if riscarica is None else riscarica)):
             _somma("statiche_miss", 1)
@@ -431,6 +480,7 @@ def extract(experiment, gdf, variables=None, start=None, end=None, mode="auto", 
             f = Path(cache_dir) / "anni" / f"{experiment}_{griglia}" / f"static_{_hash_coord(st_)}.nc"
             IX.scrivi_netcdf_atomico(st_, f)
             ix.registra(f, experiment, griglia, origine="nuovo")
+            DRV.notifica(f)
             ix.salva()
         sv = ix.statico(experiment, griglia, bbox)
         static = [v for v in E.STATIC_VARS if (sv and v in sv["variabili"])]
@@ -438,6 +488,8 @@ def extract(experiment, gdf, variables=None, start=None, end=None, mode="auto", 
         t0 = time.perf_counter()
         DRV.dopo_download(cache_dir, stampa)                      # CACHE_SU_DRIVE: specchio su Drive dei file nuovi (errori = solo avviso)
         t_rete += time.perf_counter() - t0
+    if solo_scarico:
+        return None, None, plan                                   # cella 6-1: nessuna vista, nessuna lettura, nessun calcolo
     for y, (sc, m, _, _) in p["per_anno"].items():
         if not m:
             _somma("anni_hit", 1)
@@ -454,6 +506,7 @@ def extract(experiment, gdf, variables=None, start=None, end=None, mode="auto", 
         cop = p2["copertura"][y]
         voci_y = list({v["file"]: v for lista in cop.values() for v in lista}.values())
         files[y] = _vista(ix_pass, cache_dir, voci_y, variables, iv, ys, ye, f"{y}.nc", per_var=cop if len(voci_y) > 1 else None)
+        _avanza("lettura")                                        # N/49 nella cella 6 (recorder con progresso)
         res0 = res
     sf = None
     if static:
@@ -496,6 +549,7 @@ def _extract_chiave(experiment, gdf, variables=None, start=None, end=None, mode=
     p0, p1 = E.PERIODS[experiment]
     start, end = start or p0, end or p1
     plan = E.plan_request(gdf, variables, start, end, mode, max_gb)
+    DRV.assicura(cache_dir)                                       # CACHE_SU_DRIVE: ripristino da Drive prima di cercare i file
     if ds is None:
         ds = _open(experiment, plan["mode"], token)
     static = [v for v in E.STATIC_VARS if v in ds.data_vars]
@@ -533,6 +587,7 @@ def _extract_chiave(experiment, gdf, variables=None, start=None, end=None, mode=
             tmp = files[y].with_suffix(".tmp")
             anno.to_netcdf(tmp)
             os.replace(tmp, files[y])
+            DRV.notifica(files[y])
             if not lazy:
                 parts.append((y, anno))
             del anno
@@ -550,6 +605,7 @@ def _extract_chiave(experiment, gdf, variables=None, start=None, end=None, mode=
                 tmp = sf.with_suffix(".tmp")
                 st.to_netcdf(tmp)
                 os.replace(tmp, sf)
+                DRV.notifica(sf)
         import edh_raw as RAW
         attrs = dict(experiment=experiment, mode=plan["mode"], start=start, end=end)
         return RAW.RawAnnuale(files, static=sf if static else None, attrs=attrs, variabili=list(variables) + list(static)), mask, plan
@@ -568,6 +624,7 @@ def _extract_chiave(experiment, gdf, variables=None, start=None, end=None, mode=
             tmp = sf.with_suffix(".tmp")
             st.to_netcdf(tmp)
             os.replace(tmp, sf)
+            DRV.notifica(sf)
         raw = raw.assign({v: st[v] for v in static})
     raw.attrs.update(experiment=experiment, mode=plan["mode"], start=start, end=end)
     return raw, mask, plan

@@ -38,8 +38,9 @@ SEZIONI = {
         ("NOMI_IN_CHIARO", True, '{type:"boolean"}', "sigle e codici sostituiti da nomi in italiano in grafici e report (grafici CMCC esclusi)"),
         ("SCALA_COLORI", True, '{type:"boolean"}', "scala dei colori sempre visibile nelle mappe statiche"),
         ("PARALLELO_DOWNLOAD", 4, '[1, 2, 3, 4]', "richieste Earth Data Hub in parallelo (1-4, predefinito 4 dal 14/12/2026); scende da sola dopo un errore o se la RAM non basta. 1 = sequenziale"),
-        ("CACHE_SU_DRIVE", False, '{type:"boolean"}', "specchio della cache dei dati EDH su Google Drive (solo Colab; spento = solo disco locale): all'avvio i file mancanti si copiano da Drive al disco locale, a fine di ogni download quelli nuovi si copiano su Drive; la cache viva resta locale (Drive e lento con tanti file piccoli). Occupa spazio nel tuo Drive: i MB sono dichiarati. Un errore di Drive non ferma la pipeline"),
+        ("CACHE_SU_DRIVE", False, '{type:"boolean"}', "specchio della cache su Google Drive (solo Colab; spento = solo disco locale): all'avvio i file mancanti si ripristinano da Drive (prima del piano della cache), durante il lavoro ogni file finito (un anno scaricato, un risultato dei servizi) si copia su Drive in sfondo senza rallentare il download, cosi un runtime fermato a meta non perde il lavoro; la cache viva resta locale (Drive e lento con tanti file piccoli). Occupa spazio nel tuo Drive: i MB sono dichiarati. Un errore di Drive non ferma la pipeline"),
         ("CACHE_DRIVE_CARTELLA", "edh_cache_clima", '{type:"string"}', "nome della cartella dedicata in MyDrive (usata solo con CACHE_SU_DRIVE acceso)"),
+        ("CACHE_DRIVE_DATI", True, '{type:"boolean"}', "con CACHE_SU_DRIVE acceso copia su Drive anche DATI_DIR (cache dei servizi esterni: Sentinel con i contatori di PU, CAMS, ISTAT, OSM, ...) nella sottocartella dati, con un limite di 500 MB per file e 3000 MB in totale (i file oltre il limite sono dichiarati e non copiati); False = solo la cache dei dati climatici"),
         ("SCADENZE_SERVIZI_GIORNI", None, '{type:"raw"}', 'None = predefiniti; oppure ad es. {"istat": 365, "overture": 90, "overpass": 7, "pun": 14}; None come valore = non scade'),
         ("OSM_MAX_AREA_KM2", 1000, '{type:"integer"}', "area massima di una richiesta OpenStreetMap (Overpass), in km²: un rettangolo piu grande NON ferma la pipeline, si divide in tessere (lato al massimo 15 km, solo quelle che toccano le zone, una alla volta con pausa, cache per tessera, duplicati uniti per id OSM; tessera fallita = esito parziale dichiarato)"),
         ("OSM_MAX_TESSERE", 40, '{type:"integer"}', "tetto di tessere OpenStreetMap interrogate per richiesta (circa 20 s a tessera piu 2 s di pausa); oltre il tetto si interrogano le tessere con piu superficie di zona e le altre sono dichiarate mancanti"),
@@ -343,7 +344,7 @@ def _imposta_sezione_2(ns):
         CS.imposta_scadenze(ns["SCADENZE_SERVIZI_GIORNI"])
     if "CACHE_SU_DRIVE" in ns:
         import edh_cache_drive as DRV
-        DRV.configura(bool(ns["CACHE_SU_DRIVE"]), (ns.get("CACHE_DRIVE_CARTELLA") or "").strip() or None)
+        DRV.configura(bool(ns["CACHE_SU_DRIVE"]), (ns.get("CACHE_DRIVE_CARTELLA") or "").strip() or None, ns.get("CACHE_DRIVE_DATI"), ns.get("DATI_DIR"))
     if "OSM_MAX_AREA_KM2" in ns and "OSM_MAX_TESSERE" in ns:
         import edh_osm_guard as OG
         OG.configura(max_area_km2=ns["OSM_MAX_AREA_KM2"], max_tessere=ns["OSM_MAX_TESSERE"])
@@ -426,6 +427,8 @@ def controlla(ns, sezione):
             e.append("OSM_MAX_TESSERE: numero intero maggiore o uguale a 1")
         if not isinstance(g("CACHE_SU_DRIVE"), bool):
             e.append("CACHE_SU_DRIVE: True oppure False")
+        if not isinstance(g("CACHE_DRIVE_DATI", True), bool):
+            e.append("CACHE_DRIVE_DATI: True oppure False")
         c = g("CACHE_DRIVE_CARTELLA")
         if not isinstance(c, str) or not c.strip() or any(x in c for x in ("/", "\\", "..")) or c.strip() in (".", ".."):
             e.append("CACHE_DRIVE_CARTELLA: un nome di cartella semplice (senza / ne ..), per esempio edh_cache_clima")

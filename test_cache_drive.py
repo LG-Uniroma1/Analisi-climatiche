@@ -36,9 +36,13 @@ def colab(monkeypatch, tmp_path):
     monkeypatch.setitem(sys.modules, "google.colab.drive", drive)
     monkeypatch.setattr(D, "MONTAGGIO", str(mnt))
     D.configura(False)
+    monkeypatch.setattr(D, "ATTESA_FINE_S", 20.0)
+    monkeypatch.setattr(D, "ETA_MIN_S", 0.0)
+    monkeypatch.setattr(D, "INTERVALLO_SCANSIONE_S", 0.2)
     yield mnt, chiamate
     D.configura(False)
-    D._STATO.update(drive_dir=None, cache_dir=None, avviato=False)
+    D.ferma(2)
+    D._azzera_stato()
 
 
 @pytest.fixture
@@ -162,8 +166,8 @@ def test_non_copia_quarantena_viste_e_temporanei(tmp_path):
         f.parent.mkdir(parents=True, exist_ok=True)
         f.write_bytes(b"1234")
     es = D.sincronizza_cartelle(loc, dr, stampa=False)
-    assert es["copiati"] == 1 and (dr / "anni/historical_fine/1990_a.nc").exists()
-    assert sorted(p.name for p in dr.rglob("*.*")) == ["1990_a.nc"]
+    assert es["copiati"] == 2 and (dr / "anni/historical_fine/1990_a.nc").exists()      # anche i .nc fuori da anni/ (serie per punto)
+    assert sorted(p.name for p in dr.rglob("*.*")) == ["1990_a.nc", "z.nc"]
 
 
 def test_dichiara_mb_su_disco_e_su_drive(amb, colab):
