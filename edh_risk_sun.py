@@ -15,6 +15,7 @@ import xarray as xr
 import edh_climate as E
 import edh_radiation as R
 import edh_raw as RAW
+import edh_performance as PF
 
 SUN_HOURS_THR = {"utci_sun": [32, 38], "utci_shade_tmr": [32, 38], "wbgt_sun": [28, 31], "tmr_sun": [55, 60]}
 
@@ -59,7 +60,7 @@ def compute_sun_indicators(raw, rad_raw, thr_hours=None, with_utci=False, offset
         offset_min = R.OFFSET_CLIMATE_DT if kind == "climate_dt" else R.OFFSET_ERA5
     thr_hours = thr_hours or {k: v for k, v in SUN_HOURS_THR.items() if with_utci or "utci" not in k}
     out = []
-    for y, g in RAW.per_anno(raw):
+    for y, g in PF.conta(RAW.per_anno(raw), "radiazione"):
         t0, t1 = pd.Timestamp(g.time.values[0]), pd.Timestamp(g.time.values[-1])
         rs = rad_raw.sel(time=slice(t0 - pd.Timedelta("2h"), t1 + pd.Timedelta("2h")))
         if rs.sizes.get("time", 0) == 0:

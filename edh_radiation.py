@@ -104,8 +104,9 @@ def _gia_in_cache(experiment, gdf, want, start, end, mode, cache_dir):
 
 
 def extract_standard(experiment, gdf, start, end, variables=None, token=None, cache_dir="/content/edh_cache", ds=None,
-                     land_only=False):
-    """Radiazione e skt dal Climate DT standard. Le variabili assenti nel dataset vengono segnalate e ignorate."""
+                     land_only=False, solo_scarico=False):
+    """Radiazione e skt dal Climate DT standard. Le variabili assenti nel dataset vengono segnalate e ignorate.
+    solo_scarico=True (cella 6-1): scarica in cache quanto manca e ritorna (None, None) senza leggere i dati (richiede edh_cache attivo)."""
     want = list(variables or STD_WANTED)
     if ds is None and _gia_in_cache(experiment, gdf, want, start, end, "standard", os.path.join(cache_dir, "std")):
         have = want                                           # tutto in cache: nessuna apertura del dataset remoto
@@ -117,7 +118,7 @@ def extract_standard(experiment, gdf, start, end, variables=None, token=None, ca
         if not have:
             raise ValueError(f"Nessuna variabile richiesta presente. Disponibili: {list(ds.data_vars)}")
     raw, mask, plan = E.extract(experiment, gdf, variables=have, start=start, end=end, mode="standard", token=token,
-                                cache_dir=os.path.join(cache_dir, "std"), ds=ds, land_only=land_only)
+                                cache_dir=os.path.join(cache_dir, "std"), ds=ds, land_only=land_only, **({"solo_scarico": True} if solo_scarico else {}))
     return raw, mask
 
 

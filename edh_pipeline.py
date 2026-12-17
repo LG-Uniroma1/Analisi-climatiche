@@ -129,11 +129,14 @@ def _attach_radiation(res, bbox, windows, token=None, cache_dir="/content/edh_ca
     kd_fn = CA.funzione_kd(cams["curva"]) if cams and cams.get("stato") == "ok" and cams.get("curva") and cams.get("usa_curva", True) else None
     with PF.fase(recorder, "radiazione", with_utci=with_utci):
         (h0, h1), (f0, f1) = windows
+        n_anni = (int(h1) - int(h0) + 1) + (int(f1) - int(f0) + 1)
+        PF.pianifica("lettura", n_anni)                       # avanzamento a video (solo con un recorder con progresso)
         rs_h, _ = R.extract_standard("historical", bbox, f"{h0}-01-01", f"{h1}-12-31", token=token,
                                      cache_dir=cache_dir, ds=ds_std_hist, land_only=land_only)
         rs_f, _ = R.extract_standard("SSP3-7.0", bbox, f"{f0}-01-01", f"{f1}-12-31", token=token,
                                      cache_dir=cache_dir, ds=ds_std_fut, land_only=land_only)
         kw = dict(with_utci=with_utci, offset_min=offset_min, svf_shade=svf_shade)
+        PF.pianifica("radiazione", n_anni * (2 if (correzione is not None and correzione.get("applicata")) else 1))
         with R.kd_personalizzata(kd_fn):
             sun_h = S.compute_sun_indicators(res["raw_h"], rs_h, **kw)
             sun_f = S.compute_sun_indicators(res["raw_f"], rs_f, **kw)
@@ -196,6 +199,7 @@ def run_climate(zones, hist_window=(1995, 2014), fut_window=(2030, 2049), variab
     if correzione_quota:
         import edh_quota_serie as QS
         with PF.fase(recorder, "correzione_quota", with_utci=with_utci):
+            PF.pianifica("correzione_quota", sum(int(w1) - int(w0) + 1 for (w0, w1) in windows))
             corr = QS.prepara(zones, res, True, QS.GRADIENTE_K_KM if quota_gradiente_k_km is None else quota_gradiente_k_km)
             if corr["applicata"]:
                 corr = QS.calcola_clima_coppie(res, corr, thr, with_utci and not with_radiation, None, cache_dir=cache_dir, memoria_mb=memoria_quota_mb)
@@ -205,6 +209,7 @@ def run_climate(zones, hist_window=(1995, 2014), fut_window=(2030, 2049), variab
         # albedo di Sentinel-2 senza orografia: stesso percorso per coppia con DT = 0 (le temperature restano quelle della cella)
         import edh_quota_serie as QS
         with PF.fase(recorder, "albedo_coppie", with_utci=with_utci):
+            PF.pianifica("correzione_quota", sum(int(w1) - int(w0) + 1 for (w0, w1) in windows))
             sa = QS.prepara_solo_albedo(zones, res, corr["messaggio"] if corr else "Correzione di quota non richiesta (QUOTA_CORREGGI_T = False).")
             if sa["applicata"]:
                 corr = QS.calcola_clima_coppie(res, sa, thr, False, None, cache_dir=cache_dir, memoria_mb=memoria_quota_mb)

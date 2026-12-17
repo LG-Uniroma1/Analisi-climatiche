@@ -37,6 +37,7 @@ import xarray as xr
 
 import edh_climate as E
 import edh_terreno as TR
+import edh_performance as PF
 
 VERSIONE = "1"
 GRADIENTE_K_KM = TR.QUOTA_GRADIENTE_K_KM
@@ -359,7 +360,7 @@ def indicatori_coppie(raw, coppie, thr=E.THR, with_utci=False, tr=None, cache_di
     cfg = impronta_config(thr, with_utci, tr)
     stat = dict(n_coppie=n, n_anni=0, calcolate=0, da_cache=0)
     per_anno = []
-    for y, g in _anni_di(raw):
+    for y, g in PF.conta(_anni_di(raw), "correzione_quota"):
         stat["n_anni"] += 1
         memo = {}
         chiavi = None

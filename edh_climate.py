@@ -3,6 +3,7 @@
 import os, json, hashlib, warnings
 from pathlib import Path
 import edh_cronometri as _CR
+import edh_performance as _PF
 import edh_scala_pericolo as SP
 import edh_wbgt_liljegren as WL
 import numpy as np
@@ -496,7 +497,7 @@ def compute_indicators(raw, thr=THR, with_utci=False, tr=None, maschera_anni_vuo
     import edh_raw as RAW
     if RAW.e_lazy(raw):      # basso consumo: un anno alla volta dal disco, stessi valori (ogni anno e indipendente dagli altri)
         out = []
-        for y, g in RAW.per_anno(raw):
+        for y, g in _PF.conta(RAW.per_anno(raw), "indicatori"):
             iy = indicators_year(g, thr, with_utci, tr).expand_dims(year=[int(y)])
             if maschera_anni_vuoti:
                 import edh_qualita_dati as Q
@@ -504,7 +505,7 @@ def compute_indicators(raw, thr=THR, with_utci=False, tr=None, maschera_anni_vuo
             out.append(iy)
             del g, iy
         return xr.concat(out, dim="year")
-    out = [indicators_year(g, thr, with_utci, tr).expand_dims(year=[int(y)]) for y, g in raw.groupby("time.year")]
+    out = [indicators_year(g, thr, with_utci, tr).expand_dims(year=[int(y)]) for y, g in _PF.conta(raw.groupby("time.year"), "indicatori")]
     ind = xr.concat(out, dim="year")
     if maschera_anni_vuoti:
         import edh_qualita_dati as Q
@@ -632,12 +633,15 @@ def run_analysis(gdf, hist_window=(1995, 2014), fut_window=(2030, 2049), variabl
     kw = dict(variables=variables, mode=mode, token=token, cache_dir=cache_dir, max_gb=max_gb, land_only=land_only)
     if not retain_raw:
         kw["lazy"] = True
-    with fase("estrazione", anni_storico=int(hist_window[1]) - int(hist_window[0]) + 1, anni_futuro=int(fut_window[1]) - int(fut_window[0]) + 1):
+    n_h, n_f = int(hist_window[1]) - int(hist_window[0]) + 1, int(fut_window[1]) - int(fut_window[0]) + 1
+    with fase("estrazione", anni_storico=n_h, anni_futuro=n_f):
+        _PF.pianifica("lettura", n_h + n_f)                   # avanzamento «lettura per anno N/M» (solo con un recorder con progresso)
         raw_h, mask, plan_h = extract("historical", gdf, start=f"{hist_window[0]}-01-01", end=f"{hist_window[1]}-12-31",
                                       ds=ds_hist, **kw)
         raw_f, _, plan_f = extract("SSP3-7.0", gdf, start=f"{fut_window[0]}-01-01", end=f"{fut_window[1]}-12-31",
                                    ds=ds_fut, **kw)
     with fase("indicatori"):
+        _PF.pianifica("indicatori", n_h + n_f)
         ind_h = compute_indicators(raw_h, thr, with_utci)
         ind_f = compute_indicators(raw_f, thr, with_utci)
         delta = window_mean(ind_f, *fut_window) - window_mean(ind_h, *hist_window)

@@ -28,6 +28,52 @@ def pulisci(testo, max_len=200):
     return t[:max_len]
 
 
+_ASCOLTATORI = []            # pila dei callback di avanzamento attivi (uno per recorder con progresso, dentro una fase)
+_CONTATORI = {}              # nome -> [fatti, totale] del contatore di avanzamento corrente (una pipeline alla volta)
+
+
+def _emetti(evento):
+    for cb in list(_ASCOLTATORI):
+        try:
+            cb(evento)
+        except Exception:                                    # un errore di stampa non deve mai fermare il calcolo
+            pass
+
+
+def pianifica(nome, totale):
+    """Dichiara quante unita (per esempio anni) conterra il contatore `nome` (lettura, indicatori, ...) e lo azzera. Senza ascoltatori non fa nulla."""
+    if not _ASCOLTATORI:
+        return
+    _CONTATORI[str(nome)] = [0, int(totale)]
+    _emetti({"evento": "piano", "nome": str(nome), "fatti": 0, "totale": int(totale)})
+
+
+def avanza(nome, k=1, **info):
+    """Una o piu unita completate del contatore `nome`: chiamata dai cicli per anno (lettura dalla cache, indicatori, correzione di quota, radiazione). Senza ascoltatori non fa nulla
+    (costo trascurabile); i risultati non cambiano mai."""
+    if not _ASCOLTATORI:
+        return
+    c = _CONTATORI.setdefault(str(nome), [0, 0])
+    c[0] += int(k)
+    ev = {"evento": "avanza", "nome": str(nome), "fatti": c[0], "totale": c[1] or None}
+    ev.update(info)
+    _emetti(ev)
+
+
+def _emetti_a(cb, evento):
+    try:
+        cb(evento)
+    except Exception:
+        pass
+
+
+def conta(iterabile, nome):
+    """Restituisce gli elementi di `iterabile` e, finito di usare ciascuno, avanza il contatore `nome` (nessun effetto sui valori; senza ascoltatori costo nullo)."""
+    for x in iterabile:
+        yield x
+        avanza(nome)
+
+
 def _cache_stats():
     try:
         import edh_cache
@@ -47,7 +93,7 @@ def _monitore():
 class ExecutionRecorder:
     """Registra le fasi di un'esecuzione. Uso: with rec.fase('estrazione', anni=40): ...; rec.salva(cartella)."""
 
-    def __init__(self, run_id=None, clock=time.perf_counter, memoria=True, stampa_ram=False):
+    def __init__(self, run_id=None, clock=time.perf_counter, memoria=True, stampa_ram=False, progresso=None):
         self.run_id = run_id or MD.new_run_id()
         self._clock = clock
         self._t0 = clock()
@@ -57,6 +103,7 @@ class ExecutionRecorder:
         self._livello = 0
         self.memoria = bool(memoria)         # AC-11: RSS all'inizio, al picco e alla fine di ogni fase (campionata; MB)
         self.stampa_ram = bool(stampa_ram)   # stampa una riga [RAM] per fase (notebook)
+        self.progresso = progresso           # callback facoltativo progresso(evento: dict): eventi inizio/fine di ogni fase e avanza/piano dei cicli per anno (non cambia i risultati)
 
     @contextlib.contextmanager
     def fase(self, nome, **info):
@@ -70,6 +117,14 @@ class ExecutionRecorder:
         mon = _monitore() if self.memoria else None
         if mon is not None:
             mon.__enter__()
+        aggiunto = False
+        if self.progresso is not None:
+            if voce["livello"] == 0:
+                _CONTATORI.clear()                           # i contatori sono per fase di primo livello
+            aggiunto = self.progresso not in _ASCOLTATORI
+            if aggiunto:
+                _ASCOLTATORI.append(self.progresso)
+            _emetti_a(self.progresso, {"evento": "inizio", "fase": voce["fase"], "livello": voce["livello"], "info": {k: v for k, v in voce.items() if k not in ("fase", "inizio_s", "livello", "stato")}})
         try:
             yield voce
         except BaseException as e:
@@ -79,6 +134,13 @@ class ExecutionRecorder:
         finally:
             self._livello -= 1
             voce["durata_s"] = round(self._clock() - inizio, 6)
+            if self.progresso is not None:
+                if aggiunto:
+                    try:
+                        _ASCOLTATORI.remove(self.progresso)
+                    except ValueError:
+                        pass
+                _emetti_a(self.progresso, {"evento": "fine", "fase": voce["fase"], "livello": voce["livello"], "durata_s": voce["durata_s"], "stato": voce["stato"]})
             if mon is not None:
                 mon.__exit__(None, None, None)
                 if mon.picco_mb is not None:
