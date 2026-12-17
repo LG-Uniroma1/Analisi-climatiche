@@ -64,7 +64,8 @@ def open_edh(experiment="SSP3-7.0", mode="timeseries", token=None):
     else:
         name = DATASET_PATTERN.format(exp=EXPERIMENTS[experiment], mode=mode)
     url = f"https://edh:{token}@api.earthdatahub.destine.eu/climate-dt-2/{name}.zarr"
-    ds = xr.open_dataset(url, chunks={}, engine="zarr", zarr_format=3)
+    import edh_lettura as L
+    ds = L.apri_zarr(url, zarr_format=3)                  # con la cache locale dei chunk se CACHE_CHUNK_EDH e acceso, altrimenti come prima
     return standardize(ds)
 
 
@@ -168,19 +169,24 @@ def plan_request(gdf, variables, start, end, mode="auto", max_gb=3.0, maps_min_c
         warnings.warn("Dataset 'standard': risoluzione ~0.35-0.44 gradi (valore da verificare aprendo il dataset).")
     return plan
 
-LETTURA_WORKERS = 2        # chunk letti in parallelo da ogni variabile (1 = sincrono); poca parallelia = meno RAM con chunk lunghi nel tempo (AC-11)
+LETTURA_WORKERS = 2        # [non piu usato dal 17/12/2026: None = tutte le variabili insieme con edh_lettura.configurazione()['io_threads'] thread, limitati dalla RAM] valore storico dei thread per variabile
 
 
 def carica_anno(sub, variables, ys, ye, ds=None, workers=None):
-    """Legge un periodo (di norma un anno) in memoria. Dati dask (zarr remoto): UNA variabile alla volta con al piu `workers` thread, controllando prima la RAM
-    stimata dai chunk (edh_memoria.controlla_lettura: avviso o MemoryError chiaro) e rilasciando i chunk dopo ogni variabile; stessi valori di Dataset.load().
+    """Legge un periodo (di norma un anno, o un blocco di anni allineato ai chunk) in memoria. Dati dask (zarr remoto):
+    - workers=None (predefinito): TUTTE le variabili insieme in un solo calcolo con uno scheduler a thread (edh_lettura: 8 thread di I/O di predefinito, al massimo 16),
+      cosi le richieste HTTP dei chunk di tutte le variabili sono in parallelo; i thread sono limitati dalla RAM disponibile (chunk piu grande x 2 per thread, al piu meta);
+    - workers=1: scheduler sincrono, un chunk alla volta (picco minimo, Blocco 1; lo usa la validazione ERA5); workers>=2: UNA variabile alla volta con al piu `workers` thread.
+    Prima si controlla la RAM stimata dai chunk (edh_memoria.controlla_lettura: avviso o MemoryError chiaro); stessi valori di Dataset.load() in ogni modalita.
     Dati gia in memoria (numpy): comportamento invariato (sub[variables].sel(time).load())."""
     sel = sub[variables].sel(time=slice(ys, ye))
     if not any(hasattr(sel[v].data, "dask") for v in variables):
         return sel.load()
     import gc
     import edh_memoria as MEM
-    w = LETTURA_WORKERS if workers is None else workers
+    if workers is None:
+        return _carica_insieme(sel, sub, variables, ys, ye, ds)
+    w = workers
     if ds is not None:
         MEM.controlla_lettura(ds, sub, variables, ys, ye, workers=w)
     parti = {}
@@ -194,6 +200,23 @@ def carica_anno(sub, variables, ys, ye, ds=None, workers=None):
             parti[v] = da.compute(scheduler="threads", num_workers=int(w))
         gc.collect()
     return xr.Dataset(parti, attrs=sel.attrs)
+
+
+def _carica_insieme(sel, sub, variables, ys, ye, ds):
+    """Tutte le variabili dask in un unico calcolo a thread (richieste di rete in parallelo tra variabili e chunk)."""
+    import dask
+    import edh_lettura as L
+    import edh_memoria as MEM
+    righe = MEM.diagnostica_dataset(ds if ds is not None else sub, variables, sub, ys, ye)
+    n = L.soglia_thread_io([r for r in righe if r["chunk_mb"] is not None], MEM.ram_disponibile_mb())
+    if ds is not None:
+        MEM.controlla_lettura(ds, sub, variables, ys, ye, workers=n)
+    nomi = [v for v in variables if hasattr(sel[v].data, "dask")]
+    parti = {v: sel[v].load() for v in variables if v not in nomi}
+    if nomi:
+        for v, a in zip(nomi, dask.compute(*[sel[v].data for v in nomi], scheduler="threads", num_workers=n)):
+            parti[v] = xr.DataArray(a, dims=sel[v].dims, coords=sel[v].coords, attrs=sel[v].attrs, name=v)
+    return xr.Dataset({v: parti[v] for v in variables}, attrs=sel.attrs)
 
 
 def controllo_volume(sub, variables, start, end, lazy=False, max_gb=3.0, anni_blocco=1):
@@ -230,7 +253,7 @@ def extract(experiment, gdf, variables=None, start=None, end=None, mode="auto", 
     lazy=True (basso consumo, AC-11): scrive la cache per anno e ritorna un edh_raw.RawAnnuale (riferimento ai file, senza valori in RAM) al posto del Dataset.
     blocco_anni (Blocco 1): anni consecutivi MANCANTI letti con una sola richiesta e poi scritti un file per anno e liberati (1 = un anno alla volta).
     Con chunk lunghi nel tempo un blocco allineato ai chunk evita di rileggere lo stesso chunk a ogni anno; il picco di RAM e proporzionale agli anni del blocco, non alla finestra.
-    workers: thread della lettura dask (1 = scheduler sincrono); None = LETTURA_WORKERS."""
+    workers: thread della lettura dask (1 = scheduler sincrono, N = una variabile alla volta con N thread); None = tutte le variabili insieme con i thread di I/O di edh_lettura (limitati dalla RAM)."""
     variables = list(variables or CORE_VARS)
     p0, p1 = PERIODS[experiment]
     start, end = start or p0, end or p1

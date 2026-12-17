@@ -25,7 +25,8 @@ def open_era5(token=None, gdf=None, margine_celle=2):
     token = token or os.environ.get("EDH_TOKEN")
     if not token:
         raise ValueError("Token EDH mancante (EDH_TOKEN).")
-    ds = xr.open_dataset(ERA5_URL.format(token=token), chunks={}, engine="zarr")
+    import edh_lettura as L
+    ds = L.apri_zarr(ERA5_URL.format(token=token))
     if gdf is not None:
         import edh_era5_memoria as EM
         ds = EM.sottoseleziona(ds, gdf, margine_celle)

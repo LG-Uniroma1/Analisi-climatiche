@@ -277,13 +277,19 @@ def _scarica_blocchi(compiti, scrivi, parallelo, stampa=True):
         import dask.base, dask.array   # noqa: F401,E401  importati qui, nel thread chiamante: la prima importazione contemporanea dai thread di rete puo dare un deadlock dei blocchi di importazione
     except ImportError:
         pass
-    coda = list(compiti)
+    risorse = {c[0]: (frozenset(c[2]) if len(c) > 2 and c[2] else frozenset()) for c in compiti}   # chunk che un blocco usa: due blocchi con risorse in comune non partono insieme
+    coda = [(c[0], c[1]) for c in compiti]
     tentativi = {c[0]: 0 for c in coda}
     in_corso = {}
     with ThreadPoolExecutor(max_workers=4) as ex:
         while coda or in_corso:
+            occupate = set().union(*[risorse[v[0]] for v in in_corso.values()]) if in_corso else set()
             while coda and len(in_corso) < n:
-                chiave, fn = coda.pop(0)
+                k = next((i for i, c in enumerate(coda) if not (risorse[c[0]] & occupate)), None)
+                if k is None:
+                    break                                           # tutti i blocchi in coda toccano chunk in lettura: si aspetta
+                chiave, fn = coda.pop(k)
+                occupate |= risorse[chiave]
 
                 def _run(f=fn):
                     t = time.perf_counter()
@@ -318,15 +324,32 @@ def _scarica_blocchi(compiti, scrivi, parallelo, stampa=True):
                 scrivi(chiave, ris)
 
 
+def _tetto_blocco(sub, variabili, frazione=0.3):
+    """Anni massimi di un blocco di lettura: BLOCCO_MAX_ANNI (5) ridotti finche il picco stimato dai chunk reali (edh_era5_memoria.stima_lettura) sta in `frazione` della RAM disponibile."""
+    import edh_era5_memoria as EM
+    import edh_memoria as MEM
+    tetto = EM.BLOCCO_MAX_ANNI
+    try:
+        disp = MEM.ram_disponibile_mb()
+        while tetto > 1 and disp and EM.stima_lettura(sub, variabili, tetto, 1)["picco_mb"] > frazione * disp:
+            tetto -= 1
+    except Exception:
+        pass
+    return tetto
+
+
 def extract(experiment, gdf, variables=None, start=None, end=None, mode="auto", token=None,
-            cache_dir="/content/edh_cache", ds=None, max_gb=3.0, land_only=False, lazy=False, blocco_anni=1, workers=None,
+            cache_dir="/content/edh_cache", ds=None, max_gb=3.0, land_only=False, lazy=False, blocco_anni=None, workers=None,
             parallelo=None, riscarica=None, stampa=True, solo_scarico=False):
     """Come edh_climate.extract (stessi argomenti e risultato: raw, mask, plan) con la cache per anno INDIPENDENTE da finestra, area e ordine delle variabili.
     Per ogni anno e variabile si cerca nell'indice (edh_cache_indice) un file che contenga il periodo e l'area richiesti (anche piu grande: si ritaglia) e si
     scaricano SOLO gli anni, le variabili e l'area che mancano. Prima di partire stampa 'da cache: N anni, da scaricare: M anni'.
     ds puo essere un Dataset o una funzione senza argomenti che lo apre solo se serve scaricare (con tutto in cache non si tocca la rete).
     parallelo: letture di rete in parallelo (predefinito PARALLELO_DOWNLOAD, massimo 4; la scrittura su disco e di un solo thread); riscarica=True ignora la cache.
-    Per i punti (dim 'site') si usa la cartella con chiave esatta, come prima. lazy, blocco_anni, workers come in edh_climate.extract.
+    Per i punti (dim 'site') si usa la cartella con chiave esatta, come prima. lazy, workers come in edh_climate.extract (workers=None: tutte le variabili insieme, thread di I/O).
+    blocco_anni=None (predefinito dal 17/12/2026): blocchi di anni ALLINEATI ai chunk in tempo del dataset (edh_lettura.blocchi_allineati, al piu BLOCCO_MAX_ANNI anni e entro la RAM):
+    gli anni che stanno nello stesso chunk si leggono con una sola richiesta e non sono mai su worker diversi insieme (i blocchi che condividono un chunk non partono insieme);
+    un numero (1 = un anno per richiesta come prima) lo impone. I valori scritti non cambiano.
     solo_scarico=True: scarica e salva in cache SOLO quanto manca (stesso piano, stesse variabili) e ritorna (None, None, plan) senza costruire viste ne leggere i dati: RAM minima,
     serve alla cella «6-1 Scarica i dati del modello» del notebook."""
     if E.is_points(gdf):
@@ -400,28 +423,37 @@ def extract(experiment, gdf, variables=None, start=None, end=None, mode="auto", 
                     per_rett.setdefault(key, []).append(x)
             for key, vs in per_rett.items():
                 gruppi.setdefault((tuple(vs), key), []).append(y)
+        import edh_lettura as LET
+        auto = blocco_anni is None
         B = max(1, int(blocco_anni or 1))
+        if auto:
+            B = _tetto_blocco(sub, manc_tot)
         compiti, meta = [], {}
         for (vs, key), ys_ in sorted(gruppi.items(), key=lambda kv: (kv[0][0], str(kv[0][1]))):
-            blocchi, cur = [], []
-            for y in ys_:
-                if cur and (y != cur[-1] + 1 or len(cur) >= B):
+            pezzo = sub if key is None else _pezzo(dsx, list(vs), key)
+            if auto:
+                ref = max((pezzo[v] for v in vs if v in pezzo.data_vars), key=LET.anni_per_chunk, default=None)
+                blocchi = LET.blocchi_allineati(ys_, ref, lambda y: (p["per_anno"][y][2], p["per_anno"][y][3]), tetto=B) if ref is not None else [[y] for y in sorted(ys_)]
+            else:
+                blocchi, cur = [], []
+                for y in ys_:
+                    if cur and (y != cur[-1] + 1 or len(cur) >= B):
+                        blocchi.append(cur)
+                        cur = []
+                    cur.append(y)
+                if cur:
                     blocchi.append(cur)
-                    cur = []
-                cur.append(y)
-            if cur:
-                blocchi.append(cur)
             for b in blocchi:
                 chiave = f"{vs}:{b[0]}-{b[-1]}" + ("" if key is None else f":celle {tuple(round(x, 4) for x in key)}")
                 bs, be = p["per_anno"][b[0]][2], p["per_anno"][b[-1]][3]
                 meta[chiave] = (list(vs), b, key)
-                pezzo = sub if key is None else _pezzo(dsx, list(vs), key)
-                compiti.append((chiave, (lambda vs=list(vs), bs=bs, be=be, pezzo=pezzo: E.carica_anno(pezzo, vs, bs, be, ds=dsx, workers=workers))))
+                ris = frozenset((v, c) for v in vs if v in pezzo.data_vars for c in LET.ids_chunk_tempo(pezzo[v], bs, be))   # chunk in tempo toccati: due blocchi con un chunk in comune non partono insieme
+                compiti.append((chiave, (lambda vs=list(vs), bs=bs, be=be, pezzo=pezzo: E.carica_anno(pezzo, vs, bs, be, ds=dsx, workers=workers)), ris))
         if any(k is None for (_, k) in gruppi):
-            E.controllo_volume(sub, manc_tot, f"{anni_m[0]}-01-01", f"{anni_m[-1]}-12-31", lazy=True, max_gb=max_gb, anni_blocco=blocco_anni)
+            E.controllo_volume(sub, manc_tot, f"{anni_m[0]}-01-01", f"{anni_m[-1]}-12-31", lazy=True, max_gb=max_gb, anni_blocco=B)
         else:                                                    # solo pezzi: il volume e quello del pezzo piu grande
             gr = max((_pezzo(dsx, list(vs), key) for (vs, key) in gruppi), key=lambda d: d.sizes["latitude"] * d.sizes["longitude"])
-            E.controllo_volume(gr, manc_tot, f"{anni_m[0]}-01-01", f"{anni_m[-1]}-12-31", lazy=True, max_gb=max_gb, anni_blocco=blocco_anni)
+            E.controllo_volume(gr, manc_tot, f"{anni_m[0]}-01-01", f"{anni_m[-1]}-12-31", lazy=True, max_gb=max_gb, anni_blocco=B)
         blk = None
         if AVANZAMENTO is not None:
             pezzi = {}
@@ -432,7 +464,7 @@ def extract(experiment, gdf, variables=None, start=None, end=None, mode="auto", 
         par = PARALLELO_DOWNLOAD if parallelo is None else parallelo
         try:
             import edh_era5_memoria as EM
-            st = EM.stima_lettura(sub, manc_tot, max(1, int(blocco_anni or 1)), 1)
+            st = EM.stima_lettura(sub, manc_tot, B, 1)
             disp = __import__("edh_memoria").ram_disponibile_mb()
             while par > 1 and disp and par * st["picco_mb"] > 0.6 * disp:
                 par -= 1                                          # troppa RAM per tanti blocchi insieme
@@ -461,6 +493,8 @@ def extract(experiment, gdf, variables=None, start=None, end=None, mode="auto", 
                 _somma("anni_miss", 1)
                 del anno
             ix.salva()
+            if LET.configurazione()["cache"]:
+                LET.pota_cache()                                  # cache dei chunk: oltre il tetto in GB si tolgono i file piu vecchi (un chunk tolto si riscarica se serve)
             if blk is not None:
                 blk.scritto(anni_b, mb_blocco)
 

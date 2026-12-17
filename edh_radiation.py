@@ -61,7 +61,8 @@ def _open_edh(experiment="SSP3-7.0", mode="timeseries", token=None):
     else:
         name = E.DATASET_PATTERN.format(exp=E.EXPERIMENTS[experiment], mode=mode)
     url = f"https://edh:{token}@api.earthdatahub.destine.eu/climate-dt-2/{name}.zarr"
-    return E.standardize(xr.open_dataset(url, chunks={}, engine="zarr", zarr_format=3))
+    import edh_lettura as L
+    return E.standardize(L.apri_zarr(url, zarr_format=3))
 
 
 def _open_era5(token=None, gdf=None, margine_celle=2):
@@ -70,7 +71,8 @@ def _open_era5(token=None, gdf=None, margine_celle=2):
     token = token or os.environ.get("EDH_TOKEN")
     if not token:
         raise ValueError("Token EDH mancante (EDH_TOKEN).")
-    ds = xr.open_dataset(C.ERA5_URL.format(token=token), chunks={}, engine="zarr", zarr_format=3)
+    import edh_lettura as L
+    ds = L.apri_zarr(C.ERA5_URL.format(token=token), zarr_format=3)
     if gdf is not None:
         import edh_era5_memoria as EM
         ds = EM.sottoseleziona(ds, gdf, margine_celle)
