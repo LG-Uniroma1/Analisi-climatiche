@@ -496,7 +496,7 @@ relative si saltano da sole quando manca un Secret.
 
 Le tabelle seguenti riportano tutti i parametri delle celle «Avanzate», sezione per sezione, letti da {codice('edh_config.SEZIONI')}.
 Per cambiare un valore si modifica la cella «Avanzate» sopra la sezione e si riesegue la sezione. Nella sezione 2 basta rieseguire la sola cella
-«Avanzate» per {codice('PARALLELO_DOWNLOAD')}, {codice('SCADENZE_SERVIZI_GIORNI')}, {codice('OSM_MAX_AREA_KM2')} e {codice('OSM_MAX_TESSERE')} (i moduli leggono i valori a ogni chiamata);
+«Avanzate» per {codice('PARALLELO_DOWNLOAD')}, {codice('CACHE_CHUNK_EDH')}, {codice('CACHE_CHUNK_MAX_GB')}, {codice('LETTURA_THREAD_IO')}, {codice('SCADENZE_SERVIZI_GIORNI')}, {codice('OSM_MAX_AREA_KM2')} e {codice('OSM_MAX_TESSERE')} (i moduli leggono i valori a ogni chiamata);
 {codice('DATI_DIR')}, {codice('NOMI_IN_CHIARO')}, {codice('SCALA_COLORI')}, {codice('CACHE_SU_DRIVE')} e {codice('RUN_CMCC')} richiedono di rieseguire anche la cella 2, che installa i ganci e la cartella della cache.
 
 {avanzate}
