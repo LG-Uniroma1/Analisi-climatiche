@@ -32,12 +32,15 @@ _M = "#@markdown "
 # (nome, predefinito, annotazione #@param, descrizione) oppure una riga "#@markdown ..." da riportare cosi com'e
 SEZIONI = {
     "2": dict(titolo="moduli di supporto, cache e download", descrizione=(
-        "Nomi in chiaro e scala dei colori nelle mappe, richieste in parallelo a Earth Data Hub, scadenza delle cache dei servizi esterni, cache su Google Drive (facoltativa) e limite di area "
+        "Nomi in chiaro e scala dei colori nelle mappe, richieste in parallelo e cache dei chunk di Earth Data Hub, scadenza delle cache dei servizi esterni, cache su Google Drive (facoltativa) e limite di area "
         "per OpenStreetMap, che sopra il limite divide l'area in tessere. La cache dei dati e sempre attiva: nessun secondo download. "
-        "Dopo una modifica: per richieste in parallelo, scadenze e limiti OpenStreetMap basta rieseguire questa cella; per nomi in chiaro, scala dei colori, font e CACHE_SU_DRIVE (montaggio di Drive) va rieseguita anche la cella 2."), parametri=[
+        "Dopo una modifica: per richieste in parallelo, cache dei chunk, thread di I/O, scadenze e limiti OpenStreetMap basta rieseguire questa cella (la cache dei chunk vale dalla prima lettura successiva); per nomi in chiaro, scala dei colori, font e CACHE_SU_DRIVE (montaggio di Drive) va rieseguita anche la cella 2."), parametri=[
         ("NOMI_IN_CHIARO", True, '{type:"boolean"}', "sigle e codici sostituiti da nomi in italiano in grafici e report (grafici CMCC esclusi)"),
         ("SCALA_COLORI", True, '{type:"boolean"}', "scala dei colori sempre visibile nelle mappe statiche"),
         ("PARALLELO_DOWNLOAD", 4, '[1, 2, 3, 4]', "richieste Earth Data Hub in parallelo (1-4, predefinito 4 dal 14/12/2026); scende da sola dopo un errore o se la RAM non basta. 1 = sequenziale"),
+        ("CACHE_CHUNK_EDH", True, '{type:"boolean"}', "cache locale dei chunk di Earth Data Hub (fsspec simplecache, come raccomanda la documentazione EDH) in /content/edh_chunk_cache, fuori dalla cache dei dati e dallo specchio su Drive: ogni chunk dello zarr si scarica una sola volta anche se serve a piu anni o variabili. Non cambia nessun valore; se non si apre la cache il notebook lo dichiara e legge senza cache. Con il runtime riavviato la cartella locale si perde (solo velocita)"),
+        ("CACHE_CHUNK_MAX_GB", 20, '{type:"integer"}', "tetto in GB della cartella dei chunk: oltre il tetto si tolgono i chunk piu vecchi (si riscaricano solo se servono ancora)"),
+        ("LETTURA_THREAD_IO", 8, '[1, 2, 4, 8, 12, 16]', "thread di I/O per leggere TUTTE le variabili di un blocco insieme (richieste HTTP dei chunk in parallelo); limitati da soli dalla RAM disponibile (chunk piu grande x 2 per thread, al piu meta della RAM). 1 = un chunk alla volta"),
         ("CACHE_SU_DRIVE", False, '{type:"boolean"}', "specchio della cache su Google Drive (solo Colab; spento = solo disco locale): all'avvio i file mancanti si ripristinano da Drive (prima del piano della cache), durante il lavoro ogni file finito (un anno scaricato, un risultato dei servizi) si copia su Drive in sfondo senza rallentare il download, cosi un runtime fermato a meta non perde il lavoro; la cache viva resta locale (Drive e lento con tanti file piccoli). Occupa spazio nel tuo Drive: i MB sono dichiarati. Un errore di Drive non ferma la pipeline"),
         ("CACHE_DRIVE_CARTELLA", "edh_cache_clima", '{type:"string"}', "nome della cartella dedicata in MyDrive (usata solo con CACHE_SU_DRIVE acceso)"),
         ("CACHE_DRIVE_DATI", True, '{type:"boolean"}', "con CACHE_SU_DRIVE acceso copia su Drive anche DATI_DIR (cache dei servizi esterni: Sentinel con i contatori di PU, CAMS, ISTAT, OSM, ...) nella sottocartella dati, con un limite di 500 MB per file e 3000 MB in totale (i file oltre il limite sono dichiarati e non copiati); False = solo la cache dei dati climatici"),
@@ -339,6 +342,9 @@ def _imposta_sezione_2(ns):
     if "PARALLELO_DOWNLOAD" in ns:
         import edh_cache as K
         K.PARALLELO_DOWNLOAD = int(ns["PARALLELO_DOWNLOAD"])
+    if any(k in ns for k in ("CACHE_CHUNK_EDH", "CACHE_CHUNK_MAX_GB", "LETTURA_THREAD_IO")):
+        import edh_lettura as LET
+        LET.configura(cache_chunk=ns.get("CACHE_CHUNK_EDH"), max_gb=ns.get("CACHE_CHUNK_MAX_GB"), io_threads=ns.get("LETTURA_THREAD_IO"))
     if "SCADENZE_SERVIZI_GIORNI" in ns:
         import edh_cache_servizi as CS
         CS.imposta_scadenze(ns["SCADENZE_SERVIZI_GIORNI"])
@@ -419,6 +425,12 @@ def controlla(ns, sezione):
     if sezione == "2":
         if not _intero(g("PARALLELO_DOWNLOAD")) or g("PARALLELO_DOWNLOAD") not in (1, 2, 3, 4):
             e.append("PARALLELO_DOWNLOAD: da 1 a 4")
+        if not isinstance(g("CACHE_CHUNK_EDH", True), bool):
+            e.append("CACHE_CHUNK_EDH: True oppure False")
+        if not _numero(g("CACHE_CHUNK_MAX_GB", 20)) or g("CACHE_CHUNK_MAX_GB", 20) < 1:
+            e.append("CACHE_CHUNK_MAX_GB: numero maggiore o uguale a 1 (GB)")
+        if not _intero(g("LETTURA_THREAD_IO", 8)) or not 1 <= g("LETTURA_THREAD_IO", 8) <= 16:
+            e.append("LETTURA_THREAD_IO: intero da 1 a 16")
         if g("SCADENZE_SERVIZI_GIORNI") is not None and not isinstance(g("SCADENZE_SERVIZI_GIORNI"), dict):
             e.append("SCADENZE_SERVIZI_GIORNI: None oppure un dizionario {servizio: giorni}")
         if not _numero(g("OSM_MAX_AREA_KM2")) or g("OSM_MAX_AREA_KM2") <= 0:
