@@ -9,7 +9,7 @@ per se gli stessi chunk. Qui ci sono:
 - `diagnostica_trasferimento` / `testo_trasferimento`: dai soli METADATI (nessun valore) chunk reali di ogni variabile, anni per chunk, celle per chunk, chunk e MB
   da trasferire per un anno contro i MB utili (fattore di amplificazione), richieste HTTP stimate per anno e per tutta l'estrazione contro la quota mensile;
 - `apri_zarr`: apertura con la cache locale dei chunk di fsspec (simplecache) come raccomanda la documentazione di Earth Data Hub, con ripiego sull'apertura semplice;
-- `ids_chunk_tempo` e `blocchi_allineati`: anni raggruppati per chunk in tempo, cosi gli anni dello stesso chunk non sono mai su worker diversi;
+- `ids_chunk_tempo`, `blocchi_allineati` e `unita_lettura`: anni raggruppati per chunk in tempo; le unita di lettura sono tratti di chunk consecutivi (non anni), letti una volta sola;
 - `soglia_thread_io`: thread di I/O per la lettura di tutte le variabili insieme, limitati dalla RAM.
 Nessuna di queste cose cambia i valori letti: cambia solo quante volte e come si leggono gli stessi chunk. Il layout reale dei chunk di Earth Data Hub non e
 determinabile senza token: la diagnostica serve a leggerlo e il resto funziona con qualunque layout.
@@ -28,6 +28,7 @@ import numpy as np
 import xarray as xr
 
 ORE_ANNO = 8766.0
+BLOCCO_MAX_ANNI = 5                           # come edh_era5_memoria.BLOCCO_MAX_ANNI: tetto in anni di una unita di lettura
 QUOTA_MENSILE = 500_000                       # richieste al mese (documentazione di Earth Data Hub)
 CARTELLA_CHUNK = "/content/edh_chunk_cache"   # fuori da /content/edh_cache: lo specchio su Drive non la vede
 IO_THREADS_MAX = 16
@@ -97,11 +98,18 @@ def _protocollo_cache():
 
             def _open(self, path, mode="rb", **kwargs):
                 path = self._strip_protocol(path)
-                if "r" in mode and "+" not in mode and not self._check_file(path):
-                    self._get_cached_file_before_open(path, **kwargs)
+                if "r" in mode and "+" not in mode:
                     fn = self._check_file(path)
-                    if fn is None:
-                        raise FileNotFoundError(path)
+                    if not fn:
+                        self._get_cached_file_before_open(path, **kwargs)
+                        fn = self._check_file(path)
+                        if fn is None:
+                            raise FileNotFoundError(path)
+                    else:
+                        try:
+                            os.utime(fn)                  # chunk riusato: orario di modifica aggiornato, la potatura toglie prima i chunk non usati da piu tempo
+                        except OSError:
+                            pass
                     return open(fn, mode)
                 return super()._open(path, mode=mode, **kwargs)
 
@@ -156,9 +164,10 @@ def dimensione_cache_mb(cartella=None):
     return tot / 1e6
 
 
-def pota_cache(max_gb=None, cartella=None):
-    """Se la cartella dei chunk supera `max_gb` toglie i file piu vecchi (per orario di modifica) fino a meta del tetto. Un chunk tolto si riscarica se serve:
-    nessun risultato cambia. Ritorna i MB liberati."""
+def pota_cache(max_gb=None, cartella=None, frazione=0.7, proteggi_s=1800.0):
+    """Se la cartella dei chunk supera `max_gb` toglie i file piu vecchi (per orario di modifica, aggiornato a ogni riuso) fino a `frazione` del tetto (70 %).
+    Non toglie mai i file modificati o riusati negli ultimi `proteggi_s` secondi (30 minuti): sono i chunk dell'unita di lettura in corso, che servono ancora; per lo stesso motivo
+    il tetto puo essere superato temporaneamente. Un chunk tolto si riscarica se serve: nessun risultato cambia. Ritorna i MB liberati."""
     cart = Path(cartella or _CFG["cartella"])
     tetto = float(max_gb if max_gb is not None else _CFG["max_gb"]) * 1e3
     if not cart.is_dir():
@@ -176,8 +185,9 @@ def pota_cache(max_gb=None, cartella=None):
     if tot <= tetto:
         return 0.0
     liberati = 0.0
-    for _m, sz, fp in sorted(voci):
-        if tot - liberati <= tetto / 2:
+    limite = time.time() - float(proteggi_s)
+    for m, sz, fp in sorted(voci):
+        if tot - liberati <= tetto * float(frazione) or m > limite:
             break
         try:
             os.remove(fp)
@@ -212,6 +222,52 @@ def ids_chunk_tempo(da, ys, ye):
     if i1 <= i0:
         return set()
     return set(range(int(np.searchsorted(bordi, i0, side="right") - 1), int(np.searchsorted(bordi, i1 - 1, side="right") - 1) + 1))
+
+
+def chunk_per_unita(da, tetto_anni=BLOCCO_MAX_ANNI):
+    """Quanti chunk consecutivi in tempo al massimo in una unita di lettura (almeno 1): `tetto_anni` anni di ore, in chunk interi."""
+    bordi = _bordi_tempo(da)
+    if bordi is None or len(bordi) < 2:
+        return 1
+    return max(1, int(float(tetto_anni) * ORE_ANNO // float(np.max(np.diff(bordi)))))
+
+
+def unita_lettura(riferimento, anni, intervallo, max_chunk=None):
+    """Unita di lettura ALLINEATE AI CHUNK in tempo (non agli anni): i chunk in tempo toccati dagli `anni` si dividono in tratti di chunk CONSECUTIVI (al piu `max_chunk`),
+    e ogni tratto si legge una sola volta, per intero, anche se copre pezzi di anni diversi; poi gli anni si scrivono (un anno a cavallo di due unita si assembla dai due pezzi).
+    Due unita non hanno mai un chunk in comune: ogni chunk si legge una volta anche senza cache e le unita possono andare in parallelo.
+    `intervallo(anno)` ritorna (inizio, fine) come testi 'AAAA-MM-GG'. Ritorna una lista ordinata di dict(chunk=[id], inizio=Timestamp, fine=Timestamp, anni=[anni toccati]),
+    oppure None se i dati non sono dask o un anno non ha ore (si usa allora il percorso per anni)."""
+    bordi = _bordi_tempo(riferimento)
+    if bordi is None or len(bordi) < 2:
+        return None
+    t = riferimento.indexes["time"]
+    per_anno = {}
+    for y in sorted(anni):
+        a, b = intervallo(y)
+        i0 = int(t.searchsorted(np.datetime64(a), side="left"))
+        i1 = int(t.searchsorted(np.datetime64(b) + np.timedelta64(1, "D"), side="left"))
+        if i1 <= i0:
+            return None
+        per_anno[y] = (i0, i1)
+    cid = lambda i: int(np.searchsorted(bordi, i, side="right") - 1)
+    ids = sorted({c for i0, i1 in per_anno.values() for c in range(cid(i0), cid(i1 - 1) + 1)})
+    mx = max(1, int(max_chunk or len(ids)))
+    tratti, cur = [], []
+    for c in ids:
+        if cur and (c != cur[-1] + 1 or len(cur) >= mx):
+            tratti.append(cur)
+            cur = []
+        cur.append(c)
+    if cur:
+        tratti.append(cur)
+    unita = []
+    for tr in tratti:
+        lo_c, hi_c = int(bordi[tr[0]]), int(bordi[tr[-1] + 1])           # ore del tratto: [lo_c, hi_c)
+        toccati = [(y, max(i0, lo_c), min(i1, hi_c)) for y, (i0, i1) in per_anno.items() if min(i1, hi_c) > max(i0, lo_c)]
+        lo, hi = min(x[1] for x in toccati), max(x[2] for x in toccati)
+        unita.append(dict(chunk=tr, inizio=t[lo], fine=t[hi - 1], anni=[x[0] for x in toccati]))
+    return unita
 
 
 def anni_per_chunk(da):
@@ -274,6 +330,83 @@ def _pezzi_periodo(sv, ys, ye):
     return sv.sel(time=slice(ys, ye)).chunks if "time" in sv.dims else sv.chunks
 
 
+ULTIMA_ORIGINE = {}
+
+
+def info_coordinate(ds):
+    """Solo metadati: com'e la griglia di `ds` PRIMA di `standardize` (nomi lat/lon o latitude/longitude): primo, ultimo, passo, ordine, uniformita, e per la longitudine
+    se l'intervallo e 0-360 e quanti punti si sovrappongono dopo la mappatura a -180..180 (con 8193 punti su 0-360 il punto 360 coincide con lo 0: un duplicato)."""
+    out = {}
+    for ch, nomi in (("latitudine", ("latitude", "lat")), ("longitudine", ("longitude", "lon"))):
+        nome = next((n for n in nomi if n in ds.coords or n in ds.dims), None)
+        if nome is None:
+            continue
+        x = np.asarray(ds[nome].values, dtype="float64")
+        d = np.diff(x)
+        passo = float(np.median(d)) if len(d) else None
+        r = dict(nome=nome, n=int(len(x)), primo=float(x[0]), ultimo=float(x[-1]), passo=passo,
+                 ordine=("crescente" if len(d) and np.all(d > 0) else "decrescente" if len(d) and np.all(d < 0) else "non monotono"),
+                 uniforme=bool(len(d) == 0 or np.allclose(d, passo, rtol=1e-4, atol=1e-9)))
+        if ch == "longitudine":
+            r["intervallo_0_360"] = bool(np.nanmax(x) > 180)
+            m = ((x + 180.0) % 360.0) - 180.0 if r["intervallo_0_360"] else x
+            r["duplicati_dopo_mappatura"] = int(len(m) - len(np.unique(np.round(m, 6))))
+            r["punto_ripetuto_360"] = bool(r["intervallo_0_360"] and abs((x[-1] - x[0]) - 360.0) < 1e-6)
+        out[ch] = r
+    return out
+
+
+def registra_origine(ds):
+    """Chiamata da `standardize` sul dataset grezzo: ricorda com'e la griglia (solo per la diagnostica; nessun attributo aggiunto ai dati)."""
+    try:
+        ULTIMA_ORIGINE.clear()
+        ULTIMA_ORIGINE.update(info_coordinate(ds))
+    except Exception:
+        ULTIMA_ORIGINE.clear()
+
+
+def testo_coordinate(info):
+    if not info:
+        return ""
+    f = lambda x: "n/d" if x is None else f"{x:.6g}"
+    L = []
+    for ch, r in info.items():
+        t = f"  {ch} ({r['nome']}): {r['n']:,} punti da {f(r['primo'])} a {f(r['ultimo'])}, passo {f(r['passo'])}, {r['ordine']}, {'uniforme' if r['uniforme'] else 'NON uniforme'}"
+        if ch == "longitudine":
+            t += f"; intervallo {'0-360' if r['intervallo_0_360'] else '-180..180'}"
+            if r["duplicati_dopo_mappatura"]:
+                t += f"; {r['duplicati_dopo_mappatura']} punto/i duplicato/i dopo la mappatura a -180..180" + (" (il punto 360 coincide con lo 0)" if r["punto_ripetuto_360"] else "")
+        L.append(t)
+    return "\n".join(L)
+
+
+def _chunk_sorgente(sv):
+    """Chunk zarr SPAZIALI realmente letti da `sv` (DataArray dask): si taglia il grafo dask su un solo istante e si contano i compiti del livello che legge dal dataset
+    (dipende da un oggetto «original-...»). Solo metadati, nessun valore letto. Include l'effetto di riordino/mappatura della longitudine fatti da `standardize`.
+    Ritorna {dim: [indici di chunk]} oppure None se non determinabile (allora si usano i chunk dask della regione)."""
+    try:
+        import dask
+        dims = sv.dims
+        x = (sv.isel(time=slice(0, 1)) if "time" in dims else sv).data
+        g = x.__dask_graph__()
+        gc = g.cull(set(dask.core.flatten(x.__dask_keys__())))
+        layers = gc.layers
+        cand_orig = []
+        for nome, lay in layers.items():
+            if f"original-{nome}" not in layers:                # il livello che legge dal dataset ha accanto l'oggetto «original-<nome>» (zarr, from_array)
+                continue
+            ks = [k for k in lay if isinstance(k, tuple) and len(k) == x.ndim + 1]
+            if ks:
+                cand_orig.append((len(ks), ks))
+        pool = cand_orig                                  # solo il livello che legge da un oggetto «original-...» (zarr/from_array); altrimenti non si indovina
+        if not pool:
+            return None
+        ks = max(pool, key=lambda t: t[0])[1]
+        return {d: sorted({int(k[1 + i]) for k in ks}) for i, d in enumerate(dims) if d != "time"}
+    except Exception:
+        return None
+
+
 def _riga_variabile(ds, sub, v, anni):
     da, sv = ds[v], sub[v]
     if not hasattr(sv.data, "chunks") or not hasattr(da.data, "chunksize"):
@@ -283,14 +416,18 @@ def _riga_variabile(ds, sub, v, anni):
     dim_sp = [d for d in dims if d != "time"]
     csz = dict(zip(dims, (int(c) for c in da.data.chunksize)))
     isz = da.dtype.itemsize
-    chunk_mb = _prodotto(csz.values()) * isz / 1e6
     enc = da.encoding or {}
     cod, shards = enc.get("chunks"), enc.get("shards")
-    celle_chunk = _prodotto(csz[d] for d in dim_sp) if dim_sp else 1
+    cz = dict(zip(dims, (int(c) for c in cod))) if cod and len(cod) == len(dims) else csz         # il chunk letto e quello zarr (i chunk dask possono essere piu piccoli dopo riordino della longitudine)
+    chunk_mb = _prodotto(cz.values()) * isz / 1e6
+    celle_chunk = _prodotto(cz[d] for d in dim_sp) if dim_sp else 1
     celle_reg = _prodotto(sv.sizes[d] for d in dim_sp) if dim_sp else 1
     ch_sp = [len(sv.chunks[dims.index(d)]) for d in dim_sp]
     n_sp = _prodotto(ch_sp) if ch_sp else 1
-    ore_chunk = csz.get("time")
+    ids_sp = _chunk_sorgente(sv) if dim_sp else None
+    if ids_sp:
+        n_sp = _prodotto(len(x) for x in ids_sp.values())
+    ore_chunk = cz.get("time")
     # per anno: chunk toccati in tempo, richieste HTTP stimate, MB utili
     per_anno, ids_tot = {}, set()
     for y in anni:
@@ -308,10 +445,13 @@ def _riga_variabile(ds, sub, v, anni):
         per_anno[y] = dict(chunk_tempo=n_t, chunk=n_t * n_sp, richieste=ric, mb_utili=utili)
     tot_chunk_anno = sum(a["chunk"] for a in per_anno.values())
     unici = len(ids_tot) * n_sp if ax_t is not None else n_sp
+    cpu = chunk_per_unita(sv)
+    ws_unita = cpu * n_sp * chunk_mb                          # MB non compressi dei chunk di una unita di lettura (una variabile)
+    chunk_t_anno = (sum(a["chunk_tempo"] for a in per_anno.values()) / len(per_anno)) if per_anno else None
     return dict(variabile=v, dask=True, dim=dict(da.sizes), chunk_dask=csz, chunk_codifica=dict(zip(dims, (int(c) for c in cod))) if cod else None,
                 shards=dict(zip(dims, (int(c) for c in shards))) if shards else None, dtype=str(da.dtype), chunk_mb=chunk_mb,
                 ore_per_chunk=ore_chunk, anni_per_chunk=(ore_chunk / ORE_ANNO if ore_chunk else None), celle_per_chunk=celle_chunk, celle_regione=celle_reg,
-                chunk_spaziali=n_sp, per_anno=per_anno, chunk_anno_somma=tot_chunk_anno, chunk_unici=unici,
+                chunk_tempo_unici=len(ids_tot), chunk_tempo_per_anno=chunk_t_anno, chunk_per_unita=cpu, mb_unita=ws_unita, chunk_spaziali=n_sp, chunk_spaziali_ids=ids_sp, chunk_spaziali_dask=_prodotto(ch_sp) if ch_sp else 1, per_anno=per_anno, chunk_anno_somma=tot_chunk_anno, chunk_unici=unici,
                 richieste_anno_somma=sum(a["richieste"] for a in per_anno.values()), mb_utili=sum(a["mb_utili"] for a in per_anno.values()))
 
 
@@ -338,7 +478,10 @@ def diagnostica_trasferimento(ds, sub, variabili, anni, parallelo=4, blocco=None
         primo = dict(chunk=sum(ann(r) for r in dk), mb=sum(ann(r) * r["chunk_mb"] for r in dk), mb_utili=sum(r["per_anno"][anni[0]]["mb_utili"] for r in dk),
                      richieste=sum(r["per_anno"][anni[0]]["richieste"] for r in dk))
         primo["fattore"] = primo["mb"] / primo["mb_utili"] if primo["mb_utili"] else None
-    return dict(righe=righe, anni=anni, parallelo=parallelo, quota=quota, primo_anno=primo,
+    ws = sum(r["mb_unita"] for r in dk)
+    cache = dict(mb_unici=nuo_mb, mb_unita=ws, max_gb=float(_CFG["max_gb"]), attiva=bool(_CFG["cache"]),
+                 entra_tutto=bool(nuo_mb <= float(_CFG["max_gb"]) * 1000.0), unita_entrano=bool(ws <= float(_CFG["max_gb"]) * 1000.0))
+    return dict(righe=righe, anni=anni, parallelo=parallelo, quota=quota, primo_anno=primo, cache=cache, coordinate=dict(ULTIMA_ORIGINE),
                 attuale=dict(chunk=att_ch, mb=att_mb, richieste=att_ric, fattore=(att_mb / utili if utili else None), quota_pct=100.0 * att_ric / quota),
                 nuova=dict(chunk=nuo_ch, mb=nuo_mb, richieste=nuo_ric, fattore=(nuo_mb / utili if utili else None), quota_pct=100.0 * nuo_ric / quota),
                 mb_utili=utili, richieste_per_chunk_lette=att_ric / att_ch if att_ch else None)
@@ -353,8 +496,14 @@ def testo_trasferimento(d, titolo="Trasferimento da Earth Data Hub"):
             L.append(f"  {r['variabile']}: dati non dask (gia in memoria), dim {r['dim']}")
             continue
         L.append(f"  {r['variabile']}: dim {r['dim']}, {r['dtype']}; chunk dask {r['chunk_dask']}; codifica zarr chunks {r['chunk_codifica']} shards {r['shards']}")
+        ids = r.get("chunk_spaziali_ids")
         L.append(f"     chunk {f(r['chunk_mb'])} MB non compressi; {f(r['ore_per_chunk'], 0)} ore = {f(r['anni_per_chunk'], 2)} anni per chunk in tempo; "
-                 f"{r['celle_per_chunk']:,} celle per chunk contro {r['celle_regione']:,} celle della regione ({r['chunk_spaziali']} chunk in spazio)")
+                 f"{r['celle_per_chunk']:,} celle per chunk contro {r['celle_regione']:,} celle della regione ({r['chunk_spaziali']} chunk in spazio"
+                 + (", indici " + ", ".join(f"{k} {v[0]}-{v[-1]}" if len(v) > 1 else f"{k} {v[0]}" for k, v in ids.items()) if ids else "") + "); "
+                 f"amplificazione in spazio {f(r['chunk_spaziali'] * r['celle_per_chunk'] / max(1, r['celle_regione']), 0)} volte; {r['chunk_tempo_unici']} chunk in tempo per tutto il periodo, {f(r['chunk_tempo_per_anno'], 2)} per anno")
+    if d.get("coordinate"):
+        L.append("  Griglia del dataset (prima di standardize):")
+        L.append(testo_coordinate(d["coordinate"]))
     p = d["primo_anno"]
     if p:
         L.append(f"  Un anno ({d['anni'][0]}), tutte le variabili: {p['chunk']} chunk, {f(p['mb'])} MB da trasferire (non compressi) contro {f(p['mb_utili'])} MB utili, "
@@ -365,6 +514,11 @@ def testo_trasferimento(d, titolo="Trasferimento da Earth Data Hub"):
     L.append(f"     nuova (blocchi allineati ai chunk e cache dei chunk):   {n['chunk']:,} chunk, {f(n['mb'], 0)} MB, fattore {f(n['fattore'])}, richieste stimate {f(n['richieste'], 0)} = {f(n['quota_pct'], 1)} %")
     if a["richieste"] and n["richieste"]:
         L.append(f"     richieste attuali / nuove: {f(a['richieste'] / n['richieste'])}")
+    c = d.get("cache")
+    if c:
+        L.append(f"  Cache dei chunk ({'accesa' if c['attiva'] else 'spenta'}, tetto {f(c['max_gb'], 0)} GB): tutti i chunk dell'estrazione {f(c['mb_unici'] / 1000.0)} GB non compressi "
+                 f"({'entrano' if c['entra_tutto'] else 'NON entrano: la potatura elimina i piu vecchi e puo far riscaricare'}); una unita di lettura (chunk consecutivi x chunk spaziali x variabili) {f(c['mb_unita'] / 1000.0, 2)} GB. "
+                 "Su disco i chunk sono compressi: il peso reale e minore.")
     return "\n".join(L)
 
 

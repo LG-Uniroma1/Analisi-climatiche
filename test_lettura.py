@@ -149,10 +149,37 @@ def test_pota_cache(tmp_path):
         f.write_bytes(b"x" * 1_000_000)
         os.utime(f, (1000 + i, 1000 + i))
     assert L.pota_cache(max_gb=0.02, cartella=str(tmp_path)) == 0.0          # 10 MB sotto 20 MB
-    lib = L.pota_cache(max_gb=0.006, cartella=str(tmp_path))                   # tetto 6 MB: si scende a 3 MB togliendo i piu vecchi
+    lib = L.pota_cache(max_gb=0.006, cartella=str(tmp_path), frazione=0.5)     # tetto 6 MB: si scende a 3 MB togliendo i piu vecchi
     resti = sorted(p.name for p in tmp_path.iterdir())
     assert lib == pytest.approx(7.0) and resti == ["f7", "f8", "f9"]
     assert L.pota_cache(max_gb=1, cartella=str(tmp_path / "non_esiste")) == 0.0
+
+
+def test_pota_cache_predefinita_70_per_cento_e_protegge_i_file_recenti(tmp_path):
+    for i in range(10):
+        f = tmp_path / f"f{i}"
+        f.write_bytes(b"x" * 1_000_000)
+        os.utime(f, (1000 + i, 1000 + i))
+    L.pota_cache(max_gb=0.006, cartella=str(tmp_path))                          # tetto 6 MB, si scende a 70 % = 4.2 MB: restano 4 file
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["f6", "f7", "f8", "f9"]
+    for i in range(4):                                                         # tutti usati ora (chunk dell'unita in lettura): non si toccano anche se si supera il tetto
+        os.utime(tmp_path / f"f{6 + i}")
+    assert L.pota_cache(max_gb=0.001, cartella=str(tmp_path)) == 0.0
+    assert len(list(tmp_path.iterdir())) == 4
+    assert L.pota_cache(max_gb=0.001, cartella=str(tmp_path), proteggi_s=0) > 0   # senza protezione si pota
+
+
+def test_riuso_di_un_chunk_ne_aggiorna_l_orario(server, tmp_path, cfg):
+    stat, url = server
+    cart = str(tmp_path / "ch")
+    ds = L.apri_zarr(url, zarr_format=3, cartella=cart)
+    ds["t2m"].isel(time=slice(0, 24), latitude=slice(0, 3), longitude=slice(0, 3)).values
+    file_chunk = [os.path.join(p, f) for p, _d, fs in os.walk(cart) for f in fs]
+    assert file_chunk
+    for f in file_chunk:
+        os.utime(f, (1000, 1000))
+    ds["t2m"].isel(time=slice(0, 24), latitude=slice(0, 3), longitude=slice(0, 3)).values       # secondo uso: stesso chunk, dalla cache
+    assert any(os.stat(f).st_mtime > 1e6 for f in file_chunk)
 
 
 # ------------------------------------------------------------------------------------------------ chunk in tempo e blocchi
@@ -216,6 +243,7 @@ def test_diagnostica_trasferimento_metadati_e_amplificazione(radice):
     assert r["chunk_dask"] == dict(time=17532, latitude=CH, longitude=CH)
     assert r["chunk_codifica"] == dict(time=17532, latitude=CH, longitude=CH) and r["shards"] is None
     assert r["anni_per_chunk"] == pytest.approx(2.0, abs=0.01) and r["celle_per_chunk"] == CH * CH and r["celle_regione"] == 16
+    assert r["chunk_spaziali_ids"] == dict(latitude=[0, 1], longitude=[0, 1])        # indici dei chunk zarr letti, ricavati dal grafo dask di un dataset zarr vero
     assert r["chunk_spaziali"] == 4 and r["chunk_unici"] == 2 * 4 and r["chunk_anno_somma"] == 5 * 4          # 1992 inizia 12 ore prima della fine del primo chunk: ne tocca due
     p = d["primo_anno"]
     assert p["chunk"] == 5 * 4                                   # 5 variabili x 4 chunk in spazio, un chunk in tempo
@@ -429,3 +457,143 @@ def test_notebook_cella_6_0_ha_la_diagnostica_dei_chunk():
     assert "DIAGNOSTICA_CHUNK_EDH = False  #@param {type:\"boolean\"}" in t and "LET.diagnostica_notebook(zones, HIST_WINDOW, FUT_WINDOW, PAD_CELLS, with_radiation=WITH_RADIATION)" in t
     assert "test_lettura.py" in "".join(c["c27a88c15"])
     assert "CACHE_CHUNK_EDH" in c["cav002000"] and "LETTURA_THREAD_IO" in c["cav002000"]
+
+
+# ------------------------------------------------------------------------------------------------ unita allineate ai chunk
+def test_unita_lettura_allineate_ai_chunk_senza_chunk_in_comune():
+    da = da_dask(6480, anni=25)                                   # come il dataset reale: 6480 ore = 0.74 anni, non allineato agli anni
+    anni = list(range(1990, 2015))
+    un = L.unita_lettura(da, anni, interv, max_chunk=6)
+    visti = [c for u in un for c in u["chunk"]]
+    assert visti == sorted(set(visti)) and len(visti) == len(L.ids_chunk_tempo(da, "1990-01-01", "2014-12-31")) == 34
+    assert all(len(u["chunk"]) <= 6 for u in un) and len(un) == 6
+    for u in un:                                                  # l'unita copre solo i suoi chunk e tutti gli anni toccati
+        assert da.indexes["time"].get_loc(u["inizio"]) >= int(L._bordi_tempo(da)[u["chunk"][0]])
+        assert da.indexes["time"].get_loc(u["fine"]) < int(L._bordi_tempo(da)[u["chunk"][-1] + 1])
+    assert sorted({y for u in un for y in u["anni"]}) == anni
+    assert any(len(set(u["anni"]) & set(v["anni"])) for u, v in zip(un, un[1:]))     # un anno puo stare a cavallo di due unita
+    assert L.chunk_per_unita(da, 5) == 6 and L.chunk_per_unita(da_dask(8766 * 8, anni=16), 5) == 1
+    assert [u["anni"] for u in L.unita_lettura(da, [1990, 1991, 1995], interv, max_chunk=6)] == [[1990, 1991], [1995]]       # anni non consecutivi: chunk non consecutivi, unita separate
+    assert L.unita_lettura(xr.DataArray(np.zeros(3), dims=("time",), coords=dict(time=pd.date_range("1990-01-01", periods=3))), [1990], interv) is None
+    assert L.unita_lettura(da, [2050], interv) is None
+
+
+@pytest.fixture(scope="module")
+def radice_non_allineata(tmp_path_factory):
+    r = tmp_path_factory.mktemp("zarr_na")
+    B.crea_zarr(str(r / "d.zarr"), anni=6, n=N, chunk_anni=6480 / 8766.0, chunk_sp=CH)      # chunk da 6480 ore: non allineati agli anni
+    return r
+
+
+def test_estrazione_a_unita_chunk_uguale_a_un_anno_per_volta_e_ogni_chunk_una_volta_senza_cache(radice_non_allineata, tmp_path, cfg):
+    srv, stat, base = B.avvia_server(str(radice_non_allineata), 0.0, 1000.0)
+    try:
+        url = f"{base}/d.zarr"
+        cart1, cart2 = tmp_path / "a", tmp_path / "b"
+        cart1.mkdir()
+        cart2.mkdir()
+        m1, v1 = B.esegui(url, stat, str(cart1), 6, N, 4, False)                  # un anno per richiesta, nessuna cache dei chunk
+        L.configura(cache_chunk=False)
+        C.apply()
+        C.reset_stats()
+        stat.reset()
+        try:
+            E.extract("historical", regione_gdf(), variables=B.VARS, start="1990-01-01", end="1995-12-31", mode="timeseries", cache_dir=str(cart2 / "cache"),
+                      ds=lambda: L.apri_zarr(url, zarr_format=3), stampa=False, solo_scarico=True, parallelo=4)       # unita allineate ai chunk, senza cache
+        finally:
+            C.restore()
+        m2 = stat.sommario()
+        chunk_dati = [r for r in stat.richieste if not r.endswith("zarr.json") and any(f"/{v}/" in r for v in B.VARS)]
+        v2 = {}
+        for p in sorted((cart2 / "cache").rglob("*.nc")):
+            with xr.open_dataset(p) as d:
+                v2[p.name] = {v: np.asarray(d[v].values) for v in d.data_vars}
+        assert B.confronta(v1, v2) and len([k for k in v2 if not k.startswith("static")]) == 6      # stessi file annuali con gli stessi nomi e valori
+        assert len(chunk_dati) == len(set(chunk_dati)) == 5 * 4 * 9              # 5 variabili x 4 chunk in spazio x 9 chunk in tempo (52596 ore / 6480): ognuno una volta
+        assert m2["richieste_chunk"] < m1["richieste_chunk"]
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+def test_estrazione_a_unita_con_cache_stessa_e_scrive_anni_a_cavallo(radice_non_allineata, tmp_path, cfg):
+    ds = locale_na(radice_non_allineata)
+    C.apply()
+    try:
+        r1, m1, _ = E.extract("historical", regione_gdf(), variables=B.VARS, start="1990-01-01", end="1995-12-31", mode="timeseries", cache_dir=str(tmp_path / "c1"), ds=ds, stampa=False, blocco_anni=1)
+        r2, m2, _ = E.extract("historical", regione_gdf(), variables=B.VARS, start="1990-01-01", end="1995-12-31", mode="timeseries", cache_dir=str(tmp_path / "c2"), ds=ds, stampa=False, parallelo=3)
+    finally:
+        C.restore()
+    for v in B.VARS:
+        assert np.array_equal(r1[v].values, r2[v].values) and r1[v].time.size == r2[v].time.size
+    assert sorted(p.name for p in (tmp_path / "c1").rglob("*.nc")) == sorted(p.name for p in (tmp_path / "c2").rglob("*.nc"))
+
+
+def locale_na(r):
+    return xr.open_dataset(str(r / "d.zarr"), chunks={}, engine="zarr", zarr_format=3)
+
+
+# ------------------------------------------------------------------------------------------------ griglia 0-360 e chunk letti
+def test_info_coordinate_e_punto_360_ripetuto():
+    lon = np.arange(33) * (360 / 32)                               # 0..360 con il punto 360 ripetuto (come 8193 punti)
+    ds = xr.Dataset(coords=dict(time=pd.date_range("1990-01-01", periods=2), latitude=np.linspace(-90, 90, 5), longitude=lon))
+    i = L.info_coordinate(ds)
+    assert i["longitudine"]["intervallo_0_360"] and i["longitudine"]["punto_ripetuto_360"] and i["longitudine"]["duplicati_dopo_mappatura"] == 1
+    assert i["latitudine"]["ordine"] == "crescente" and i["longitudine"]["uniforme"] and i["longitudine"]["n"] == 33
+    t = L.testo_coordinate(i)
+    assert "0-360" in t and "duplicat" in t
+    std = E.standardize(ds.assign(x=(("time", "latitude", "longitude"), np.zeros((2, 5, 33), "float32"))))
+    assert std.longitude.size == 32 and std.longitude.to_index().is_unique and float(std.longitude.min()) == -180.0       # il punto 360 non si duplica sullo 0
+    assert L.ULTIMA_ORIGINE["longitudine"]["n"] == 33
+    sano = xr.Dataset(coords=dict(time=pd.date_range("1990-01-01", periods=2), latitude=[0.0, 1.0], longitude=[-10.0, 0.0, 10.0]))
+    assert not L.info_coordinate(sano)["longitudine"]["intervallo_0_360"] and L.info_coordinate(sano)["longitudine"]["duplicati_dopo_mappatura"] == 0
+
+
+def test_chunk_spaziali_letti_dopo_standardize_con_longitudine_riordinata():
+    """Dataset 0-360 con chunk 32 x 32 e regione a 14 E: dopo il riordino della longitudine i chunk dask cambiano, ma quelli zarr letti sono quelli di prima."""
+    import dask.array as dsa
+    nt, nla, nlo = 200, 128, 257
+    lat = -90 + np.arange(nla) * (180 / nla)
+    lon = np.arange(nlo) * (360 / (nlo - 1))
+    t = pd.date_range("1990-01-01", periods=nt, freq="h")
+    ds = xr.Dataset(coords=dict(time=t, latitude=lat, longitude=lon))
+
+    class Finto:                                                  # come un array zarr: forma, tipo e fette, nessun dato vero
+        shape, dtype, ndim = (nt, nla, nlo), np.dtype("float32"), 3
+
+        def __getitem__(self, k):
+            return np.zeros(tuple(len(range(*s.indices(n))) for s, n in zip(k, self.shape)), "float32")
+    ds["t2m"] = (("time", "latitude", "longitude"), dsa.from_array(Finto(), chunks=(100, 32, 32), asarray=False, meta=np.zeros((0, 0, 0), "float32")))
+    ds["t2m"].encoding["chunks"] = (100, 32, 32)
+    ds = E.standardize(ds)
+    gdf = E.geom_from_bbox(13.0, 42.0, 15.5, 44.0)
+    sub, _ = E.select_region(ds[["t2m"]], gdf)
+    r = L._riga_variabile(ds, sub, "t2m", [1990])
+    ids = r["chunk_spaziali_ids"]
+    assert ids is not None and r["chunk_spaziali"] == len(ids["latitude"]) * len(ids["longitude"])
+    lon_idx = [int(round(x / (360 / 256))) for x in sub.longitude.values.tolist()]          # indici nella griglia originale
+    lat_idx = [int(round((x + 90) / (180 / nla))) for x in sub.latitude.values.tolist()]
+    assert ids["longitude"] == sorted({i // 32 for i in lon_idx}) and ids["latitude"] == sorted({i // 32 for i in lat_idx})
+    assert r["chunk_mb"] == pytest.approx(100 * 32 * 32 * 4 / 1e6)                          # dimensione del chunk zarr (codifica), non del chunk dask
+    d = L.diagnostica_trasferimento(ds, sub, ["t2m"], [1990])
+    assert d["cache"]["entra_tutto"] and d["cache"]["mb_unici"] > 0 and "Cache dei chunk" in L.testo_trasferimento(d)
+
+
+def test_potatura_aggressiva_non_fa_riscaricare_chunk_in_una_estrazione(radice_non_allineata, tmp_path, cfg):
+    """Con un tetto minuscolo la cache potata a ogni anno scritto: con le unita ogni chunk e letto una volta sola, quindi nessun chunk ancora utile va riscaricato."""
+    srv, stat, base = B.avvia_server(str(radice_non_allineata), 0.0, 1000.0)
+    try:
+        url = f"{base}/d.zarr"
+        L.configura(cache_chunk=True, cartella=str(tmp_path / "chunk"), max_gb=0.0001, io_threads=4)
+        C.apply()
+        stat.reset()
+        try:
+            E.extract("historical", regione_gdf(), variables=B.VARS, start="1990-01-01", end="1995-12-31", mode="timeseries", cache_dir=str(tmp_path / "cache"),
+                      ds=lambda: L.apri_zarr(url, zarr_format=3), stampa=False, solo_scarico=True, parallelo=2)
+        finally:
+            C.restore()
+        chunk_dati = [r for r in stat.richieste if not r.endswith("zarr.json") and any(f"/{v}/" in r for v in B.VARS)]
+        assert len(chunk_dati) == len(set(chunk_dati)) == 5 * 4 * 9
+    finally:
+        srv.shutdown()
+        srv.server_close()

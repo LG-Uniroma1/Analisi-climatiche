@@ -347,9 +347,9 @@ def extract(experiment, gdf, variables=None, start=None, end=None, mode="auto", 
     ds puo essere un Dataset o una funzione senza argomenti che lo apre solo se serve scaricare (con tutto in cache non si tocca la rete).
     parallelo: letture di rete in parallelo (predefinito PARALLELO_DOWNLOAD, massimo 4; la scrittura su disco e di un solo thread); riscarica=True ignora la cache.
     Per i punti (dim 'site') si usa la cartella con chiave esatta, come prima. lazy, workers come in edh_climate.extract (workers=None: tutte le variabili insieme, thread di I/O).
-    blocco_anni=None (predefinito dal 17/12/2026): blocchi di anni ALLINEATI ai chunk in tempo del dataset (edh_lettura.blocchi_allineati, al piu BLOCCO_MAX_ANNI anni e entro la RAM):
-    gli anni che stanno nello stesso chunk si leggono con una sola richiesta e non sono mai su worker diversi insieme (i blocchi che condividono un chunk non partono insieme);
-    un numero (1 = un anno per richiesta come prima) lo impone. I valori scritti non cambiano.
+    blocco_anni=None (predefinito; dal 18/12/2026 unita di lettura): i chunk in tempo toccati si leggono a tratti di chunk CONSECUTIVI (edh_lettura.unita_lettura, al piu BLOCCO_MAX_ANNI anni di ore
+    e entro la RAM), ognuno una sola volta e per intero anche se non e allineato agli anni; poi si scrivono i file annuali (un anno a cavallo di due unita si assembla dai due pezzi).
+    Unita diverse non hanno chunk in comune: nessun chunk si rilegge e le unita vanno in parallelo. Un numero (1 = un anno per richiesta come prima) impone blocchi di anni. I valori scritti non cambiano.
     solo_scarico=True: scarica e salva in cache SOLO quanto manca (stesso piano, stesse variabili) e ritorna (None, None, plan) senza costruire viste ne leggere i dati: RAM minima,
     serve alla cella «6-1 Scarica i dati del modello» del notebook."""
     if E.is_points(gdf):
@@ -428,14 +428,21 @@ def extract(experiment, gdf, variables=None, start=None, end=None, mode="auto", 
         B = max(1, int(blocco_anni or 1))
         if auto:
             B = _tetto_blocco(sub, manc_tot)
-        compiti, meta = [], {}
-        for (vs, key), ys_ in sorted(gruppi.items(), key=lambda kv: (kv[0][0], str(kv[0][1]))):
+        compiti, meta, unita_meta, stato_gr = [], {}, {}, {}
+        sfx = lambda key: "" if key is None else f":celle {tuple(round(x, 4) for x in key)}"
+        for gi, ((vs, key), ys_) in enumerate(sorted(gruppi.items(), key=lambda kv: (kv[0][0], str(kv[0][1])))):
             pezzo = sub if key is None else _pezzo(dsx, list(vs), key)
+            unita, blocchi = None, []
             if auto:
                 ref = max((pezzo[v] for v in vs if v in pezzo.data_vars), key=LET.anni_per_chunk, default=None)
-                blocchi = LET.blocchi_allineati(ys_, ref, lambda y: (p["per_anno"][y][2], p["per_anno"][y][3]), tetto=B) if ref is not None else [[y] for y in sorted(ys_)]
+                if ref is not None:
+                    unita = LET.unita_lettura(ref, ys_, lambda y: (p["per_anno"][y][2], p["per_anno"][y][3]), LET.chunk_per_unita(ref, B))
+                    if unita is None:
+                        blocchi = LET.blocchi_allineati(ys_, ref, lambda y: (p["per_anno"][y][2], p["per_anno"][y][3]), tetto=B)
+                else:
+                    blocchi = [[y] for y in sorted(ys_)]
             else:
-                blocchi, cur = [], []
+                cur = []
                 for y in ys_:
                     if cur and (y != cur[-1] + 1 or len(cur) >= B):
                         blocchi.append(cur)
@@ -443,8 +450,17 @@ def extract(experiment, gdf, variables=None, start=None, end=None, mode="auto", 
                     cur.append(y)
                 if cur:
                     blocchi.append(cur)
+            if unita is not None:
+                stato_gr[gi] = dict(attesi={y: {i for i, u in enumerate(unita) if y in u["anni"]} for y in ys_}, pezzi={}, vuoto=False, vs=list(vs))
+                for i, u in enumerate(unita):
+                    chiave = f"{vs}:{u['anni'][0]}-{u['anni'][-1]}:chunk {u['chunk'][0]}-{u['chunk'][-1]}" + sfx(key)
+                    meta[chiave] = (list(vs), u["anni"], key)
+                    unita_meta[chiave] = (gi, i)
+                    ris = frozenset((v, c) for v in vs if v in pezzo.data_vars for c in u["chunk"])         # chunk letti dall'unita: unita diverse non ne condividono, quindi partono tutte insieme
+                    compiti.append((chiave, (lambda vs=list(vs), u=u, pezzo=pezzo: E.carica_anno(pezzo, vs, u["inizio"], u["fine"], ds=dsx, workers=workers)), ris))
+                continue
             for b in blocchi:
-                chiave = f"{vs}:{b[0]}-{b[-1]}" + ("" if key is None else f":celle {tuple(round(x, 4) for x in key)}")
+                chiave = f"{vs}:{b[0]}-{b[-1]}" + sfx(key)
                 bs, be = p["per_anno"][b[0]][2], p["per_anno"][b[-1]][3]
                 meta[chiave] = (list(vs), b, key)
                 ris = frozenset((v, c) for v in vs if v in pezzo.data_vars for c in LET.ids_chunk_tempo(pezzo[v], bs, be))   # chunk in tempo toccati: due blocchi con un chunk in comune non partono insieme
@@ -456,9 +472,13 @@ def extract(experiment, gdf, variables=None, start=None, end=None, mode="auto", 
             E.controllo_volume(gr, manc_tot, f"{anni_m[0]}-01-01", f"{anni_m[-1]}-12-31", lazy=True, max_gb=max_gb, anni_blocco=B)
         blk = None
         if AVANZAMENTO is not None:
-            pezzi = {}
-            for _vs, _b, _k in meta.values():
+            pezzi, visti = {}, set()
+            for _c, (_vs, _b, _k) in meta.items():
                 for y in _b:
+                    if _c in unita_meta:
+                        if (unita_meta[_c][0], y) in visti:
+                            continue                                  # un anno a cavallo di piu unita dello stesso gruppo conta una volta
+                        visti.add((unita_meta[_c][0], y))
                     pezzi[y] = pezzi.get(y, 0) + 1
             blk = AVANZAMENTO.blocco(f"{experiment} griglia {griglia}", pezzi)
         par = PARALLELO_DOWNLOAD if parallelo is None else parallelo
@@ -471,32 +491,72 @@ def extract(experiment, gdf, variables=None, start=None, end=None, mode="auto", 
         except Exception:
             pass
 
+        def _scrivi_anno(y, vs, anno, ha):
+            _, _, ys, ye = p["per_anno"][y]
+            hv = hashlib.md5(",".join(sorted(vs)).encode()).hexdigest()[:8]
+            f = cartella / f"{y}_{ys[5:]}_{ye[5:]}_{hv}_{ha}.nc"
+            IX.scrivi_netcdf_atomico(anno, f)
+            ix.registra(f, experiment, griglia, origine="nuovo", hash_contenuto=True)
+            DRV.notifica(f)                                       # CACHE_SU_DRIVE: copia in sfondo subito dopo ogni anno (non aspetta)
+            _somma("anni_miss", 1)
+
+        def _dopo_scrittura():
+            ix.salva()
+            if LET.configurazione()["cache"]:
+                LET.pota_cache()                                  # cache dei chunk: oltre il tetto in GB si tolgono i file piu vecchi (un chunk tolto si riscarica se serve)
+
         def _scrivi(chiave, blocco):
             vs, anni_b, key = meta[chiave]
             mb_blocco = float(blocco.nbytes) / 1e6
             _somma("mb_scaricati", mb_blocco)
-            if not blocco.sizes.get("latitude") or not blocco.sizes.get("longitude"):
+            vuoto = not blocco.sizes.get("latitude") or not blocco.sizes.get("longitude")      # rettangolo fuori dal dominio del dataset: niente da scrivere
+            if chiave in unita_meta:                              # unita allineata ai chunk: gli anni si scrivono quando hanno tutti i pezzi
+                gi, i = unita_meta[chiave]
+                st = stato_gr[gi]
+                st["vuoto"] = st["vuoto"] or vuoto
+                if blk is not None:
+                    blk.scritto([], mb_blocco)
+                scritti = False
+                for y in anni_b:
+                    st["attesi"][y].discard(i)
+                    if not vuoto:
+                        st["pezzi"].setdefault(y, {})[i] = blocco
+                    if st["attesi"][y]:
+                        continue
+                    pz = st["pezzi"].pop(y, {})
+                    if pz and not st["vuoto"]:
+                        _, _, ys, ye = p["per_anno"][y]
+                        parti = [pz[k].sel(time=slice(ys, ye)) for k in sorted(pz)]
+                        anno = parti[0] if len(parti) == 1 else xr.concat(parti, dim="time", combine_attrs="override")
+                        lat, lon = anno.latitude.values, anno.longitude.values
+                        ha = hashlib.md5(json.dumps([round(float(lat.min()), 5), round(float(lat.max()), 5), int(lat.size), round(float(lon.min()), 5),
+                                                      round(float(lon.max()), 5), int(lon.size)]).encode()).hexdigest()[:8]
+                        _scrivi_anno(y, vs_gr(gi), anno, ha)
+                        scritti = True
+                        del anno, parti
+                    del pz
+                    if blk is not None:
+                        blk.scritto([y], 0.0)
+                if scritti:
+                    _dopo_scrittura()
+                return
+            if vuoto:
                 if blk is not None:
                     blk.scritto(anni_b, mb_blocco)
-                return                                           # rettangolo fuori dal dominio del dataset: niente da scrivere
+                return
             lat, lon = blocco.latitude.values, blocco.longitude.values
             ha = hashlib.md5(json.dumps([round(float(lat.min()), 5), round(float(lat.max()), 5), int(lat.size), round(float(lon.min()), 5),
                                           round(float(lon.max()), 5), int(lon.size)]).encode()).hexdigest()[:8]
             for y in anni_b:
                 _, _, ys, ye = p["per_anno"][y]
                 anno = blocco.sel(time=slice(ys, ye))
-                hv = hashlib.md5(",".join(sorted(vs)).encode()).hexdigest()[:8]
-                f = cartella / f"{y}_{ys[5:]}_{ye[5:]}_{hv}_{ha}.nc"
-                IX.scrivi_netcdf_atomico(anno, f)
-                ix.registra(f, experiment, griglia, origine="nuovo", hash_contenuto=True)
-                DRV.notifica(f)                                   # CACHE_SU_DRIVE: copia in sfondo subito dopo ogni anno (non aspetta)
-                _somma("anni_miss", 1)
+                _scrivi_anno(y, vs, anno, ha)
                 del anno
-            ix.salva()
-            if LET.configurazione()["cache"]:
-                LET.pota_cache()                                  # cache dei chunk: oltre il tetto in GB si tolgono i file piu vecchi (un chunk tolto si riscarica se serve)
+            _dopo_scrittura()
             if blk is not None:
                 blk.scritto(anni_b, mb_blocco)
+
+        vs_gr = lambda gi: stato_gr[gi]["vs"]
 
         try:
             _scarica_blocchi(compiti, _scrivi, par, stampa)

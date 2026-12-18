@@ -43,10 +43,18 @@ UTCI_CLASSES = [(-np.inf, -40, "freddo estremo"), (-40, -27, "freddo molto forte
                 (46, np.inf, "caldo estremo")]
 
 def standardize(ds):
+    try:
+        import edh_lettura as _L
+        _L.registra_origine(ds)                       # griglia grezza, solo per la diagnostica del trasferimento
+    except Exception:
+        pass
     ren = {a: b for a, b in [("lat", "latitude"), ("lon", "longitude"), ("valid_time", "time")]
            if (a in ds.coords or a in ds.dims)}
     ds = ds.rename(ren)
     if float(ds.longitude.max()) > 180:
+        lo = ds.longitude.values
+        if lo.size > 1 and abs(float(lo[-1]) - float(lo[0]) - 360.0) < 1e-6:
+            ds = ds.isel(longitude=slice(0, -1))      # griglia 0-360 con il punto 360 ripetuto (es. 8193 punti): coincide con lo 0, si toglie per non avere due celle alla stessa longitudine
         ds = ds.assign_coords(longitude=((ds.longitude + 180) % 360) - 180)
     if ds.latitude.values[0] > ds.latitude.values[-1]:
         ds = ds.isel(latitude=slice(None, None, -1))
