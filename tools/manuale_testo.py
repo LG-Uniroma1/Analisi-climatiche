@@ -295,7 +295,14 @@ osservazioni: per questo la sezione 13 confronta lo storico con la rianalisi ERA
   l'ultima release con il tema places dal catalogo STAC ufficiale {cit('d_overture_stac')}, con l'esito in cache per 7 giorni e, se il catalogo non risponde,
   l'elenco anonimo del bucket; se anche questo fallisce si usa una release predefinita di ripiego e il report lo dichiara. Una release fissa (per ripetere
   un'analisi con gli stessi dati) non viene mai sostituita: se Overture l'ha rimossa dal bucket, il report e il manifest riportano un avviso. Release usata, modo e
-  metodo di scoperta sono nel manifest e nel report. Ogni categoria ha un peso per punto; la somma pesata si divide per l'area della zona
+  metodo di scoperta sono nel manifest e nel report. Le letture di Overture su S3 sono protette contro i blocchi di rete: tempo massimo di ogni lettura
+  ({codice('OVERTURE_TIMEOUT_S')}, 180 s; oltre, la query è interrotta e la connessione chiusa), impostazioni di rete di DuckDB per richiesta (tempo massimo in secondi,
+  tentativi e attese interne; nomi nella documentazione di configurazione di DuckDB, https://duckdb.org/docs/current/configuration/overview) e nuovi tentativi
+  ({codice('OVERTURE_TENTATIVI')}, 3, con attese {codice('OVERTURE_ATTESA_S')} di 10, 30 e 60 s) solo per errori di rete, timeout o interruzione, ciascuno con una
+  connessione nuova e un messaggio a video; un errore di query o una release inesistente non si ripete. Un rettangolo grande è diviso in tessere con una cache
+  per tessera ({codice('OVERTURE_MAX_AREA_KM2')}), così un nuovo tentativo riparte dalle tessere mancanti. Se tutti i tentativi falliscono Overture è in errore
+  (motivo e numero di tentativi nel report e nel manifest) e la pipeline prosegue con i ripieghi: scuole e strutture per anziani da OpenStreetMap, ospedali dall'elenco
+  del Ministero e da OpenStreetMap per nome; lo stesso vale per le letture DuckDB di GlobalBuildingAtlas LoD1. Ogni categoria ha un peso per punto; la somma pesata si divide per l'area della zona
   (funzioni pesate per km², paragrafo 7.3). Ogni ospedale dell'elenco è localizzato in quest'ordine: coordinate manuali
   ({codice('COORDINATE_MANUALI_OSPEDALI')}), indirizzo (Nominatim), Overture per nome, infine ricerca per nome su OpenStreetMap
   ({codice('OSPEDALI_OSM_NOME')}: una piccola richiesta Overpass con cache sul rettangolo delle zone più il margine). Il nome è
