@@ -175,6 +175,29 @@ def overture_release_lines(st):
     return out
 
 
+def overture_rete_lines(st):
+    """Righe sulla rete di Overture (edh_duckdb_rete): Overture non raggiungibile dopo i tentativi (stato errore, con il motivo e i ripieghi usati), oppure risposta dopo nuovi
+    tentativi, oppure query divisa in tessere. Lista vuota se non c'e nulla da dichiarare (una sola richiesta riuscita al primo tentativo)."""
+    if not isinstance(st, dict):
+        return []
+    v = next((x for k, x in st.items() if str(k).startswith("overture") and isinstance(x, dict) and (x.get("rete") or x.get("errore_rete"))), None)
+    out = []
+    if v is None:
+        return out
+    r = v.get("rete") or {}
+    if v.get("stato") == "errore":
+        ts = r.get("timeout_s")
+        dett = (f"{r.get('tentativi_totali', '?')} tentativi (tempo massimo {ts:g} s ciascuno), ultimo errore: {r.get('ultimo_errore') or 'non indicato'}. " if isinstance(ts, (int, float)) else "")
+        out.append("Overture Maps Places NON raggiungibile: " + dett + "Stato Overture = errore; le strutture mancano da Overture e si usano i ripieghi: scuole e strutture per anziani da OpenStreetMap "
+                   "(se USE_OSM e attivo), ospedali dall'elenco del Ministero con OpenStreetMap per nome. I conteggi possono essere sottostimati; un conteggio nullo non prova l'assenza di strutture.")
+    elif r.get("richieste_con_riprova"):
+        out.append(f"Overture ha risposto dopo nuovi tentativi: {r.get('tentativi_totali')} tentativi per {r.get('richieste_rete')} richieste di rete (tempo massimo {r.get('timeout_s'):g} s ciascuno; ultimo errore: {r.get('ultimo_errore')}).")
+    t = v.get("tessere")
+    if isinstance(t, dict) and t.get("suddivisa"):
+        out.append(f"Overture: rettangolo di {t.get('rettangolo_km2')} km2 interrogato in {t.get('n_tessere')} tessere ({t.get('da_cache')} da cache, {t.get('da_rete')} da rete; {t.get('duplicati_scartati', 0)} duplicati tra tessere scartati).")
+    return out
+
+
 def _split_ufficiali(rep, st):
     """(strutture da elenchi ufficiali, strutture Overture) dal registro di merge_sensitive: Overture entra come 'ufficiale' e va separata."""
     tot = int(rep.get("ufficiale", 0))
@@ -239,6 +262,7 @@ def sens_lines(prov):
     else:
         out.append("Stato per fonte ufficiale non registrato (zones.attrs['funzioni_sensibili_stato']).")
     out.extend(overture_release_lines(st))
+    out.extend(overture_rete_lines(st))
     out.extend(osm_tessere_lines(s.get("osm_tessere")))
     out.extend(ospedali_localizzazione_lines(st))
     out.append("Un conteggio pari a zero non prova l'assenza di strutture: gli elenchi ufficiali possono coprire solo una parte (per esempio, le scuole paritarie non risultano nell'elenco MIM delle scuole statali) e OSM è incompleto.")

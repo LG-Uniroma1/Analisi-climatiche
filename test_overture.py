@@ -115,7 +115,7 @@ def test_rettangolo_vuoto_e_errori_non_sollevano():
 
     def rotto(sql):
         raise ConnectionError("rete assente")
-    g, st = OV.fetch_places(_zones(), reader=rotto, oggi=OGGI)
+    g, st = OV.fetch_places(_zones(), reader=rotto, oggi=OGGI, sleep=lambda s: None)   # errore di rete: nuovi tentativi, senza attese vere
     assert g is None and st["stato"] == "errore" and any("rete assente" in n for n in st["note"])
     g, st = OV.fetch_places(_zones(), release="boh", reader=lambda sql: _df())
     assert st["stato"] == "errore"

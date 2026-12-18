@@ -50,3 +50,14 @@ def _senza_rete_per_worldcover(monkeypatch):
             raise OSError("rete disabilitata nei test")
         return originale(url)
     monkeypatch.setattr(em, "_esiste", _esiste_senza_rete, raising=False)
+
+
+@pytest.fixture(autouse=True)
+def _senza_attese_per_i_nuovi_tentativi_di_rete(monkeypatch):
+    """I nuovi tentativi delle letture DuckDB su rete (edh_duckdb_rete: 10, 30 e 60 s) non attendono nei test: un lettore finto che solleva un errore di rete
+    ripete subito. I test dei tempi di attesa passano `attesa_s` e `sleep` espliciti."""
+    try:
+        import edh_duckdb_rete as dr
+    except Exception:
+        return
+    monkeypatch.setitem(dr.CONFIG, "attesa_s", (0.0,))

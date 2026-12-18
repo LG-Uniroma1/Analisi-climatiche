@@ -78,6 +78,10 @@ SEZIONI = {
         ("OFFICIAL_SOURCES", [], '{type:"raw"}', "elenchi ufficiali aggiuntivi (vedi la descrizione della sezione 5b)"),
         ("OSPEDALI_OSM_NOME", True, '{type:"boolean"}', "ospedali del Ministero non localizzati: ripiego «ricerca per nome su OpenStreetMap» (una piccola richiesta Overpass, cache 30 giorni; anche con USE_OSM = False); le strutture trovate cosi sono «da verificare»"),
         ("OVERTURE_RELEASE", "auto", '{type:"string"}', "release di Overture Maps Places: auto = l'ultima disponibile, scoperta all'esecuzione dal catalogo STAC ufficiale (esito in cache 7 giorni; se la scoperta fallisce si usa la release predefinita di ripiego, con un avviso); oppure una release fissa AAAA-MM-GG.N (per esempio 2026-11-18.0) per ripetere un'analisi con gli stessi dati: Overture rimuove le release vecchie dal bucket, quindi una release fissa puo smettere di esistere (avviso)"),
+        ("OVERTURE_TIMEOUT_S", 180, '{type:"integer"}', "tempo massimo (secondi) di una lettura Overture su S3 (anche di una tessera, e delle letture DuckDB di GlobalBuildingAtlas LoD1 in 5c); scaduto, la query e interrotta, la connessione chiusa e si riprova (OVERTURE_TENTATIVI)"),
+        ("OVERTURE_TENTATIVI", 3, '{type:"integer"}', "numero di tentativi per ogni lettura di rete di Overture (1 = nessun nuovo tentativo); si riprova solo per errori di rete, timeout o interruzione, con una connessione nuova; se falliscono tutti, Overture e in errore (dichiarato nel report e nel manifest) e le scuole e le strutture per anziani vengono da OpenStreetMap, gli ospedali dal Ministero e da OpenStreetMap per nome"),
+        ("OVERTURE_ATTESA_S", (10, 30, 60), '{type:"raw"}', "attese (secondi) prima del secondo, terzo, ... tentativo; se i tentativi sono piu delle attese vale l'ultima"),
+        ("OVERTURE_MAX_AREA_KM2", 1500, '{type:"integer"}', "oltre questa area (km2) del rettangolo zone + margine la query Overture e divisa in tessere di 0,25 gradi (circa 590 km2) con una cache per tessera: un nuovo tentativo riparte dalle tessere mancanti"),
         ("OSM_NOME_SOGLIA", 85, '{type:"slider", min:70, max:100, step:1}', "somiglianza minima dei nomi normalizzati (0-100) per il ripiego OSM per nome"),
         ("OSM_NOME_DISTANZA_M", 500, '{type:"number"}', "se l'indirizzo e geocodificato solo in parte (via), distanza massima (m) tra quella posizione e la struttura OSM; il CAP, se presente in OSM (addr:postcode), deve coincidere"),
         ("OSM_NOME_DISTACCO", 5, '{type:"number"}', "con piu candidati OSM si abbina il migliore solo se supera il secondo di almeno questi punti di somiglianza; altrimenti «ambiguo», non abbinato"),
@@ -356,11 +360,23 @@ def _imposta_sezione_2(ns):
         OG.configura(max_area_km2=ns["OSM_MAX_AREA_KM2"], max_tessere=ns["OSM_MAX_TESSERE"])
 
 
+def _imposta_sezione_5b(ns):
+    """Porta nei moduli i valori di rete di Overture (timeout, tentativi, attese, area massima per tessera): letti al momento della chiamata, rieseguire la cella Avanzate 5b basta."""
+    if any(k in ns for k in ("OVERTURE_TIMEOUT_S", "OVERTURE_TENTATIVI", "OVERTURE_ATTESA_S")):
+        import edh_duckdb_rete as DR
+        DR.configura(timeout_s=ns.get("OVERTURE_TIMEOUT_S"), tentativi=ns.get("OVERTURE_TENTATIVI"), attesa_s=ns.get("OVERTURE_ATTESA_S"))
+    if "OVERTURE_MAX_AREA_KM2" in ns:
+        import edh_overture as OV
+        OV.configura(max_area_km2=ns["OVERTURE_MAX_AREA_KM2"])
+
+
 def deriva(ns, sezione=None):
     """Valori derivati dai parametri avanzati (percorsi vuoti -> None, scelte dei menu -> codici). Modifica ns sul posto."""
     s = sezione
     if s in (None, "2"):
         _imposta_sezione_2(ns)
+    if s in (None, "5b"):
+        _imposta_sezione_5b(ns)
     if s in (None, "5c"):
         ns["BUILDINGS_PATH"] = _testo_o_none(ns.get("BUILDINGS_PATH"))
         ns["HEIGHT_RASTER"] = _testo_o_none(ns.get("HEIGHT_RASTER_PATH"))
@@ -485,6 +501,15 @@ def controlla(ns, sezione):
         orl = g("OVERTURE_RELEASE")
         if not isinstance(orl, str) or not (orl.strip().lower() == "auto" or re.fullmatch(r"\d{4}-\d{2}-\d{2}\.\d+", orl.strip())):
             e.append("OVERTURE_RELEASE: \"auto\" oppure una release nel formato AAAA-MM-GG.N (per esempio 2026-11-18.0)")
+        if not _intero(g("OVERTURE_TIMEOUT_S")) or not 5 <= g("OVERTURE_TIMEOUT_S") <= 3600:
+            e.append("OVERTURE_TIMEOUT_S: intero tra 5 e 3600 secondi")
+        if not _intero(g("OVERTURE_TENTATIVI")) or not 1 <= g("OVERTURE_TENTATIVI") <= 6:
+            e.append("OVERTURE_TENTATIVI: intero tra 1 e 6")
+        att = g("OVERTURE_ATTESA_S")
+        if not isinstance(att, (list, tuple)) or not att or not all(_numero(x) and 0 <= x <= 600 for x in att):
+            e.append("OVERTURE_ATTESA_S: elenco di secondi (tra 0 e 600), per esempio (10, 30, 60)")
+        if not _numero(g("OVERTURE_MAX_AREA_KM2")) or g("OVERTURE_MAX_AREA_KM2") < 100:
+            e.append("OVERTURE_MAX_AREA_KM2: km2, almeno 100")
         if not _numero(g("OSM_NOME_SOGLIA")) or not 0 < g("OSM_NOME_SOGLIA") <= 100:
             e.append("OSM_NOME_SOGLIA: numero tra 0 (escluso) e 100")
         if not _numero(g("OSM_NOME_DISTANZA_M")) or g("OSM_NOME_DISTANZA_M") <= 0:

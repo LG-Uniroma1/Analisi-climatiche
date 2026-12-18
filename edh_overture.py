@@ -24,6 +24,11 @@ Con una release fissa (per la riproducibilita) non si sostituisce nulla: se non 
 decide (la cache puo ancora contenerne il risultato). Release, modo (auto, fissa, predefinita), metodo di scoperta e avvisi sono nello stato (release_*) e nel manifest.
 Il tema buildings non e usato da questo modulo (gli edifici vengono da GlobalBuildingAtlas), quindi si controlla solo places.
 Le coordinate vengono da bbox.xmin e bbox.ymin (float32, circa 0,1 m di risoluzione): per un punto coincidono con la posizione.
+Rete (18/12/2026, edh_duckdb_rete): ogni lettura su S3 ha un tempo massimo (OVERTURE_TIMEOUT_S, 180 s: oltre, con.interrupt() da un altro thread e connessione chiusa), nuovi tentativi a blocchi
+(OVERTURE_TENTATIVI = 3, attese OVERTURE_ATTESA_S = 10, 30, 60 s) solo per errori di rete, timeout o interruzione, con una connessione nuova e un messaggio a video; un errore di query o una release
+inesistente non si ripete. Un rettangolo oltre OVERTURE_MAX_AREA_KM2 e diviso in tessere di una griglia fissa (0,25 gradi) con una cache per tessera: un nuovo tentativo riparte dalle mancanti.
+Se tutti i tentativi falliscono: stato errore con il motivo (st['rete'], st['errore_rete']), nessuna eccezione, la pipeline usa i ripieghi (OpenStreetMap; ospedali: Ministero e OpenStreetMap per nome);
+report e manifest lo dichiarano. Provato con lettori finti e, nella sandbox, con S3 reale; non provato un blocco reale su Colab.
 Licenze: per fornitore (CDLA Permissive 2.0, Apache 2.0, CC0 1.0); il tema non contiene dati OSM, ma unire dati CDLA a OSM puo richiedere la licenza ODbL sul database derivato.
 """
 import json
@@ -39,6 +44,7 @@ import pandas as pd
 import geopandas as gpd
 
 import edh_cache_servizi as CS
+import edh_duckdb_rete as DR
 import edh_facilities as FA
 import edh_margini as MG
 
@@ -221,12 +227,53 @@ def build_query(bbox, release=RELEASE_DEFAULT):
             f"WHERE bbox.xmin BETWEEN {w} AND {e} AND bbox.ymin BETWEEN {s} AND {n}")
 
 
-def duckdb_reader(sql):
-    """Esegue la query su S3 (regione us-west-2) con DuckDB: serve il pacchetto duckdb e la rete."""
-    import duckdb
-    con = duckdb.connect()
-    con.execute("INSTALL httpfs; LOAD httpfs; SET s3_region='us-west-2';")
-    return con.execute(sql).df()
+def duckdb_reader(sql, **kw):
+    """Esegue la query su S3 (regione us-west-2) con DuckDB: serve il pacchetto duckdb e la rete. Protezione comune (edh_duckdb_rete): connessione nuova a ogni tentativo,
+    impostazioni httpfs (http_timeout, http_retries, http_retry_wait_ms, http_retry_backoff), watchdog con con.interrupt() oltre OVERTURE_TIMEOUT_S e nuovi tentativi
+    a blocchi (OVERTURE_TENTATIVI, OVERTURE_ATTESA_S) solo per errori di rete, timeout e interruzione. kw: timeout_s, tentativi, attesa_s, sleep, registro, stampa."""
+    return DR.esegui_sql(sql, regione=DR.REGIONE_OVERTURE, etichetta="Overture", **kw)
+
+
+CONFIG = {"max_area_km2": 1500.0}     # oltre questa area del rettangolo la query e divisa in tessere (OVERTURE_MAX_AREA_KM2, Avanzate 5b)
+PASSO_TESSERA_GRADI = 0.25           # lato della tessera (griglia fissa ancorata a 0 gradi): circa 28 x 21 km a 41 gradi di latitudine, 590 km2
+KM_PER_GRADO = 111.32
+
+
+def configura(max_area_km2=None):
+    """Imposta l'area oltre la quale la query e divisa in tessere (km2). None = non cambia. Ritorna la configurazione."""
+    if max_area_km2 is not None:
+        CONFIG["max_area_km2"] = max(1.0, float(max_area_km2))
+    return dict(CONFIG)
+
+
+def area_bbox_km2(bbox):
+    w, s, e, n = (float(v) for v in bbox)
+    return abs(e - w) * KM_PER_GRADO * float(np.cos(np.radians((s + n) / 2.0))) * abs(n - s) * KM_PER_GRADO
+
+
+def tessere_bbox(zones, bbox, margin_km=None, max_area_km2=None, passo=None):
+    """Lista di rettangoli (w, s, e, n) di una griglia FISSA (passo in gradi, ancorata a 0) che toccano le zone allargate del margine, oppure None se il rettangolo
+    `bbox` non supera max_area_km2 (una sola richiesta, stessa query e stessa chiave di cache di sempre). La griglia fissa fa riusare la cache di una tessera anche quando
+    cambiano le zone; un nuovo tentativo dopo un fallimento riparte dalle tessere mancanti, non da zero."""
+    lim = CONFIG["max_area_km2"] if max_area_km2 is None else float(max_area_km2)
+    if area_bbox_km2(bbox) <= lim:
+        return None
+    p = float(passo or PASSO_TESSERA_GRADI)
+    w, s, e, n = (float(v) for v in bbox)
+    i0, i1, j0, j1 = int(np.floor(w / p)), int(np.floor(e / p)), int(np.floor(s / p)), int(np.floor(n / p))
+    try:
+        import edh_osm_tessere as OT
+        zona = OT._zone_allargate(zones, MG.risolvi(margin_km))
+    except Exception:
+        zona = None
+    from shapely.geometry import box as _box
+    out = []
+    for i in range(i0, i1 + 1):
+        for j in range(j0, j1 + 1):
+            t = (round(i * p, 6), round(j * p, 6), round((i + 1) * p, 6), round((j + 1) * p, 6))
+            if zona is None or zona.intersects(_box(*t)):
+                out.append(t)
+    return out
 
 
 def _tokens(row):
@@ -242,11 +289,15 @@ def _tokens(row):
 
 
 def fetch_places(zones, release=RELEASE_AUTO, margin_km=None, min_confidence=MIN_CONFIDENCE, categories=None, exclude_primary=None,
-                 generic_name_filter=True, reader=None, oggi=None, cache_dir=None, riscarica=None, release_get=None):
+                 generic_name_filter=True, reader=None, oggi=None, cache_dir=None, riscarica=None, release_get=None, timeout_s=None, tentativi=None, attesa_s=None,
+                 sleep=None, max_area_km2=None):
     """(GeoDataFrame categoria/nome/fonte_dato/confidence/cat_primaria in EPSG:4326 oppure None, stato). Un errore non solleva eccezioni: stato = errore con la nota.
     release: 'auto' (ultima release con il tema places, scoperta dal catalogo STAC con cache di 7 giorni; ripiego RELEASE_DEFAULT con avviso) oppure una release fissa 'AAAA-MM-GG.N'.
     Nello stato: release (usata), release_richiesta, release_modo (auto, fissa, predefinita), release_metodo (stac, s3), release_disponibili, release_avvisi (anche in note).
-    release_get(url) -> testo: gancio per i test della scoperta (senza rete)."""
+    release_get(url) -> testo: gancio per i test della scoperta (senza rete).
+    Rete (edh_duckdb_rete): timeout_s (OVERTURE_TIMEOUT_S, 180 s), tentativi (OVERTURE_TENTATIVI, 3) e attesa_s (OVERTURE_ATTESA_S, 10/30/60 s), letti al momento della chiamata se None;
+    anche un `reader` fornito e protetto (watchdog e nuovi tentativi). Rettangoli oltre max_area_km2 (OVERTURE_MAX_AREA_KM2) sono divisi in tessere con cache per tessera.
+    Se tutti i tentativi falliscono: stato errore con il motivo, st['errore_rete'] = True, st['rete'] (tentativi) e nota sul ripiego (OpenStreetMap, Ministero): nessuna eccezione."""
     cats = dict(categories or CATEGORY_TOKENS)
     excl = set(exclude_primary or ())
     st = {"stato": "errore", "fonte": "Overture Maps Places", "release": None, "note": []}
@@ -264,10 +315,55 @@ def fetch_places(zones, release=RELEASE_AUTO, margin_km=None, min_confidence=MIN
         fr = FA.freshness(st["dati_al"], oggi)
         st.update({k: fr[k] for k in ("eta_giorni", "datata")})
         st["note"].extend(fr["note"])
-        sql = build_query(zones_bbox(zones, margin_km), release)
-        base = reader or duckdb_reader
-        # cache del risultato della query (parquet) con scadenza del servizio 'overture': stessa richiesta = nessun accesso a S3
-        df = CS.ottieni_dataframe("overture", CS.chiave(sql), lambda: base(sql), cache_dir=cache_dir, riscarica=riscarica, url=S3_URL.format(release=release))
+        bbox = zones_bbox(zones, margin_km)
+        tess = tessere_bbox(zones, bbox, margin_km, max_area_km2)
+        cfg = DR.configurazione()
+        rete = st["rete"] = {"timeout_s": float(cfg["timeout_s"] if timeout_s is None else timeout_s), "tentativi_max": int(cfg["tentativi"] if tentativi is None else tentativi),
+                             "attesa_s": [float(a) for a in (cfg["attesa_s"] if attesa_s is None else attesa_s)], "richieste_rete": 0, "tentativi_totali": 0,
+                             "richieste_con_riprova": 0, "ultimo_errore": None}
+        opz = {k: v for k, v in (("timeout_s", timeout_s), ("tentativi", tentativi), ("attesa_s", attesa_s), ("sleep", sleep)) if v is not None}
+
+        def leggi(sql_t):
+            reg = {}
+            try:
+                return (duckdb_reader(sql_t, registro=reg, **opz) if reader is None
+                        else DR.esegui_protetto(lambda ctx: reader(sql_t), etichetta="Overture", registro=reg, **opz))
+            finally:
+                rete["richieste_rete"] += 1
+                rete["tentativi_totali"] += int(reg.get("tentativi_fatti", 1))
+                rete["richieste_con_riprova"] += int(reg.get("tentativi_fatti", 1) > 1)
+                err = [e for e in reg.get("esiti", []) if e.get("esito") not in (None, "ok")]
+                if err:
+                    rete["ultimo_errore"] = err[-1].get("motivo")
+
+        if tess is None:
+            sqls = [build_query(bbox, release)]
+        else:
+            sqls = [build_query(t, release) for t in tess]
+            print(f"Overture: area di {area_bbox_km2(bbox):.0f} km2 oltre il limite di {CONFIG['max_area_km2'] if max_area_km2 is None else max_area_km2:g} km2 (OVERTURE_MAX_AREA_KM2): "
+                  f"{len(sqls)} tessere, ognuna con la sua cache (un nuovo tentativo riparte dalle tessere mancanti)", flush=True)
+        parti, n_cache = [], 0
+        for i, sql in enumerate(sqls):
+            scaricata = []
+
+            def da_rete(sql=sql, scaricata=scaricata):
+                scaricata.append(1)
+                return leggi(sql)
+            # cache del risultato della query (parquet) con scadenza del servizio 'overture': stessa richiesta = nessun accesso a S3
+            parti.append(CS.ottieni_dataframe("overture", CS.chiave(sql), da_rete, cache_dir=cache_dir, riscarica=riscarica, url=S3_URL.format(release=release)))
+            n_cache += int(not scaricata)
+            if tess is not None and scaricata:
+                print(f"Overture: tessera {i + 1} di {len(sqls)} scaricata", flush=True)
+        if tess is None:
+            df = parti[0]
+        else:
+            df = pd.concat([p for p in parti if len(p)], ignore_index=True) if any(len(p) for p in parti) else parti[0]
+            n0 = len(df)
+            df = df.drop_duplicates("id", ignore_index=True) if "id" in df.columns else df
+            st["tessere"] = {"suddivisa": True, "n_tessere": len(sqls), "da_cache": n_cache, "da_rete": len(sqls) - n_cache, "lato_gradi": PASSO_TESSERA_GRADI,
+                             "rettangolo_km2": round(area_bbox_km2(bbox)), "duplicati_scartati": int(n0 - len(df))}
+        if rete["tentativi_totali"] > rete["richieste_rete"]:
+            st["note"].append(f"Overture ha risposto dopo nuovi tentativi: {rete['tentativi_totali']} tentativi per {rete['richieste_rete']} richieste di rete (ultimo errore: {rete['ultimo_errore']})")
         st["n_righe_bbox"] = int(len(df))
         if len(df) == 0:
             st["stato"] = "vuoto"
@@ -341,6 +437,10 @@ def fetch_places(zones, release=RELEASE_AUTO, margin_km=None, min_confidence=MIN
         return (g if len(g) else None), st
     except Exception as ex:
         st["note"].append(f"{type(ex).__name__}: {ex}")
+        if isinstance(ex, (DR.ErroreRete, DR.TimeoutRete)) or DR.classifica(ex)[0] == "rete":
+            st["errore_rete"] = True
+            st["note"].append("Overture non raggiungibile: la pipeline prosegue con le fonti di ripiego (scuole e strutture per anziani da OpenStreetMap, ospedali dall'elenco del Ministero e OpenStreetMap per nome); "
+                              "le tessere gia scaricate restano in cache e un nuovo avvio riparte dalle mancanti")
         if ris["modo"] == "fissa":
             st["note"].append(f"con la release fissa {release} (OVERTURE_RELEASE): se e stata rimossa dal bucket usa \"auto\" o una release presente nell'elenco")
         return None, st
@@ -377,6 +477,12 @@ def aggiungi_al_manifest(outdir, zones, name="pipeline_manifest.json"):
     data = json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
     info = {k: v.get(k) for k in ("fonte", "release", "release_richiesta", "release_modo", "release_metodo", "release_da_cache", "release_scoperta_il", "release_avvisi", "dati_al")}
     info["tema"] = "places"
+    info["stato"] = v.get("stato")
+    for k in ("rete", "tessere", "errore_rete"):          # tentativi di rete, tessere e motivo dell'errore (Overture non raggiungibile)
+        if v.get(k) is not None:
+            info[k] = v[k]
+    if v.get("stato") == "errore":
+        info["note"] = [str(x) for x in (v.get("note") or [])][-3:]
     info["fonti"] = sorted(k for k in stato if str(k).startswith("overture"))
     data["overture"] = MD.sanitize(info) if hasattr(MD, "sanitize") else info
     return MD.write_json_atomic(p, data)

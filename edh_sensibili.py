@@ -42,7 +42,7 @@ def comuni_istat(zones, session=None, **kw):
 
 def _stato_overture(st, cat, n, extra_note=None):
     s = {k: st.get(k) for k in ("fonte", "dati_al", "eta_giorni", "datata")}
-    s.update({k: st[k] for k in ("release", "release_richiesta", "release_modo", "release_metodo", "release_da_cache", "release_scoperta_il", "release_avvisi") if k in st})
+    s.update({k: st[k] for k in ("release", "release_richiesta", "release_modo", "release_metodo", "release_da_cache", "release_scoperta_il", "release_avvisi", "rete", "tessere") if k in st})
     s.update(stato="ok" if n else "vuoto", categoria=cat, n=int(n), note=list(st.get("note", [])) + list(extra_note or []))
     if cat == "scuola":
         s["n_generiche_scartate_per_nome"] = st.get("n_generiche_scartate_per_nome", 0)

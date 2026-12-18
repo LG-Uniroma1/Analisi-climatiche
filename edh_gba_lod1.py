@@ -18,6 +18,7 @@ import geopandas as gpd
 import pandas as pd
 import shapely
 
+import edh_duckdb_rete as DR
 import edh_gba as G
 
 URL_HTTPS = "https://data.source.coop/tge-labs/globalbuildingatlas-lod1/{tile}.parquet"
@@ -45,19 +46,68 @@ def _rows_to_gdf(rows):
 
 
 def _read_tile(con, url, bbox):
-    """GeoDataFrame degli edifici del file che intersecano il rettangolo: prima i byte WKB cosi come sono, poi con ST_AsWKB (estensione spatial)."""
+    """GeoDataFrame degli edifici del file che intersecano il rettangolo: prima i byte WKB cosi come sono, poi con ST_AsWKB (estensione spatial).
+    Un errore di rete o un'interruzione (edh_duckdb_rete.classifica) e rilanciato com'e: non e un problema di tipo della colonna, quindi niente ripiego su spatial."""
     try:
         return _rows_to_gdf(con.execute(_sql_query(url, bbox, "geometry")).fetchall())
     except Exception as first:
+        if DR.classifica(first)[0] == "rete":
+            raise
         try:
             con.execute("INSTALL spatial")
             con.execute("LOAD spatial")
             return _rows_to_gdf(con.execute(_sql_query(url, bbox, "ST_AsWKB(geometry)")).fetchall())
         except Exception as second:
+            if DR.classifica(second)[0] == "rete":
+                raise
             raise RuntimeError(f"lettura non riuscita: {type(first).__name__}: {first} | con spatial: {type(second).__name__}: {second}")
 
 
-def _connect(timeout_s=120):
+class _Connessione:
+    """Connessione DuckDB aperta al primo uso e rifatta dopo un errore di rete o un timeout (connessione nuova a ogni nuovo tentativo). `fissa`: connessione fornita dal chiamante (mai chiusa qui)."""
+
+    def __init__(self, fissa=None, timeout_s=None):
+        self.fissa, self.timeout_s, self.corrente = fissa, timeout_s, None
+
+    def get(self):
+        if self.fissa is not None:
+            return self.fissa
+        if self.corrente is None:
+            self.corrente = _connect(self.timeout_s)
+        return self.corrente
+
+    def _chiudi_una(self, con):
+        try:
+            con.close()
+        except Exception:
+            pass
+
+    def reset(self):
+        """Chiude la connessione corrente senza attendere (potrebbe essere bloccata) e fa aprire una nuova al prossimo uso."""
+        if self.corrente is not None:
+            import threading
+            threading.Thread(target=self._chiudi_una, args=(self.corrente,), daemon=True).start()
+            self.corrente = None
+
+    def chiudi(self):
+        if self.corrente is not None:
+            self._chiudi_una(self.corrente)
+            self.corrente = None
+
+
+def _read_tile_protetto(h, url, bbox, timeout_s=None):
+    """_read_tile con la protezione comune (edh_duckdb_rete): watchdog (con.interrupt() oltre timeout_s), nuovi tentativi solo per errori di rete e connessione nuova a ogni tentativo."""
+    def una(ctx):
+        con = h.get()
+        if callable(getattr(con, "interrupt", None)):
+            ctx.su_interruzione(con.interrupt)
+        return _read_tile(con, url, bbox)
+    return DR.esegui_protetto(una, timeout_s=timeout_s, etichetta="GBA LoD1", prima_di_riprovare=h.reset)
+
+
+def _connect(timeout_s=None):
+    """Connessione DuckDB nuova con httpfs e le impostazioni di rete comuni (edh_duckdb_rete.impostazioni_http: http_timeout in SECONDI, http_retries,
+    http_retry_wait_ms, http_retry_backoff). Fino al 18/12/2026 http_timeout era dato in millisecondi (120000 s di fatto: nessun timeout)."""
     import duckdb
     con = duckdb.connect()
     try:
@@ -65,7 +115,7 @@ def _connect(timeout_s=120):
         con.execute("LOAD httpfs")
     except Exception:
         pass
-    for k, v in (("http_timeout", int(timeout_s) * 1000), ("http_retries", 4)):
+    for k, v in DR.impostazioni_http(timeout_s).items():
         try:
             con.execute(f"SET {k}={v}")
         except Exception:
@@ -101,26 +151,21 @@ def fetch_buildings(zones, dest_dir="/content/dati_aperti", margin_m=250.0, url_
         info.update(cache=True, riquadri=None, n_edifici=int(len(gdf)), n_senza_altezza=int((~(gdf["height"] > 0)).sum()))
         return gdf, info
     templates = list(url_templates or (URL_HTTPS, URL_S3))
-    propria = con is None
-    con = con or _connect(timeout_s)
+    h = _Connessione(con, timeout_s)
     try:
-        return _scarica_riquadri(con, bbox, templates, base, cache, info)
+        return _scarica_riquadri(h, bbox, templates, base, cache, info, timeout_s)
     finally:
-        if propria:        # AC-11: la connessione DuckDB aperta qui non resta viva (memoria della sessione)
-            try:
-                con.close()
-            except Exception:
-                pass
+        h.chiudi()      # AC-11: la connessione DuckDB aperta qui non resta viva (memoria della sessione); quella fornita dal chiamante non si tocca
 
 
-def _scarica_riquadri(con, bbox, templates, base, cache, info):
+def _scarica_riquadri(h, bbox, templates, base, cache, info, timeout_s=None):
     tiles, parts, errori = G.tiles_for_bbox(*bbox), [], []
     for tile in tiles:
         ok = False
         for t in templates:
             url = t.format(tile=tile)
             try:
-                parts.append(_read_tile(con, url, bbox))
+                parts.append(_read_tile_protetto(h, url, bbox, timeout_s))
                 ok = True
                 break
             except Exception as ex:
